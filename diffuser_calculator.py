@@ -174,6 +174,16 @@ def _reject_total_load(total_load_btuh: float | None) -> None:
             "sensible_load_btuh or delta_t_f instead")
 
 
+def _validate_area_limits(max_area_ft2: float, min_area_ft2: float) -> None:
+    for name, value in (("max_area_per_diffuser_ft2", max_area_ft2),
+                        ("min_area_per_diffuser_ft2", min_area_ft2)):
+        if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
+            raise ValueError(f"{name} must be finite and greater than zero")
+    if min_area_ft2 > max_area_ft2:
+        raise ValueError(
+            "min_area_per_diffuser_ft2 must not exceed max_area_per_diffuser_ft2")
+
+
 def diffuser_face_half_extent_m(selection: object) -> float:
     """Conservative center-to-face extent for wall-clearance checks."""
     size_label = str(getattr(selection, "size_label", ""))
@@ -1057,8 +1067,15 @@ def return_diffuser_performance(size_in: int, cfm_each: float
 def select_return_diffusers(
         total_return_cfm: float, application: str = "office_priv",
         max_nc: float | None = None, max_dp: float = 0.20,
-        ceiling_height_ft: float = 10.0) -> ReturnDiffuserResult:
-    """Choose the fewest return CCDs meeting neck velocity, NC, and pressure limits."""
+        ceiling_height_ft: float = 10.0,
+        floor_area_ft2: float | None = None,
+        max_area_per_return_ft2: float = MAX_AREA_PER_DIFFUSER_FT2
+        ) -> ReturnDiffuserResult:
+    """Choose the fewest return CCDs meeting neck velocity, NC, and pressure limits.
+
+    When ``floor_area_ft2`` is given, at least one return is used per
+    ``max_area_per_return_ft2`` of floor area.
+    """
     if not math.isfinite(total_return_cfm) or total_return_cfm <= 0:
         raise ValueError("Total return airflow must be finite and positive")
     if not math.isfinite(max_dp) or max_dp < 0:
@@ -1071,6 +1088,18 @@ def select_return_diffusers(
     maximum_each = _cd.RETURN_VELOCITY_FPM[-1] * max(
         row["area"] for row in _cd.RETURN_CCD.values())
     minimum_quantity = max(1, math.ceil(total_return_cfm / maximum_each))
+    if floor_area_ft2 is not None:
+        if (isinstance(floor_area_ft2, bool) or not math.isfinite(floor_area_ft2)
+                or floor_area_ft2 < 0):
+            raise ValueError("Return floor area must be finite and non-negative")
+        if (isinstance(max_area_per_return_ft2, bool)
+                or not math.isfinite(max_area_per_return_ft2)
+                or max_area_per_return_ft2 <= 0):
+            raise ValueError(
+                "max_area_per_return_ft2 must be finite and greater than zero")
+        minimum_quantity = max(
+            minimum_quantity,
+            math.ceil(floor_area_ft2 / max_area_per_return_ft2 - 1e-9))
     minimum_each = _cd.RETURN_VELOCITY_FPM[0] * min(
         row["area"] for row in _cd.RETURN_CCD.values())
     max_quantity = max(minimum_quantity, int(total_return_cfm / minimum_each))
@@ -1371,7 +1400,9 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
               max_nc: float, max_dp: float, cfm_cap: float,
               min_qty: int, delta_t_f: float | None = None,
               include_tl_screening: bool = True,
-              listener_distance_ft: float | None = None
+              listener_distance_ft: float | None = None,
+              max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
+              min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
               ) -> DiffuserSelection:
     q = total_cfm / n
     p = performance(d, q)
@@ -1389,12 +1420,12 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         viol.append(f"{q:.0f} CFM/diffuser exceeds Table 4 limit ({cfm_cap:.0f})")
     if n < min_qty:
         viol.append(f"Only {n} diffuser(s): Table 4 / geometry need ≥{min_qty}")
-    if room is not None and room.floor_area_ft2 / n < MIN_AREA_PER_DIFFUSER_FT2:
-        viol.append(f"{n} diffusers is too dense (<{MIN_AREA_PER_DIFFUSER_FT2:.0f} ft² each)")
-    if room is not None and room.floor_area_ft2 / n > MAX_AREA_PER_DIFFUSER_FT2:
+    if room is not None and room.floor_area_ft2 / n < min_area_per_diffuser_ft2:
+        viol.append(f"{n} diffusers is too dense (<{min_area_per_diffuser_ft2:.0f} ft² each)")
+    if room is not None and room.floor_area_ft2 / n > max_area_per_diffuser_ft2:
         viol.append(
             f"{n} diffuser(s) cover {room.floor_area_ft2 / n:.0f} ft² each "
-            f"(>{MAX_AREA_PER_DIFFUSER_FT2:.0f} ft² rule of thumb)")
+            f"(>{max_area_per_diffuser_ft2:.0f} ft² rule of thumb)")
 
     rows = cols = 1
     L = r_hi = r_lo = 0.0
@@ -1545,7 +1576,9 @@ def evaluate_layout(total_cfm: float,
                     delta_t_f: float | None | object = _ARG_UNSET,
                     top: int | object = _ARG_UNSET,
                     total_load_btuh: float | None | object = _ARG_UNSET,
-                    sensible_load_btuh: float | None | object = _ARG_UNSET
+                    sensible_load_btuh: float | None | object = _ARG_UNSET,
+                    max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
+                    min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
                     ) -> tuple[DiffuserSelection, list[DiffuserSelection]]:
     """Evaluate a fixed layout using ``(total_cfm, positions_ft, room, ...)``.
 
@@ -1622,6 +1655,7 @@ def evaluate_layout(total_cfm: float,
         raise TypeError("evaluate_layout requires room")
     if not math.isfinite(total_cfm) or total_cfm <= 0:
         raise ValueError("total_cfm must be finite and > 0")
+    _validate_area_limits(max_area_per_diffuser_ft2, min_area_per_diffuser_ft2)
     _reject_total_load(total_load_btuh)
     sensible_load = sensible_load_btuh
     delta_t_f = _resolve_delta_t(total_cfm, delta_t_f, sensible_load)
@@ -1651,7 +1685,7 @@ def evaluate_layout(total_cfm: float,
     min_qty = max(
         1,
         math.ceil(total_cfm / cfm_cap),
-        math.ceil(room.floor_area_ft2 / MAX_AREA_PER_DIFFUSER_FT2),
+        math.ceil(room.floor_area_ft2 / max_area_per_diffuser_ft2),
         _geometry_min_qty(room),
     )
     extra = list(notes)
@@ -1670,7 +1704,9 @@ def evaluate_layout(total_cfm: float,
             model, len(positions_ft), total_cfm, room, max_nc,
             max_dp_inwg, cfm_cap, min_qty, delta_t_f,
             include_tl_screening=False,
-            listener_distance_ft=listener_distance_ft)
+            listener_distance_ft=listener_distance_ft,
+            max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
+            min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
         p = performance(model, total_cfm / len(positions_ft))
         band = _band(model.kind, room)
         r_hi, r_lo, adpi_ok, char_l = _t50_l_ratios(
@@ -1753,12 +1789,16 @@ def _selection_rank_key(sel: DiffuserSelection) -> tuple:
         "CFM/diffuser exceeds Table 4" in warning for warning in sel.warnings)
     acoustic_warning = any(
         warning.startswith("Noise NC ") for warning in sel.warnings)
+    lo, hi = PREFERRED_NECK_FPM
+    outside_preferred_neck_band = not lo <= sel.neck_velocity_fpm <= hi
     return (
         catalog_warning,
         table4_airflow_warning,
         0 if sel.adpi_ok else 1,
         acoustic_warning,
         sel.qty,
+        not sel.pressure_ok,
+        outside_preferred_neck_band,
         -sel.neck_area_ft2,
         _hard_warning_count(sel.warnings),
         sel.score,
@@ -2046,17 +2086,21 @@ def rank_options(total_cfm: float, application: str = "office_priv",
                  total_load_btuh: float | None = None,
                  sensible_load_btuh: float | None = None,
                  strict: bool = False,
-                 listener_distance_ft: float | None = None
+                 listener_distance_ft: float | None = None,
+                 max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
+                 min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
                  ) -> list[DiffuserSelection]:
     """All catalog candidates, best first (strict=True drops any candidate that violates a rule).  Candidates with warnings=[] pass every rule.
 
     Search starts at the *minimum* count allowed by Table 4 CFM (ceiling
-    height), 400 ft² coverage guidance, and L-shape wing coverage, then walks
-    upward. Ranking prefers ADPI T50/L in 0.7–1.2 and the fewest / largest
-    necks that still throw.
+    height), area coverage guidance (``max_area_per_diffuser_ft2``, default
+    400 ft²), and L-shape wing coverage, then walks upward. Ranking prefers
+    ADPI T50/L in 0.7–1.2, the fewest diffusers, then a neck size whose
+    velocity lies in ``PREFERRED_NECK_FPM`` before the largest neck.
     """
     if not math.isfinite(total_cfm) or total_cfm <= 0:
         raise ValueError("total_cfm must be finite and > 0")
+    _validate_area_limits(max_area_per_diffuser_ft2, min_area_per_diffuser_ft2)
     _reject_total_load(total_load_btuh)
     sensible_load = sensible_load_btuh
     delta_t_f = _resolve_delta_t(total_cfm, delta_t_f, sensible_load)
@@ -2075,7 +2119,7 @@ def rank_options(total_cfm: float, application: str = "office_priv",
 
     min_qty_capacity = max(1, math.ceil(total_cfm / cfm_cap))
     min_qty_area = (
-        max(1, math.ceil(room.floor_area_ft2 / MAX_AREA_PER_DIFFUSER_FT2))
+        max(1, math.ceil(room.floor_area_ft2 / max_area_per_diffuser_ft2))
         if room is not None else 1)
     min_qty_wings = _geometry_min_qty(room)
     qty_lo = max(1, min_qty_capacity, min_qty_area, min_qty_wings)
@@ -2084,7 +2128,7 @@ def rank_options(total_cfm: float, application: str = "office_priv",
     if room is not None and room.floor_area_ft2 > 0:
         density_ceiling = max(
             qty_lo,
-            math.floor(room.floor_area_ft2 / MIN_AREA_PER_DIFFUSER_FT2),
+            math.floor(room.floor_area_ft2 / min_area_per_diffuser_ft2),
         )
         qty_hi = min(max_qty, density_ceiling)
     qty_hi = max(qty_lo, qty_hi)
@@ -2098,7 +2142,9 @@ def rank_options(total_cfm: float, application: str = "office_priv",
             if v < d.v[0] * 0.75 or v > d.v[-1] * 1.25:
                 continue
             c = _evaluate(d, n, total_cfm, room, max_nc, max_dp_inwg,
-                          cfm_cap, qty_lo, listener_distance_ft=listener_distance_ft)
+                          cfm_cap, qty_lo, listener_distance_ft=listener_distance_ft,
+                          max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
+                          min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
             c.warnings = c.warnings + extra
             c.delta_t_f = delta_t_f
             c.delta_t_limit_f = float(dt_max)
@@ -2128,7 +2174,9 @@ def select_diffuser(total_cfm: float, application: str = "office_priv",
                     delta_t_f: float | None = None,
                     total_load_btuh: float | None = None,
                     sensible_load_btuh: float | None = None,
-                    strict: bool = False
+                    strict: bool = False,
+                    max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
+                    min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
                     ) -> DiffuserSelection:
     """Best option.  If nothing satisfies every rule the least-bad one is returned
     with the violated rules listed in .warnings (never silent)."""
@@ -2140,7 +2188,9 @@ def select_diffuser(total_cfm: float, application: str = "office_priv",
     opts = rank_options(total_cfm, application, catalog, max_nc, max_dp_inwg,
                         room, delta_t_f, top=1,
                         total_load_btuh=total_load_btuh,
-                        sensible_load_btuh=sensible_load_btuh, strict=strict)
+                        sensible_load_btuh=sensible_load_btuh, strict=strict,
+                        max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
+                        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
     if not opts:
         raise RuntimeError("No catalog diffuser can handle this airflow"
                            + (" without violating a selection rule." if strict else "."))
@@ -2179,7 +2229,10 @@ def select_layout_for_geometry(
         total_load_btuh: float | None = None,
         sensible_load_btuh: float | None = None,
         listener_distance_ft: float | None = None,
-        selected_option_index: int | None = None) -> DiffuserLayoutResult:
+        selected_option_index: int | None = None,
+        max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
+        min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
+        ) -> DiffuserLayoutResult:
     """Select, place, and evaluate one complete layout for actual geometry."""
     errors = geometry.validate()
     if errors:
@@ -2226,7 +2279,9 @@ def select_layout_for_geometry(
         # quantities for the ranked catalog candidates.
         top=24,
         sensible_load_btuh=sensible_load,
-        listener_distance_ft=listener_distance_ft)
+        listener_distance_ft=listener_distance_ft,
+        max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
+        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
     if not options:
         return DiffuserLayoutResult(
             False, geometry, 0, required_cfm=total_cfm,
@@ -2293,7 +2348,9 @@ def select_layout_for_geometry(
                 total_cfm, positions_ft=positions_ft, room=room,
                 application=application, catalog=[model], max_nc=max_nc,
                 max_dp_inwg=max_dp_inwg, delta_t_f=delta_t_f, top=1,
-                sensible_load_btuh=sensible_load)
+                sensible_load_btuh=sensible_load,
+                max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
+                min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
         except (RuntimeError, ValueError) as exc:
             placement_errors.append(str(exc))
             continue
@@ -2342,7 +2399,9 @@ def select_layout_for_geometry(
                         application=application, catalog=[model],
                         max_nc=max_nc, max_dp_inwg=max_dp_inwg,
                         delta_t_f=delta_t_f, top=1,
-                        sensible_load_btuh=sensible_load)
+                        sensible_load_btuh=sensible_load,
+                        max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
+                        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
                 except (RuntimeError, ValueError) as exc:
                     placement_errors.append(str(exc))
                     continue

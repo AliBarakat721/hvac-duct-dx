@@ -101,7 +101,8 @@ def solve(name, cfm, room, application, type_key, delta_t=None,
     try:
         returned = select_return_diffusers(
             return_airflow, application=application,
-            ceiling_height_ft=room.room_h_ft)
+            ceiling_height_ft=room.room_h_ft,
+            floor_area_ft2=room.floor_area_ft2)
     except ValueError as exc:
         returned = None
         return_error = str(exc)
