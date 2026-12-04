@@ -110,6 +110,7 @@ def _cad_diffuser_records(cad_room, positions_m, throw_t50_m):
             if not isinstance(tag, str) or not tag:
                 tag = None
         else:
+            old = {}
             tag = None
             diffuser_id = uuid.uuid4().hex
         if tag is None:
@@ -125,6 +126,8 @@ def _cad_diffuser_records(cad_room, positions_m, throw_t50_m):
             "x_m": x_m,
             "y_m": y_m,
             "throw_t50_m": throw_t50_m,
+            "pattern": old.get("pattern", ""),
+            "blank_side_deg": old.get("blank_side_deg"),
         })
     return records
 
@@ -4595,6 +4598,7 @@ class App(QMainWindow):
                 get_catalog,
                 m_to_ft,
                 rank_options,
+                select_return_diffusers,
             )
             from room_designer import RoomDesignerDialog
         except (ImportError, SyntaxError) as e:
@@ -4646,10 +4650,24 @@ class App(QMainWindow):
                 sensible_load_btuh=sensible_load_btuh, top=1)
             return options[0] if options else None
 
+        return_cfm = float(self.diff_return_cfm.value() or 0.0)
+
+        def recommended_returns(room_layout):
+            if return_cfm <= 0:
+                return None
+            try:
+                return select_return_diffusers(
+                    return_cfm, application=app_key, max_nc=max_nc,
+                    max_dp=max_dp, ceiling_height_ft=room_layout.room_h_ft,
+                    floor_area_ft2=room_layout.floor_area_ft2)
+            except ValueError:
+                return None
+
         dlg = RoomDesignerDialog(
             parent=self, room_data=existing_room,
             system_cfm=cfm, system_name=sys_name,
-            n_target_provider=recommended_diffuser_count)
+            n_target_provider=recommended_diffuser_count,
+            return_spec_provider=recommended_returns)
 
         if dlg.exec():
             res = dlg.get_result_data()

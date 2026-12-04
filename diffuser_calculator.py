@@ -2537,6 +2537,234 @@ def wall_proximity_advice(sel: DiffuserSelection, distance_to_wall_ft: float) ->
     return f"T50/L = {r:.2f} ≤ {hi}: 4-way is fine at this distance."
 
 
+@dataclass
+class ReturnPlacementResult:
+    success: bool
+    requested_quantity: int
+    positions_m: list[tuple[float, float]] = field(default_factory=list)
+    min_supply_distance_m: float | None = None
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+def return_face_half_extent_m(size_in: float) -> float:
+    """Half face width of a round return CCD (neck size used as face size)."""
+    if not math.isfinite(size_in) or size_in <= 0:
+        raise ValueError("Return diffuser size must be finite and positive")
+    return ft_to_m(size_in / 12.0) / 2.0
+
+
+def place_return_diffusers(
+        geometry: RoomGeometry, quantity: int,
+        supply_positions_m: Sequence[tuple[float, float]],
+        min_wall_clearance_m: float = 0.30,
+        min_spacing_m: float = 0.60,
+        face_half_extent_m: float = 0.0,
+        supply_throw_t50_m: float | None = None,
+        grid_step_m: float | None = None) -> ReturnPlacementResult:
+    """Place return outlets as far as possible from supply outlets.
+
+    Candidates are sampled on a grid inside the room with the wall clearance
+    applied.  Each return is chosen greedily to maximise its distance to the
+    nearest supply or already placed return, so returns spread out and stay
+    away from supply jets (short-circuit screening, not a CFD check).
+    """
+    if quantity <= 0:
+        return ReturnPlacementResult(
+            False, quantity,
+            errors=["Requested return quantity must be positive."])
+    values = (min_wall_clearance_m, min_spacing_m, face_half_extent_m)
+    if any(not math.isfinite(v) or v < 0 for v in values):
+        return ReturnPlacementResult(
+            False, quantity,
+            errors=["Wall clearance, spacing, and face extent must be "
+                    "finite and non-negative."])
+    geometry_errors = geometry.validate()
+    if geometry_errors:
+        return ReturnPlacementResult(
+            False, quantity,
+            errors=["Invalid room geometry: " + "; ".join(geometry_errors)])
+    supplies = [(float(x), float(y)) for x, y in supply_positions_m]
+    if any(not (math.isfinite(x) and math.isfinite(y)) for x, y in supplies):
+        return ReturnPlacementResult(
+            False, quantity,
+            errors=["Supply diffuser positions must be finite."])
+
+    clearance = min_wall_clearance_m + face_half_extent_m
+    min_x, max_x, min_y, max_y = geometry.bounding_box
+    if grid_step_m is None:
+        grid_step_m = max(0.10, math.sqrt(geometry.area_m2 / 2500.0))
+    nx = max(1, int(math.floor((max_x - min_x) / grid_step_m)))
+    ny = max(1, int(math.floor((max_y - min_y) / grid_step_m)))
+    candidates = []
+    for i in range(nx + 1):
+        x = min_x + (max_x - min_x) * i / nx
+        for j in range(ny + 1):
+            y = min_y + (max_y - min_y) * j / ny
+            if (geometry.contains_point(x, y)
+                    and geometry.distance_to_walls(x, y) + 1e-9 >= clearance):
+                candidates.append((round(x, 6), round(y, 6)))
+    if not candidates:
+        return ReturnPlacementResult(
+            False, quantity,
+            errors=[f"No return position keeps {clearance:.2f} m from the walls."])
+
+    placed: list[tuple[float, float]] = []
+    for _ in range(quantity):
+        best = None
+        best_key = None
+        for c in candidates:
+            d_supply = min((math.dist(c, s) for s in supplies), default=math.inf)
+            d_return = min((math.dist(c, r) for r in placed), default=math.inf)
+            if min(d_supply, d_return) < min_spacing_m - 1e-9:
+                continue
+            if not supplies and not placed:
+                key = (-math.dist(c, geometry.centroid), -c[0], -c[1])
+            else:
+                key = (round(min(d_supply, d_return), 6),
+                       round(d_supply, 6) if supplies else 0.0, -c[0], -c[1])
+            if best_key is None or key > best_key:
+                best, best_key = c, key
+        if best is None:
+            return ReturnPlacementResult(
+                False, quantity, positions_m=placed,
+                errors=[f"Only {len(placed)} of {quantity} returns fit with "
+                        f"{min_spacing_m:.2f} m spacing from supply and "
+                        "other returns."])
+        placed.append(best)
+
+    min_supply = (min(math.dist(r, s) for r in placed for s in supplies)
+                  if supplies else None)
+    warnings_out = []
+    if (min_supply is not None and supply_throw_t50_m is not None
+            and supply_throw_t50_m > 0 and min_supply < supply_throw_t50_m):
+        warnings_out.append(
+            f"Nearest return is {min_supply:.2f} m from a supply diffuser, "
+            f"inside its T50 throw of {supply_throw_t50_m:.2f} m; "
+            "short-circuit risk, review return location.")
+    return ReturnPlacementResult(
+        True, quantity, positions_m=placed,
+        min_supply_distance_m=min_supply, warnings=warnings_out)
+
+
+THROW_DIRECTIONS_DEG = (0, 90, 180, 270)
+
+
+@dataclass
+class DiffuserOrientation:
+    pattern: str                       # "round", "4-way" or "3-way"
+    blank_side_deg: int | None = None  # outward direction of the blanked side
+    model: str = ""
+    wall_ratios: dict[int, float] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+
+
+def ray_distance_to_walls(geometry: RoomGeometry, x_m: float, y_m: float,
+                          direction_deg: float) -> float:
+    """Distance from a point to the first wall along a horizontal direction."""
+    dx = math.cos(math.radians(direction_deg))
+    dy = math.sin(math.radians(direction_deg))
+    best = math.inf
+    vertices = list(geometry.vertices)
+    for (ax, ay), (bx, by) in zip(vertices, vertices[1:] + vertices[:1], strict=True):
+        ex, ey = bx - ax, by - ay
+        denom = dx * ey - dy * ex
+        if abs(denom) < 1e-12:
+            continue
+        t = ((ax - x_m) * ey - (ay - y_m) * ex) / denom
+        u = ((ax - x_m) * dy - (ay - y_m) * dx) / denom
+        if t > 1e-9 and -1e-9 <= u <= 1 + 1e-9:
+            best = min(best, t)
+    return best
+
+
+def three_way_model_for(selection: DiffuserSelection) -> DiffuserModel | None:
+    """3SCD model with the same face size as a 4SCD selection."""
+    match = re.search(r"(\d+)$", selection.model)
+    if match is None:
+        return None
+    size = int(match.group(1))
+    return next((m for m in ANDALOSIA_SUPPLY_3SCD
+                 if m.neck_dia_inch == size), None)
+
+
+def orient_supply_diffusers(
+        geometry: RoomGeometry,
+        positions_m: Sequence[tuple[float, float]],
+        selection: DiffuserSelection) -> list[DiffuserOrientation]:
+    """Choose 4-way/3-way pattern and blank-side direction per diffuser.
+
+    Each axis direction is screened with T50/L, L being the distance to the
+    wall along that direction.  When a square 4-way jet reaches a wall
+    (T50/L above the band), the outlet becomes the same-size 3SCD with its
+    blank side toward that wall.  A 3SCD selection always blanks the side
+    with the highest T50/L.  Round diffusers cannot be blanked and only get
+    a relocation warning.
+    """
+    _, hi = ADPI_BANDS.get(selection.kind, ADPI_BANDS["square"])
+    three_way = (three_way_model_for(selection)
+                 if selection.kind in ("square", "square3") else None)
+    three_perf = (performance(three_way, selection.cfm_per_unit)
+                  if three_way is not None else None)
+    results = []
+    for index, (x, y) in enumerate(positions_m):
+        tag = f"D{index + 1}"
+        distances = {d: ray_distance_to_walls(geometry, x, y, d)
+                     for d in THROW_DIRECTIONS_DEG}
+        t50_m = ft_to_m(selection.throw_t50_ft)
+        ratios = {d: (t50_m / dist if dist > 0 else math.inf)
+                  for d, dist in distances.items()}
+        worst = max(THROW_DIRECTIONS_DEG, key=lambda d: (ratios[d], -d))
+        overshoot = [d for d in THROW_DIRECTIONS_DEG if ratios[d] > hi]
+        orient = DiffuserOrientation(
+            "round" if selection.kind == "round" else "4-way",
+            model=selection.model,
+            wall_ratios={d: round(r, 2) for d, r in ratios.items()})
+        if selection.kind == "round":
+            if overshoot:
+                orient.warnings.append(
+                    f"{tag}: T50/L {ratios[worst]:.2f} > {hi} toward the "
+                    f"{worst}° wall; jet reaches the wall. Move the diffuser "
+                    "or use a square 3-way (3SCD) with that side blanked.")
+            results.append(orient)
+            continue
+        if selection.kind == "square3" or (overshoot and three_perf is not None):
+            orient.pattern = "3-way"
+            orient.blank_side_deg = worst
+            if three_way is not None:
+                orient.model = three_way.model
+            if three_perf is not None:
+                back = (worst + 180) % 360
+                side_t50 = ft_to_m(three_perf.t50)
+                back_t50 = ft_to_m(three_perf.t50_back)
+                remaining = {}
+                for d in THROW_DIRECTIONS_DEG:
+                    if d == worst:
+                        continue
+                    throw = back_t50 if d == back else side_t50
+                    remaining[d] = (throw / distances[d]
+                                    if distances[d] > 0 else math.inf)
+                orient.wall_ratios = {
+                    d: round(r, 2) for d, r in remaining.items()}
+                still = [d for d, r in remaining.items() if r > hi]
+                for d in still:
+                    orient.warnings.append(
+                        f"{tag}: 3-way jet still reaches the {d}° wall "
+                        f"(T50/L {remaining[d]:.2f} > {hi}); move the diffuser.")
+            if selection.kind == "square" and overshoot:
+                orient.warnings.insert(0,
+                    f"{tag}: 4-way T50/L {ratios[worst]:.2f} > {hi} toward the "
+                    f"{worst}° wall; changed to {orient.model} with that side "
+                    "blanked (same neck, airflow and pressure table; review "
+                    "throw and NC).")
+        elif overshoot:
+            orient.warnings.append(
+                f"{tag}: T50/L {ratios[worst]:.2f} > {hi} toward the {worst}° "
+                "wall; no 3-way model is available for this size.")
+        results.append(orient)
+    return results
+
+
 def format_report(sel: DiffuserSelection, room: RoomLayout, total_cfm: float,
                   application: str) -> str:
     ac = ach(total_cfm, room)
