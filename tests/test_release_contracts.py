@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -58,15 +59,26 @@ def test_database_path_falls_back_to_packaged_resource(monkeypatch, tmp_path):
     assert expected.is_file()
 
 
-def test_built_wheel_includes_the_equipment_database(tmp_path):
+def _packaged_files(root: Path) -> set[str]:
+    files = set()
+    for package_root in (root / "duct_design", root / "hap"):
+        for path in package_root.rglob("*"):
+            if path.is_file() and "__pycache__" not in path.parts and (
+                path.suffix == ".py" or path.name == "hvac_equipment.sqlite"
+            ):
+                files.add(path.relative_to(root).as_posix())
+    return files
+
+
+def test_built_distributions_include_all_packages_and_runtime_data(tmp_path):
     import subprocess
     import sys
 
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
         [
-            sys.executable, "-m", "pip", "wheel", "--no-deps",
-            "--no-build-isolation", "--wheel-dir", str(tmp_path), str(root),
+            sys.executable, "-m", "build", "--wheel", "--sdist",
+            "--outdir", str(tmp_path), str(root),
         ],
         check=False,
         capture_output=True,
@@ -75,10 +87,21 @@ def test_built_wheel_includes_the_equipment_database(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     wheels = list(tmp_path.glob("*.whl"))
     assert len(wheels) == 1
+    sdists = list(tmp_path.glob("*.tar.gz"))
+    assert len(sdists) == 1
+
+    expected = _packaged_files(root)
     with zipfile.ZipFile(wheels[0]) as wheel:
+        names = set(wheel.namelist())
+        assert expected <= names
         resource = "hap/resources/hvac_equipment.sqlite"
-        assert resource in wheel.namelist()
         assert wheel.getinfo(resource).file_size > 0
+
+    with tarfile.open(sdists[0]) as sdist:
+        prefix = f"{sdists[0].name.removesuffix('.tar.gz')}/"
+        names = {name.removeprefix(prefix) for name in sdist.getnames()}
+        assert expected <= names
+        assert "pyproject.toml" in names
 
 
 def test_project_round_trip_preserves_schema_and_runtime_state(tmp_path):

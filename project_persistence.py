@@ -276,6 +276,8 @@ def validate_project_document(document: Any) -> dict:
                     f"cart[{index}].equipment.{key} must be finite.")
         optional_airflow_numbers = (
             "required_cfm", "design_cfm", "available_unit_cfm",
+            "equipment_airflow_cfm", "room_required_airflow_cfm",
+            "room_design_airflow_cfm", "diffuser_design_airflow_cfm",
             "airflow_esp_inwg", "requested_esp_inwg",
         )
         for key in optional_airflow_numbers:

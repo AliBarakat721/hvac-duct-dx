@@ -133,3 +133,6 @@ post-v1 work. See `docs/HAP_ARCHITECTURE_GAP_ANALYSIS.md` and
 `docs/ASHRAE_ENGINEERING_BASIS.md`.
 
 See `CONTRIBUTING.md` for development rules and data-handling requirements.
+See [`docs/PACKAGING_AND_CI.md`](docs/PACKAGING_AND_CI.md) for isolated
+distribution builds, clean wheel installation checks, and stacked pull-request
+CI behavior.
