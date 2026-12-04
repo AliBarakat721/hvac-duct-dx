@@ -114,17 +114,17 @@ def test_parallel_supply_and_return_paths_select_one_critical_path_each():
     assert result.fan_external_static_pressure_inwg == pytest.approx(1.30)
 
 
-def test_external_static_uses_the_same_critical_path_not_another_branch():
+def test_external_static_uses_its_own_critical_external_path():
     result = calculate_fan_pressure(_input((
         _path("CRITICAL", FanSystemType.SUPPLY, 1.00, external=False),
         _path("NONCRITICAL", FanSystemType.SUPPLY, 0.90, external=True),
     )))
 
-    # The 1.00 in.w.g. path governs total pressure, but it is internal.
-    # The external loss on the noncritical path must not be mixed into FESP.
+    # Total pressure is governed by the 1.00 path; external static is governed
+    # independently by the 0.90 external-only path.
     assert result.supply_pressure_loss_inwg == pytest.approx(1.00)
     assert result.component_pressure_loss_inwg == pytest.approx(1.00)
-    assert result.fan_external_static_pressure_inwg == pytest.approx(0.00)
+    assert result.fan_external_static_pressure_inwg == pytest.approx(0.90)
 
 
 def test_critical_path_tie_break_is_independent_of_input_order():
