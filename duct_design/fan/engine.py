@@ -254,6 +254,32 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         else:
             diagnostics.append(_component_diagnostic("path_pressure_overflow", f"Path {path.path_id} pressure total is not finite.", path_id=path.path_id))
 
+    # Parallel terminal paths carry portions of the fan design airflow.
+    # Validate the sum per airside system, rather than incorrectly requiring
+    # every branch path to carry the entire fan airflow.
+    for path_type in required_types:
+        type_paths = [
+            path for path in selected_paths
+            if FanSystemType(path.system_type) is path_type
+            and _finite_positive(path.design_airflow_cfm)
+        ]
+        if type_paths:
+            path_airflow_total = math.fsum(path.design_airflow_cfm for path in type_paths)
+            if not math.isclose(
+                path_airflow_total,
+                fan_input.design_airflow_cfm,
+                rel_tol=1e-3,
+                abs_tol=1.0,
+            ):
+                diagnostics.append(_component_diagnostic(
+                    "path_airflow_mismatch",
+                    (
+                        f"Sum of {path_type.value} path airflows "
+                        f"({path_airflow_total:g} CFM) does not match fan design "
+                        f"airflow ({fan_input.design_airflow_cfm:g} CFM)."
+                    ),
+                ))
+
     # Parallel terminal paths share the same fan pressure differential: the
     # governing requirement is the highest-loss complete path, not the sum of
     # losses along every branch. A COMPLETE fan circuit traverses one critical
@@ -328,7 +354,7 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
     else:
         status = FanCalculationStatus.COMPLETE_MODELLED
     assumptions = (
-        "Component losses are summed along each path after conversion to in.w.g.; parallel paths are compared and only the governing path is selected.",
+        "Component losses are summed along each path after conversion to in.w.g.; parallel paths are compared and only the governing path is selected. Parallel path airflows are summed per airside system and checked against fan design airflow.",
         "Fan total pressure includes outlet velocity pressure minus inlet velocity pressure.",
         "External static pressure uses the maximum external-only path loss and requires declared fan reference planes.",
         "This is a modeled pressure budget, not an unconditional equipment-certified FESP selection.",
