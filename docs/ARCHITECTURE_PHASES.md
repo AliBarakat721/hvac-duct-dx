@@ -25,7 +25,7 @@ flowchart LR
 
 ## Phase 3 — Critical path pressure analysis
 
-No critical-path subsystem is present on the Phase 7 dependency branch. Each segment retains the existing sizing result, including straight and entered aggregate-K losses, but `DuctNetworkResult.network_pressure_status` remains `NOT_CALCULATED`. A complete critical path must sum the segment losses on each physically valid terminal path and select the maximum with deterministic tie-breaking; it must not be confused with complete FESP.
+The integrated `duct_design.network.pressure_analysis` package analyzes validated SUPPLY terminal paths using existing segment sizing results. It sums each segment's `total_modeled_loss_inwg` once, reports straight/fitting components without double-counting, selects the maximum-loss path deterministically, and rejects missing/invalid values. RETURN critical-path semantics remain unsupported. This is modeled duct-path loss, not complete FESP.
 
 ## Phase 4 — Duct pressure balancing
 
@@ -33,11 +33,11 @@ No branch-balancing solver is present in this repository state. The network engi
 
 ## Phase 5 — Fitting and dynamic loss engine
 
-The existing sizing engine accepts a user-entered aggregate `fitting_k` and reports `K × velocity pressure` separately from straight friction. It does not select fitting coefficients from geometry, distinguish elbow/tee/wye/transition/damper references, or establish an ASHRAE/SMACNA coefficient basis. Coefficients must therefore be treated as externally supplied inputs and are not evidence of standards compliance.
+The integrated `duct_design.fitting` package provides typed fitting metadata and calculates `ΔP = K × ρ × Vref² / 2` with explicit reference-velocity conventions, validation, and an adapter that prevents double-counting against existing segment fitting loss. It does not bundle an authoritative coefficient database or infer geometry-specific K values; coefficients remain externally supplied and traceable.
 
 ## Phase 6 — Fan static pressure calculation
 
-No verified complete FESP engine is present on this branch. Supply/return segment losses, filters, coils, equipment losses, fan inlet/outlet conditions, leakage, and static-versus-total pressure boundaries are not integrated into a fan selection result. Do not interpret a segment or critical-path loss as FESP.
+The integrated `duct_design.fan` package provides a traceable preliminary pressure budget, unit conversions, component provenance, and a critical-path adapter. It explicitly reports incomplete/missing inputs and distinguishes internal from external boundaries. It does not claim authoritative manufacturer FESP selection or replace complete equipment/system boundary verification.
 
 ## Phase 7 — Supply and return network engine
 
