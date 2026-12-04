@@ -3907,6 +3907,7 @@ class App(QMainWindow):
             evaluate_layout,
             ft_to_m,
             get_catalog,
+            m2_to_ft2,
             m_to_ft,
             rank_options,
             room_layout_from_geometry,
@@ -3965,7 +3966,10 @@ class App(QMainWindow):
         try:
             return_selection = select_return_diffusers(
                 return_cfm, application=app_key, max_nc=max_nc,
-                max_dp=max_dp, ceiling_height_ft=h_ft)
+                max_dp=max_dp, ceiling_height_ft=h_ft,
+                floor_area_ft2=(
+                    m2_to_ft2(geometry.area_m2) if geometry.is_valid
+                    else None))
         except ValueError as exc:
             item["return_diffuser_selection"] = {
                 "success": False, "error": str(exc), "cfm": return_cfm}

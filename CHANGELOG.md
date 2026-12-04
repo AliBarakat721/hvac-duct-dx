@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+- Diffuser ranking now prefers, at equal quantity, a neck size whose velocity lies in the preferred 400–800 FPM band before the largest neck.
+- Return diffuser selection accepts `floor_area_ft2` and uses at least one return per `max_area_per_return_ft2` (default 400 ft²); the CLI, GUI and reports pass the room area.
+- The 400 ft² coverage and 60 ft² density limits are configurable via `max_area_per_diffuser_ft2` / `min_area_per_diffuser_ft2` on `rank_options`, `select_diffuser`, `evaluate_layout` and `select_layout_for_geometry` (defaults unchanged).
+
 ### Added
 - Added a preliminary rectangular duct segment engine using an equal-friction round equivalent, Darcy-Weisbach friction, iterative Colebrook-White factors, and user-entered aggregate fitting K values.
 - Added a PySide6 Duct Design page in the main navigation for multiple independent duct sections, configurable sizing limits, and per-section pressure-loss results.

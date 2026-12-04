@@ -304,6 +304,25 @@ def _solve_supply_diffuser(item: dict[str, Any],
     }
 
 
+def _return_floor_area_ft2(item: dict[str, Any],
+                           ds: dict[str, Any]) -> float | None:
+    cad_room = item.get("cad_room_data")
+    if cad_room is not None:
+        from diffuser_calculator import m2_to_ft2
+        from room_geometry import RoomGeometry
+        try:
+            geometry = RoomGeometry.from_dict(cad_room)
+        except (KeyError, TypeError, ValueError, IndexError):
+            return None
+        return m2_to_ft2(geometry.area_m2) if geometry.is_valid else None
+    w = float(ds.get("room_w_ft") or item.get("room_w_ft") or 0)
+    l = float(ds.get("room_l_ft") or item.get("room_l_ft") or 0)
+    if w > 0 and l > 0:
+        return w * l
+    area = float(item.get("floor_area_ft2", 0) or 0)
+    return area if area > 0 else None
+
+
 def _solve_system_diffuser(item: dict[str, Any],
                            default_app: str = "office_priv") -> dict[str, Any]:
     """Add a return CCD schedule to the existing supply diffuser result."""
@@ -327,7 +346,8 @@ def _solve_system_diffuser(item: dict[str, Any],
 
         returned = select_return_diffusers(
             return_cfm, application=app_key, max_nc=max_nc,
-            max_dp=max_dp, ceiling_height_ft=ceiling_height)
+            max_dp=max_dp, ceiling_height_ft=ceiling_height,
+            floor_area_ft2=_return_floor_area_ft2(item, ds))
     except ValueError as exc:
         result["return_error"] = str(exc)
     else:
