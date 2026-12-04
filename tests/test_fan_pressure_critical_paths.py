@@ -116,8 +116,8 @@ def test_parallel_supply_and_return_paths_select_one_critical_path_each():
 
 def test_external_static_uses_its_own_critical_external_path():
     result = calculate_fan_pressure(_input((
-        _path("CRITICAL", FanSystemType.SUPPLY, 1.00, external=False),
-        _path("NONCRITICAL", FanSystemType.SUPPLY, 0.90, external=True),
+        _path("CRITICAL", FanSystemType.SUPPLY, 1.00, airflow=500, external=False),
+        _path("NONCRITICAL", FanSystemType.SUPPLY, 0.90, airflow=500, external=True),
     )))
 
     # Total pressure is governed by the 1.00 path; external static is governed
@@ -140,3 +140,16 @@ def test_critical_path_tie_break_is_independent_of_input_order():
     assert forward.component_pressure_loss_inwg == pytest.approx(
         reverse.component_pressure_loss_inwg
     )
+
+def test_parallel_path_airflows_must_sum_to_fan_design_airflow():
+    result = calculate_fan_pressure(_input((
+        _path("PATH-A", FanSystemType.SUPPLY, 0.80, airflow=600),
+        _path("PATH-B", FanSystemType.SUPPLY, 0.35, airflow=350),
+    )))
+
+    assert result.status.value == "INCOMPLETE"
+    assert any(
+        diagnostic.code == "path_airflow_mismatch"
+        for diagnostic in result.diagnostics
+    )
+\n
