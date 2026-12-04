@@ -133,6 +133,19 @@ def test_close_during_active_worker_is_deferred_without_wait(qapp):
     spin_until(qapp, lambda: not window.isVisible())
 
 
+def test_auto_select_all_is_cancelled_on_close(qapp):
+    window = make_app(qapp)
+    window.cart = {"System 1": {}, "System 2": {}}
+    window._calculate_current_diffuser = lambda: None
+    window._auto_select_all_diffusers()
+    assert window._diffuser_auto_active
+    assert window._diffuser_auto_queue == ["System 2"]
+
+    window.close()
+    assert not window._diffuser_auto_active
+    assert window._diffuser_auto_queue == []
+
+
 def test_stale_result_is_rejected_during_shutdown(qapp):
     window = make_app(qapp)
     window._shutdown_requested = True
