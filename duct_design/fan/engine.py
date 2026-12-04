@@ -174,11 +174,17 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
                 f"Path {path_candidate.path_id} is not part of the explicitly selected {system_type} circuit.",
                 path_id=path_candidate.path_id,
             ))
-    expected_count = 2 if system_type is FanSystemType.COMPLETE else 1
-    if len(selected_paths) != expected_count:
+    required_types = (
+        {FanSystemType.SUPPLY, FanSystemType.RETURN}
+        if system_type is FanSystemType.COMPLETE
+        else {system_type}
+    )
+    present_types = {FanSystemType(path.system_type) for path in selected_paths}
+    if not required_types.issubset(present_types):
+        missing = ", ".join(sorted(item.value for item in required_types - present_types))
         diagnostics.append(_component_diagnostic(
             "incomplete_system_paths",
-            f"{system_type} calculation requires {expected_count} selected pressure path(s); found {len(selected_paths)}.",
+            f"{system_type} calculation is missing required pressure path type(s): {missing}.",
         ))
     if system_type is FanSystemType.COMPLETE and {path.system_type for path in selected_paths} != {FanSystemType.SUPPLY, FanSystemType.RETURN}:
         diagnostics.append(_component_diagnostic("missing_supply_or_return_path", "COMPLETE requires one SUPPLY and one RETURN path."))
@@ -186,9 +192,10 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
     path_ids: set[str] = set()
     component_ids: set[str] = set()
     lines: list[PressureBudgetLine] = []
-    path_totals: dict[FanSystemType, list[float]] = {FanSystemType.SUPPLY: [], FanSystemType.RETURN: []}
-    external_total = 0.0
-    component_total = 0.0
+    path_totals: dict[FanSystemType, list[tuple[str, float, float]]] = {
+        FanSystemType.SUPPLY: [],
+        FanSystemType.RETURN: [],
+    }
     for path in selected_paths:
         path_type = FanSystemType(path.system_type)
         if not isinstance(path.path_id, str) or not path.path_id.strip() or path.path_id in path_ids:
@@ -202,9 +209,8 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
             ))
         if not _finite_positive(path.design_airflow_cfm):
             diagnostics.append(_component_diagnostic("invalid_path_airflow", f"Path {path.path_id} airflow must be finite and positive.", path_id=path.path_id))
-        elif _finite_positive(fan_input.design_airflow_cfm) and not math.isclose(path.design_airflow_cfm, fan_input.design_airflow_cfm, rel_tol=1e-6, abs_tol=1e-6):
-            diagnostics.append(_component_diagnostic("path_airflow_mismatch", f"Path {path.path_id} airflow does not match fan design airflow.", path_id=path.path_id))
         path_total = 0.0
+        path_external_total = 0.0
         for component in path.contributions:
             if component.component_id in component_ids:
                 diagnostics.append(_component_diagnostic("duplicate_component_id", f"Duplicate pressure component ID {component.component_id}.", component.component_id, path.path_id))
@@ -229,9 +235,8 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
                 diagnostics.append(_component_diagnostic("invalid_reference_velocity", f"Component {component.component_id} reference velocity is invalid.", component.component_id, path.path_id))
                 continue
             path_total += loss_inwg
-            component_total += loss_inwg
             if boundary is BoundaryClassification.EXTERNAL:
-                external_total += loss_inwg
+                path_external_total += loss_inwg
             lines.append(PressureBudgetLine(
                 component_id=component.component_id,
                 component_type=component_type,
@@ -244,20 +249,31 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
                 segment_id=component.segment_id,
                 reference_velocity_fpm=component.reference_velocity_fpm,
             ))
-        if math.isfinite(path_total):
-            path_totals[path_type].append(path_total)
+        if math.isfinite(path_total) and math.isfinite(path_external_total):
+            path_totals[path_type].append((path.path_id, path_total, path_external_total))
         else:
             diagnostics.append(_component_diagnostic("path_pressure_overflow", f"Path {path.path_id} pressure total is not finite.", path_id=path.path_id))
 
-    if system_type is FanSystemType.COMPLETE:
-        supply_total = math.fsum(path_totals[FanSystemType.SUPPLY]) if path_totals[FanSystemType.SUPPLY] else None
-        return_total = math.fsum(path_totals[FanSystemType.RETURN]) if path_totals[FanSystemType.RETURN] else None
-    elif system_type is FanSystemType.SUPPLY:
-        supply_total = math.fsum(path_totals[FanSystemType.SUPPLY]) if path_totals[FanSystemType.SUPPLY] else None
-        return_total = None
-    else:
-        supply_total = None
-        return_total = math.fsum(path_totals[FanSystemType.RETURN]) if path_totals[FanSystemType.RETURN] else None
+    # Parallel terminal paths share the same fan pressure differential: the
+    # governing requirement is the highest-loss complete path, not the sum of
+    # losses along every branch. A COMPLETE fan circuit traverses one critical
+    # supply path and one critical return path in series.
+    critical_paths: dict[FanSystemType, tuple[str, float, float] | None] = {
+        path_type: (
+            min(paths, key=lambda item: (-item[1], item[0]))
+            if paths else None
+        )
+        for path_type, paths in path_totals.items()
+    }
+    supply_critical = critical_paths[FanSystemType.SUPPLY]
+    return_critical = critical_paths[FanSystemType.RETURN]
+    supply_total = supply_critical[1] if supply_critical else None
+    return_total = return_critical[1] if return_critical else None
+    selected_critical_paths = [
+        item for item in (supply_critical, return_critical) if item is not None
+    ]
+    component_total = math.fsum(item[1] for item in selected_critical_paths)
+    external_total = math.fsum(item[2] for item in selected_critical_paths)
 
     blocking_codes = {
         "invalid_fan_id",
@@ -269,7 +285,6 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         "missing_supply_or_return_path",
         "duplicate_or_invalid_path_id",
         "invalid_path_airflow",
-        "path_airflow_mismatch",
         "duplicate_component_id",
         "invalid_component_id",
         "invalid_pressure_loss",
