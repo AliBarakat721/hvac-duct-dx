@@ -110,6 +110,7 @@ def _cad_diffuser_records(cad_room, positions_m, throw_t50_m):
             if not isinstance(tag, str) or not tag:
                 tag = None
         else:
+            old = {}
             tag = None
             diffuser_id = uuid.uuid4().hex
         if tag is None:
@@ -125,6 +126,8 @@ def _cad_diffuser_records(cad_room, positions_m, throw_t50_m):
             "x_m": x_m,
             "y_m": y_m,
             "throw_t50_m": throw_t50_m,
+            "pattern": old.get("pattern", ""),
+            "blank_side_deg": old.get("blank_side_deg"),
         })
     return records
 

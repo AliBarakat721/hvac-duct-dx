@@ -176,3 +176,16 @@ def test_auto_distribute_fallback_uses_area_limits(
         assert dlg._area_based_diffuser_count() == expected
     finally:
         dlg.done(0)
+
+
+def test_cad_records_keep_supply_orientation(qapp):
+    from main import _cad_diffuser_records
+
+    room = {"diffusers": [
+        {"id": "a", "tag": "D1", "x_m": 1.0, "y_m": 1.0,
+         "pattern": "3-way", "blank_side_deg": 270},
+    ]}
+    kept, new = _cad_diffuser_records(room, [(1.0, 1.0), (4.0, 2.0)], 2.0)
+    assert (kept["id"], kept["pattern"], kept["blank_side_deg"]) == (
+        "a", "3-way", 270)
+    assert new["pattern"] == "" and new["blank_side_deg"] is None
