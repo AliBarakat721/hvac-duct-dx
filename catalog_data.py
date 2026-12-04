@@ -331,8 +331,15 @@ DIFFUSER_RULES = {'R-TL-BAND': {'status': 'supported',
  'R-CHAR-L': {'status': 'supported',
               'source': 'SMACNA Duct Design Table 3-1 / ASHRAE Applications Ch.57 Table 3',
               'wall_distance': 'distance to nearest wall',
-              'mixed_jets': '0.5 x distance to neighbouring outlet + drop to occupied zone',
-              'include_drop': True,
+              'mixed_jets': '0.5 x distance to neighbouring outlet; occupied-zone drop is type-specific',
+              'include_drop': False,
+              'include_drop_by_kind': {
+                  'round': False,
+                  'square': False,
+                  'square3': False,
+                  # Reserved only for a future explicitly supported Table 3 type.
+                  'light_troffer': True,
+              },
               'occupied_zone_top_ft': 6.0,
               'occupied_zone_top_status': 'supported (SMACNA Duct Design p.3.9: drop must not '
                                           'exceed distance to the 6 ft level; found by two '

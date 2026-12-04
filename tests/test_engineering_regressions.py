@@ -11,6 +11,9 @@ from diffuser_calculator import (
     performance,
     rules_load_w_m2,
     rules_tl_band,
+    rules_tl_band_details,
+    listener_distance_correction_db,
+    get_catalog,
 )
 from placement_engine import validate_polygon, verify_placement
 from room_geometry import RoomGeometry
@@ -45,6 +48,7 @@ def test_total_load_is_not_accepted_as_sensible_load():
         (250, (0.7, 1.3)),
         (59.99, (0.7, 1.2)),
         (250.01, (0.7, 1.2)),
+        (92.5, (0.6, 1.4)),
     ],
 )
 def test_t50_l_bands_use_only_documented_rows_and_fallback(load, expected):
@@ -218,3 +222,95 @@ def test_selection_exposes_screening_and_unresolved_rule_statuses():
     assert "R-HEATING-OVERHEAD" in rationale["unresolved_or_unimplemented_rules"]
     assert "R-VAV" in rationale["unresolved_or_unimplemented_rules"]
     assert rationale["terminal_velocity_status"] == "unresolved"
+
+
+def test_tl_band_metadata_distinguishes_direct_interpolated_and_fallback():
+    assert rules_tl_band_details(60)["status"] == "direct"
+    mid = rules_tl_band_details(92.5)
+    assert mid["status"] == "interpolated"
+    assert mid["band"][0] < mid["band"][1]
+    assert rules_tl_band_details(None)["source"] == "documented_fallback"
+
+
+def test_supported_ceiling_diffusers_do_not_add_occupied_zone_drop():
+    from diffuser_calculator import rules_drop_to_occupied_zone_ft
+    assert rules_drop_to_occupied_zone_ft(12, "round") == 0
+    assert rules_drop_to_occupied_zone_ft(12, "square") == 0
+    assert rules_drop_to_occupied_zone_ft(12, "square3") == 0
+    assert rules_drop_to_occupied_zone_ft(12, "light_troffer") == 6
+
+
+@pytest.mark.parametrize(
+    ("distance", "correction", "status"),
+    [(None, 0.0, "not_specified"), (20, -3.0, "applied_20_ft"),
+     (30, -7.0, "applied_30_ft"), (25, 0.0, "unsupported_distance_no_correction")],
+)
+def test_listener_distance_correction_is_explicit(distance, correction, status):
+    assert listener_distance_correction_db(distance) == (correction, status)
+
+
+def test_invalid_listener_distance_is_rejected():
+    with pytest.raises(ValueError, match="finite and greater than zero"):
+        listener_distance_correction_db(0)
+
+
+def test_geometry_tolerance_preserves_area_perimeter_and_rejects_bad_boundaries():
+    rectangular = RoomGeometry.from_vertices(
+        [(0, 0), (10, 0), (10, 5), (0, 5)], 3)
+    assert rectangular.is_valid
+    assert rectangular.area_m2 == pytest.approx(50)
+    assert rectangular.perimeter_m == pytest.approx(30)
+
+    irregular = RoomGeometry.from_vertices(
+        [(0, 0), (6, 0), (6, 2), (3, 5), (0, 2)], 3)
+    assert irregular.is_valid
+    assert irregular.area_m2 == pytest.approx(21)
+    assert irregular.perimeter_m == pytest.approx(6 + 2 + 2 * math.sqrt(18) + 2)
+
+    nearly_closed = RoomGeometry.from_vertices(
+        [(0, 0), (4, 0), (4, 4), (0, 4), (1e-5, -1e-5)], 3)
+    assert nearly_closed.is_valid
+    assert nearly_closed.closure_gap_m == pytest.approx(math.sqrt(2e-10))
+
+    duplicate = RoomGeometry.from_vertices(
+        [(0, 0), (4, 0), (4, 0), (4, 4), (0, 4)], 3)
+    assert duplicate.is_valid
+    assert len(duplicate.vertices) == 4
+
+    open_boundary = RoomGeometry.from_vertices(
+        [(0, 0), (4, 0), (4, 4)], 3, closed=False)
+    assert not open_boundary.is_valid
+    assert any("open" in error.lower() for error in open_boundary.validate())
+
+    degenerate = RoomGeometry.from_vertices([(0, 0), (1, 0), (2, 0)], 3)
+    assert not degenerate.is_valid
+    assert any("positive area" in error for error in degenerate.validate())
+
+    self_crossing = RoomGeometry.from_vertices(
+        [(0, 0), (4, 4), (0, 4), (4, 0)], 3)
+    assert not self_crossing.is_valid
+    assert any("self-intersects" in error for error in self_crossing.validate())
+
+
+def test_supported_diffuser_characteristic_length_excludes_unsupported_drop():
+    room = RoomLayout(20, 10, room_h_ft=12)
+    positions = [(8, 5), (12, 5)]
+    for kind in ("round", "square", "square3"):
+        model = get_catalog(kind)[0]
+        selected, _ = evaluate_layout(
+            500, positions_ft=positions, room=room, catalog=[model])
+        assert selected.char_L_ft == pytest.approx(2.0)
+
+
+def test_listener_distance_changes_evaluated_nc_not_catalog_nc_or_room_attenuation():
+    room = RoomLayout(20, 20, room_h_ft=10)
+    model = next(d for d in get_catalog("ccd") if d.neck_dia_inch == 10)
+    baseline, _ = evaluate_layout(
+        165, positions_ft=[(10, 10)], room=room, catalog=[model])
+    corrected, _ = evaluate_layout(
+        165, positions_ft=[(10, 10)], room=room, catalog=[model],
+        listener_distance_ft=20)
+    assert baseline.nc_estimated == corrected.rationale["catalog_nc"]
+    assert corrected.nc_estimated == pytest.approx(baseline.nc_estimated - 3)
+    assert corrected.rationale["listener_distance_correction_db"] == -3
+    assert corrected.rationale["room_nc_limit"] == corrected.max_nc_limit

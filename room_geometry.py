@@ -13,7 +13,10 @@ from typing import Any
 
 Point = tuple[float, float]
 CLOSURE_TOLERANCE_M = 0.05
-_EPSILON = 1e-9
+DUPLICATE_POINT_TOLERANCE_M = 1e-6
+COLLINEARITY_TOLERANCE_M = 1e-9
+DIMENSION_COMPARISON_TOLERANCE_M = 1e-9
+_EPSILON = DIMENSION_COMPARISON_TOLERANCE_M
 
 
 def _cross(a: Point, b: Point, c: Point) -> float:
@@ -60,11 +63,20 @@ class RoomGeometry:
 
     @classmethod
     def from_vertices(cls, points: Iterable[Sequence[float]], height_m: float,
-                      *, closed: bool = True) -> RoomGeometry:
-        vertices = tuple((float(point[0]), float(point[1])) for point in points)
-        if len(vertices) > 1 and vertices[-1] == vertices[0]:
-            vertices = vertices[:-1]
-        return cls(vertices=vertices, height_m=float(height_m), closed=closed)
+                      *, closed: bool = True,
+                      closure_tolerance_m: float = CLOSURE_TOLERANCE_M) -> RoomGeometry:
+        raw = [(float(point[0]), float(point[1])) for point in points]
+        vertices = []
+        for point in raw:
+            if not vertices or math.dist(point, vertices[-1]) > DUPLICATE_POINT_TOLERANCE_M:
+                vertices.append(point)
+        gap = math.dist(vertices[-1], vertices[0]) if len(vertices) > 1 else 0.0
+        has_explicit_closing_point = len(vertices) >= 3 and gap <= closure_tolerance_m
+        normalized_closed = bool(closed and len(vertices) >= 3)
+        if has_explicit_closing_point:
+            vertices.pop()
+        return cls(tuple(vertices), float(height_m), normalized_closed,
+                   gap if has_explicit_closing_point else 0.0)
 
     @classmethod
     def from_walls(cls, walls: Iterable[Any], height_m: float,

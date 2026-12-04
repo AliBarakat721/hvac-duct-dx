@@ -54,31 +54,41 @@ def rules_load_w_m2(sensible_btuh: float | None,
     return sensible_btuh / floor_area_ft2 * _BTUH_PER_FT2_TO_W_PER_M2
 
 
-def rules_tl_band(load: float | None) -> tuple[float, float]:
-    """T50/L band (lo, hi) for a cooling load in W/m2 (R-TL-BAND).
-
-    Between tabulated loads the intersection of the two neighbouring bands is
-    used (conservative); outside 60-250 W/m2 or with no load the fallback band.
-    """
+def rules_tl_band_details(load: float | None) -> dict[str, object]:
+    """Return a validated T/L band and its source status."""
     r = _rule("R-TL-BAND")
-    fb = (r["fallback"]["lo"], r["fallback"]["hi"])
-    if load is None:
-        return fb
+    fallback = (float(r["fallback"]["lo"]), float(r["fallback"]["hi"]))
+    if load is None or not math.isfinite(float(load)):
+        return {"band": fallback, "status": "fallback", "source": "documented_fallback"}
     rows = sorted(r["table"], key=lambda x: x["load_w_m2"])
-    if load < rows[0]["load_w_m2"] or load > rows[-1]["load_w_m2"]:
-        return fb
+    value = float(load)
+    if value < rows[0]["load_w_m2"] or value > rows[-1]["load_w_m2"]:
+        return {"band": fallback, "status": "fallback", "source": "documented_fallback"}
     for row in rows:
-        if abs(load - row["load_w_m2"]) < 1e-9:
-            return row["lo"], row["hi"]
-    for a, b in zip(rows, rows[1:], strict=False):
-        if a["load_w_m2"] <= load <= b["load_w_m2"]:
-            return max(a["lo"], b["lo"]), min(a["hi"], b["hi"])
-    return fb
+        if math.isclose(value, float(row["load_w_m2"]), rel_tol=0.0, abs_tol=1e-9):
+            band = (float(row["lo"]), float(row["hi"]))
+            return {"band": band, "status": "direct", "source": "ASHRAE_Table_4"}
+    for lower, upper in zip(rows, rows[1:], strict=False):
+        if lower["load_w_m2"] <= value <= upper["load_w_m2"]:
+            fraction = ((value - lower["load_w_m2"]) /
+                        (upper["load_w_m2"] - lower["load_w_m2"]))
+            lo = float(lower["lo"]) + fraction * (float(upper["lo"]) - float(lower["lo"]))
+            hi = float(lower["hi"]) + fraction * (float(upper["hi"]) - float(lower["hi"]))
+            if lo > hi:
+                return {"band": fallback, "status": "fallback_invalid_reference", "source": "documented_fallback"}
+            return {"band": (lo, hi), "status": "interpolated", "source": "ASHRAE_Table_4_interpolation"}
+    return {"band": fallback, "status": "fallback", "source": "documented_fallback"}
 
 
-def rules_drop_to_occupied_zone_ft(room_h_ft: float) -> float:
+def rules_tl_band(load: float | None) -> tuple[float, float]:
+    return rules_tl_band_details(load)["band"]
+
+
+def rules_drop_to_occupied_zone_ft(room_h_ft: float, diffuser_kind: str | None = None) -> float:
     r = _rule("R-CHAR-L")
-    if not r.get("include_drop", False):
+    by_kind = r.get("include_drop_by_kind", {})
+    include_drop = by_kind.get(diffuser_kind, r.get("include_drop", False))
+    if not include_drop:
         return 0.0
     return max(0.0, room_h_ft - float(r["occupied_zone_top_ft"]))
 
@@ -1339,20 +1349,42 @@ def _neck_velocity_penalty(v_fpm: float) -> float:
     return 0.0
 
 
+def listener_distance_correction_db(listener_distance_ft: float | None) -> tuple[float, str]:
+    if listener_distance_ft is None:
+        return 0.0, "not_specified"
+    if isinstance(listener_distance_ft, bool):
+        raise ValueError("listener_distance_ft must be a finite positive number")
+    try:
+        distance = float(listener_distance_ft)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("listener_distance_ft must be numeric") from exc
+    if not math.isfinite(distance) or distance <= 0:
+        raise ValueError("listener_distance_ft must be finite and greater than zero")
+    if math.isclose(distance, 20.0, abs_tol=1e-9):
+        return -3.0, "applied_20_ft"
+    if math.isclose(distance, 30.0, abs_tol=1e-9):
+        return -7.0, "applied_30_ft"
+    return 0.0, "unsupported_distance_no_correction"
+
+
 def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | None,
               max_nc: float, max_dp: float, cfm_cap: float,
               min_qty: int, delta_t_f: float | None = None,
-              include_tl_screening: bool = True
+              include_tl_screening: bool = True,
+              listener_distance_ft: float | None = None
               ) -> DiffuserSelection:
     q = total_cfm / n
     p = performance(d, q)
+    correction_db, correction_status = listener_distance_correction_db(listener_distance_ft)
+    evaluated_nc = max(0.0, p.nc + correction_db)
+    evaluated_label = f"{evaluated_nc:.0f}" if evaluated_nc >= 20 else "<20"
     viol: list[str] = []
     if p.warning:
         viol.append(p.warning)
     if p.pt > max_dp:
         viol.append(f"ΔP {p.pt:.3f} > limit {max_dp:.2f} in.wg")
-    if p.nc > max_nc:
-        viol.append(f"Noise NC {p.nc_label} above limit {max_nc:.0f}")
+    if evaluated_nc > max_nc:
+        viol.append(f"Noise NC {evaluated_label} above limit {max_nc:.0f}")
     if q > cfm_cap:
         viol.append(f"{q:.0f} CFM/diffuser exceeds Table 4 limit ({cfm_cap:.0f})")
     if n < min_qty:
@@ -1392,7 +1424,7 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
     score = (
         adpi_penalty
         + 45.0 * n
-        + 0.25 * p.nc
+        + 0.25 * evaluated_nc
         + _neck_velocity_penalty(p.v_fpm)
         + 40.0 * p.pt
         + 6.0 * (aspect - 1.0)
@@ -1402,15 +1434,20 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         model=d.model, size_label=d.size_label, qty=n, cfm_per_unit=round(q, 1),
         neck_velocity_fpm=round(p.v_fpm, 1), neck_area_ft2=d.neck_area_ft2,
         throw_t50_ft=round(p.t50, 1), throw_t100_ft=round(p.t100, 1),
-        pressure_drop_inwg=round(p.pt, 4), nc_estimated=round(p.nc, 1),
+        pressure_drop_inwg=round(p.pt, 4), nc_estimated=round(evaluated_nc, 1),
         spacing_max_ft=spacing, wall_offset_ft=wall, warnings=viol, kind=d.kind,
-        nc_label=p.nc_label, rows=rows, cols=cols, char_L_ft=round(L, 2),
+        nc_label=evaluated_label, rows=rows, cols=cols, char_L_ft=round(L, 2),
         adpi_ratio=round(r_hi, 2), adpi_ratio_min=round(r_lo, 2), adpi_ok=ok,
         score=round(score, 2), delta_t_f=delta_t_f,
         delta_t_limit_f=ceiling_limits(room.room_h_ft)[2]
         if room is not None else None, max_nc_limit=max_nc,
         pressure_ok=p.pt <= max_dp + 1e-9,
-        max_dp_limit_inwg=max_dp)
+        max_dp_limit_inwg=max_dp,
+        rationale={"catalog_nc": round(p.nc, 1), "room_nc_limit": float(max_nc),
+                   "listener_distance_ft": listener_distance_ft,
+                   "listener_distance_correction_db": correction_db,
+                   "listener_distance_status": correction_status,
+                   "evaluated_nc": round(evaluated_nc, 1)})
 
 
 def _distance_to_segment(x: float, y: float, a: tuple[float, float],
@@ -1450,7 +1487,8 @@ def _t50_l_ratios(
         positions: Sequence[tuple[float, float]] | None = None,
         polygon: Sequence[tuple[float, float]] | None = None,
         drop_ft: float = 0.0,
-        grid=None) -> tuple[float, float, bool, float]:
+        grid=None,
+        include_drop: bool = False) -> tuple[float, float, bool, float]:
     """Estimate geometric T50/L screening, not actual ADPI."""
     lo, hi = band
     if grid is not None:
@@ -1479,7 +1517,7 @@ def _t50_l_ratios(
                 )
                 if in_cone:
                     # R-CHAR-L: mixed jets -> half spacing + drop to occupied zone
-                    neighbour_halves.append(math.hypot(dx, dy) / 2.0 + drop_ft)
+                    neighbour_halves.append(math.hypot(dx, dy) / 2.0 + (drop_ft if include_drop else 0.0))
             nb_d = min(neighbour_halves, default=float("inf"))
             directional_lengths.append(min(wall_d, nb_d))
         hi_lengths.append(min(directional_lengths))
@@ -1503,6 +1541,7 @@ def evaluate_layout(total_cfm: float,
                     catalog: list[DiffuserModel] | object = _ARG_UNSET,
                     max_nc: float | None | object = _ARG_UNSET,
                     max_dp_inwg: float | object = _ARG_UNSET,
+                    listener_distance_ft: float | None | object = _ARG_UNSET,
                     delta_t_f: float | None | object = _ARG_UNSET,
                     top: int | object = _ARG_UNSET,
                     total_load_btuh: float | None | object = _ARG_UNSET,
@@ -1520,6 +1559,7 @@ def evaluate_layout(total_cfm: float,
         "catalog": catalog,
         "max_nc": max_nc,
         "max_dp_inwg": max_dp_inwg,
+        "listener_distance_ft": listener_distance_ft,
         "delta_t_f": delta_t_f,
         "top": top,
         "total_load_btuh": total_load_btuh,
@@ -1537,7 +1577,7 @@ def evaluate_layout(total_cfm: float,
     elif args:
         positional_names = (
             "positions_ft", "room", "application", "catalog", "max_nc",
-            "max_dp_inwg", "delta_t_f", "top", "total_load_btuh",
+            "max_dp_inwg", "listener_distance_ft", "delta_t_f", "top", "total_load_btuh",
             "sensible_load_btuh",
         )
         if len(args) > len(positional_names):
@@ -1554,6 +1594,7 @@ def evaluate_layout(total_cfm: float,
         "catalog": ANDALOSIA_SUPPLY_CCD,
         "max_nc": None,
         "max_dp_inwg": 0.20,
+        "listener_distance_ft": None,
         "delta_t_f": None,
         "top": 5,
         "total_load_btuh": None,
@@ -1570,6 +1611,7 @@ def evaluate_layout(total_cfm: float,
     catalog = values["catalog"]
     max_nc = values["max_nc"]
     max_dp_inwg = values["max_dp_inwg"]
+    listener_distance_ft = values["listener_distance_ft"]
     delta_t_f = values["delta_t_f"]
     top = values["top"]
     total_load_btuh = values["total_load_btuh"]
@@ -1627,12 +1669,14 @@ def evaluate_layout(total_cfm: float,
         sel = _evaluate(
             model, len(positions_ft), total_cfm, room, max_nc,
             max_dp_inwg, cfm_cap, min_qty, delta_t_f,
-            include_tl_screening=False)
+            include_tl_screening=False,
+            listener_distance_ft=listener_distance_ft)
         p = performance(model, total_cfm / len(positions_ft))
         band = _band(model.kind, room)
         r_hi, r_lo, adpi_ok, char_l = _t50_l_ratios(
             p.t50, p.t50_back, band, positions_ft, polygon,
-            rules_drop_to_occupied_zone_ft(room.room_h_ft))
+            rules_drop_to_occupied_zone_ft(room.room_h_ft, model.kind),
+            include_drop=bool(_rule("R-CHAR-L").get("include_drop_by_kind", {}).get(model.kind, False)))
         sel.adpi_ratio = round(r_hi, 2)
         sel.adpi_ratio_min = round(r_lo, 2)
         sel.adpi_ok = adpi_ok
@@ -1685,7 +1729,7 @@ def evaluate_layout(total_cfm: float,
         sel.delta_t_limit_f = dt_max
         sel.max_nc_limit = float(max_nc)
         sel.rationale = _selection_rationale(sel)
-        sel.rationale.update(tl_band=band, violated_rules=violated_rule_ids(sel.warnings))
+        sel.rationale.update(tl_band=band, tl_band_details=rules_tl_band_details(getattr(room, "cooling_load_w_m2", None)), violated_rules=violated_rule_ids(sel.warnings))
         candidates.append(sel)
 
     candidates.sort(key=_selection_rank_key)
@@ -1747,6 +1791,12 @@ def _selection_rationale(sel: DiffuserSelection) -> dict[str, object]:
         "catalog_valid": not any(
             warning.startswith("Neck velocity ") for warning in sel.warnings),
         "noise_compliant": noise_ok,
+        "catalog_nc": sel.rationale.get("catalog_nc", sel.nc_estimated),
+        "room_nc_limit": sel.max_nc_limit,
+        "listener_distance_ft": sel.rationale.get("listener_distance_ft"),
+        "listener_distance_correction_db": sel.rationale.get("listener_distance_correction_db", 0.0),
+        "listener_distance_status": sel.rationale.get("listener_distance_status", "not_specified"),
+        "evaluated_nc": sel.nc_estimated,
         "acoustic_verification_status": (
             "Acoustic screening; catalog NC basis unresolved"
             if rule_statuses.get("R-NC-BASIS") == "unresolved"
@@ -1995,7 +2045,8 @@ def rank_options(total_cfm: float, application: str = "office_priv",
                  max_qty: int = 24, top: int = 8,
                  total_load_btuh: float | None = None,
                  sensible_load_btuh: float | None = None,
-                 strict: bool = False
+                 strict: bool = False,
+                 listener_distance_ft: float | None = None
                  ) -> list[DiffuserSelection]:
     """All catalog candidates, best first (strict=True drops any candidate that violates a rule).  Candidates with warnings=[] pass every rule.
 
@@ -2047,7 +2098,7 @@ def rank_options(total_cfm: float, application: str = "office_priv",
             if v < d.v[0] * 0.75 or v > d.v[-1] * 1.25:
                 continue
             c = _evaluate(d, n, total_cfm, room, max_nc, max_dp_inwg,
-                          cfm_cap, qty_lo)
+                          cfm_cap, qty_lo, listener_distance_ft=listener_distance_ft)
             c.warnings = c.warnings + extra
             c.delta_t_f = delta_t_f
             c.delta_t_limit_f = float(dt_max)
@@ -2127,6 +2178,7 @@ def select_layout_for_geometry(
         min_spacing_m: float = 0.60,
         total_load_btuh: float | None = None,
         sensible_load_btuh: float | None = None,
+        listener_distance_ft: float | None = None,
         selected_option_index: int | None = None) -> DiffuserLayoutResult:
     """Select, place, and evaluate one complete layout for actual geometry."""
     errors = geometry.validate()
@@ -2173,7 +2225,8 @@ def select_layout_for_geometry(
         # Bound expensive geometry placement while retaining alternate
         # quantities for the ranked catalog candidates.
         top=24,
-        sensible_load_btuh=sensible_load)
+        sensible_load_btuh=sensible_load,
+        listener_distance_ft=listener_distance_ft)
     if not options:
         return DiffuserLayoutResult(
             False, geometry, 0, required_cfm=total_cfm,
@@ -2458,7 +2511,11 @@ def format_report(sel: DiffuserSelection, room: RoomLayout, total_cfm: float,
         f"({'OK' if sel.pressure_ok else 'REVIEW'}; limit "
         f"{sel.max_dp_limit_inwg:.2f} in.wg)",
         "Pressure basis       : catalog total-pressure loss; not system static pressure",
-        f"Sound (catalog)      : NC {sel.nc_label}",
+        f"Catalog NC            : NC {sel.rationale.get('catalog_nc', sel.nc_estimated):.0f}",
+        f"Room NC limit          : NC {sel.rationale.get('room_nc_limit', sel.max_nc_limit):.0f}",
+        f"Listener correction    : {sel.rationale.get('listener_distance_correction_db', 0.0):+.0f} dB "
+        f"({sel.rationale.get('listener_distance_status', 'not_specified')})",
+        f"Evaluated NC           : NC {sel.nc_estimated:.0f}",
         f"Throw Range (T100-T50): {sel.throw_t100_ft:.1f} - {sel.throw_t50_ft:.1f} ft",
         f"Max Spacing          : {sel.spacing_max_ft:.1f} ft",
     ]

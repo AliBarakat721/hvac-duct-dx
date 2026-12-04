@@ -497,8 +497,8 @@ class ESPDialog(QDialog):
 
 
 class ExtractorWorker(QThread):
-    finished = Signal(str, dict)
-    finished_batch = Signal(str)  # raw text for multi-system reports
+    result_ready = Signal(str, dict)
+    batch_ready = Signal(str)  # raw text for multi-system reports
     error = Signal(str)
     progress = Signal(int)
 
@@ -515,7 +515,7 @@ class ExtractorWorker(QThread):
             self.progress.emit(70)
             if self.batch:
                 self.progress.emit(100)
-                self.finished_batch.emit(text)
+                self.batch_ready.emit(text)
                 return
             parsed = parse_hap_detailed(text)
             total, sens, cfm, heat, esp = (
@@ -526,7 +526,7 @@ class ExtractorWorker(QThread):
                 parsed["esp"],
             )
             self.progress.emit(100)
-            self.finished.emit(
+            self.result_ready.emit(
                 text,
                 {
                     "total_btu": total,
@@ -540,8 +540,7 @@ class ExtractorWorker(QThread):
                     "critical_errors": parsed["critical_errors"],
                 },
             )
-        except (OSError, ValueError, TypeError, KeyError, RuntimeError,
-                ImportError) as e:
+        except Exception as e:
             logging.getLogger(__name__).exception("Input processing failed")
             self.error.emit(str(e))
 
@@ -549,7 +548,7 @@ class ExtractorWorker(QThread):
 class DiffuserLayoutWorker(QThread):
     """Run the CPU-heavy diffuser ranking/placement work off the GUI thread."""
 
-    finished = Signal(object)
+    result_ready = Signal(object)
     error = Signal(str)
     progress = Signal(int)
 
@@ -586,8 +585,8 @@ class DiffuserLayoutWorker(QThread):
                 sensible_load_btuh=s["sensible_load_btuh"],
                 selected_option_index=s["selected_option_index"])
             self.progress.emit(100)
-            self.finished.emit({"ranked_candidates": ranked, "layout": layout})
-        except (ValueError, TypeError, KeyError, IndexError, RuntimeError) as exc:
+            self.result_ready.emit({"ranked_candidates": ranked, "layout": layout})
+        except Exception as exc:
             logging.getLogger(__name__).exception("Diffuser calculation failed")
             self.error.emit(str(exc))
 
@@ -687,6 +686,13 @@ class App(QMainWindow):
             raise RuntimeError(message) from e
 
         self.ocr = None
+        # Keep every QThread alive until Qt emits its real QThread.finished
+        # signal.  A single ``self.ocr``/``self._diffuser_worker`` reference
+        # is not sufficient when a replacement calculation starts first.
+        self._active_threads = set()
+        self._extraction_generation = 0
+        self._shutdown_requested = False
+        self._shutdown_accepted = False
         self.raw = ""
         self.selected_row = -1
         self._speed_cache = {}
@@ -778,6 +784,42 @@ class App(QMainWindow):
         if answer == QMessageBox.Save:
             return self.save_project()
         return answer == QMessageBox.Discard
+
+    def _track_thread(self, worker):
+        """Own a worker until its actual QThread lifecycle has finished.
+
+        Do not use a worker's application-level result signal for cleanup:
+        QThread already has a built-in ``finished`` signal, and application
+        result signals may be emitted before ``run()`` has returned.
+        """
+        self._active_threads.add(worker)
+        worker.finished.connect(worker.deleteLater)
+        worker.finished.connect(
+            lambda thread=worker: self._on_thread_finished(thread))
+        return worker
+
+    def _on_thread_finished(self, worker):
+        self._active_threads.discard(worker)
+        if getattr(self, "ocr", None) is worker:
+            self.ocr = None
+        if getattr(self, "_diffuser_worker", None) is worker:
+            self._diffuser_worker = None
+        if getattr(self, "_shutdown_requested", False):
+            QTimer.singleShot(0, self._finish_shutdown_if_ready)
+
+    def _cancel_all_workers(self):
+        """Request cooperative interruption without destroying QThread objects."""
+        for worker in tuple(self._active_threads):
+            if worker.isRunning():
+                worker.requestInterruption()
+
+    def _finish_shutdown_if_ready(self):
+        if not self._shutdown_requested or self._active_threads:
+            if self._shutdown_requested:
+                QTimer.singleShot(25, self._finish_shutdown_if_ready)
+            return
+        self._shutdown_accepted = True
+        self.close()
 
     def save_project(self, path=None, *, save_as=False):
         """Save the current equipment cart and room layouts to a project file."""
@@ -1071,12 +1113,25 @@ class App(QMainWindow):
                 f"{n_dropped} dropped files is loaded)...")
 
     def closeEvent(self, event):
-        self._cancel_diffuser_worker()
-        worker = getattr(self, "_diffuser_worker", None)
-        if worker is not None and worker.isRunning():
-            worker.wait(2000)
-        if self._confirm_project_discard():
+        if self._shutdown_accepted:
             event.accept()
+            return
+        if self._shutdown_requested:
+            event.ignore()
+            return
+        if self._confirm_project_discard():
+            self._shutdown_requested = True
+            self._diffuser_auto_active = False
+            self._diffuser_auto_queue = []
+            self._cancel_diffuser_worker()
+            self._cancel_all_workers()
+            if self._active_threads:
+                self.status.setText("Closing after active calculations finish…")
+                event.ignore()
+                QTimer.singleShot(0, self._finish_shutdown_if_ready)
+            else:
+                self._shutdown_accepted = True
+                event.accept()
         else:
             event.ignore()
 
@@ -1172,17 +1227,47 @@ class App(QMainWindow):
         self.manual_btn.setEnabled(False)
         self.status.setText(f"⟳ Parsing HAP report ({engine_name})...")
         self.status.setStyleSheet("")
+        previous = self.ocr
+        if previous is not None and previous.isRunning():
+            previous.requestInterruption()
+        self._extraction_generation += 1
+        generation = self._extraction_generation
         self.ocr = ExtractorWorker(path, extractor, batch=batch)
+        self._track_thread(self.ocr)
         self.ocr.progress.connect(
             lambda v: self.status.setText(f"⟳ Parsing HAP report... {v}%")
         )
         if batch:
-            self.ocr.finished_batch.connect(self._on_batch_extract_done)
-            self.ocr.error.connect(self._on_batch_error)
+            self.ocr.batch_ready.connect(
+                lambda text, token=generation:
+                self._on_batch_extract_done_if_current(token, text))
+            self.ocr.error.connect(
+                lambda msg, token=generation:
+                self._on_batch_error_if_current(token, msg))
         else:
-            self.ocr.finished.connect(self._on_extract_done)
-            self.ocr.error.connect(self.ocr_fail)
+            self.ocr.result_ready.connect(
+                lambda text, result, token=generation:
+                self._on_extract_done_if_current(token, text, result))
+            self.ocr.error.connect(
+                lambda msg, token=generation:
+                self._ocr_fail_if_current(token, msg))
         self.ocr.start()
+
+    def _on_extract_done_if_current(self, generation, text, result):
+        if generation == self._extraction_generation and not self._shutdown_requested:
+            self._on_extract_done(text, result)
+
+    def _on_batch_extract_done_if_current(self, generation, text):
+        if generation == self._extraction_generation and not self._shutdown_requested:
+            self._on_batch_extract_done(text)
+
+    def _ocr_fail_if_current(self, generation, message):
+        if generation == self._extraction_generation and not self._shutdown_requested:
+            self.ocr_fail(message)
+
+    def _on_batch_error_if_current(self, generation, message):
+        if generation == self._extraction_generation and not self._shutdown_requested:
+            self._on_batch_error(message)
 
     def open_manual_input(self):
         dlg = ManualInputDialog(self)
@@ -3752,20 +3837,21 @@ class App(QMainWindow):
         generation = self._diffuser_generation
         worker = DiffuserLayoutWorker(snapshot)
         self._diffuser_worker = worker
+        self._track_thread(worker)
         worker.progress.connect(
             lambda value: self.status.setText(
                 f"Calculating diffusers for {sys_name}… {value}%"))
-        worker.finished.connect(
+        worker.result_ready.connect(
             lambda result, token=generation, name=sys_name, replace=replace_invalid_saved_layout:
             self._on_diffuser_worker_done(token, name, result, replace))
         worker.error.connect(
             lambda message, token=generation, name=sys_name:
             self._on_diffuser_worker_error(token, name, message))
-        worker.finished.connect(worker.deleteLater)
-        worker.error.connect(worker.deleteLater)
         worker.start()
 
     def _on_diffuser_worker_done(self, generation, sys_name, result, replace):
+        if self._shutdown_requested:
+            return
         if generation != getattr(self, "_diffuser_generation", 0):
             return
         if sys_name not in self.cart or self.diff_sys_combo.currentText() != sys_name:
@@ -3782,6 +3868,8 @@ class App(QMainWindow):
             self._auto_select_next_diffuser()
 
     def _on_diffuser_worker_error(self, generation, sys_name, message):
+        if self._shutdown_requested:
+            return
         if generation != getattr(self, "_diffuser_generation", 0):
             return
         if sys_name in self.cart:
