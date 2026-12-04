@@ -318,6 +318,7 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         "missing_supply_or_return_path",
         "duplicate_or_invalid_path_id",
         "invalid_path_airflow",
+        "path_airflow_mismatch",
         "duplicate_component_id",
         "invalid_component_id",
         "invalid_pressure_loss",
