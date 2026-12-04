@@ -1,5 +1,22 @@
 """Preliminary duct sizing engine and UI-safe workflow helpers."""
 
+from .fitting import (
+    CoefficientSource,
+    CoefficientValidity,
+    FittingCalculationError,
+    FittingCalculationStatus,
+    FittingCoefficient,
+    FittingGeometry,
+    FittingInput,
+    FittingIntegrationResult,
+    FittingLossResult,
+    FittingType,
+    ReferenceVelocity,
+    calculate_fitting_loss,
+    calculate_fitting_losses,
+    integrate_fitting_losses,
+    validate_coefficient,
+)
 from .duct_design_page_fixed import (
     DuctDesignInputError,
     DuctDesignPageFixed,
@@ -78,6 +95,21 @@ from .network import (
 )
 
 __all__ = [
+    "CoefficientSource",
+    "CoefficientValidity",
+    "FittingCalculationError",
+    "FittingCalculationStatus",
+    "FittingCoefficient",
+    "FittingGeometry",
+    "FittingInput",
+    "FittingIntegrationResult",
+    "FittingLossResult",
+    "FittingType",
+    "ReferenceVelocity",
+    "calculate_fitting_loss",
+    "calculate_fitting_losses",
+    "integrate_fitting_losses",
+    "validate_coefficient",
     "DuctDesignCalculationError",
     "DuctDesignInputError",
     "DuctDesignOptions",
