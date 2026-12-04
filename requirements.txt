@@ -23,5 +23,6 @@ pytesseract>=0.3.10
 # python -m pip install -e ".[room3d]"    # PyVista / VTK
 
 # Development and regression testing
+build>=1.2
 pytest>=8.0
 ruff>=0.6
