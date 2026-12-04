@@ -11,9 +11,83 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 
+def _finite_positive(value: Any) -> float | None:
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return None
+    return result if math.isfinite(result) and result > 0 else None
+
+
+def resolve_diffuser_airflow(item: Mapping[str, Any]) -> dict[str, Any]:
+    """Resolve the airflow that is allowed to reach diffuser selection.
+
+    ``available_unit_cfm`` is legacy storage for the selected equipment's
+    catalog operating point.  It is promoted to the explicit
+    ``equipment_airflow_cfm`` field, but room-required/design airflow is never
+    used as an implicit substitute.  Shared equipment must carry an explicit
+    per-room allocation.
+    """
+    equipment = _finite_positive(item.get("equipment_airflow_cfm"))
+    if equipment is None:
+        equipment = _finite_positive(item.get("available_unit_cfm"))
+
+    required = _finite_positive(item.get("room_required_airflow_cfm"))
+    if required is None:
+        required = _finite_positive(item.get("required_cfm"))
+    if required is None:
+        required = _finite_positive(item.get("cfm"))
+
+    room_design = _finite_positive(item.get("room_design_airflow_cfm"))
+    if room_design is None:
+        room_design = _finite_positive(item.get("design_cfm")) or required
+
+    served_systems = item.get("equipment_served_systems")
+    if isinstance(served_systems, (list, tuple, set)) and len(served_systems) > 1:
+        allocation = _finite_positive(item.get("room_airflow_allocation_cfm"))
+        allocations = item.get("room_airflow_allocations")
+        if allocation is None and isinstance(allocations, Mapping):
+            allocation = _finite_positive(allocations.get(item.get("system")))
+        if allocation is None:
+            return {
+                "equipment_airflow_cfm": equipment,
+                "room_required_airflow_cfm": required,
+                "room_design_airflow_cfm": room_design,
+                "diffuser_design_airflow_cfm": None,
+                "airflow_provenance": "invalid_shared_equipment_allocation",
+                "error": "Equipment serves multiple rooms but no room airflow allocation is recorded.",
+            }
+        diffuser = allocation
+        provenance = "selected_equipment_room_allocation"
+    elif equipment is not None:
+        diffuser = equipment
+        provenance = "selected_equipment_airflow"
+    else:
+        diffuser = None
+        provenance = "missing_selected_equipment_airflow"
+
+    result = {
+        "equipment_airflow_cfm": equipment,
+        "room_required_airflow_cfm": required,
+        "room_design_airflow_cfm": room_design,
+        "diffuser_design_airflow_cfm": diffuser,
+        "airflow_provenance": provenance,
+    }
+    if diffuser is None:
+        result["error"] = "Selected equipment supply airflow is unavailable; diffuser airflow cannot be inferred from room load."
+    return result
+
+
 def design_airflow_cfm(item: Mapping[str, Any]) -> float:
-    """Return explicit room design flow, falling back to legacy requirement."""
-    for key in ("design_cfm", "required_cfm", "cfm"):
+    """Return the authoritative diffuser design airflow, or zero if unverified."""
+    resolved = resolve_diffuser_airflow(item)
+    value = resolved.get("diffuser_design_airflow_cfm")
+    return float(value) if value is not None else 0.0
+
+
+def room_required_airflow_cfm(item: Mapping[str, Any]) -> float:
+    """Return the room requirement for reconciliation and reporting only."""
+    for key in ("room_required_airflow_cfm", "required_cfm", "cfm"):
         value = item.get(key)
         if value is not None:
             try:
@@ -26,20 +100,24 @@ def design_airflow_cfm(item: Mapping[str, Any]) -> float:
 
 
 def normalize_airflow_fields(item: dict[str, Any]) -> dict[str, Any]:
-    """Add explicit fields while preserving legacy ``cfm`` semantics."""
+    """Add explicit fields while preserving legacy saved-project semantics."""
     required = item.get("required_cfm")
     if required is None:
         required = item.get("cfm")
     if required is not None:
         item.setdefault("required_cfm", required)
-        item.setdefault("design_cfm", required)
+    item.setdefault("room_required_airflow_cfm", required)
+    item.setdefault("room_design_airflow_cfm", item.get("design_cfm", required))
+    item.setdefault("equipment_airflow_cfm", item.get("available_unit_cfm"))
+    resolved = resolve_diffuser_airflow(item)
+    item.setdefault("diffuser_design_airflow_cfm", resolved["diffuser_design_airflow_cfm"])
     item.setdefault("available_unit_cfm", None)
     if not item.get("available_unit_cfm_status"):
         item["available_unit_cfm_status"] = "unknown_unverified"
     if not item.get("airflow_source"):
         item["airflow_source"] = "not recorded"
     if not item.get("airflow_provenance"):
-        item["airflow_provenance"] = "unknown_unverified"
+        item["airflow_provenance"] = resolved["airflow_provenance"]
     return item
 
 
@@ -55,8 +133,11 @@ def reconcile_airflow(item: Mapping[str, Any]) -> dict[str, Any]:
     if required is not None and not math.isfinite(required):
         required = None
 
-    design = design_airflow_cfm(item)
-    available = item.get("available_unit_cfm")
+    resolved = resolve_diffuser_airflow(item)
+    design = resolved["diffuser_design_airflow_cfm"]
+    available = item.get("equipment_airflow_cfm", item.get("available_unit_cfm"))
+    if available is None:
+        available = item.get("available_unit_cfm")
     try:
         available = float(available) if available is not None else None
     except (TypeError, ValueError):
@@ -84,10 +165,15 @@ def reconcile_airflow(item: Mapping[str, Any]) -> dict[str, Any]:
         "required_cfm": required,
         "available_unit_cfm": available,
         "design_cfm": design,
+        "equipment_airflow_cfm": resolved["equipment_airflow_cfm"],
+        "room_required_airflow_cfm": resolved["room_required_airflow_cfm"],
+        "room_design_airflow_cfm": resolved["room_design_airflow_cfm"],
+        "diffuser_design_airflow_cfm": design,
         "difference_cfm": difference,
         "status": status,
         "reconciled": False,
         "provenance": provenance,
+        "airflow_error": resolved.get("error"),
     }
 
 
@@ -158,7 +244,7 @@ def airflow_summary_text(item: Mapping[str, Any]) -> str:
     available_text = (
         f"{available:,.0f} CFM" if available is not None
         else "Unknown / unverified")
-    design_text = f"{design:,.0f} CFM"
+    design_text = f"{design:,.0f} CFM" if design is not None else "Unknown"
     esp = item.get("airflow_esp_inwg")
     esp_text = f"{float(esp):.3f} in.wg" if esp is not None else "unknown ESP"
     requested_esp = item.get("requested_esp_inwg")
@@ -175,7 +261,8 @@ def airflow_summary_text(item: Mapping[str, Any]) -> str:
     else:
         detail = "availability unverified"
     return (
-        f"Required: {required_text} | Available unit: {available_text} "
+        f"Room required: {required_text} | Equipment supply: {available_text} "
         f"({esp_text} point, requested {requested_esp_text}; "
-        f"{result['provenance']}) | Design: {design_text} "
-        f"| {detail}")
+        f"{result['provenance']}) | Diffuser design: {design_text} "
+        f"| {detail}"
+        + (f" | {result['airflow_error']}" if result.get("airflow_error") else ""))

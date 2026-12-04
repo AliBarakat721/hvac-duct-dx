@@ -2168,6 +2168,9 @@ def _cancel_diffuser_calc(app):
     t = getattr(app, "_diff_calc_timer", None)
     if t is not None:
         t.stop()
+    cancel_worker = getattr(app, "_cancel_diffuser_worker", None)
+    if cancel_worker is not None:
+        cancel_worker()
 
 
 def _diffuser_step(app, delta):

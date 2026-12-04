@@ -546,6 +546,52 @@ class ExtractorWorker(QThread):
             self.error.emit(str(e))
 
 
+class DiffuserLayoutWorker(QThread):
+    """Run the CPU-heavy diffuser ranking/placement work off the GUI thread."""
+
+    finished = Signal(object)
+    error = Signal(str)
+    progress = Signal(int)
+
+    def __init__(self, snapshot):
+        super().__init__()
+        self.snapshot = snapshot
+
+    def run(self):
+        try:
+            from diffuser_calculator import (
+                get_catalog,
+                rank_options,
+                room_layout_from_geometry,
+                select_layout_for_geometry,
+            )
+            from room_geometry import RoomGeometry
+
+            if self.isInterruptionRequested():
+                return
+            s = self.snapshot
+            geometry = RoomGeometry.from_vertices(s["vertices"], s["height_m"])
+            room = room_layout_from_geometry(geometry)
+            catalog = get_catalog(s["type_label"])
+            self.progress.emit(20)
+            ranked = rank_options(
+                s["cfm"], application=s["app_key"], catalog=catalog,
+                max_nc=s["max_nc"], max_dp_inwg=s["max_dp"], room=room,
+                sensible_load_btuh=s["sensible_load_btuh"], top=8)
+            if self.isInterruptionRequested():
+                return
+            layout = select_layout_for_geometry(
+                geometry, s["cfm"], application=s["app_key"], catalog=catalog,
+                max_nc=s["max_nc"], max_dp_inwg=s["max_dp"],
+                sensible_load_btuh=s["sensible_load_btuh"],
+                selected_option_index=s["selected_option_index"])
+            self.progress.emit(100)
+            self.finished.emit({"ranked_candidates": ranked, "layout": layout})
+        except (ValueError, TypeError, KeyError, IndexError, RuntimeError) as exc:
+            logging.getLogger(__name__).exception("Diffuser calculation failed")
+            self.error.emit(str(exc))
+
+
 # ═══════════════════════════════════════════════════════════════
 #                        MAIN APPLICATION
 # ═══════════════════════════════════════════════════════════════
@@ -1025,6 +1071,10 @@ class App(QMainWindow):
                 f"{n_dropped} dropped files is loaded)...")
 
     def closeEvent(self, event):
+        self._cancel_diffuser_worker()
+        worker = getattr(self, "_diffuser_worker", None)
+        if worker is not None and worker.isRunning():
+            worker.wait(2000)
         if self._confirm_project_discard():
             event.accept()
         else:
@@ -2197,7 +2247,12 @@ class App(QMainWindow):
             "cfm": _num(self.cfm),
             "required_cfm": _num(self.cfm),
             "design_cfm": _num(self.cfm),
+            "room_required_airflow_cfm": _num(self.cfm),
+            "room_design_airflow_cfm": _num(self.cfm),
             "available_unit_cfm": available_unit_cfm,
+            "equipment_airflow_cfm": available_unit_cfm,
+            "diffuser_design_airflow_cfm": available_unit_cfm,
+            "equipment_served_systems": [name],
             "available_unit_cfm_status": airflow_status,
             "airflow_source": airflow_metadata.get(
                 "airflow_source", "airflow point provenance unavailable"),
@@ -2359,7 +2414,12 @@ class App(QMainWindow):
             "cfm": _num(self.cfm),
             "required_cfm": _num(self.cfm),
             "design_cfm": _num(self.cfm),
+            "room_required_airflow_cfm": _num(self.cfm),
+            "room_design_airflow_cfm": _num(self.cfm),
             "available_unit_cfm": combined_airflow["available_unit_cfm"],
+            "equipment_airflow_cfm": combined_airflow["available_unit_cfm"],
+            "diffuser_design_airflow_cfm": combined_airflow["available_unit_cfm"],
+            "equipment_served_systems": [name],
             "available_unit_cfm_status": combined_airflow["status"],
             "airflow_source": "combined selected catalog airflow points",
             "airflow_provenance": combined_airflow["status"],
@@ -2633,7 +2693,7 @@ class App(QMainWindow):
 
     def _prepare_cart_rows(self):
         hours, tariff, currency = self._energy_params()
-        from airflow_utils import airflow_summary_text
+        from airflow_utils import airflow_summary_text, design_airflow_cfm
         headers = [
             "System",
             "Catalog",
@@ -2701,7 +2761,7 @@ class App(QMainWindow):
                     (item["available_unit_cfm"]
                      if item.get("available_unit_cfm") is not None
                      else "Unknown / unverified"),
-                    float(item.get("design_cfm", item["cfm"])),
+                    design_airflow_cfm(item) or "Unknown / unverified",
                     (item["airflow_esp_inwg"]
                      if item.get("airflow_esp_inwg") is not None
                      else "Unknown"),
@@ -3621,8 +3681,120 @@ class App(QMainWindow):
             "at 1 in.wg."
             + warning)
 
-    def _calculate_current_diffuser(self, *, replace_invalid_saved_layout=False):
-        """Select, place, and evaluate diffusers against the current geometry."""
+    def _cancel_diffuser_worker(self):
+        worker = getattr(self, "_diffuser_worker", None)
+        if worker is not None and worker.isRunning():
+            worker.requestInterruption()
+        self._diffuser_generation = getattr(self, "_diffuser_generation", 0) + 1
+
+    def _calculate_current_diffuser(self, *, replace_invalid_saved_layout=False,
+                                    _from_worker=False):
+        """Schedule expensive diffuser work, then apply results on the GUI thread."""
+        if _from_worker:
+            return self._calculate_current_diffuser_sync(
+                replace_invalid_saved_layout=replace_invalid_saved_layout)
+        sys_name = self.diff_sys_combo.currentText()
+        if not sys_name or sys_name not in self.cart:
+            return
+        item = self.cart[sys_name]
+        from airflow_utils import design_airflow_cfm
+        from diffuser_calculator import ft_to_m
+        from room_geometry import RoomGeometry
+
+        cfm = design_airflow_cfm(item)
+        sensible = float(item.get("sensible_btu") or 0)
+        app_map = {
+            "Office (Private)": "office_priv", "Office (Open Plan)": "office_open",
+            "Conference / Meeting": "conference", "Classroom": "classroom",
+            "Hospital / Clinic": "hospital", "Residential": "residential",
+            "Retail / Showroom": "retail", "Industrial": "industrial",
+            "Server Room": "server_room",
+        }
+        app_key = app_map.get(self.diff_app_combo.currentText(), "office_priv")
+        cad_room = item.get("cad_room_data")
+        if cad_room is not None:
+            try:
+                geometry = RoomGeometry.from_dict(cad_room)
+            except (KeyError, TypeError, ValueError, IndexError):
+                geometry = None
+        else:
+            geometry = RoomGeometry.from_vertices(
+                [(0, 0), (ft_to_m(self.diff_width.value()), 0),
+                 (ft_to_m(self.diff_width.value()), ft_to_m(self.diff_length.value())),
+                 (0, ft_to_m(self.diff_length.value()))], ft_to_m(self.diff_height.value()))
+        if (geometry is None or not geometry.is_valid or cfm <= 0):
+            result = self._calculate_current_diffuser_sync(
+                replace_invalid_saved_layout=replace_invalid_saved_layout)
+            if getattr(self, "_diffuser_auto_active", False):
+                selection = self.cart[sys_name].get("diffuser_selection", {})
+                if not selection.get("success", False):
+                    detail = "; ".join(selection.get("errors", []))
+                    self._diffuser_auto_failures.append(
+                        f"{sys_name}: {detail or selection.get('status', 'selection failed')}")
+                self._auto_select_next_diffuser()
+            return result
+
+        previous = item.get("diffuser_selection") or {}
+        selected_index = int(previous.get("selected_option_index", 0) or 0)
+        max_nc_value = self.diff_max_nc.value()
+        snapshot = {
+            "vertices": tuple(tuple(point) for point in geometry.vertices),
+            "height_m": geometry.height_m,
+            "cfm": cfm,
+            "sensible_load_btuh": sensible if sensible > 0 else None,
+            "app_key": app_key,
+            "type_label": self.diff_type_combo.currentText(),
+            "max_nc": max_nc_value if max_nc_value > 0 else None,
+            "max_dp": self.diff_max_dp.value(),
+            "selected_option_index": selected_index,
+        }
+        self._cancel_diffuser_worker()
+        generation = self._diffuser_generation
+        worker = DiffuserLayoutWorker(snapshot)
+        self._diffuser_worker = worker
+        worker.progress.connect(
+            lambda value: self.status.setText(
+                f"Calculating diffusers for {sys_name}… {value}%"))
+        worker.finished.connect(
+            lambda result, token=generation, name=sys_name, replace=replace_invalid_saved_layout:
+            self._on_diffuser_worker_done(token, name, result, replace))
+        worker.error.connect(
+            lambda message, token=generation, name=sys_name:
+            self._on_diffuser_worker_error(token, name, message))
+        worker.finished.connect(worker.deleteLater)
+        worker.error.connect(worker.deleteLater)
+        worker.start()
+
+    def _on_diffuser_worker_done(self, generation, sys_name, result, replace):
+        if generation != getattr(self, "_diffuser_generation", 0):
+            return
+        if sys_name not in self.cart or self.diff_sys_combo.currentText() != sys_name:
+            return
+        self._pending_diffuser_result = result
+        self._calculate_current_diffuser_sync(
+            replace_invalid_saved_layout=replace, precomputed=result)
+        if getattr(self, "_diffuser_auto_active", False):
+            selection = self.cart[sys_name].get("diffuser_selection", {})
+            if not selection.get("success", False):
+                detail = "; ".join(selection.get("errors", []))
+                self._diffuser_auto_failures.append(
+                    f"{sys_name}: {detail or selection.get('status', 'selection failed')}")
+            self._auto_select_next_diffuser()
+
+    def _on_diffuser_worker_error(self, generation, sys_name, message):
+        if generation != getattr(self, "_diffuser_generation", 0):
+            return
+        if sys_name in self.cart:
+            self.cart[sys_name]["diffuser_selection"] = {
+                "success": False, "status": "calculation_error", "errors": [message]}
+        self.status.setText(f"Diffuser calculation failed for {sys_name}: {message}")
+        if getattr(self, "_diffuser_auto_active", False):
+            self._diffuser_auto_failures.append(f"{sys_name}: {message}")
+            self._auto_select_next_diffuser()
+
+    def _calculate_current_diffuser_sync(self, *, replace_invalid_saved_layout=False,
+                                         precomputed=None):
+        """Apply a diffuser calculation using worker results on the GUI thread."""
         sys_name = self.diff_sys_combo.currentText()
         if not sys_name or sys_name not in self.cart:
             if hasattr(self, "diff_apply_fallback_btn"):
@@ -3747,11 +3919,13 @@ class App(QMainWindow):
             (cad_room or {}).get("layout_validation_errors", []))
         ranked_candidates = []
         if geometry.is_valid and cfm > 0:
-            ranked_candidates = rank_options(
-                cfm, application=app_key, catalog=catalog,
-                max_nc=max_nc, max_dp_inwg=max_dp,
-                room=room_layout_from_geometry(geometry),
-                sensible_load_btuh=sensible_load_btuh, top=8)
+            ranked_candidates = (
+                list(precomputed.get("ranked_candidates", []))
+                if precomputed is not None else rank_options(
+                    cfm, application=app_key, catalog=catalog,
+                    max_nc=max_nc, max_dp_inwg=max_dp,
+                    room=room_layout_from_geometry(geometry),
+                    sensible_load_btuh=sensible_load_btuh, top=8))
             if ranked_candidates:
                 selected_option_index = max(
                     0, min(selected_option_index, len(ranked_candidates) - 1))
@@ -3946,6 +4120,10 @@ class App(QMainWindow):
             errors = ["Required airflow must be greater than zero."]
         elif cached_layout is not None:
             layout = cached_layout
+            failure_kind = layout.failure_kind
+            errors = list(layout.errors)
+        elif precomputed is not None:
+            layout = precomputed["layout"]
             failure_kind = layout.failure_kind
             errors = list(layout.errors)
         else:
@@ -4267,48 +4445,42 @@ class App(QMainWindow):
         self.status.setStyleSheet("color: #fbbf24;")
 
     def _auto_select_all_diffusers(self):
-        """Iterates through all cart items and solves optimal diffusers efficiently."""
+        """Queue all cart systems and solve them sequentially off the GUI thread."""
         if not self.cart:
             QMessageBox.information(
                 self, "Empty Cart", "No systems in the cart to process."
             )
             return
 
-        self.diff_sys_combo.blockSignals(True)
-        failures = []
-        try:
-            for sys_name in list(self.cart.keys()):
-                self.diff_sys_combo.setCurrentText(sys_name)
-                try:
-                    self._calculate_current_diffuser()
-                    result = self.cart[sys_name].get("diffuser_selection", {})
-                    if not result.get("success", False):
-                        detail = "; ".join(result.get("errors", []))
-                        failures.append(
-                            f"{sys_name}: {detail or result.get('status', 'selection failed')}")
-                except (ValueError, TypeError, KeyError, IndexError,
-                        RuntimeError) as exc:
-                    logging.getLogger(__name__).exception(
-                        "Diffuser selection failed for %s", sys_name)
-                    self.cart[sys_name]["diffuser_selection"] = {
-                        "success": False,
-                        "status": "calculation_error",
-                        "errors": [str(exc)],
-                    }
-                    failures.append(f"{sys_name}: {exc}")
-        finally:
-            self.diff_sys_combo.blockSignals(False)
+        self._diffuser_auto_queue = list(self.cart.keys())
+        self._diffuser_auto_failures = []
+        self._diffuser_auto_active = True
+        self.diff_auto_btn.setEnabled(False)
+        self._auto_select_next_diffuser()
 
-        self._on_diffuser_sys_changed()
-        if failures:
-            QMessageBox.warning(
-                self, "Diffuser selection completed with failures",
-                "Selections were attempted for every system. Review these failures:\n\n"
-                + "\n".join(failures))
-        else:
-            QMessageBox.information(
-                self, "Completed",
-                "Optimized diffuser selection completed for all systems.")
+    def _auto_select_next_diffuser(self):
+        if not getattr(self, "_diffuser_auto_active", False):
+            return
+        if not self._diffuser_auto_queue:
+            self._diffuser_auto_active = False
+            self.diff_auto_btn.setEnabled(True)
+            self._on_diffuser_sys_changed(recalculate=False)
+            failures = self._diffuser_auto_failures
+            if failures:
+                QMessageBox.warning(
+                    self, "Diffuser selection completed with failures",
+                    "Review these failures:\n\n" + "\n".join(failures))
+            else:
+                QMessageBox.information(
+                    self, "Completed", "Optimized diffuser selection completed for all systems.")
+            return
+        sys_name = self._diffuser_auto_queue.pop(0)
+        self.diff_sys_combo.blockSignals(True)
+        self.diff_sys_combo.setCurrentText(sys_name)
+        self.diff_sys_combo.blockSignals(False)
+        self.diff_progress.setText(
+            f"{len(self.cart) - len(self._diffuser_auto_queue)}/{len(self.cart)} calculating")
+        self._calculate_current_diffuser()
 
     def open_room_designer_for_current_system(self):
         """Open the Room Designer with bidirectional project synchronization."""
