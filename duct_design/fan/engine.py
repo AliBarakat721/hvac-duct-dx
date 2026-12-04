@@ -273,7 +273,14 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         item for item in (supply_critical, return_critical) if item is not None
     ]
     component_total = math.fsum(item[1] for item in selected_critical_paths)
-    external_total = math.fsum(item[2] for item in selected_critical_paths)
+    # FESP is the maximum external-only path loss, which can differ from the
+    # total-pressure critical path when internal equipment losses differ.
+    external_critical_paths = [
+        min(paths, key=lambda item: (-item[2], item[0]))
+        for paths in path_totals.values()
+        if paths
+    ]
+    external_total = math.fsum(item[2] for item in external_critical_paths)
 
     blocking_codes = {
         "invalid_fan_id",
