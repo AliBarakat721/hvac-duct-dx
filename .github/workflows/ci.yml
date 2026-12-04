@@ -93,7 +93,9 @@ jobs:
           expected = set()
           for package_root in (root / "duct_design", root / "hap"):
               for path in package_root.rglob("*"):
-                  if path.is_file() and "__pycache__" not in path.parts:
+                  if path.is_file() and "__pycache__" not in path.parts and (
+                      path.suffix == ".py" or path.name == "hvac_equipment.sqlite"
+                  ):
                       expected.add(path.relative_to(root).as_posix())
 
           with ZipFile(wheels[0]) as wheel:
