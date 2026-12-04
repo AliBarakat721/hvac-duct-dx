@@ -1797,6 +1797,7 @@ def _selection_rank_key(sel: DiffuserSelection) -> tuple:
         0 if sel.adpi_ok else 1,
         acoustic_warning,
         sel.qty,
+        not sel.pressure_ok,
         outside_preferred_neck_band,
         -sel.neck_area_ft2,
         _hard_warning_count(sel.warnings),

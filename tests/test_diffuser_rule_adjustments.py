@@ -33,6 +33,21 @@ def test_fewer_diffusers_still_rank_before_preferred_neck_band():
     assert sorted([more, fewer], key=_selection_rank_key)[0] is fewer
 
 
+def test_preferred_neck_band_does_not_override_pressure_limit():
+    in_band_over_pressure = _selection(neck_velocity_fpm=500.0, neck_area_ft2=1.0)
+    in_band_over_pressure.pressure_ok = False
+    compliant_slow_neck = _selection(neck_velocity_fpm=320.0, neck_area_ft2=1.5625)
+    ranked = sorted([in_band_over_pressure, compliant_slow_neck], key=_selection_rank_key)
+    assert ranked[0] is compliant_slow_neck
+
+
+def test_return_area_rounding_noise_does_not_add_a_return():
+    side = 800.0 ** 0.5
+    assert side * side > 800.0
+    assert select_return_diffusers(
+        800, "office_open", floor_area_ft2=side * side).quantity == 2
+
+
 def test_return_quantity_follows_floor_area_when_given():
     assert select_return_diffusers(995, "conference").quantity == 1
     by_area = select_return_diffusers(995, "conference", floor_area_ft2=724.0)
