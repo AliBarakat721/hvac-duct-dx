@@ -50,3 +50,6 @@ py-modules = [
   "rooftop_loader", "room_designer", "room_geometry", "ui_shell",
 ]
 package-data = {hap = ["resources/hvac_equipment.sqlite"]}
+
+[tool.setuptools.packages.find]
+include = ["hap*", "duct_design*"]
