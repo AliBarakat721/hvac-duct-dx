@@ -1,3 +1,5 @@
+> **Historical snapshot:** This report describes the original Phase 7/8 implementation branch as inspected on 2026-11-17. Its branch names, PR states, commit IDs, and statements about missing Phase 3/5/6 functionality are historical and are superseded by the current integration branch and `docs/ARCHITECTURE_PHASES.md`.
+
 # Phase 7/8 Implementation and Eight-Phase Engineering Audit
 
 **Repository:** `AliBarakat721/hvac-duct-dx`  
