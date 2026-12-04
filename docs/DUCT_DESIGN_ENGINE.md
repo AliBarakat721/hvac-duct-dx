@@ -157,12 +157,14 @@ integration, segment loss preservation, diagnostics, and terminal upstream
 paths. The Qt page remains the existing preliminary independent-segment
 workflow; no network editor has been added.
 
-Not implemented: full critical-path pressure analysis, branch balancing,
+Not implemented in this connected-network foundation: branch balancing,
 automatic fitting geometry selection, fitting-specific K calculation (unless
-validated K data is actually supplied), Fan External Static Pressure selection,
-Static Regain sizing, or complete SMACNA construction compliance. This
-foundation does not claim complete HVAC system design or construction
-compliance.
+validated K data is actually supplied), Static Regain sizing, or complete
+SMACNA construction compliance. Critical-path analysis is documented above.
+The separate `duct_design.fan` package provides a traceable preliminary fan
+pressure budget when explicit system paths and component losses are supplied;
+it does not claim complete Fan External Static Pressure selection or complete
+HVAC system design.
 
 Automated coverage for simple paths, two- and multi-level branching, flow
 conservation, input ordering, source and segment airflow mismatches, invalid
@@ -180,3 +182,84 @@ integration, and independent supply/return networks is in
 [1]: https://www.engineeringtoolbox.com/darcy-weisbach-equation-d_646.html "Darcy-Weisbach Equation Flow Resistance and Pressure Loss"
 [2]: https://www.engineeringtoolbox.com/equivalent-diameter-d_205.html "Fluid Flow Equivalent Diameter"
 [3]: https://en.wikipedia.org/wiki/Darcy%E2%80%93Weisbach_equation "Darcy-Weisbach Equation and Colebrook-White Relation"
+
+## Critical Path Pressure Analysis
+
+`analyze_critical_path(network, network_result)` is the next-stage analysis for a
+validated directed **SUPPLY** network. It consumes the sizing results already
+produced by `calculate_duct_network()`; it does not recalculate friction, fitting
+K, airflow, or duct dimensions.
+
+For terminal `i`, the engine traces the ordered source-to-terminal segment IDs
+from the validated topology and calculates:
+
+```text
+ΔP_path,i = Σ ΔP_segment,j
+ΔP_critical = max(ΔP_path,i)
+```
+
+Each segment contributes its existing `total_modeled_loss_inwg` exactly once.
+The result also reports the component sums from
+`straight_friction_loss_inwg` and `fitting_loss_inwg`. The engine validates
+`total ≈ straight + fittings` with a relative and absolute tolerance of `1e-9`;
+it never adds the component fields to the total a second time. Pressure units
+are explicitly `in.w.g.` and other unit labels are rejected.
+
+Shared upstream segments appear once in every downstream terminal path, but are
+never duplicated within one path. Parallel branches are analyzed as separate
+paths and are never summed together. Results are deterministic for any input
+ordering. If terminal paths tie, the lexicographically smallest terminal ID is
+selected as the critical terminal. For every terminal,
+`difference_from_critical_inwg` is the critical path loss minus that terminal's
+path loss.
+
+A missing sizing result, missing/non-finite/negative pressure value, inconsistent
+component total, or path accumulation overflow produces an invalid analysis
+diagnostic; no missing value is silently treated as zero. `NetworkType.RETURN`
+is explicitly unsupported because the current network solver does not implement
+the reverse `TERMINALS → RETURN MAIN → FAN` flow direction.
+
+### Worked example
+
+If a shared main has `0.04 in.w.g.`, terminal A's branch has `0.03`, and
+terminal B's branch has `0.08`, then:
+
+- A path = `0.04 + 0.03 = 0.07 in.w.g.`
+- B path = `0.04 + 0.08 = 0.12 in.w.g.`
+- B is critical and the difference for A is `0.05 in.w.g.`
+
+This is modeled duct-segment path loss, not fan external static pressure (FESP).
+FESP may additionally require filters, coils, equipment internals, dampers,
+louvers, attenuators, terminal losses, and defined fan/system boundaries. Those
+components are outside this phase.
+## Fitting & Dynamic Pressure Loss Engine
+
+`duct_design.fitting` provides an opt-in, coefficient-driven fitting API. It
+is intentionally separate from the legacy aggregate `DuctSegmentInput.fitting_k`
+path so existing sizing and critical-path results remain backward compatible.
+The audit and data-source policy are documented in
+[`FITTING_DYNAMIC_LOSS_AUDIT.md`](FITTING_DYNAMIC_LOSS_AUDIT.md).
+
+The API supports typed metadata for elbows, tees, wyes, laterals, takeoffs,
+transitions, expansions, contractions, entrances, exits, dampers, louvers,
+screens, flexible connections, and other fittings. These categories do not
+provide built-in coefficients. Callers must provide a matching
+`FittingCoefficient` with a traceable source reference, source classification,
+validity state, non-negative finite K, and an explicit reference-velocity
+convention. Missing or unsupported data raises `FittingCalculationError`; no
+zero or arbitrary fallback is used.
+
+The calculation is `ΔP = K × ρ × Vref² / 2`. Airflow is CFM, geometry is in
+inches, air density is kg/m³, and results include Pa and in.w.g. A reference
+velocity is either derived from inlet, outlet, branch, or straight-through
+area, or supplied explicitly with `ReferenceVelocity.USER_DEFINED`. Every
+result records the convention and actual FPM value.
+
+`calculate_fitting_losses()` handles multiple fittings and rejects duplicate
+IDs. `integrate_fitting_losses()` aggregates fittings for one segment and can
+compare the aggregate with an existing `fitting_loss_inwg`. When that existing
+value is supplied, the adapter marks it as already included and refuses a
+mismatch, preventing a second addition to `total_modeled_loss_inwg`. This phase
+does not modify the existing sizing or network engines and does not perform
+balancing, airflow redistribution, fan selection, FESP, return-flow solving,
+or automatic geometry generation.
