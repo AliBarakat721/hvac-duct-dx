@@ -2,9 +2,19 @@ name: HVAC Duct DX checks
 
 on:
   push:
-    branches: [main, "chore/**"]
+    branches:
+      - main
+      - feature/duct-network-engine-implementation
+      - feature/supply-return-network-engine
+      - feature/cad-integration
+      - "chore/**"
+      - "fix/**"
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - feature/duct-network-engine-implementation
+      - feature/supply-return-network-engine
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -44,10 +54,10 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
-      - name: Install project dependencies
+      - name: Install project and development dependencies
         run: |
           python -m pip install --upgrade pip setuptools wheel
-          python -m pip install -r requirements.txt
+          python -m pip install -e ".[dev]"
 
       - name: Verify GUI test prerequisites
         run: |
@@ -62,3 +72,72 @@ jobs:
 
       - name: Run lint
         run: ruff check .
+
+      - name: Build wheel and source distribution
+        run: python -m build --sdist --wheel --outdir dist
+
+      - name: Verify distribution contents
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from tarfile import open as taropen
+          from zipfile import ZipFile
+
+          root = Path.cwd()
+          dist = root / "dist"
+          wheels = list(dist.glob("*.whl"))
+          sdists = list(dist.glob("*.tar.gz"))
+          assert len(wheels) == 1, wheels
+          assert len(sdists) == 1, sdists
+
+          expected = set()
+          for package_root in (root / "duct_design", root / "hap"):
+              for path in package_root.rglob("*"):
+                  if path.is_file() and "__pycache__" not in path.parts:
+                      expected.add(path.relative_to(root).as_posix())
+
+          with ZipFile(wheels[0]) as wheel:
+              names = set(wheel.namelist())
+              missing = sorted(expected - names)
+              assert not missing, f"Wheel is missing: {missing}"
+              assert "hap/resources/hvac_equipment.sqlite" in names
+
+          with taropen(sdists[0]) as sdist:
+              prefix = f"{sdists[0].name.removesuffix('.tar.gz')}/"
+              names = {name.removeprefix(prefix) for name in sdist.getnames()}
+              missing = sorted(expected - names)
+              assert not missing, f"Source distribution is missing: {missing}"
+              assert "pyproject.toml" in names
+          PY
+
+      - name: Record packaged import targets
+        run: |
+          python - <<'PY' > "$RUNNER_TEMP/expected_imports.txt"
+          from pathlib import Path
+          root = Path.cwd()
+          for package_root in (root / "duct_design", root / "hap"):
+              for init in sorted(package_root.rglob("__init__.py")):
+                  print(".".join(init.relative_to(root).with_suffix("").parts))
+          PY
+          echo "EXPECTED_IMPORTS=$(paste -sd, "$RUNNER_TEMP/expected_imports.txt")" >> "$GITHUB_ENV"
+
+      - name: Install wheel in a clean virtual environment
+        run: |
+          python -m venv "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}"
+          WHEEL_PY="$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/python"
+          "$WHEEL_PY" -m pip install --upgrade pip
+          "$WHEEL_PY" -m pip install dist/*.whl
+          cd "$RUNNER_TEMP"
+          EXPECTED_IMPORTS="$EXPECTED_IMPORTS" "$WHEEL_PY" - <<'PY'
+          import importlib
+          import os
+          from importlib.metadata import distribution
+
+          distribution("hvac-duct-dx")
+          for name in os.environ["EXPECTED_IMPORTS"].split(","):
+              importlib.import_module(name)
+          PY
+          test -x "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/hvac-duct-dx-diffuser"
+          test -x "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/hvac-duct-dx-build-db"
+          "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/hvac-duct-dx-diffuser" --help >/dev/null
+          "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/hvac-duct-dx-build-db" --help >/dev/null
