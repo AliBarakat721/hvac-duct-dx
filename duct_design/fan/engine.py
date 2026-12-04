@@ -187,7 +187,7 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
             f"{system_type} calculation is missing required pressure path type(s): {missing}.",
         ))
     if system_type is FanSystemType.COMPLETE and {path.system_type for path in selected_paths} != {FanSystemType.SUPPLY, FanSystemType.RETURN}:
-        diagnostics.append(_component_diagnostic("missing_supply_or_return_path", "COMPLETE requires one SUPPLY and one RETURN path."))
+        diagnostics.append(_component_diagnostic("missing_supply_or_return_path", "COMPLETE requires at least one SUPPLY path and at least one RETURN path."))
 
     path_ids: set[str] = set()
     component_ids: set[str] = set()
@@ -328,9 +328,9 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
     else:
         status = FanCalculationStatus.COMPLETE_MODELLED
     assumptions = (
-        "Pressure losses are summed after conversion to in.w.g.; no missing component is treated as zero.",
+        "Component losses are summed along each path after conversion to in.w.g.; parallel paths are compared and only the governing path is selected.",
         "Fan total pressure includes outlet velocity pressure minus inlet velocity pressure.",
-        "External static pressure includes only components classified EXTERNAL and requires declared fan reference planes.",
+        "External static pressure uses the maximum external-only path loss and requires declared fan reference planes.",
         "This is a modeled pressure budget, not an unconditional equipment-certified FESP selection.",
     )
     return FanPressureResult(
