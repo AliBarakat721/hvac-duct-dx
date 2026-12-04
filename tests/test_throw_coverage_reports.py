@@ -74,7 +74,7 @@ def test_cad_layout_splits_three_way_model_and_lists_returns():
         ('3SCD-15 (15")', 1), ('4SCD-15 (15")', 1)]
     assert "3-way" in rows[0][0]
     positions = _position_rows(result)
-    assert positions[0][3:] == ("3SCD-15", "-Y (270°)")
+    assert positions[0][3:] == ("3SCD-15", "270° (-Y)")
     assert positions[1][3:] == ("4SCD-15", "—")
     assert positions[2][0] == "R1" and positions[2][3] == "RETURN-CCD-16"
 
@@ -106,3 +106,19 @@ def test_grid_coverage_ignores_room_origin():
     base, shifted = top(0.0, 0.0), top(250.0, -80.0)
     assert (shifted.model, shifted.qty, shifted.throw_coverage) == (
         base.model, base.qty, base.throw_coverage)
+
+
+def test_return_rows_use_current_schedule_model():
+    result = _result()
+    _attach_cad_layout(result, _cad())
+    result["return_diffuser"] = {"model": "RETURN-CCD-20", "quantity": 1}
+    assert _position_rows(result)[-1][3] == "RETURN-CCD-20"
+    result["return_diffuser"]["quantity"] = 2
+    assert "re-run Auto-Space" in _position_rows(result)[-1][3]
+
+
+def test_excel_text_neutralises_formulas():
+    from diffuser_report import _excel_text
+
+    assert _excel_text("=HYPERLINK(1)") == "'=HYPERLINK(1)"
+    assert _excel_text("D1") == "D1" and _excel_text(2.5) == 2.5

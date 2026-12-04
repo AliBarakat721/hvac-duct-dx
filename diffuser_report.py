@@ -406,11 +406,24 @@ def _position_rows(result: dict[str, Any]) -> list[tuple]:
         rows.append((
             d["tag"], d["x_ft"], d["y_ft"], d["model"],
             "—" if side is None
-            else f"{_BLANK_SIDE_LABELS.get(int(side), '')} ({int(side)}°)"))
-    for r in result.get("return_layout") or []:
-        size = f'RETURN-CCD-{r["size_in"]}' if r.get("size_in") else "Return"
-        rows.append((r["tag"], r["x_ft"], r["y_ft"], size, "—"))
+            else f"{int(side)}° ({_BLANK_SIDE_LABELS.get(int(side), '')})"))
+    returns = result.get("return_layout") or []
+    scheduled = result.get("return_diffuser") or {}
+    stale = bool(scheduled) and len(returns) != scheduled.get("quantity")
+    for r in returns:
+        model = scheduled.get("model") or (
+            f'RETURN-CCD-{r["size_in"]}' if r.get("size_in") else "Return")
+        if stale:
+            model += " (layout stale: re-run Auto-Space)"
+        rows.append((r["tag"], r["x_ft"], r["y_ft"], model, "—"))
     return rows
+
+
+def _excel_text(value):
+    """Keep saved text (tags) from being evaluated as Excel formulas."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
 
 
 POSITION_HEADERS = ("#", "X (ft)", "Y (ft)", "Model", "Blank side")
@@ -964,7 +977,8 @@ def add_diffuser_sheet_to_excel(wb, cart_items, application="office_priv"):
         for tag, x, y, model, side in _position_rows(r):
             for col, value in enumerate(
                     (tag, round(x, 2), round(y, 2), model, side), start=1):
-                ws.cell(row=row, column=col, value=value).alignment = CENTER
+                ws.cell(row=row, column=col,
+                        value=_excel_text(value)).alignment = CENTER
             row += 1
         row += 1
 
