@@ -1099,7 +1099,7 @@ def select_return_diffusers(
                 "max_area_per_return_ft2 must be finite and greater than zero")
         minimum_quantity = max(
             minimum_quantity,
-            math.ceil(floor_area_ft2 / max_area_per_return_ft2))
+            math.ceil(floor_area_ft2 / max_area_per_return_ft2 - 1e-9))
     minimum_each = _cd.RETURN_VELOCITY_FPM[0] * min(
         row["area"] for row in _cd.RETURN_CCD.values())
     max_quantity = max(minimum_quantity, int(total_return_cfm / minimum_each))
