@@ -60,7 +60,8 @@ The implementation follows the available Table 3 interpretations rather than imp
 
 - nearest wall for a wall-limited jet;
 - half the distance to a neighbouring outlet when an intersecting jet is the limiting condition;
-- drop to the top of the occupied zone where the applicable rule requires it; and
+- occupied-zone drop only for a diffuser type whose Table 3 rule explicitly requires it;
+  the currently supported CCD, 3SCD, and 4SCD paths do not add drop; and
 - opposite-wall guidance where the SMACNA rule applies.
 
 The old rule `T50 >= max(room width, room length) / 2` is removed because it is not a general ASHRAE/SMACNA requirement.
@@ -78,7 +79,7 @@ The ASHRAE Table 4 bands are stored for the circular ceiling diffuser rows:
 | 190 W/m² | 0.7–1.2 | 83 |
 | 250 W/m² | 0.7–1.3 | 76 |
 
-When the sensible load is missing or outside the table coverage, the project uses a conservative `0.7–1.2` screening band and marks the result as screening only.
+Between the supported 60, 125, 190, and 250 W/m² reference points, lower and upper limits are linearly interpolated. Missing, invalid, or out-of-range loads use the documented conservative `0.7–1.2` fallback and the result metadata identifies it as fallback rather than a direct table value.
 
 **Important limitation:** the ASHRAE table does not provide a direct row for the project’s square 4-way and square 3-way products. The circular-ceiling row is currently used as a documented proxy and is marked as an engineering decision, not as direct product-specific ASHRAE verification.
 
@@ -124,3 +125,10 @@ Before adding a new engineering formula or acceptance limit:
 5. ensure the GUI, report, Excel, and CLI expose the same result and verification status.
 
 Do not add an ADPI equation from T50/L alone, convert catalog total pressure to static pressure by assumption, apply cooling bands to heating, or create a generic jet-collision equation without validated data.
+
+## Phase 1 corrections
+
+- Characteristic length follows the diffuser-type applicability map in `R-CHAR-L`; the Table 3 nearest-wall/intersecting-jet rule is used for supported CCD, 3SCD, and 4SCD without an unsupported occupied-zone drop.
+- T/L bands preserve direct table points, linearly interpolate between adjacent points, and identify fallback results explicitly. Square products remain an engineer-decision proxy because Table 4 has no direct square row.
+- Geometry uses separate closure, duplicate-point, collinearity, and dimension-comparison tolerances. Near-closed polygon input is normalized only within the closure tolerance; genuinely open, degenerate, and self-intersecting boundaries remain validation errors.
+- NC remains on the catalog-NC basis. No additional correction is applied when listener distance is unknown or unsupported; explicit 20 ft and 30 ft inputs apply exactly -3 dB and -7 dB. The catalog 10 dB attenuation is not subtracted again, and page 10 sound-power data remain excluded pending supplier confirmation.
