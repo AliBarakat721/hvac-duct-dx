@@ -152,4 +152,3 @@ def test_parallel_path_airflows_must_sum_to_fan_design_airflow():
         diagnostic.code == "path_airflow_mismatch"
         for diagnostic in result.diagnostics
     )
-\n
