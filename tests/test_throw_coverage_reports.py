@@ -85,3 +85,24 @@ def test_cad_layout_ignored_when_positions_differ():
     _attach_cad_layout(result, _cad())
     assert result["model_counts"] == {"4SCD-15": 2}
     assert _supply_bom_rows(result)[0][2] == 2
+
+
+def test_coverage_exact_for_regular_grid_gaps():
+    room = [(0.0, 0.0), (100.0, 0.0), (100.0, 75.0), (0.0, 75.0)]
+    grid = [(12.5 + 25 * i, 12.5 + 25 * j) for i in range(4) for j in range(3)]
+    assert throw_coverage_fraction(grid, room, 10.3125) == pytest.approx(
+        0.825 * 0.825)
+
+
+def test_grid_coverage_ignores_room_origin():
+    from diffuser_calculator import RoomLayout, rank_options
+
+    def top(dx, dy):
+        poly = [(dx, dy), (dx + 40.0, dy), (dx + 40.0, dy + 30.0),
+                (dx, dy + 30.0)]
+        room = RoomLayout(40.0, 30.0, 9.0, polygon_ft=poly)
+        return rank_options(1200.0, room=room)[0]
+
+    base, shifted = top(0.0, 0.0), top(250.0, -80.0)
+    assert (shifted.model, shifted.qty, shifted.throw_coverage) == (
+        base.model, base.qty, base.throw_coverage)

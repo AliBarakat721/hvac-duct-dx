@@ -1404,31 +1404,41 @@ def listener_distance_correction_db(listener_distance_ft: float | None) -> tuple
 def throw_coverage_fraction(
         positions_ft: Sequence[tuple[float, float]],
         polygon_ft: Sequence[tuple[float, float]],
-        reach_ft: float, samples: int = 1600) -> float:
+        reach_ft: float, samples: int = 400) -> float:
     """Share of the floor within ``reach_ft`` (per axis) of a diffuser.
 
     Each ceiling diffuser serves a square module of half-side ``reach_ft``
-    (T50 / band low); floor outside every module gets no throw.
+    (T50 / band low); floor outside every module gets no throw. Cells are
+    cut at every module edge and polygon vertex, so the result is exact for
+    rectilinear rooms; slanted walls are resolved by ``samples`` cells.
     """
     if not positions_ft or len(polygon_ft) < 3 or reach_ft <= 0:
         return 0.0
-    xs = [x for x, _ in polygon_ft]
-    ys = [y for _, y in polygon_ft]
-    min_x, max_x, min_y, max_y = min(xs), max(xs), min(ys), max(ys)
     side = max(2, int(math.sqrt(samples)))
-    step_x = (max_x - min_x) / side
-    step_y = (max_y - min_y) / side
-    inside = covered = 0
-    for i in range(side):
-        x = min_x + (i + 0.5) * step_x
-        for j in range(side):
-            y = min_y + (j + 0.5) * step_y
+
+    def cuts(axis: int) -> list[float]:
+        lo = min(p[axis] for p in polygon_ft)
+        hi = max(p[axis] for p in polygon_ft)
+        values = {lo, hi}
+        values.update(lo + (hi - lo) * k / side for k in range(1, side))
+        values.update(p[axis] for p in polygon_ft)
+        for p in positions_ft:
+            values.update((p[axis] - reach_ft, p[axis] + reach_ft))
+        return sorted(v for v in values if lo <= v <= hi)
+
+    x_cuts, y_cuts = cuts(0), cuts(1)
+    inside = covered = 0.0
+    for x0, x1 in zip(x_cuts, x_cuts[1:]):
+        x = 0.5 * (x0 + x1)
+        near = [py for px, py in positions_ft if abs(x - px) <= reach_ft + 1e-9]
+        for y0, y1 in zip(y_cuts, y_cuts[1:]):
+            y = 0.5 * (y0 + y1)
             if not point_in_polygon(x, y, polygon_ft):
                 continue
-            inside += 1
-            if any(max(abs(x - px), abs(y - py)) <= reach_ft + 1e-9
-                   for px, py in positions_ft):
-                covered += 1
+            area = (x1 - x0) * (y1 - y0)
+            inside += area
+            if any(abs(y - py) <= reach_ft + 1e-9 for py in near):
+                covered += area
     return covered / inside if inside else 0.0
 
 
@@ -1488,11 +1498,13 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         wall = round(g.L_min, 1)
         reach = p.t50 / lo
         if include_tl_screening:
-            centres = [((c + 0.5) * g.cell_w, (r + 0.5) * g.cell_l)
-                       for r in range(rows) for c in range(cols)]
             polygon = room.polygon_ft or [
                 (0.0, 0.0), (room.room_w_ft, 0.0),
                 (room.room_w_ft, room.room_l_ft), (0.0, room.room_l_ft)]
+            ox = min(x for x, _ in polygon)
+            oy = min(y for _, y in polygon)
+            centres = [(ox + (c + 0.5) * g.cell_w, oy + (r + 0.5) * g.cell_l)
+                       for r in range(rows) for c in range(cols)]
             coverage = throw_coverage_fraction(centres, polygon, reach)
             if coverage < THROW_COVERAGE_MIN - 1e-9:
                 viol.append(_coverage_warning(coverage, reach))
