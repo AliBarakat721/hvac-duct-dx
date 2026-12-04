@@ -10,6 +10,7 @@ Duct DX Equipment Selector
 """
 
 import csv
+import html
 import importlib.util
 import logging
 import math
@@ -3903,6 +3904,7 @@ class App(QMainWindow):
         sensible_load_btuh = sensible if sensible > 0 else None
         from diffuser_calculator import (
             ADPI_BANDS,
+            THROW_COVERAGE_MIN,
             APPLICATION_NC,
             DiffuserLayoutResult,
             ach,
@@ -3995,7 +3997,7 @@ class App(QMainWindow):
             item["return_diffuser_selection"] = return_data
             return_warning = (
                 "<br><b>Review:</b> "
-                + "<br>".join(return_selection.warnings)
+                + "<br>".join(html.escape(w) for w in return_selection.warnings)
                 if return_selection.warnings else "")
             self.diff_return_result_lbl.setText(
                 f"<b>Return CCD:</b> {return_selection.quantity} × "
@@ -4003,7 +4005,7 @@ class App(QMainWindow):
                 f"{return_selection.cfm_each:,.0f} CFM each, "
                 f"{return_selection.velocity_fpm:,.0f} fpm, "
                 f"ΔP {return_selection.pressure_drop_inwg:.3f} in.wg, "
-                f"NC {return_selection.nc_label} (no throw)"
+                f"NC {html.escape(return_selection.nc_label)} (no throw)"
                 + return_warning)
         if hasattr(self, "diff_access_door_result_lbl"):
             self._update_return_accessories(item, return_cfm)
@@ -4403,6 +4405,8 @@ class App(QMainWindow):
             "dp_inwg": sel.pressure_drop_inwg, "nc": sel.nc_estimated,
             "pressure_ok": sel.pressure_ok,
             "t50_ft": sel.throw_t50_ft, "t100_ft": sel.throw_t100_ft,
+            "throw_coverage": sel.throw_coverage,
+            "throw_reach_ft": sel.throw_reach_ft,
             "spacing_max_ft": sel.spacing_max_ft, "ach": room_ach,
             "adpi_pass": adpi_pass, "adpi_val": adpi_val,
             "adpi_val_min": adpi_val_min,
@@ -4441,7 +4445,8 @@ class App(QMainWindow):
                 dt_html += f" (Table 4 max {delta_t_limit:.0f}°F)"
         warn_html = ""
         if layout.warnings:
-            items = "".join(f"<li>{w}</li>" for w in layout.warnings)
+            items = "".join(
+                f"<li>{html.escape(w)}</li>" for w in layout.warnings)
             warn_html = (
                 "<div style='margin-top:8px;padding:8px 10px;"
                 "border:1px solid #B45309;border-radius:6px;"
@@ -4459,12 +4464,15 @@ class App(QMainWindow):
             f"{sel.throw_t50_ft:.1f} ft &nbsp;|&nbsp; "
             f"<b>ACH:</b> {room_ach:.1f} &nbsp;|&nbsp; "
             f"<b>ΔT:</b> {dt_html}<br>"
+            f"<b>Throw coverage:</b> {sel.throw_coverage:.0%} of floor "
+            f"(reach {sel.throw_reach_ft:.1f} ft = T50 / {adpi_lo}, "
+            f"min {THROW_COVERAGE_MIN:.0%})<br>"
             f"{ui_shell.format_t50_screening(adpi_pass, adpi_val_min, adpi_val, adpi_lo, adpi_hi)}"
             + warn_html)
         self.diff_canvas.set_data(
             max(w_ft, 1.0), max(l_ft, 1.0), positions,
             sel.throw_t50_ft, sel.model, cad_room=cad_room,
-            geometry=geometry)
+            geometry=geometry, throw_reach=sel.throw_reach_ft)
         self._render_diffusers_summary_table()
         self.status.setText(
             f"Diffuser layout calculated for {sys_name}: "

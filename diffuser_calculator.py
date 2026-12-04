@@ -115,6 +115,9 @@ ADPI_BANDS = {"round": (0.7, 1.2), "square": (0.7, 1.2), "square3": (0.7, 1.2)}
 # short T50/L ratio is fixed by *fewer, larger* outlets, which this cap
 # must not prevent. MIN is a density ceiling (too many tiny outlets).
 MAX_AREA_PER_DIFFUSER_FT2 = 400.0
+# Throw-coverage screen: share of the floor inside some diffuser's throw
+# module (half-side = T50 / band low, the longest L the jet can serve).
+THROW_COVERAGE_MIN = 0.90
 MIN_AREA_PER_DIFFUSER_FT2 = 60.0      # …and not more than one per this area
 IRREGULAR_LAYOUT_SAMPLE_STEP_M = 0.20
 IRREGULAR_LAYOUT_RELAXATION_ITERATIONS = 30
@@ -987,6 +990,8 @@ class DiffuserSelection:
     adpi_ratio: float = 0.0          # worst case  T50 / L_min
     adpi_ratio_min: float = 0.0      # weakest     T50 / L_max
     adpi_ok: bool = True
+    throw_coverage: float = 1.0      # floor share inside a throw module
+    throw_reach_ft: float = 0.0      # T50 / band low
     score: float = 0.0
     delta_t_f: float | None = None
     delta_t_limit_f: float | None = None
@@ -1396,6 +1401,43 @@ def listener_distance_correction_db(listener_distance_ft: float | None) -> tuple
     return 0.0, "unsupported_distance_no_correction"
 
 
+def throw_coverage_fraction(
+        positions_ft: Sequence[tuple[float, float]],
+        polygon_ft: Sequence[tuple[float, float]],
+        reach_ft: float, samples: int = 1600) -> float:
+    """Share of the floor within ``reach_ft`` (per axis) of a diffuser.
+
+    Each ceiling diffuser serves a square module of half-side ``reach_ft``
+    (T50 / band low); floor outside every module gets no throw.
+    """
+    if not positions_ft or len(polygon_ft) < 3 or reach_ft <= 0:
+        return 0.0
+    xs = [x for x, _ in polygon_ft]
+    ys = [y for _, y in polygon_ft]
+    min_x, max_x, min_y, max_y = min(xs), max(xs), min(ys), max(ys)
+    side = max(2, int(math.sqrt(samples)))
+    step_x = (max_x - min_x) / side
+    step_y = (max_y - min_y) / side
+    inside = covered = 0
+    for i in range(side):
+        x = min_x + (i + 0.5) * step_x
+        for j in range(side):
+            y = min_y + (j + 0.5) * step_y
+            if not point_in_polygon(x, y, polygon_ft):
+                continue
+            inside += 1
+            if any(max(abs(x - px), abs(y - py)) <= reach_ft + 1e-9
+                   for px, py in positions_ft):
+                covered += 1
+    return covered / inside if inside else 0.0
+
+
+def _coverage_warning(coverage: float, reach_ft: float) -> str:
+    return (f"Throw coverage {coverage:.0%} < {THROW_COVERAGE_MIN:.0%}: "
+            f"T50 reach {reach_ft:.1f} ft per diffuser leaves floor area "
+            "outside the air pattern; add diffusers or use a longer throw")
+
+
 def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | None,
               max_nc: float, max_dp: float, cfm_cap: float,
               min_qty: int, delta_t_f: float | None = None,
@@ -1429,6 +1471,7 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
 
     rows = cols = 1
     L = r_hi = r_lo = 0.0
+    coverage, reach = 1.0, 0.0
     aspect = 1.0
     ok = True
     spacing = wall = 0.0
@@ -1443,6 +1486,16 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
                 f"T50/L screening {r_lo:.2f}–{r_hi:.2f} outside band {lo}-{hi}")
         spacing = round(2 * p.t50 / lo, 1)
         wall = round(g.L_min, 1)
+        reach = p.t50 / lo
+        if include_tl_screening:
+            centres = [((c + 0.5) * g.cell_w, (r + 0.5) * g.cell_l)
+                       for r in range(rows) for c in range(cols)]
+            polygon = room.polygon_ft or [
+                (0.0, 0.0), (room.room_w_ft, 0.0),
+                (room.room_w_ft, room.room_l_ft), (0.0, room.room_l_ft)]
+            coverage = throw_coverage_fraction(centres, polygon, reach)
+            if coverage < THROW_COVERAGE_MIN - 1e-9:
+                viol.append(_coverage_warning(coverage, reach))
     adpi_c = (r_hi + r_lo) / 2.0 if room is not None else rules_tl_target()
     lo_b, hi_b = _band(d.kind, room)
     if ok and lo_b <= adpi_c <= hi_b:
@@ -1469,6 +1522,7 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         spacing_max_ft=spacing, wall_offset_ft=wall, warnings=viol, kind=d.kind,
         nc_label=evaluated_label, rows=rows, cols=cols, char_L_ft=round(L, 2),
         adpi_ratio=round(r_hi, 2), adpi_ratio_min=round(r_lo, 2), adpi_ok=ok,
+        throw_coverage=round(coverage, 3), throw_reach_ft=round(reach, 1),
         score=round(score, 2), delta_t_f=delta_t_f,
         delta_t_limit_f=ceiling_limits(room.room_h_ft)[2]
         if room is not None else None, max_nc_limit=max_nc,
@@ -1723,6 +1777,12 @@ def evaluate_layout(total_cfm: float,
             lo, hi = band
             sel.warnings.append(
                 f"T50/L screening {r_lo:.2f}–{r_hi:.2f} outside band {lo}-{hi}")
+        reach = p.t50 / band[0]
+        sel.throw_reach_ft = round(reach, 1)
+        sel.throw_coverage = round(
+            throw_coverage_fraction(positions_ft, polygon, reach), 3)
+        if sel.throw_coverage < THROW_COVERAGE_MIN - 1e-9:
+            sel.warnings.append(_coverage_warning(sel.throw_coverage, reach))
         sel.warnings.extend(
             jet_collision_warnings(
                 positions_ft, [p.t50] * len(positions_ft)))
@@ -1791,11 +1851,14 @@ def _selection_rank_key(sel: DiffuserSelection) -> tuple:
         warning.startswith("Noise NC ") for warning in sel.warnings)
     lo, hi = PREFERRED_NECK_FPM
     outside_preferred_neck_band = not lo <= sel.neck_velocity_fpm <= hi
+    coverage_short = sel.throw_coverage < THROW_COVERAGE_MIN - 1e-9
     return (
         catalog_warning,
         table4_airflow_warning,
         0 if sel.adpi_ok else 1,
+        coverage_short,
         acoustic_warning,
+        -round(sel.throw_coverage, 2) if coverage_short else 0.0,
         sel.qty,
         not sel.pressure_ok,
         outside_preferred_neck_band,
