@@ -57,13 +57,17 @@ from PySide6.QtWidgets import (
 )
 
 from diffuser_calculator import (
+    MAX_AREA_PER_DIFFUSER_FT2,
+    MIN_AREA_PER_DIFFUSER_FT2,
     RoomLayout,
     diffuser_face_half_extent_m,
-    ft2_to_m2,
     ft_to_m,
     m2_to_ft2,
     m_to_ft,
+    orient_supply_diffusers,
     place_diffusers_in_geometry,
+    place_return_diffusers,
+    return_face_half_extent_m,
     room_layout_from_cad,
 )
 from placement_engine import (
@@ -117,6 +121,17 @@ class DiffuserPlacement:
     y_m: float
     throw_t50_m: float = 2.4
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    pattern: str = ""
+    blank_side_deg: int | None = None
+
+
+@dataclass
+class ReturnPlacement:
+    tag: str
+    x_m: float
+    y_m: float
+    size_in: int = 0
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
 
 @dataclass
@@ -127,6 +142,7 @@ class Room:
     walls: list = field(default_factory=list)
     openings: list = field(default_factory=list)
     diffusers: list = field(default_factory=list)
+    returns: list = field(default_factory=list)
     origin: tuple[float, float] = (0.0, 0.0)
     next_diffuser_tag_number: int = 1
     layout_stale: bool = False
@@ -250,8 +266,14 @@ class Room:
             ],
             "diffusers": [
                 {"id": d.id, "tag": d.tag, "x_m": d.x_m, "y_m": d.y_m,
-                 "throw_t50_m": d.throw_t50_m}
+                 "throw_t50_m": d.throw_t50_m, "pattern": d.pattern,
+                 "blank_side_deg": d.blank_side_deg}
                 for d in self.diffusers
+            ],
+            "returns": [
+                {"id": r.id, "tag": r.tag, "x_m": r.x_m, "y_m": r.y_m,
+                 "size_in": r.size_in}
+                for r in self.returns
             ],
             "layout_stale": self.layout_stale,
             "layout_validation_errors": list(self.layout_validation_errors),
@@ -288,8 +310,22 @@ class Room:
                 y_m=float(df["y_m"]),
                 throw_t50_m=float(df.get("throw_t50_m", 2.4)),
                 id=str(df.get("id") or uuid.uuid4().hex),
+                pattern=str(df.get("pattern") or ""),
+                blank_side_deg=(
+                    None if df.get("blank_side_deg") is None
+                    else int(df["blank_side_deg"])),
             )
             for index, df in enumerate(d.get("diffusers", []))
+        ]
+        r.returns = [
+            ReturnPlacement(
+                tag=rf.get("tag", f"R{index + 1}"),
+                x_m=float(rf["x_m"]),
+                y_m=float(rf["y_m"]),
+                size_in=int(rf.get("size_in", 0) or 0),
+                id=str(rf.get("id") or uuid.uuid4().hex),
+            )
+            for index, rf in enumerate(d.get("returns", []))
         ]
         existing_tag_numbers = [
             int(match.group(1))
@@ -537,12 +573,39 @@ class PlanView(QWidget):
         return self.room.geometry.contains_point(x, y)
 
     def validate_diffuser_positions(self, positions_m) -> LayoutValidationResult:
-        return validate_diffuser_layout(
+        result = validate_diffuser_layout(
             self.room.geometry, positions_m,
             wall_clearance_m=DEFAULT_WALL_CLEARANCE_M,
             min_spacing_m=self.min_spacing_m,
             face_half_extent_m=self.face_half_extent_m,
         )
+        if not result.valid:
+            return result
+        for index, (x_m, y_m) in enumerate(positions_m):
+            for ret in self.room.returns:
+                if math.dist((x_m, y_m), (ret.x_m, ret.y_m)) < (
+                        self.min_spacing_m - 1e-9):
+                    return LayoutValidationResult(
+                        False, "spacing",
+                        f"Diffuser {index + 1} is closer than the "
+                        f"{self.min_spacing_m:.3f} m minimum spacing to "
+                        f"return {ret.tag}.",
+                        invalid_diffuser_index=index)
+        return result
+
+    def validate_return_positions(self) -> list[str]:
+        errors = []
+        for ret in self.room.returns:
+            face = (return_face_half_extent_m(ret.size_in)
+                    if ret.size_in > 0 else None)
+            validation = validate_diffuser_layout(
+                self.room.geometry, [(ret.x_m, ret.y_m)],
+                wall_clearance_m=DEFAULT_WALL_CLEARANCE_M,
+                min_spacing_m=self.min_spacing_m,
+                face_half_extent_m=face)
+            if not validation.valid:
+                errors.append(f"Return {ret.tag}: {validation.reason}")
+        return errors
 
     def add_diffuser_at(self, x_m: float, y_m: float) -> LayoutValidationResult:
         candidate = (round(x_m, 2), round(y_m, 2))
@@ -819,6 +882,7 @@ class PlanView(QWidget):
                  for diffuser in self.room.diffusers])
             if not validation.valid:
                 errors.append(validation.reason)
+        errors.extend(self.validate_return_positions())
         errors.extend(self.room.validate_openings())
         self.room.layout_validation_errors = list(dict.fromkeys(errors))
         self.room.layout_stale = bool(errors)
@@ -850,6 +914,7 @@ class PlanView(QWidget):
         self._draw_grid(p)
         self._draw_room(p)
         self._draw_diffusers(p)
+        self._draw_returns(p)
         self._draw_drawing_overlay(p)
         self._draw_openings(p)
         self._draw_dimensions(p)
@@ -938,9 +1003,30 @@ class PlanView(QWidget):
             p.setBrush(QBrush(QColor("#f59e0b")))
             p.drawRect(QRectF(pt.x() - 8, pt.y() - 8, 16, 16))
 
+            label = d.tag
+            if d.pattern == "3-way" and d.blank_side_deg is not None:
+                # Screen y grows downward, so world angles flip sign in y.
+                ux = math.cos(math.radians(d.blank_side_deg))
+                uy = -math.sin(math.radians(d.blank_side_deg))
+                cx, cy = pt.x() + ux * 9, pt.y() + uy * 9
+                p.setPen(QPen(QColor("#ef4444"), 4))
+                p.drawLine(QPointF(cx - uy * 9, cy + ux * 9),
+                           QPointF(cx + uy * 9, cy - ux * 9))
+                label += " 3W"
+
             p.setFont(QFont("Consolas", 8, QFont.Bold))
             p.setPen(QColor("#ffffff"))
-            p.drawText(pt + QPointF(12, 4), f"{d.tag}")
+            p.drawText(pt + QPointF(12, 4), label)
+
+    def _draw_returns(self, p):
+        for ret in self.room.returns:
+            pt = self.to_screen((ret.x_m, ret.y_m))
+            p.setPen(QPen(QColor("#ffffff"), 1.5))
+            p.setBrush(QBrush(QColor("#10b981")))
+            p.drawEllipse(pt, 8, 8)
+            p.setFont(QFont("Consolas", 8, QFont.Bold))
+            p.setPen(QColor("#a7f3d0"))
+            p.drawText(pt + QPointF(12, 4), ret.tag)
 
     def _draw_drawing_overlay(self, p):
         if self.mode not in ("DRAW", "PICK_CLOSE"):
@@ -1208,6 +1294,9 @@ class View3D(QWidget):
         for d in room.diffusers:
             diff_box = pv.Box(bounds=[d.x_m - 0.25, d.x_m + 0.25, d.y_m - 0.25, d.y_m + 0.25, room.height - 0.05, room.height])
             self.plotter.add_mesh(diff_box, color="#f59e0b", show_edges=True, edge_color="#b45309")
+        for ret in room.returns:
+            ret_box = pv.Box(bounds=[ret.x_m - 0.2, ret.x_m + 0.2, ret.y_m - 0.2, ret.y_m + 0.2, room.height - 0.05, room.height])
+            self.plotter.add_mesh(ret_box, color="#10b981", show_edges=True, edge_color="#047857")
 
         self.plotter.show_grid(color="#b2bec3")
         self.plotter.show_axes()
@@ -1218,7 +1307,10 @@ class RoomDesignerDialog(QDialog):
     """Interactive Room Designer dialog for integration with the HVAC project."""
     def __init__(self, parent=None, room_data=None, system_cfm=0.0,
                  system_name="", n_target=None,
-                 n_target_provider: Callable[[RoomLayout], object | None] | None = None):
+                 n_target_provider: Callable[[RoomLayout], object | None] | None = None,
+                 return_spec_provider: Callable[[RoomLayout], object | None] | None = None,
+                 max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
+                 min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2):
         super().__init__(parent)
         self.setWindowTitle(f"Room Designer Pro - CAD / BIM Architecture [{system_name}]")
         self.resize(1340, 820)
@@ -1226,8 +1318,14 @@ class RoomDesignerDialog(QDialog):
         self.system_name = system_name
         self.n_target = n_target
         self.n_target_provider = n_target_provider
+        self.return_spec_provider = return_spec_provider
+        self.max_area_per_diffuser_ft2 = float(max_area_per_diffuser_ft2)
+        self.min_area_per_diffuser_ft2 = float(min_area_per_diffuser_ft2)
         self.active_throw_m = 2.4
         self.face_half_extent_m = None
+        self.active_spec = None
+        self.pattern_warnings: list[str] = []
+        self.return_warnings: list[str] = []
         self.layout_validation_errors = list(
             room_data.get("layout_validation_errors", [])
             if isinstance(room_data, dict) else [])
@@ -1304,6 +1402,7 @@ class RoomDesignerDialog(QDialog):
         if hasattr(spec, "throw_t50_ft") and hasattr(spec, "size_label"):
             self.active_throw_m = ft_to_m(float(spec.throw_t50_ft))
             self.face_half_extent_m = diffuser_face_half_extent_m(spec)
+            self.active_spec = spec
         else:
             logging.getLogger(__name__).warning(
                 "Ignoring diffuser specification with unexpected type: %s",
@@ -1525,9 +1624,7 @@ class RoomDesignerDialog(QDialog):
                 else:
                     n_target = spec
             if n_target is None:
-                max_area_m2 = ft2_to_m2(400.0)
-                n_target = max(
-                    1, min(12, math.ceil(self.room.area_m2() / max_area_m2)))
+                n_target = self._area_based_diffuser_count()
         active_throw = self.active_throw_m
         placement = place_diffusers_in_geometry(
             self.room.geometry, n_target, min_wall_clearance_m=0.30,
@@ -1546,10 +1643,60 @@ class RoomDesignerDialog(QDialog):
             DiffuserPlacement(f"D{i + 1}", x, y, active_throw)
             for i, (x, y) in enumerate(placement.positions_m)
         ]
+        self._place_returns()
+        self._refresh_diffuser_patterns()
         self.layout_stale = False
         self.layout_validation_errors = []
         self.on_canvas_modified()
         self.plan.update()
+
+    def _area_based_diffuser_count(self) -> int:
+        area_ft2 = m2_to_ft2(self.room.area_m2())
+        needed = math.ceil(area_ft2 / self.max_area_per_diffuser_ft2 - 1e-9)
+        density_cap = math.floor(area_ft2 / self.min_area_per_diffuser_ft2)
+        return max(1, min(needed, density_cap, 24))
+
+    def _place_returns(self):
+        self.room.returns = []
+        self.return_warnings = []
+        if self.return_spec_provider is None:
+            return
+        spec = self.return_spec_provider(
+            room_layout_from_cad(self.room.to_dict()))
+        if spec is None or not hasattr(spec, "quantity"):
+            return
+        result = place_return_diffusers(
+            self.room.geometry, int(spec.quantity),
+            [(d.x_m, d.y_m) for d in self.room.diffusers],
+            min_wall_clearance_m=DEFAULT_WALL_CLEARANCE_M,
+            min_spacing_m=DEFAULT_MIN_SPACING_M,
+            face_half_extent_m=return_face_half_extent_m(spec.size_in),
+            supply_throw_t50_m=self.active_throw_m)
+        if not result.success:
+            self.return_warnings = list(result.errors)
+            return
+        self.room.returns = [
+            ReturnPlacement(f"R{i + 1}", x, y, int(spec.size_in))
+            for i, (x, y) in enumerate(result.positions_m)
+        ]
+        self.return_warnings = list(result.warnings)
+
+    def _refresh_diffuser_patterns(self):
+        self.pattern_warnings = []
+        spec = self.active_spec
+        if (spec is None or not self.room.diffusers
+                or not self.room.geometry.is_valid):
+            return
+        orientations = orient_supply_diffusers(
+            self.room.geometry,
+            [(d.x_m, d.y_m) for d in self.room.diffusers], spec)
+        for index, (diffuser, orient) in enumerate(zip(
+                self.room.diffusers, orientations, strict=True)):
+            diffuser.pattern = orient.pattern
+            diffuser.blank_side_deg = orient.blank_side_deg
+            self.pattern_warnings.extend(
+                w.replace(f"D{index + 1}:", f"{diffuser.tag}:", 1)
+                for w in orient.warnings)
 
     def start_draw_mode(self):
         self.plan.mode = "DRAW"
@@ -1664,6 +1811,7 @@ class RoomDesignerDialog(QDialog):
         if self._syncing:
             return
         self._invalidate_layout_if_geometry_changed()
+        self._refresh_diffuser_patterns()
         self._canvas_refresh_timer.start()
 
     def _flush_canvas_refresh(self):
@@ -1738,11 +1886,15 @@ class RoomDesignerDialog(QDialog):
             f"Ceiling Height: {r.height:.2f} m ({m_to_ft(r.height):.1f} ft)\n"
             f"Room Volume: {r.volume_m3():.2f} m³\n"
             f"System CFM: {self.system_cfm:,.0f} CFM | ACH: {ach_txt}\n"
-            f"Diffusers: {len(r.diffusers)} unit(s) placed\n"
+            f"Diffusers: {len(r.diffusers)} unit(s) placed"
+            f" ({sum(1 for d in r.diffusers if d.pattern == '3-way')} 3-way)\n"
+            f"Returns: {len(r.returns)} unit(s) placed\n"
             f"Status: {'Valid Closed Room' if r.geometry.is_valid else 'Invalid Room Geometry'}"
         )
         messages = r.validate()
         messages.extend(self.layout_validation_errors)
+        messages.extend(self.pattern_warnings)
+        messages.extend(self.return_warnings)
         if self.layout_stale:
             messages.append(
                 "Diffuser layout is stale or not fully verified; recalculate "
@@ -1784,8 +1936,15 @@ class RoomDesignerDialog(QDialog):
                     "y_ft": m_to_ft(d.y_m),
                     "throw_t50_m": d.throw_t50_m,
                     "throw_t50_ft": m_to_ft(d.throw_t50_m),
+                    "pattern": d.pattern,
+                    "blank_side_deg": d.blank_side_deg,
                 }
                 for d in self.room.diffusers
+            ],
+            "returns": [
+                {"id": ret.id, "tag": ret.tag, "x_m": ret.x_m,
+                 "y_m": ret.y_m, "size_in": ret.size_in}
+                for ret in self.room.returns
             ],
         }
 
