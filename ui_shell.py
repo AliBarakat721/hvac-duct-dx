@@ -868,8 +868,11 @@ def build_shell(app):
     app.stack.addWidget(_build_energy_page(app))
     app.stack.addWidget(_build_diffuser_page(app))
     app.duct_design_page = build_duct_design_page()
+    app.duct_design_page.project_changed.connect(app._mark_project_dirty)
     app.stack.addWidget(app.duct_design_page)
     app.cad_page = CadIntegrationPage()
+    if hasattr(app.cad_page, "project_changed"):
+        app.cad_page.project_changed.connect(app._mark_project_dirty)
     app.stack.addWidget(app.cad_page)
     app.stack.addWidget(_build_reports_page(app))
     body.addWidget(app.stack)

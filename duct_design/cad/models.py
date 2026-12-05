@@ -87,6 +87,7 @@ class CadTerminalMapping:
     airflow_cfm: float
     node_coordinate: tuple[float, float]
     category: EngineeringCategory
+    room_id: str | None = None
 
 
 @dataclass(frozen=True)

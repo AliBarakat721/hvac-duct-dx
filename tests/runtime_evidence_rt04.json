@@ -1,0 +1,106 @@
+{
+  "kind": "fitting",
+  "project": "/tmp/hvac-fitting-roundtrip.ductdx",
+  "input_fingerprint": "207ad9cde2945caa5650da977e32bf5388bdd4098042b0484f8033cc61a1a3f7",
+  "input_fingerprint_schema": "hvac-duct-dx:engineering-input:v1",
+  "result_fingerprint": "6648c2328e45188876d12964fb8e22135efb886c4d02ce55576d1650f1eb3149",
+  "result_fingerprint_schema": "hvac-duct-dx:engineering-result:v1",
+  "network_id": "FIT-RT04-500",
+  "network_type": "SUPPLY",
+  "airflow_cfm": 500.0,
+  "segment_flows_cfm": {
+    "S1": 500.0
+  },
+  "fitting_loss_pa": 7.7419199999999995,
+  "fitting_loss_inwg": 0.03108095017156725,
+  "pdf": "/tmp/hvac-fitting-roundtrip.pdf",
+  "xlsx": "/tmp/hvac-fitting-roundtrip.xlsx",
+  "excel_rows": [
+    [
+      "Duct DX Equipment Selection Report",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      "Authoritative result fingerprint: 207ad9cde2945caa5650da977e32bf5388bdd4098042b0484f8033cc61a1a3f7. Values are copied from the saved engineering result model; this report does not recalculate.",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      "Record",
+      "ID",
+      "Airflow (CFM)",
+      "Straight loss (in.w.g.)",
+      "Fitting loss (in.w.g.)",
+      "Total loss (in.w.g.)",
+      "Status"
+    ],
+    [
+      "Network",
+      "FIT-RT04-500",
+      500,
+      null,
+      null,
+      null,
+      "COMPLETE"
+    ],
+    [
+      "Duct segment",
+      "S1",
+      500,
+      0.07467377223595976,
+      0.03108095017156725,
+      0.105754722407527,
+      "PASS"
+    ],
+    [
+      "Typed fitting",
+      "RT04-ELBOW-500",
+      null,
+      null,
+      0.03108095017156725,
+      0.03108095017156725,
+      "COMPLETE"
+    ],
+    [
+      "Critical path",
+      "T1",
+      null,
+      null,
+      null,
+      0.105754722407527,
+      "COMPLETE"
+    ],
+    [
+      "Fan pressure",
+      "RT04-FAN",
+      500,
+      null,
+      null,
+      null,
+      "INCOMPLETE"
+    ]
+  ],
+  "reopen_mode": "reopen",
+  "reopened_input_fingerprint": "207ad9cde2945caa5650da977e32bf5388bdd4098042b0484f8033cc61a1a3f7",
+  "reopened_result_fingerprint": "6648c2328e45188876d12964fb8e22135efb886c4d02ce55576d1650f1eb3149",
+  "reopened_report_pdf": "/tmp/hvac-fitting-roundtrip-reopened.pdf",
+  "reopened_report_xlsx": "/tmp/hvac-fitting-roundtrip-reopened.xlsx"
+}

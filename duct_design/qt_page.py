@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import logging
+import json
+from dataclasses import asdict
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QDoubleSpinBox,
+    QFileDialog,
     QFrame,
     QGridLayout,
     QGroupBox,
@@ -14,6 +17,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QPlainTextEdit,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -26,16 +30,27 @@ from .engine import (
     DuctSegmentInput,
     run_design,
 )
+from .orchestrator import (
+    EngineeringCalculationResult,
+    EngineeringWorkflowController,
+    EngineeringWorkflowError,
+    to_primitive,
+)
+from .reporting import export_engineering_report
 
 logger = logging.getLogger(__name__)
 
 
 class DuctDesignTab(QWidget):
-    """Main-window page for independent constant-flow rectangular duct sections."""
+    """Main-window page for independent sizing and connected-network engineering."""
+
+    project_changed = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("page")
+        self.engineering_controller = EngineeringWorkflowController()
+        self._engineering_result: EngineeringCalculationResult | None = None
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 22)
         root.setSpacing(12)
@@ -50,6 +65,43 @@ class DuctDesignTab(QWidget):
         subtitle.setObjectName("pageSub")
         subtitle.setWordWrap(True)
         root.addWidget(subtitle)
+
+        network_group = QGroupBox("Connected supply / return network")
+        network_layout = QVBoxLayout(network_group)
+        network_help = QLabel(
+            "Edit the typed project network JSON, then calculate. Airflow, sizing, "
+            "typed fitting loss, critical path and fan budget are coordinated from "
+            "the same network result. Unknown fan boundary velocities remain incomplete."
+        )
+        network_help.setWordWrap(True)
+        network_layout.addWidget(network_help)
+        self.engineering_input = QPlainTextEdit()
+        self.engineering_input.setObjectName("engineeringNetworkInput")
+        self.engineering_input.setTabChangesFocus(False)
+        self.engineering_input.setMinimumHeight(180)
+        self.engineering_input.setPlainText(self._default_network_json())
+        network_layout.addWidget(self.engineering_input)
+        workflow_actions = QHBoxLayout()
+        self.calculate_network_button = QPushButton("Calculate connected network")
+        self.calculate_network_button.setObjectName("success")
+        self.calculate_network_button.clicked.connect(self.calculate_connected_network)
+        workflow_actions.addWidget(self.calculate_network_button)
+        self.export_engineering_button = QPushButton("Export authoritative report")
+        self.export_engineering_button.setObjectName("secondary")
+        self.export_engineering_button.setEnabled(False)
+        self.export_engineering_button.clicked.connect(self.export_engineering_report)
+        workflow_actions.addWidget(self.export_engineering_button)
+        self.engineering_status = QLabel("Network not yet calculated.")
+        self.engineering_status.setObjectName("hint")
+        self.engineering_status.setWordWrap(True)
+        workflow_actions.addWidget(self.engineering_status, 1)
+        network_layout.addLayout(workflow_actions)
+        self.engineering_output = QPlainTextEdit()
+        self.engineering_output.setObjectName("engineeringNetworkResults")
+        self.engineering_output.setReadOnly(True)
+        self.engineering_output.setMaximumHeight(210)
+        network_layout.addWidget(self.engineering_output)
+        root.addWidget(network_group)
 
         notice = QLabel(
             "Engineering boundary: this tool does not solve a connected duct network, "
@@ -166,6 +218,7 @@ class DuctDesignTab(QWidget):
         results_layout.addWidget(self.results_table)
         root.addWidget(results_group, 1)
         self.segment_table.itemChanged.connect(self._mark_stale)
+        self.engineering_input.textChanged.connect(self._engineering_inputs_changed)
         for widget in (
             self.max_velocity, self.max_friction, self.min_height, self.max_height,
             self.min_width, self.max_width, self.size_step, self.max_aspect,
@@ -216,6 +269,18 @@ class DuctDesignTab(QWidget):
             self.status_label.setText(
                 "Inputs changed; prior results were cleared. Calculate again."
             )
+        self._clear_engineering_result()
+
+    def _engineering_inputs_changed(self) -> None:
+        self._clear_engineering_result()
+        self.project_changed.emit()
+
+    def _clear_engineering_result(self) -> None:
+        self._engineering_result = None
+        if hasattr(self, "engineering_output"):
+            self.engineering_output.clear()
+            self.engineering_status.setText("Inputs changed; connected-network result is stale. Recalculate.")
+            self.export_engineering_button.setEnabled(False)
 
     def _segments_from_table(self) -> tuple[DuctSegmentInput, ...]:
         segments = []
@@ -297,6 +362,121 @@ class DuctDesignTab(QWidget):
             f"Sized {len(results)} independent segment(s). Values include only straight friction "
             "and user-entered ΣK losses; they are not a connected-system pressure calculation."
         )
+        return True
+
+    @staticmethod
+    def _default_network_json() -> str:
+        from .engine import DuctDesignOptions
+
+        return json.dumps({
+            "network": {
+                "network_id": "SUPPLY-1", "network_type": "SUPPLY",
+                "nodes": [
+                    {"node_id": "SOURCE", "node_type": "SOURCE"},
+                    {"node_id": "JUNCTION", "node_type": "JUNCTION"},
+                    {"node_id": "TERM-A", "node_type": "TERMINAL"},
+                    {"node_id": "TERM-B", "node_type": "TERMINAL"},
+                ],
+                "segments": [
+                    {"segment_id": "MAIN", "start_node_id": "SOURCE", "end_node_id": "JUNCTION", "length_ft": 30},
+                    {"segment_id": "BR-A", "start_node_id": "JUNCTION", "end_node_id": "TERM-A", "length_ft": 20},
+                    {"segment_id": "BR-B", "start_node_id": "JUNCTION", "end_node_id": "TERM-B", "length_ft": 25},
+                ],
+                "terminals": [
+                    {"terminal_id": "A", "node_id": "TERM-A", "required_airflow_cfm": 1000},
+                    {"terminal_id": "B", "node_id": "TERM-B", "required_airflow_cfm": 1500},
+                ],
+                "source_node_id": "SOURCE", "source_airflow_cfm": 2500,
+            },
+            "options": asdict(DuctDesignOptions()),
+            "fittings": [],
+            "fan_boundary": {
+                "fan_id": "FAN-1", "air_density_kg_m3": 1.204,
+                "boundaries_defined": False, "known_components_complete": False,
+                "inlet_reference": None, "outlet_reference": None,
+                "inlet_velocity_fpm": None, "outlet_velocity_fpm": None,
+            },
+        }, indent=2)
+
+    def calculate_connected_network(self, *, show_dialog: bool = True) -> bool:
+        """UI action -> controller -> orchestrator -> domain engines -> result model."""
+        try:
+            result = self.engineering_controller.calculate_from_json(self.engineering_input.toPlainText())
+        except (EngineeringWorkflowError, ValueError, TypeError) as exc:
+            self._clear_engineering_result()
+            self.engineering_status.setText(f"Calculation not completed: {exc}")
+            if show_dialog:
+                QMessageBox.warning(self, "Engineering workflow input error", str(exc))
+            return False
+        except Exception as exc:
+            logger.exception("Unexpected connected-network calculation failure")
+            self._clear_engineering_result()
+            self.engineering_status.setText(f"Calculation failed: {exc}")
+            if show_dialog:
+                QMessageBox.critical(self, "Engineering workflow failed", str(exc))
+            return False
+        self._engineering_result = result
+        self.engineering_output.setPlainText(json.dumps(to_primitive(result), indent=2, ensure_ascii=False))
+        fan = result.fan_result
+        fan_text = f"Fan pressure: {fan.status.value}" if fan else "Fan pressure: unavailable for this network type or incomplete critical path"
+        if fan and fan.fan_total_pressure_inwg is None:
+            fan_text += " (boundary velocities/required inputs missing; no zero default applied)"
+        self.engineering_status.setText(
+            f"{result.network_result.network_type.value} {result.network_result.network_id}: "
+            f"{result.network_result.calculated_airflow_cfm:g} CFM; "
+            f"{len(result.network_result.segments)} segments; "
+            f"critical terminal: {result.critical_path.critical_terminal_id if result.critical_path else 'n/a'}; {fan_text}"
+        )
+        self.export_engineering_button.setEnabled(True)
+        self.project_changed.emit()
+        return True
+
+    def export_engineering_report(self, path: str | None = None) -> bool:
+        if self._engineering_result is None:
+            self.engineering_status.setText("Calculate a connected network before exporting a report.")
+            return False
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Export Engineering Report", "engineering-report.pdf",
+                "PDF (*.pdf);;Excel (*.xlsx);;Markdown (*.md);;JSON (*.json);;CSV (*.csv);;HTML (*.html)",
+            )
+            if not path:
+                return False
+        try:
+            destination = export_engineering_report(self._engineering_result, path)
+        except Exception as exc:
+            logger.exception("Engineering report export failed")
+            self.engineering_status.setText(f"Report export failed: {exc}")
+            return False
+        self.engineering_status.setText(f"Authoritative report exported: {destination}")
+        return True
+
+    def to_project_data(self) -> dict:
+        """Return engineering inputs and the current result snapshot for project save."""
+        return {
+            "input_json": self.engineering_input.toPlainText(),
+            "result_snapshot": to_primitive(self._engineering_result) if self._engineering_result else None,
+        }
+
+    def restore_project_data(self, payload: dict | None) -> bool:
+        """Restore inputs and recalculate rather than trusting cached output blindly."""
+        if not payload:
+            self.engineering_input.setPlainText(self._default_network_json())
+            return True
+        source = payload.get("input_json")
+        if not isinstance(source, str):
+            raise ValueError("Saved engineering input_json must be a string.")
+        self.engineering_input.setPlainText(source)
+        expected = payload.get("result_snapshot")
+        if expected is None:
+            self._clear_engineering_result()
+            return True
+        if not self.calculate_connected_network(show_dialog=False):
+            raise ValueError("Saved engineering network could not be recalculated.")
+        if expected.get("input_fingerprint") != self._engineering_result.input_fingerprint:
+            raise ValueError("Saved engineering result fingerprint does not match the recalculated inputs.")
+        if expected.get("result_fingerprint") != self._engineering_result.result_fingerprint:
+            raise ValueError("Saved engineering result fingerprint does not match recalculated outputs.")
         return True
 
 

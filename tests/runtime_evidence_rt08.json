@@ -1,0 +1,67 @@
+{
+  "process_mode": "create",
+  "project": "/tmp/hvac-rt08-mixed.ductdx",
+  "input_fingerprint": "541faabb431e101e8da5ffdd2f283ec562a4703e5173b5124b0ff1b8d42f0fd7",
+  "input_fingerprint_schema": "hvac-duct-dx:engineering-input:v1",
+  "result_fingerprint": "e9fd0aa8984dc9bf1e63348164a016ff1950a1abc89a4960431570662c22fb80",
+  "result_fingerprint_schema": "hvac-duct-dx:engineering-result:v1",
+  "network_type": "SUPPLY",
+  "network_id": "SUPPLY-1",
+  "calculated_airflow_cfm": 2500.0,
+  "segments": [
+    {
+      "segment_id": "BR-A",
+      "calculated_airflow_cfm": 1000.0
+    },
+    {
+      "segment_id": "BR-B",
+      "calculated_airflow_cfm": 1500.0
+    },
+    {
+      "segment_id": "MAIN",
+      "calculated_airflow_cfm": 2500.0
+    }
+  ],
+  "critical_terminal_id": "B",
+  "critical_path_loss_inwg": 0.07470685155491143,
+  "xlsx_critical_path_loss_inwg": 0.07470685155491143,
+  "xlsx_fitting_loss_inwg": 0.03108095017156725,
+  "xlsx_fan_total_pressure_inwg": 0.09894999268873389,
+  "pdf_contains_critical_path_loss": true,
+  "fitting_id": "RT08-ELBOW",
+  "fitting_loss_pa": 7.7419199999999995,
+  "fan_total_pressure_inwg": 0.09894999268873389,
+  "cad_network_id": "CAD-RT08",
+  "cad_airflow_cfm": 525.0,
+  "cad_input_fingerprint": "ae7b3812f25ba8f404e79c347319220bdba5deaec985ac5724310b4af93a9de8",
+  "cad_result_fingerprint": "46f9cc577c11625f7be067d1b8f72363b6fccd9397121ef3435a23187dbd1551",
+  "cad_manual_room_id": "ROOM-MANUAL",
+  "cad_terminal_assignment_source": "manual",
+  "cad_segment_assignment_source": "automatic",
+  "cad_room_vertex_count": 6,
+  "cad_pdf_bytes": 22895,
+  "cad_xlsx_bytes": 5659,
+  "cad_xlsx_network_id": "CAD-RT08",
+  "cad_xlsx_airflow_cfm": 525,
+  "cad_pdf_contains_network_id": true,
+  "cad_pdf_contains_airflow": true,
+  "fan_status": "COMPLETE_MODELLED",
+  "pdf": {
+    "path": "/tmp/hvac-rt08-mixed.pdf",
+    "bytes": 24621
+  },
+  "xlsx": {
+    "path": "/tmp/hvac-rt08-mixed.xlsx",
+    "bytes": 5878
+  },
+  "reopen_process_mode": "reopen",
+  "reopened_input_fingerprint": "541faabb431e101e8da5ffdd2f283ec562a4703e5173b5124b0ff1b8d42f0fd7",
+  "recalculated_input_fingerprint": "541faabb431e101e8da5ffdd2f283ec562a4703e5173b5124b0ff1b8d42f0fd7",
+  "reopened_airflow_cfm": 2500.0,
+  "cad_reopened_input_fingerprint": "ae7b3812f25ba8f404e79c347319220bdba5deaec985ac5724310b4af93a9de8",
+  "cad_reopened_result_fingerprint": "46f9cc577c11625f7be067d1b8f72363b6fccd9397121ef3435a23187dbd1551",
+  "cad_reopened_report_network_id": "CAD-RT08",
+  "cad_reopened_report_airflow_cfm": 525,
+  "reopened_report_pdf_bytes": 24621,
+  "reopened_report_xlsx_bytes": 5878
+}

@@ -70,6 +70,7 @@ from manual_input import ManualInputDialog
 from project_persistence import (
     ProjectFileError,
     create_project_document,
+    restore_engineering_data,
     restore_project_state,
 )
 from project_persistence import (
@@ -849,7 +850,11 @@ class App(QMainWindow):
             document = create_project_document(
                 self.cart, self._project_settings(), self.systems,
                 project_name=target.stem,
-                selection_inputs=self._project_selection_inputs())
+                selection_inputs=self._project_selection_inputs(),
+                engineering_data={
+                    "duct_design": self.duct_design_page.to_project_data(),
+                    "cad": self.cad_page.to_project_data(),
+                })
             write_project_file(target, document)
         except (ProjectFileError, OSError) as exc:
             QMessageBox.critical(self, "Project Save Failed", str(exc))
@@ -874,6 +879,7 @@ class App(QMainWindow):
             document = read_project_file(source)
             cart, systems, settings, selection_inputs = (
                 restore_project_state(document))
+            engineering_data = restore_engineering_data(document)
         except (ProjectFileError, OSError) as exc:
             QMessageBox.critical(self, "Project Open Failed", str(exc))
             return False
@@ -898,6 +904,10 @@ class App(QMainWindow):
             "floor_area_ft2": getattr(self, "_current_floor_area", 0.0),
             "settings": self._project_settings(),
             "selection_inputs": self._project_selection_inputs(),
+            "engineering_data": {
+                "duct_design": self.duct_design_page.to_project_data(),
+                "cad": self.cad_page.to_project_data(),
+            },
         }
         self._project_loading = True
         apply_error = None
@@ -917,6 +927,9 @@ class App(QMainWindow):
             self._render_cart()
             self._render_diffusers_summary_table()
             self._refresh_shell()
+            self.duct_design_page.restore_project_data(
+                engineering_data.get("duct_design"))
+            self.cad_page.restore_project_data(engineering_data.get("cad", {}))
         except (ProjectFileError, OSError, ValueError, TypeError, KeyError,
                 RuntimeError, sqlite3.Error) as exc:
             apply_error = exc
@@ -937,6 +950,10 @@ class App(QMainWindow):
                 self._render_cart()
                 self._render_diffusers_summary_table()
                 self._refresh_shell()
+                self.duct_design_page.restore_project_data(
+                    previous["engineering_data"].get("duct_design"))
+                self.cad_page.restore_project_data(
+                    previous["engineering_data"].get("cad", {}))
             except (ProjectFileError, OSError, ValueError, TypeError, KeyError,
                     RuntimeError, sqlite3.Error) as restore_exc:
                 rollback_error = restore_exc

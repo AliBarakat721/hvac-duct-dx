@@ -1,6 +1,6 @@
 """Versioned, JSON-based persistence for Duct DX engineering projects.
 
-Schema ``duct-dx-project`` versions 1-5 store equipment cart inputs, source
+Schema ``duct-dx-project`` versions 1-6 store equipment cart inputs, source
 system records, UI calculation settings, and room/layout state. Cached
 diffuser selections are explicitly stored as calculation snapshots; room
 coordinates remain the authoritative editable layout. Unknown fields are
@@ -24,7 +24,7 @@ from typing import Any
 from airflow_utils import normalize_airflow_fields
 
 PROJECT_FORMAT = "duct-dx-project"
-PROJECT_SCHEMA_VERSION = 5
+PROJECT_SCHEMA_VERSION = 6
 NONFINITE_TAG = "$ductdx_nonfinite_float"
 PROJECT_UNITS = {
     "room_geometry": "m",
@@ -316,6 +316,20 @@ def validate_project_document(document: Any) -> dict:
     if not isinstance(systems, list) or any(
             not isinstance(system, dict) for system in systems):
         raise ProjectFileError("systems must be an array of objects.")
+    engineering_data = document.get("engineering_data")
+    if engineering_data is not None:
+        engineering_data = _require_object(engineering_data, "engineering_data")
+        if "duct_design" in engineering_data:
+            duct_design = _require_object(
+                engineering_data["duct_design"], "engineering_data.duct_design")
+            if not isinstance(duct_design.get("input_json"), str):
+                raise ProjectFileError(
+                    "engineering_data.duct_design.input_json must be a string.")
+            snapshot = duct_design.get("result_snapshot")
+            if snapshot is not None:
+                _require_object(snapshot, "engineering_data.duct_design.result_snapshot")
+        if "cad" in engineering_data:
+            _require_object(engineering_data["cad"], "engineering_data.cad")
     selection_inputs = _require_object(
         document.get("selection_inputs"), "selection_inputs")
     text_inputs = (
@@ -352,7 +366,8 @@ def validate_project_document(document: Any) -> dict:
 def create_project_document(
         cart: Mapping[str, Mapping[str, Any]], settings: Mapping[str, Any],
         systems: list[dict] | None = None, project_name: str = "Untitled",
-        selection_inputs: Mapping[str, Any] | None = None) -> dict:
+        selection_inputs: Mapping[str, Any] | None = None,
+        engineering_data: Mapping[str, Any] | None = None) -> dict:
     """Build the versioned document from runtime cart and settings values."""
     records = []
     for name, item_value in cart.items():
@@ -406,7 +421,15 @@ def create_project_document(
         })),
         "cart": records,
     }
+    if engineering_data is not None:
+        document["engineering_data"] = deepcopy(dict(engineering_data))
     return validate_project_document(document)
+
+
+def restore_engineering_data(document: Mapping[str, Any]) -> dict:
+    """Return validated, detached engineering state; legacy projects return empty state."""
+    validated = validate_project_document(document)
+    return deepcopy(validated.get("engineering_data", {}))
 
 
 def restore_project_state(
@@ -524,6 +547,7 @@ __all__ = [
     "create_project_document",
     "load_project",
     "restore_project_state",
+    "restore_engineering_data",
     "save_project",
     "validate_project_document",
 ]
