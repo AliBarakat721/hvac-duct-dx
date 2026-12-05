@@ -83,6 +83,7 @@ class DuctTerminal:
     terminal_id: str
     node_id: str
     required_airflow_cfm: float
+    room_id: str | None = None
 
 
 @dataclass(frozen=True)

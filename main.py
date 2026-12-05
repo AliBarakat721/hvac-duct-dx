@@ -70,6 +70,7 @@ from manual_input import ManualInputDialog
 from project_persistence import (
     ProjectFileError,
     create_project_document,
+    restore_engineering_data,
     restore_project_state,
 )
 from project_persistence import (
@@ -110,6 +111,7 @@ def _cad_diffuser_records(cad_room, positions_m, throw_t50_m):
             if not isinstance(tag, str) or not tag:
                 tag = None
         else:
+            old = {}
             tag = None
             diffuser_id = uuid.uuid4().hex
         if tag is None:
@@ -125,6 +127,8 @@ def _cad_diffuser_records(cad_room, positions_m, throw_t50_m):
             "x_m": x_m,
             "y_m": y_m,
             "throw_t50_m": throw_t50_m,
+            "pattern": old.get("pattern", ""),
+            "blank_side_deg": old.get("blank_side_deg"),
         })
     return records
 
@@ -846,7 +850,11 @@ class App(QMainWindow):
             document = create_project_document(
                 self.cart, self._project_settings(), self.systems,
                 project_name=target.stem,
-                selection_inputs=self._project_selection_inputs())
+                selection_inputs=self._project_selection_inputs(),
+                engineering_data={
+                    "duct_design": self.duct_design_page.to_project_data(),
+                    "cad": self.cad_page.to_project_data(),
+                })
             write_project_file(target, document)
         except (ProjectFileError, OSError) as exc:
             QMessageBox.critical(self, "Project Save Failed", str(exc))
@@ -871,6 +879,7 @@ class App(QMainWindow):
             document = read_project_file(source)
             cart, systems, settings, selection_inputs = (
                 restore_project_state(document))
+            engineering_data = restore_engineering_data(document)
         except (ProjectFileError, OSError) as exc:
             QMessageBox.critical(self, "Project Open Failed", str(exc))
             return False
@@ -895,6 +904,10 @@ class App(QMainWindow):
             "floor_area_ft2": getattr(self, "_current_floor_area", 0.0),
             "settings": self._project_settings(),
             "selection_inputs": self._project_selection_inputs(),
+            "engineering_data": {
+                "duct_design": self.duct_design_page.to_project_data(),
+                "cad": self.cad_page.to_project_data(),
+            },
         }
         self._project_loading = True
         apply_error = None
@@ -914,6 +927,9 @@ class App(QMainWindow):
             self._render_cart()
             self._render_diffusers_summary_table()
             self._refresh_shell()
+            self.duct_design_page.restore_project_data(
+                engineering_data.get("duct_design"))
+            self.cad_page.restore_project_data(engineering_data.get("cad", {}))
         except (ProjectFileError, OSError, ValueError, TypeError, KeyError,
                 RuntimeError, sqlite3.Error) as exc:
             apply_error = exc
@@ -934,6 +950,10 @@ class App(QMainWindow):
                 self._render_cart()
                 self._render_diffusers_summary_table()
                 self._refresh_shell()
+                self.duct_design_page.restore_project_data(
+                    previous["engineering_data"].get("duct_design"))
+                self.cad_page.restore_project_data(
+                    previous["engineering_data"].get("cad", {}))
             except (ProjectFileError, OSError, ValueError, TypeError, KeyError,
                     RuntimeError, sqlite3.Error) as restore_exc:
                 rollback_error = restore_exc
@@ -3907,6 +3927,7 @@ class App(QMainWindow):
             evaluate_layout,
             ft_to_m,
             get_catalog,
+            m2_to_ft2,
             m_to_ft,
             rank_options,
             room_layout_from_geometry,
@@ -3965,7 +3986,10 @@ class App(QMainWindow):
         try:
             return_selection = select_return_diffusers(
                 return_cfm, application=app_key, max_nc=max_nc,
-                max_dp=max_dp, ceiling_height_ft=h_ft)
+                max_dp=max_dp, ceiling_height_ft=h_ft,
+                floor_area_ft2=(
+                    m2_to_ft2(geometry.area_m2) if geometry.is_valid
+                    else None))
         except ValueError as exc:
             item["return_diffuser_selection"] = {
                 "success": False, "error": str(exc), "cfm": return_cfm}
@@ -4591,6 +4615,7 @@ class App(QMainWindow):
                 get_catalog,
                 m_to_ft,
                 rank_options,
+                select_return_diffusers,
             )
             from room_designer import RoomDesignerDialog
         except (ImportError, SyntaxError) as e:
@@ -4642,10 +4667,24 @@ class App(QMainWindow):
                 sensible_load_btuh=sensible_load_btuh, top=1)
             return options[0] if options else None
 
+        return_cfm = float(self.diff_return_cfm.value() or 0.0)
+
+        def recommended_returns(room_layout):
+            if return_cfm <= 0:
+                return None
+            try:
+                return select_return_diffusers(
+                    return_cfm, application=app_key, max_nc=max_nc,
+                    max_dp=max_dp, ceiling_height_ft=room_layout.room_h_ft,
+                    floor_area_ft2=room_layout.floor_area_ft2)
+            except ValueError:
+                return None
+
         dlg = RoomDesignerDialog(
             parent=self, room_data=existing_room,
             system_cfm=cfm, system_name=sys_name,
-            n_target_provider=recommended_diffuser_count)
+            n_target_provider=recommended_diffuser_count,
+            return_spec_provider=recommended_returns)
 
         if dlg.exec():
             res = dlg.get_result_data()

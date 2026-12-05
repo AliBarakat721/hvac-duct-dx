@@ -2,7 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+- Diffuser ranking now prefers, at equal quantity, a neck size whose velocity lies in the preferred 400–800 FPM band before the largest neck.
+- Return diffuser selection accepts `floor_area_ft2` and uses at least one return per `max_area_per_return_ft2` (default 400 ft²); the CLI, GUI and reports pass the room area.
+- The 400 ft² coverage and 60 ft² density limits are configurable via `max_area_per_diffuser_ft2` / `min_area_per_diffuser_ft2` on `rank_options`, `select_diffuser`, `evaluate_layout` and `select_layout_for_geometry` (defaults unchanged).
+- Room Designer Auto-Space falls back to the configurable 400 ft² / 60 ft² area limits (capped at 24) instead of a fixed 400 ft² and 12-diffuser cap.
+
 ### Added
+- Room Designer places return diffusers (R1, R2, …) inside the room, as far as possible from supply diffusers and with wall clearance; returns are saved with the room, drawn in plan/3D, and warned when inside a supply T50 throw.
+- Square supply diffusers whose 4-way T50/L toward a wall exceeds the band become the same-size 3SCD with the blank side toward that wall; 3SCD selections are oriented automatically and round diffusers get a relocation warning.
 - Added a preliminary rectangular duct segment engine using an equal-friction round equivalent, Darcy-Weisbach friction, iterative Colebrook-White factors, and user-entered aggregate fitting K values.
 - Added a PySide6 Duct Design page in the main navigation for multiple independent duct sections, configurable sizing limits, and per-section pressure-loss results.
 - Added engineering-basis documentation and tests for unit conversions, equivalent diameter, friction-factor solving, fitting losses, feasibility limits, and UI integration.

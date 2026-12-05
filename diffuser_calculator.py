@@ -174,6 +174,16 @@ def _reject_total_load(total_load_btuh: float | None) -> None:
             "sensible_load_btuh or delta_t_f instead")
 
 
+def _validate_area_limits(max_area_ft2: float, min_area_ft2: float) -> None:
+    for name, value in (("max_area_per_diffuser_ft2", max_area_ft2),
+                        ("min_area_per_diffuser_ft2", min_area_ft2)):
+        if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
+            raise ValueError(f"{name} must be finite and greater than zero")
+    if min_area_ft2 > max_area_ft2:
+        raise ValueError(
+            "min_area_per_diffuser_ft2 must not exceed max_area_per_diffuser_ft2")
+
+
 def diffuser_face_half_extent_m(selection: object) -> float:
     """Conservative center-to-face extent for wall-clearance checks."""
     size_label = str(getattr(selection, "size_label", ""))
@@ -1057,8 +1067,15 @@ def return_diffuser_performance(size_in: int, cfm_each: float
 def select_return_diffusers(
         total_return_cfm: float, application: str = "office_priv",
         max_nc: float | None = None, max_dp: float = 0.20,
-        ceiling_height_ft: float = 10.0) -> ReturnDiffuserResult:
-    """Choose the fewest return CCDs meeting neck velocity, NC, and pressure limits."""
+        ceiling_height_ft: float = 10.0,
+        floor_area_ft2: float | None = None,
+        max_area_per_return_ft2: float = MAX_AREA_PER_DIFFUSER_FT2
+        ) -> ReturnDiffuserResult:
+    """Choose the fewest return CCDs meeting neck velocity, NC, and pressure limits.
+
+    When ``floor_area_ft2`` is given, at least one return is used per
+    ``max_area_per_return_ft2`` of floor area.
+    """
     if not math.isfinite(total_return_cfm) or total_return_cfm <= 0:
         raise ValueError("Total return airflow must be finite and positive")
     if not math.isfinite(max_dp) or max_dp < 0:
@@ -1071,6 +1088,18 @@ def select_return_diffusers(
     maximum_each = _cd.RETURN_VELOCITY_FPM[-1] * max(
         row["area"] for row in _cd.RETURN_CCD.values())
     minimum_quantity = max(1, math.ceil(total_return_cfm / maximum_each))
+    if floor_area_ft2 is not None:
+        if (isinstance(floor_area_ft2, bool) or not math.isfinite(floor_area_ft2)
+                or floor_area_ft2 < 0):
+            raise ValueError("Return floor area must be finite and non-negative")
+        if (isinstance(max_area_per_return_ft2, bool)
+                or not math.isfinite(max_area_per_return_ft2)
+                or max_area_per_return_ft2 <= 0):
+            raise ValueError(
+                "max_area_per_return_ft2 must be finite and greater than zero")
+        minimum_quantity = max(
+            minimum_quantity,
+            math.ceil(floor_area_ft2 / max_area_per_return_ft2 - 1e-9))
     minimum_each = _cd.RETURN_VELOCITY_FPM[0] * min(
         row["area"] for row in _cd.RETURN_CCD.values())
     max_quantity = max(minimum_quantity, int(total_return_cfm / minimum_each))
@@ -1371,7 +1400,9 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
               max_nc: float, max_dp: float, cfm_cap: float,
               min_qty: int, delta_t_f: float | None = None,
               include_tl_screening: bool = True,
-              listener_distance_ft: float | None = None
+              listener_distance_ft: float | None = None,
+              max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
+              min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
               ) -> DiffuserSelection:
     q = total_cfm / n
     p = performance(d, q)
@@ -1389,12 +1420,12 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         viol.append(f"{q:.0f} CFM/diffuser exceeds Table 4 limit ({cfm_cap:.0f})")
     if n < min_qty:
         viol.append(f"Only {n} diffuser(s): Table 4 / geometry need ≥{min_qty}")
-    if room is not None and room.floor_area_ft2 / n < MIN_AREA_PER_DIFFUSER_FT2:
-        viol.append(f"{n} diffusers is too dense (<{MIN_AREA_PER_DIFFUSER_FT2:.0f} ft² each)")
-    if room is not None and room.floor_area_ft2 / n > MAX_AREA_PER_DIFFUSER_FT2:
+    if room is not None and room.floor_area_ft2 / n < min_area_per_diffuser_ft2:
+        viol.append(f"{n} diffusers is too dense (<{min_area_per_diffuser_ft2:.0f} ft² each)")
+    if room is not None and room.floor_area_ft2 / n > max_area_per_diffuser_ft2:
         viol.append(
             f"{n} diffuser(s) cover {room.floor_area_ft2 / n:.0f} ft² each "
-            f"(>{MAX_AREA_PER_DIFFUSER_FT2:.0f} ft² rule of thumb)")
+            f"(>{max_area_per_diffuser_ft2:.0f} ft² rule of thumb)")
 
     rows = cols = 1
     L = r_hi = r_lo = 0.0
@@ -1545,7 +1576,9 @@ def evaluate_layout(total_cfm: float,
                     delta_t_f: float | None | object = _ARG_UNSET,
                     top: int | object = _ARG_UNSET,
                     total_load_btuh: float | None | object = _ARG_UNSET,
-                    sensible_load_btuh: float | None | object = _ARG_UNSET
+                    sensible_load_btuh: float | None | object = _ARG_UNSET,
+                    max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
+                    min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
                     ) -> tuple[DiffuserSelection, list[DiffuserSelection]]:
     """Evaluate a fixed layout using ``(total_cfm, positions_ft, room, ...)``.
 
@@ -1622,6 +1655,7 @@ def evaluate_layout(total_cfm: float,
         raise TypeError("evaluate_layout requires room")
     if not math.isfinite(total_cfm) or total_cfm <= 0:
         raise ValueError("total_cfm must be finite and > 0")
+    _validate_area_limits(max_area_per_diffuser_ft2, min_area_per_diffuser_ft2)
     _reject_total_load(total_load_btuh)
     sensible_load = sensible_load_btuh
     delta_t_f = _resolve_delta_t(total_cfm, delta_t_f, sensible_load)
@@ -1651,7 +1685,7 @@ def evaluate_layout(total_cfm: float,
     min_qty = max(
         1,
         math.ceil(total_cfm / cfm_cap),
-        math.ceil(room.floor_area_ft2 / MAX_AREA_PER_DIFFUSER_FT2),
+        math.ceil(room.floor_area_ft2 / max_area_per_diffuser_ft2),
         _geometry_min_qty(room),
     )
     extra = list(notes)
@@ -1670,7 +1704,9 @@ def evaluate_layout(total_cfm: float,
             model, len(positions_ft), total_cfm, room, max_nc,
             max_dp_inwg, cfm_cap, min_qty, delta_t_f,
             include_tl_screening=False,
-            listener_distance_ft=listener_distance_ft)
+            listener_distance_ft=listener_distance_ft,
+            max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
+            min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
         p = performance(model, total_cfm / len(positions_ft))
         band = _band(model.kind, room)
         r_hi, r_lo, adpi_ok, char_l = _t50_l_ratios(
@@ -1753,12 +1789,16 @@ def _selection_rank_key(sel: DiffuserSelection) -> tuple:
         "CFM/diffuser exceeds Table 4" in warning for warning in sel.warnings)
     acoustic_warning = any(
         warning.startswith("Noise NC ") for warning in sel.warnings)
+    lo, hi = PREFERRED_NECK_FPM
+    outside_preferred_neck_band = not lo <= sel.neck_velocity_fpm <= hi
     return (
         catalog_warning,
         table4_airflow_warning,
         0 if sel.adpi_ok else 1,
         acoustic_warning,
         sel.qty,
+        not sel.pressure_ok,
+        outside_preferred_neck_band,
         -sel.neck_area_ft2,
         _hard_warning_count(sel.warnings),
         sel.score,
@@ -2046,17 +2086,21 @@ def rank_options(total_cfm: float, application: str = "office_priv",
                  total_load_btuh: float | None = None,
                  sensible_load_btuh: float | None = None,
                  strict: bool = False,
-                 listener_distance_ft: float | None = None
+                 listener_distance_ft: float | None = None,
+                 max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
+                 min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
                  ) -> list[DiffuserSelection]:
     """All catalog candidates, best first (strict=True drops any candidate that violates a rule).  Candidates with warnings=[] pass every rule.
 
     Search starts at the *minimum* count allowed by Table 4 CFM (ceiling
-    height), 400 ft² coverage guidance, and L-shape wing coverage, then walks
-    upward. Ranking prefers ADPI T50/L in 0.7–1.2 and the fewest / largest
-    necks that still throw.
+    height), area coverage guidance (``max_area_per_diffuser_ft2``, default
+    400 ft²), and L-shape wing coverage, then walks upward. Ranking prefers
+    ADPI T50/L in 0.7–1.2, the fewest diffusers, then a neck size whose
+    velocity lies in ``PREFERRED_NECK_FPM`` before the largest neck.
     """
     if not math.isfinite(total_cfm) or total_cfm <= 0:
         raise ValueError("total_cfm must be finite and > 0")
+    _validate_area_limits(max_area_per_diffuser_ft2, min_area_per_diffuser_ft2)
     _reject_total_load(total_load_btuh)
     sensible_load = sensible_load_btuh
     delta_t_f = _resolve_delta_t(total_cfm, delta_t_f, sensible_load)
@@ -2075,7 +2119,7 @@ def rank_options(total_cfm: float, application: str = "office_priv",
 
     min_qty_capacity = max(1, math.ceil(total_cfm / cfm_cap))
     min_qty_area = (
-        max(1, math.ceil(room.floor_area_ft2 / MAX_AREA_PER_DIFFUSER_FT2))
+        max(1, math.ceil(room.floor_area_ft2 / max_area_per_diffuser_ft2))
         if room is not None else 1)
     min_qty_wings = _geometry_min_qty(room)
     qty_lo = max(1, min_qty_capacity, min_qty_area, min_qty_wings)
@@ -2084,7 +2128,7 @@ def rank_options(total_cfm: float, application: str = "office_priv",
     if room is not None and room.floor_area_ft2 > 0:
         density_ceiling = max(
             qty_lo,
-            math.floor(room.floor_area_ft2 / MIN_AREA_PER_DIFFUSER_FT2),
+            math.floor(room.floor_area_ft2 / min_area_per_diffuser_ft2),
         )
         qty_hi = min(max_qty, density_ceiling)
     qty_hi = max(qty_lo, qty_hi)
@@ -2098,7 +2142,9 @@ def rank_options(total_cfm: float, application: str = "office_priv",
             if v < d.v[0] * 0.75 or v > d.v[-1] * 1.25:
                 continue
             c = _evaluate(d, n, total_cfm, room, max_nc, max_dp_inwg,
-                          cfm_cap, qty_lo, listener_distance_ft=listener_distance_ft)
+                          cfm_cap, qty_lo, listener_distance_ft=listener_distance_ft,
+                          max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
+                          min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
             c.warnings = c.warnings + extra
             c.delta_t_f = delta_t_f
             c.delta_t_limit_f = float(dt_max)
@@ -2128,7 +2174,9 @@ def select_diffuser(total_cfm: float, application: str = "office_priv",
                     delta_t_f: float | None = None,
                     total_load_btuh: float | None = None,
                     sensible_load_btuh: float | None = None,
-                    strict: bool = False
+                    strict: bool = False,
+                    max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
+                    min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
                     ) -> DiffuserSelection:
     """Best option.  If nothing satisfies every rule the least-bad one is returned
     with the violated rules listed in .warnings (never silent)."""
@@ -2140,7 +2188,9 @@ def select_diffuser(total_cfm: float, application: str = "office_priv",
     opts = rank_options(total_cfm, application, catalog, max_nc, max_dp_inwg,
                         room, delta_t_f, top=1,
                         total_load_btuh=total_load_btuh,
-                        sensible_load_btuh=sensible_load_btuh, strict=strict)
+                        sensible_load_btuh=sensible_load_btuh, strict=strict,
+                        max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
+                        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
     if not opts:
         raise RuntimeError("No catalog diffuser can handle this airflow"
                            + (" without violating a selection rule." if strict else "."))
@@ -2179,7 +2229,10 @@ def select_layout_for_geometry(
         total_load_btuh: float | None = None,
         sensible_load_btuh: float | None = None,
         listener_distance_ft: float | None = None,
-        selected_option_index: int | None = None) -> DiffuserLayoutResult:
+        selected_option_index: int | None = None,
+        max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
+        min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
+        ) -> DiffuserLayoutResult:
     """Select, place, and evaluate one complete layout for actual geometry."""
     errors = geometry.validate()
     if errors:
@@ -2226,7 +2279,9 @@ def select_layout_for_geometry(
         # quantities for the ranked catalog candidates.
         top=24,
         sensible_load_btuh=sensible_load,
-        listener_distance_ft=listener_distance_ft)
+        listener_distance_ft=listener_distance_ft,
+        max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
+        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
     if not options:
         return DiffuserLayoutResult(
             False, geometry, 0, required_cfm=total_cfm,
@@ -2293,7 +2348,9 @@ def select_layout_for_geometry(
                 total_cfm, positions_ft=positions_ft, room=room,
                 application=application, catalog=[model], max_nc=max_nc,
                 max_dp_inwg=max_dp_inwg, delta_t_f=delta_t_f, top=1,
-                sensible_load_btuh=sensible_load)
+                sensible_load_btuh=sensible_load,
+                max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
+                min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
         except (RuntimeError, ValueError) as exc:
             placement_errors.append(str(exc))
             continue
@@ -2342,7 +2399,9 @@ def select_layout_for_geometry(
                         application=application, catalog=[model],
                         max_nc=max_nc, max_dp_inwg=max_dp_inwg,
                         delta_t_f=delta_t_f, top=1,
-                        sensible_load_btuh=sensible_load)
+                        sensible_load_btuh=sensible_load,
+                        max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
+                        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
                 except (RuntimeError, ValueError) as exc:
                     placement_errors.append(str(exc))
                     continue
@@ -2476,6 +2535,234 @@ def wall_proximity_advice(sel: DiffuserSelection, distance_to_wall_ft: float) ->
         return (f"T50/L = {r:.2f} > {hi}: jet would hit the wall – block that side "
                 f"(use 3-way 3SCD) or move the diffuser {sel.throw_t50_ft/hi - distance_to_wall_ft:.1f} ft away.")
     return f"T50/L = {r:.2f} ≤ {hi}: 4-way is fine at this distance."
+
+
+@dataclass
+class ReturnPlacementResult:
+    success: bool
+    requested_quantity: int
+    positions_m: list[tuple[float, float]] = field(default_factory=list)
+    min_supply_distance_m: float | None = None
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+def return_face_half_extent_m(size_in: float) -> float:
+    """Half face width of a round return CCD (neck size used as face size)."""
+    if not math.isfinite(size_in) or size_in <= 0:
+        raise ValueError("Return diffuser size must be finite and positive")
+    return ft_to_m(size_in / 12.0) / 2.0
+
+
+def place_return_diffusers(
+        geometry: RoomGeometry, quantity: int,
+        supply_positions_m: Sequence[tuple[float, float]],
+        min_wall_clearance_m: float = 0.30,
+        min_spacing_m: float = 0.60,
+        face_half_extent_m: float = 0.0,
+        supply_throw_t50_m: float | None = None,
+        grid_step_m: float | None = None) -> ReturnPlacementResult:
+    """Place return outlets as far as possible from supply outlets.
+
+    Candidates are sampled on a grid inside the room with the wall clearance
+    applied.  Each return is chosen greedily to maximise its distance to the
+    nearest supply or already placed return, so returns spread out and stay
+    away from supply jets (short-circuit screening, not a CFD check).
+    """
+    if quantity <= 0:
+        return ReturnPlacementResult(
+            False, quantity,
+            errors=["Requested return quantity must be positive."])
+    values = (min_wall_clearance_m, min_spacing_m, face_half_extent_m)
+    if any(not math.isfinite(v) or v < 0 for v in values):
+        return ReturnPlacementResult(
+            False, quantity,
+            errors=["Wall clearance, spacing, and face extent must be "
+                    "finite and non-negative."])
+    geometry_errors = geometry.validate()
+    if geometry_errors:
+        return ReturnPlacementResult(
+            False, quantity,
+            errors=["Invalid room geometry: " + "; ".join(geometry_errors)])
+    supplies = [(float(x), float(y)) for x, y in supply_positions_m]
+    if any(not (math.isfinite(x) and math.isfinite(y)) for x, y in supplies):
+        return ReturnPlacementResult(
+            False, quantity,
+            errors=["Supply diffuser positions must be finite."])
+
+    clearance = min_wall_clearance_m + face_half_extent_m
+    min_x, max_x, min_y, max_y = geometry.bounding_box
+    if grid_step_m is None:
+        grid_step_m = max(0.10, math.sqrt(geometry.area_m2 / 2500.0))
+    nx = max(1, int(math.floor((max_x - min_x) / grid_step_m)))
+    ny = max(1, int(math.floor((max_y - min_y) / grid_step_m)))
+    candidates = []
+    for i in range(nx + 1):
+        x = min_x + (max_x - min_x) * i / nx
+        for j in range(ny + 1):
+            y = min_y + (max_y - min_y) * j / ny
+            if (geometry.contains_point(x, y)
+                    and geometry.distance_to_walls(x, y) + 1e-9 >= clearance):
+                candidates.append((round(x, 6), round(y, 6)))
+    if not candidates:
+        return ReturnPlacementResult(
+            False, quantity,
+            errors=[f"No return position keeps {clearance:.2f} m from the walls."])
+
+    placed: list[tuple[float, float]] = []
+    for _ in range(quantity):
+        best = None
+        best_key = None
+        for c in candidates:
+            d_supply = min((math.dist(c, s) for s in supplies), default=math.inf)
+            d_return = min((math.dist(c, r) for r in placed), default=math.inf)
+            if min(d_supply, d_return) < min_spacing_m - 1e-9:
+                continue
+            if not supplies and not placed:
+                key = (-math.dist(c, geometry.centroid), -c[0], -c[1])
+            else:
+                key = (round(min(d_supply, d_return), 6),
+                       round(d_supply, 6) if supplies else 0.0, -c[0], -c[1])
+            if best_key is None or key > best_key:
+                best, best_key = c, key
+        if best is None:
+            return ReturnPlacementResult(
+                False, quantity, positions_m=placed,
+                errors=[f"Only {len(placed)} of {quantity} returns fit with "
+                        f"{min_spacing_m:.2f} m spacing from supply and "
+                        "other returns."])
+        placed.append(best)
+
+    min_supply = (min(math.dist(r, s) for r in placed for s in supplies)
+                  if supplies else None)
+    warnings_out = []
+    if (min_supply is not None and supply_throw_t50_m is not None
+            and supply_throw_t50_m > 0 and min_supply < supply_throw_t50_m):
+        warnings_out.append(
+            f"Nearest return is {min_supply:.2f} m from a supply diffuser, "
+            f"inside its T50 throw of {supply_throw_t50_m:.2f} m; "
+            "short-circuit risk, review return location.")
+    return ReturnPlacementResult(
+        True, quantity, positions_m=placed,
+        min_supply_distance_m=min_supply, warnings=warnings_out)
+
+
+THROW_DIRECTIONS_DEG = (0, 90, 180, 270)
+
+
+@dataclass
+class DiffuserOrientation:
+    pattern: str                       # "round", "4-way" or "3-way"
+    blank_side_deg: int | None = None  # outward direction of the blanked side
+    model: str = ""
+    wall_ratios: dict[int, float] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+
+
+def ray_distance_to_walls(geometry: RoomGeometry, x_m: float, y_m: float,
+                          direction_deg: float) -> float:
+    """Distance from a point to the first wall along a horizontal direction."""
+    dx = math.cos(math.radians(direction_deg))
+    dy = math.sin(math.radians(direction_deg))
+    best = math.inf
+    vertices = list(geometry.vertices)
+    for (ax, ay), (bx, by) in zip(vertices, vertices[1:] + vertices[:1], strict=True):
+        ex, ey = bx - ax, by - ay
+        denom = dx * ey - dy * ex
+        if abs(denom) < 1e-12:
+            continue
+        t = ((ax - x_m) * ey - (ay - y_m) * ex) / denom
+        u = ((ax - x_m) * dy - (ay - y_m) * dx) / denom
+        if t > 1e-9 and -1e-9 <= u <= 1 + 1e-9:
+            best = min(best, t)
+    return best
+
+
+def three_way_model_for(selection: DiffuserSelection) -> DiffuserModel | None:
+    """3SCD model with the same face size as a 4SCD selection."""
+    match = re.search(r"(\d+)$", selection.model)
+    if match is None:
+        return None
+    size = int(match.group(1))
+    return next((m for m in ANDALOSIA_SUPPLY_3SCD
+                 if m.neck_dia_inch == size), None)
+
+
+def orient_supply_diffusers(
+        geometry: RoomGeometry,
+        positions_m: Sequence[tuple[float, float]],
+        selection: DiffuserSelection) -> list[DiffuserOrientation]:
+    """Choose 4-way/3-way pattern and blank-side direction per diffuser.
+
+    Each axis direction is screened with T50/L, L being the distance to the
+    wall along that direction.  When a square 4-way jet reaches a wall
+    (T50/L above the band), the outlet becomes the same-size 3SCD with its
+    blank side toward that wall.  A 3SCD selection always blanks the side
+    with the highest T50/L.  Round diffusers cannot be blanked and only get
+    a relocation warning.
+    """
+    _, hi = ADPI_BANDS.get(selection.kind, ADPI_BANDS["square"])
+    three_way = (three_way_model_for(selection)
+                 if selection.kind in ("square", "square3") else None)
+    three_perf = (performance(three_way, selection.cfm_per_unit)
+                  if three_way is not None else None)
+    results = []
+    for index, (x, y) in enumerate(positions_m):
+        tag = f"D{index + 1}"
+        distances = {d: ray_distance_to_walls(geometry, x, y, d)
+                     for d in THROW_DIRECTIONS_DEG}
+        t50_m = ft_to_m(selection.throw_t50_ft)
+        ratios = {d: (t50_m / dist if dist > 0 else math.inf)
+                  for d, dist in distances.items()}
+        worst = max(THROW_DIRECTIONS_DEG, key=lambda d: (ratios[d], -d))
+        overshoot = [d for d in THROW_DIRECTIONS_DEG if ratios[d] > hi]
+        orient = DiffuserOrientation(
+            "round" if selection.kind == "round" else "4-way",
+            model=selection.model,
+            wall_ratios={d: round(r, 2) for d, r in ratios.items()})
+        if selection.kind == "round":
+            if overshoot:
+                orient.warnings.append(
+                    f"{tag}: T50/L {ratios[worst]:.2f} > {hi} toward the "
+                    f"{worst}° wall; jet reaches the wall. Move the diffuser "
+                    "or use a square 3-way (3SCD) with that side blanked.")
+            results.append(orient)
+            continue
+        if selection.kind == "square3" or (overshoot and three_perf is not None):
+            orient.pattern = "3-way"
+            orient.blank_side_deg = worst
+            if three_way is not None:
+                orient.model = three_way.model
+            if three_perf is not None:
+                back = (worst + 180) % 360
+                side_t50 = ft_to_m(three_perf.t50)
+                back_t50 = ft_to_m(three_perf.t50_back)
+                remaining = {}
+                for d in THROW_DIRECTIONS_DEG:
+                    if d == worst:
+                        continue
+                    throw = back_t50 if d == back else side_t50
+                    remaining[d] = (throw / distances[d]
+                                    if distances[d] > 0 else math.inf)
+                orient.wall_ratios = {
+                    d: round(r, 2) for d, r in remaining.items()}
+                still = [d for d, r in remaining.items() if r > hi]
+                for d in still:
+                    orient.warnings.append(
+                        f"{tag}: 3-way jet still reaches the {d}° wall "
+                        f"(T50/L {remaining[d]:.2f} > {hi}); move the diffuser.")
+            if selection.kind == "square" and overshoot:
+                orient.warnings.insert(0,
+                    f"{tag}: 4-way T50/L {ratios[worst]:.2f} > {hi} toward the "
+                    f"{worst}° wall; changed to {orient.model} with that side "
+                    "blanked (same neck, airflow and pressure table; review "
+                    "throw and NC).")
+        elif overshoot:
+            orient.warnings.append(
+                f"{tag}: T50/L {ratios[worst]:.2f} > {hi} toward the {worst}° "
+                "wall; no 3-way model is available for this size.")
+        results.append(orient)
+    return results
 
 
 def format_report(sel: DiffuserSelection, room: RoomLayout, total_cfm: float,
