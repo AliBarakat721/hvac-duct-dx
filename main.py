@@ -21,7 +21,13 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from app_meta import database_path, version_label
+from app_meta import application_root, database_path, version_label
+from catalog_verification import (
+    VerificationStatus,
+    format_status_summary,
+    format_status_tooltip,
+    verify_all_catalogs,
+)
 from equipment_selection import (
     CATALOGS as SELECTION_CATALOGS,
     EquipmentRepository,
@@ -701,7 +707,7 @@ class App(QMainWindow):
         self._shutdown_accepted = False
         self.raw = ""
         self.selected_row = -1
-        self._speed_cache = {}
+        # Fan-speed caching now lives in EquipmentRepository (Phase 1a).
         self.selection_engine = EquipmentSelectionEngine(EquipmentRepository(self.conn))
         # ── [NEW] Selection Cart ──
         self.cart = {}  # {system_label: {model, catalog, loads...}}
@@ -716,6 +722,7 @@ class App(QMainWindow):
         self._current_system_idx = -1
         self._updating_systems = False
         self.build()
+        self._refresh_catalog_verification_status()
         self.search()
         startup_warnings = startup_diagnostics()
         if startup_warnings:
@@ -729,6 +736,28 @@ class App(QMainWindow):
 
     def build(self):
         ui_shell.build_shell(self)
+
+    def _refresh_catalog_verification_status(self):
+        """Display read-only catalog provenance; never import or rebuild here."""
+        try:
+            results = verify_all_catalogs(DB, application_root() / "data")
+            status_text = format_status_summary(results)
+            tooltip = format_status_tooltip(results)
+            warning = any(result.status is not VerificationStatus.MATCH for result in results)
+        except Exception as exc:
+            status_text = "Catalogs: verification error"
+            tooltip = f"Catalog provenance could not be checked: {type(exc).__name__}: {exc}"
+            warning = True
+
+        if not hasattr(self, "catalog_status_indicator"):
+            self.catalog_status_indicator = QLabel()
+            self.catalog_status_indicator.setObjectName("catalogStatusIndicator")
+            self.statusBar().addPermanentWidget(self.catalog_status_indicator)
+        self.catalog_status_indicator.setText(status_text)
+        self.catalog_status_indicator.setToolTip(tooltip)
+        self.catalog_status_indicator.setStyleSheet(
+            "color: #fbbf24;" if warning else "color: #86efac;"
+        )
 
     def _refresh_shell(self):
         ui_shell.refresh_shell(self)
