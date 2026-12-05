@@ -7,6 +7,7 @@ from dataclasses import asdict
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QComboBox,
     QDoubleSpinBox,
     QFileDialog,
     QFrame,
@@ -30,6 +31,11 @@ from .engine import (
     DuctSegmentInput,
     run_design,
 )
+from .target_friction import (
+    TargetFrictionSearchRequest,
+    TargetFrictionSearchResult,
+    search_target_friction,
+)
 from .orchestrator import (
     EngineeringCalculationResult,
     EngineeringWorkflowController,
@@ -43,6 +49,9 @@ logger = logging.getLogger(__name__)
 
 class DuctDesignTab(QWidget):
     """Main-window page for independent sizing and connected-network engineering."""
+
+    SIZE_BY_CONSTRAINTS = "Size by Constraints"
+    TARGET_FRICTION = "Target Friction"
 
     project_changed = Signal()
 
@@ -156,6 +165,30 @@ class DuctDesignTab(QWidget):
         criteria = QGridLayout(criteria_group)
         criteria.setHorizontalSpacing(12)
         criteria.setVerticalSpacing(7)
+        self.sizing_mode = QComboBox()
+        self.sizing_mode.setObjectName("sizingMode")
+        self.sizing_mode.addItems([self.SIZE_BY_CONSTRAINTS, self.TARGET_FRICTION])
+        self.sizing_mode.setToolTip(
+            "Choose the independent-segment sizing objective. The default preserves the existing constraint workflow."
+        )
+        criteria.addWidget(QLabel("Sizing mode"), 0, 0)
+        criteria.addWidget(self.sizing_mode, 0, 1)
+        self.sizing_mode_help = QLabel(
+            "Size by Constraints enforces maximum friction; Target Friction selects the closest valid straight-friction result."
+        )
+        self.sizing_mode_help.setWordWrap(True)
+        self.sizing_mode_help.setObjectName("hint")
+        criteria.addWidget(self.sizing_mode_help, 0, 2, 1, 3)
+        self.target_friction_label = QLabel("Target friction rate")
+        self.target_friction_rate = self._number(
+            0.0001, 10, 4, 0.08, " in.w.g./100 ft"
+        )
+        self.target_friction_rate.setObjectName("targetFrictionRate")
+        self.target_friction_rate.setToolTip(
+            "Optimization objective for straight-duct friction, not a maximum allowable friction constraint."
+        )
+        criteria.addWidget(self.target_friction_label, 1, 0)
+        criteria.addWidget(self.target_friction_rate, 1, 1)
         self.max_velocity = self._number(100, 8000, 0, 1500, " fpm")
         self.max_friction = self._number(0.001, 10, 3, 0.08, " in.w.g./100 ft")
         self.min_height = self._number(2, 100, 1, 8, " in")
@@ -182,6 +215,7 @@ class DuctDesignTab(QWidget):
         ]
         for index, (label, widget) in enumerate(fields):
             row, pair = divmod(index, 2)
+            row += 2
             criteria.addWidget(QLabel(label), row, pair * 2)
             criteria.addWidget(widget, row, pair * 2 + 1)
         self.max_velocity.setToolTip("Screening limit on actual mean velocity in the rectangular duct.")
@@ -225,6 +259,9 @@ class DuctDesignTab(QWidget):
             self.temperature, self.pressure, self.roughness,
         ):
             widget.valueChanged.connect(self._mark_stale)
+        self.sizing_mode.currentIndexChanged.connect(self._sizing_mode_changed)
+        self.target_friction_rate.valueChanged.connect(self._mark_stale)
+        self._sizing_mode_changed()
 
     @staticmethod
     def _number(minimum: float, maximum: float, decimals: int, value: float, suffix: str) -> QDoubleSpinBox:
@@ -262,6 +299,37 @@ class DuctDesignTab(QWidget):
             self.segment_table.removeRow(row)
         if rows:
             self._mark_stale()
+
+    def _sizing_mode_changed(self, *_args) -> None:
+        target_mode = self.sizing_mode.currentText() == self.TARGET_FRICTION
+        self.target_friction_label.setVisible(target_mode)
+        self.target_friction_rate.setVisible(target_mode)
+        self.target_friction_rate.setEnabled(target_mode)
+        self.max_friction.setEnabled(not target_mode)
+        self.max_friction.setToolTip(
+            "Ignored in Target Friction mode; the target friction rate is an independent optimization objective."
+            if target_mode
+            else "Straight-duct friction criterion; fitting losses are reported separately."
+        )
+        self._set_result_headers(target_mode)
+        self._mark_stale()
+
+    def _set_result_headers(self, target_mode: bool) -> None:
+        if target_mode:
+            headers = [
+                "Tag", "W × H (in)", "Velocity (fpm)", "Dₑq (in)", "Re", "Darcy f",
+                "Actual friction (in.w.g./100 ft)", "Target friction (in.w.g./100 ft)",
+                "Deviation (in.w.g./100 ft)", "Straight loss (in.w.g.)",
+                "Fitting loss (in.w.g.)", "Total modelled loss (in.w.g.)", "Status",
+            ]
+        else:
+            headers = [
+                "Tag", "W × H (in)", "Velocity (fpm)", "Dₑq (in)", "Re", "Darcy f",
+                "Friction (in.w.g./100 ft)", "Straight loss (in.w.g.)",
+                "K loss (in.w.g.)", "Total modelled loss (in.w.g.)", "Status",
+            ]
+        self.results_table.setColumnCount(len(headers))
+        self.results_table.setHorizontalHeaderLabels(headers)
 
     def _mark_stale(self, *_args) -> None:
         if self.results_table.rowCount():
@@ -320,7 +388,23 @@ class DuctDesignTab(QWidget):
     def calculate(self) -> bool:
         """Read the rows, call the pure calculation engine, and render results."""
         try:
-            results = run_design(self._segments_from_table(), self._options())
+            segments = self._segments_from_table()
+            options = self._options()
+            target_mode = self.sizing_mode.currentText() == self.TARGET_FRICTION
+            if target_mode:
+                target = self.target_friction_rate.value()
+                results = tuple(
+                    search_target_friction(
+                        TargetFrictionSearchRequest(
+                            segment=segment,
+                            options=options,
+                            target_friction_inwg_100ft=target,
+                        )
+                    )
+                    for segment in segments
+                )
+            else:
+                results = run_design(segments, options)
         except DuctDesignCalculationError as exc:
             self.results_table.setRowCount(0)
             self.status_label.setText(f"Calculation not completed: {exc}")
@@ -338,30 +422,57 @@ class DuctDesignTab(QWidget):
             return False
         self.results_table.setRowCount(len(results))
         for row, result in enumerate(results):
-            status = "PASS — screening only"
-            if result.warnings:
-                status = "REVIEW — transitional Re"
-            values = [
-                result.tag,
-                f"{result.width_in:g} × {result.height_in:g}",
-                f"{result.velocity_fpm:,.0f}",
-                f"{result.equivalent_diameter_in:.2f}",
-                f"{result.reynolds_number:,.0f}",
-                f"{result.darcy_friction_factor:.5f}",
-                f"{result.friction_rate_inwg_100ft:.4f}",
-                f"{result.straight_friction_loss_inwg:.4f}",
-                f"{result.fitting_loss_inwg:.4f}",
-                f"{result.total_modeled_loss_inwg:.4f}",
-                status,
-            ]
+            if isinstance(result, TargetFrictionSearchResult):
+                sizing = result.sizing_result
+                status = "CLOSEST AVAILABLE — screening only"
+                if sizing.warnings:
+                    status = "REVIEW — " + "; ".join(sizing.warnings)
+                values = [
+                    sizing.tag,
+                    f"{sizing.width_in:g} × {sizing.height_in:g}",
+                    f"{sizing.velocity_fpm:,.0f}",
+                    f"{sizing.equivalent_diameter_in:.2f}",
+                    f"{sizing.reynolds_number:,.0f}",
+                    f"{sizing.darcy_friction_factor:.5f}",
+                    f"{result.actual_friction_inwg_100ft:.4f}",
+                    f"{result.target_friction_inwg_100ft:.4f}",
+                    f"{result.friction_deviation_inwg_100ft:.4f}",
+                    f"{sizing.straight_friction_loss_inwg:.4f}",
+                    f"{sizing.fitting_loss_inwg:.4f}",
+                    f"{sizing.total_modeled_loss_inwg:.4f}",
+                    status,
+                ]
+            else:
+                status = "PASS — screening only"
+                if result.warnings:
+                    status = "REVIEW — transitional Re"
+                values = [
+                    result.tag,
+                    f"{result.width_in:g} × {result.height_in:g}",
+                    f"{result.velocity_fpm:,.0f}",
+                    f"{result.equivalent_diameter_in:.2f}",
+                    f"{result.reynolds_number:,.0f}",
+                    f"{result.darcy_friction_factor:.5f}",
+                    f"{result.friction_rate_inwg_100ft:.4f}",
+                    f"{result.straight_friction_loss_inwg:.4f}",
+                    f"{result.fitting_loss_inwg:.4f}",
+                    f"{result.total_modeled_loss_inwg:.4f}",
+                    status,
+                ]
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 item.setTextAlignment(Qt.AlignCenter)
                 self.results_table.setItem(row, column, item)
-        self.status_label.setText(
-            f"Sized {len(results)} independent segment(s). Values include only straight friction "
-            "and user-entered ΣK losses; they are not a connected-system pressure calculation."
-        )
+        if target_mode:
+            self.status_label.setText(
+                f"Selected the closest target-friction candidate for {len(results)} independent segment(s). "
+                "Actual straight friction, target, deviation, and fitting losses are reported separately."
+            )
+        else:
+            self.status_label.setText(
+                f"Sized {len(results)} independent segment(s). Values include only straight friction "
+                "and user-entered ΣK losses; they are not a connected-system pressure calculation."
+            )
         return True
 
     @staticmethod

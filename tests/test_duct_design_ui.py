@@ -44,6 +44,77 @@ def test_unexpected_engine_failure_is_reported_without_crashing(qapp, monkeypatc
     assert page.results_table.rowCount() == 0
 
 
+def test_target_friction_mode_is_opt_in_and_exposes_only_target_controls(qapp):
+    from duct_design.qt_page import DuctDesignTab
+
+    page = DuctDesignTab()
+    assert page.sizing_mode.currentText() == "Size by Constraints"
+    assert page.target_friction_rate.isHidden()
+    assert not page.target_friction_rate.isEnabled()
+    assert page.max_friction.isEnabled()
+
+    page.sizing_mode.setCurrentText("Target Friction")
+    assert not page.target_friction_rate.isHidden()
+    assert page.target_friction_rate.isEnabled()
+    assert not page.target_friction_label.isHidden()
+    assert not page.max_friction.isEnabled()
+    assert page.target_friction_rate.minimum() > 0
+    assert "optimization objective" in page.target_friction_rate.toolTip().lower()
+
+    page.sizing_mode.setCurrentText("Size by Constraints")
+    assert page.target_friction_rate.isHidden()
+    assert page.max_friction.isEnabled()
+
+
+def test_target_friction_calculates_each_segment_and_separates_actual_from_target(
+    qapp, monkeypatch
+):
+    import duct_design.qt_page as qt_page
+
+    page = qt_page.DuctDesignTab()
+    page._add_segment_row(tag="S2", airflow=500, length=25, fitting_k=2)
+    page.sizing_mode.setCurrentText("Target Friction")
+    calls = []
+    original = qt_page.search_target_friction
+
+    def observe(request):
+        result = original(request)
+        calls.append((request, result))
+        return result
+
+    monkeypatch.setattr(qt_page, "search_target_friction", observe)
+    assert page.calculate() is True
+    assert len(calls) == 2
+    assert page.results_table.rowCount() == 2
+    assert page.results_table.columnCount() == 13
+    assert page.results_table.horizontalHeaderItem(6).text().startswith("Actual friction")
+    assert page.results_table.horizontalHeaderItem(7).text().startswith("Target friction")
+    assert page.results_table.horizontalHeaderItem(8).text().startswith("Deviation")
+    request, result = calls[0]
+    assert page.results_table.item(0, 6).text() == f"{result.actual_friction_inwg_100ft:.4f}"
+    assert page.results_table.item(0, 7).text() == f"{request.target_friction_inwg_100ft:.4f}"
+    assert "closest target-friction candidate" in page.status_label.text()
+
+
+def test_target_friction_error_clears_stale_results(qapp, monkeypatch):
+    import duct_design.qt_page as qt_page
+
+    page = qt_page.DuctDesignTab()
+    assert page.calculate() is True
+    page.sizing_mode.setCurrentText("Target Friction")
+
+    def fail_search(_request):
+        raise qt_page.DuctDesignCalculationError("no candidate")
+
+    monkeypatch.setattr(qt_page, "search_target_friction", fail_search)
+    monkeypatch.setattr(
+        QMessageBox, "warning", staticmethod(lambda *args: QMessageBox.Ok)
+    )
+    assert page.calculate() is False
+    assert page.results_table.rowCount() == 0
+    assert "no candidate" in page.status_label.text()
+
+
 def test_main_window_registers_duct_design_page(qapp):
     import main
     import ui_shell
