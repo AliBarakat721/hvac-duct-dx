@@ -322,12 +322,29 @@ def validate_project_document(document: Any) -> dict:
         if "duct_design" in engineering_data:
             duct_design = _require_object(
                 engineering_data["duct_design"], "engineering_data.duct_design")
-            if not isinstance(duct_design.get("input_json"), str):
-                raise ProjectFileError(
-                    "engineering_data.duct_design.input_json must be a string.")
-            snapshot = duct_design.get("result_snapshot")
-            if snapshot is not None:
-                _require_object(snapshot, "engineering_data.duct_design.result_snapshot")
+            if duct_design.get("contract") == "duct-design/v1":
+                project = _require_object(
+                    duct_design.get("project"),
+                    "engineering_data.duct_design.project")
+                if project.get("contract_version") != "duct-design/v1":
+                    raise ProjectFileError(
+                        "engineering_data.duct_design.project.contract_version is unsupported.")
+                if not isinstance(project.get("rooms"), list):
+                    raise ProjectFileError(
+                        "engineering_data.duct_design.project.rooms must be an array.")
+                if not isinstance(project.get("terminals", []), list):
+                    raise ProjectFileError(
+                        "engineering_data.duct_design.project.terminals must be an array.")
+                if not isinstance(duct_design.get("diagnostics", []), list):
+                    raise ProjectFileError(
+                        "engineering_data.duct_design.diagnostics must be an array.")
+            else:
+                if not isinstance(duct_design.get("input_json"), str):
+                    raise ProjectFileError(
+                        "engineering_data.duct_design.input_json must be a string.")
+                snapshot = duct_design.get("result_snapshot")
+                if snapshot is not None:
+                    _require_object(snapshot, "engineering_data.duct_design.result_snapshot")
         if "cad" in engineering_data:
             _require_object(engineering_data["cad"], "engineering_data.cad")
         if "room_engineering" in engineering_data:
@@ -450,6 +467,11 @@ def restore_room_engineering(document: Mapping[str, Any]) -> dict:
     return deepcopy(restore_engineering_data(document).get("room_engineering") or {})
 
 
+def restore_duct_design(document: Mapping[str, Any]) -> dict:
+    """Return the persisted Phase 3.1 duct-design contract, or empty state."""
+    return deepcopy(restore_engineering_data(document).get("duct_design") or {})
+
+
 def restore_project_state(
         document: Mapping[str, Any]) -> tuple[dict, list, dict, dict]:
     """Rebuild runtime state without recalculation or diffuser relocation."""
@@ -566,6 +588,7 @@ __all__ = [
     "load_project",
     "restore_project_state",
     "restore_engineering_data",
+    "restore_duct_design",
     "restore_room_engineering",
     "save_project",
     "validate_project_document",
