@@ -1065,8 +1065,22 @@ def _append_failed_imports(
     *,
     source_root: Path,
     error_message: str,
+    dry_run: bool = False,
 ) -> None:
-    """Append FAILED history to an existing DB without touching catalog tables."""
+    """Append FAILED history to an existing DB without touching catalog tables.
+
+    A dry run must never modify the operational database, so failure
+    diagnostics are emitted to the log instead of being persisted. This
+    guard is deliberately the first thing the function does so that no
+    exception path can reach the operational database during a dry run.
+    """
+    if dry_run:
+        LOGGER.error(
+            "Dry-run failure for %s (operational database left untouched): %s",
+            Path(db_path),
+            error_message,
+        )
+        return
     db_path = Path(db_path)
     if not db_path.is_file():
         return
@@ -1194,6 +1208,86 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return args
 
 
+def _catalog_tables(connection: sqlite3.Connection, prefix: str) -> list[str]:
+    """Return catalog table names with the given prefix, deterministically."""
+    return sorted(
+        row[0]
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        )
+        if row[0].startswith(prefix)
+    )
+
+
+def _previous_catalog_tables(db_path: Path, prefix: str) -> list[str]:
+    """Return catalog table names present in an existing database, if any."""
+    db_path = Path(db_path)
+    if not db_path.is_file():
+        return []
+    uri = f"file:{db_path.resolve().as_posix()}?mode=ro"
+    try:
+        with closing(sqlite3.connect(uri, uri=True)) as source:
+            return _catalog_tables(source, prefix)
+    except sqlite3.Error as exc:
+        raise BuildError(
+            f"Could not inspect previous catalog tables in {db_path}: {exc}"
+        ) from exc
+
+
+def _restore_catalog_tables(
+    db_path: Path, destination: sqlite3.Connection, prefix: str,
+) -> int:
+    """Copy previously verified catalog tables into the staging database.
+
+    Returns the number of tables restored. Raises ``BuildError`` if the
+    previous tables exist but cannot be reproduced faithfully, so callers can
+    abort instead of promoting a database that has lost catalog data.
+    """
+    db_path = Path(db_path)
+    if not db_path.is_file():
+        return 0
+    uri = f"file:{db_path.resolve().as_posix()}?mode=ro"
+    restored = 0
+    try:
+        with closing(sqlite3.connect(uri, uri=True)) as source:
+            for table_name in _catalog_tables(source, prefix):
+                create_sql = source.execute(
+                    "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+                    (table_name,),
+                ).fetchone()
+                if not create_sql or not create_sql[0]:
+                    raise BuildError(
+                        f"Cannot preserve catalog table {table_name!r}: no DDL recorded"
+                    )
+                quoted = quote_identifier(table_name)
+                destination.execute(create_sql[0])
+                columns = [
+                    row[1] for row in source.execute(f"PRAGMA table_info({quoted})")
+                ]
+                column_list = ", ".join(quote_identifier(column) for column in columns)
+                placeholders = ", ".join("?" for _ in columns)
+                rows = source.execute(
+                    f"SELECT {column_list} FROM {quoted}"
+                ).fetchall()
+                if rows:
+                    destination.executemany(
+                        f"INSERT INTO {quoted} ({column_list}) VALUES ({placeholders})",
+                        rows,
+                    )
+                for index_row in source.execute(
+                    "SELECT sql FROM sqlite_master "
+                    "WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
+                    (table_name,),
+                ).fetchall():
+                    destination.execute(index_row[0])
+                restored += 1
+    except sqlite3.Error as exc:
+        raise BuildError(
+            f"Could not preserve previous catalog tables from {db_path}: {exc}"
+        ) from exc
+    return restored
+
+
 def build_database(
     qdmt_xlsx: Path,
     miraco_xlsx: Path,
@@ -1225,6 +1319,7 @@ def build_database(
             {"qdmt": definitions["qdmt"]},
             source_root=DEFAULT_BASE_DIR,
             error_message=f"{type(exc).__name__}: {exc}",
+            dry_run=dry_run,
         )
         raise
     try:
@@ -1235,12 +1330,14 @@ def build_database(
             attempted_definitions,
             source_root=DEFAULT_BASE_DIR,
             error_message=f"{type(exc).__name__}: {exc}",
+            dry_run=dry_run,
         )
         raise
     completed = False
 
     miraco_loaded = False
     rooftop_loaded = False
+    rooftop_preserved = False
     rooftop_error: str | None = None
     try:
         copy_import_history(db_path, connection)
@@ -1266,25 +1363,48 @@ def build_database(
                 rt_count = build_rooftop_tables(
                     connection, qdmt_xlsx.parent, source_files=rooftop_source_files,
                 )
-                rooftop_loaded = rt_count > 0
-                LOGGER.info("Carrier Rooftop tables loaded: %d models", rt_count)
-                if not rooftop_loaded:
-                    rooftop_error = "Rooftop loader produced no equipment records."
             except Exception as exc:
+                rt_count = 0
                 rooftop_error = f"{type(exc).__name__}: {exc}"
                 LOGGER.exception("Could not load optional Rooftop tables")
+            else:
+                LOGGER.info("Carrier Rooftop tables loaded: %d models", rt_count)
+                if rt_count <= 0:
+                    rooftop_error = "Rooftop loader produced no equipment records."
+
+            if rt_count > 0:
+                rooftop_loaded = True
+            else:
                 # This is an isolated staging DB: remove any partial optional
                 # catalog tables so the replacement cannot expose half a load.
-                rooftop_tables = [
-                    row[0] for row in connection.execute(
-                        "SELECT name FROM sqlite_master "
-                        "WHERE type='table' AND name LIKE 'rooftop_%'"
+                for table_name in _catalog_tables(connection, "rooftop_"):
+                    connection.execute(
+                        f"DROP TABLE IF EXISTS {quote_identifier(table_name)}"
                     )
-                ]
-                for table_name in rooftop_tables:
-                    connection.execute(f"DROP TABLE IF EXISTS {quote_identifier(table_name)}")
+                # Never silently drop a previously verified Rooftop catalog.
+                # Carry the existing tables into staging; abort the whole build
+                # if they exist but cannot be reproduced faithfully.
+                previous_tables = _previous_catalog_tables(db_path, "rooftop_")
+                restored = _restore_catalog_tables(db_path, connection, "rooftop_")
+                if previous_tables and restored != len(previous_tables):
+                    raise BuildError(
+                        "Rooftop import failed and the previous Rooftop catalog "
+                        f"could not be preserved ({restored}/{len(previous_tables)} "
+                        "tables restored); refusing to replace the operational database"
+                    )
+                if restored:
+                    rooftop_preserved = True
+                    LOGGER.warning(
+                        "Rooftop import failed; preserved %d previously verified "
+                        "rooftop table(s) from %s", restored, db_path,
+                    )
+                else:
+                    LOGGER.warning(
+                        "Rooftop import failed and no previous Rooftop catalog "
+                        "exists to preserve; continuing without Rooftop tables"
+                    )
 
-        create_metadata_table(connection, qdmt_xlsx, miraco_xlsx if miraco_loaded else None, miraco_loaded, rooftop_loaded=rooftop_loaded)
+        create_metadata_table(connection, qdmt_xlsx, miraco_xlsx if miraco_loaded else None, miraco_loaded, rooftop_loaded=rooftop_loaded or rooftop_preserved)
         create_indexes(connection)
         validate_database(
             connection,
@@ -1338,7 +1458,10 @@ def build_database(
                     database_build_version=APP_VERSION,
                     records_imported=0,
                     records_rejected=0,
-                    validation_summary={"validation_status": "failed"},
+                    validation_summary={
+                        "validation_status": "failed",
+                        "preserved_previous_tables": rooftop_preserved,
+                    },
                     error_message=rooftop_error or "Rooftop import did not complete.",
                 )
         connection.commit()
@@ -1350,6 +1473,7 @@ def build_database(
             attempted_definitions,
             source_root=DEFAULT_BASE_DIR,
             error_message=f"{type(exc).__name__}: {exc}",
+            dry_run=dry_run,
         )
         raise
     finally:
