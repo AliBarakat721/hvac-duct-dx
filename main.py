@@ -4684,7 +4684,9 @@ class App(QMainWindow):
             parent=self, room_data=existing_room,
             system_cfm=cfm, system_name=sys_name,
             n_target_provider=recommended_diffuser_count,
-            return_spec_provider=recommended_returns)
+            return_spec_provider=recommended_returns,
+            indoor_unit_dims=str(item.get("indoor_dims", "") or ""),
+            indoor_unit_model=str(item.get("indoor_model", "") or ""))
 
         if dlg.exec():
             res = dlg.get_result_data()
