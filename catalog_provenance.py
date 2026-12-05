@@ -263,8 +263,8 @@ def default_catalog_definitions(
             ),
             table_names=(
                 "rooftop_equipment_model", "rooftop_airflow_point",
-                "rooftop_cooling_performance", "rooftop_heating_performance",
-                "rooftop_electrical_spec", "rooftop_sound_level",
+                "rooftop_cooling_performance", "rooftop_electrical_spec",
+                "rooftop_sound_level",
             ),
             legacy_hash_key=None,
             legacy_loaded_key="rooftop_loaded",

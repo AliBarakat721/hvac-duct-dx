@@ -19,6 +19,7 @@ from catalog_provenance import CatalogDefinition, SourceManifest
 
 HISTORY_TABLE = "catalog_import_history"
 SOURCES_TABLE = "catalog_import_sources"
+LEGACY_SNAPSHOT_TABLE = "catalog_legacy_metadata"
 HISTORY_SCHEMA_VERSION = 1
 
 
@@ -74,6 +75,18 @@ def ensure_history_schema(connection: sqlite3.Connection) -> None:
     connection.execute(
         f"CREATE INDEX IF NOT EXISTS idx_catalog_import_latest "
         f"ON {HISTORY_TABLE}(catalog_id, import_status, imported_at_utc)"
+    )
+    connection.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS {LEGACY_SNAPSHOT_TABLE} (
+            snapshot_id TEXT NOT NULL,
+            source_database TEXT NOT NULL,
+            captured_at_utc TEXT NOT NULL,
+            metadata_key TEXT NOT NULL,
+            metadata_value TEXT NOT NULL,
+            PRIMARY KEY (snapshot_id, metadata_key)
+        )
+        """
     )
 
 
@@ -294,34 +307,66 @@ def copy_import_history(source_database: Path, destination: sqlite3.Connection) 
     try:
         if not table_exists(source, HISTORY_TABLE):
             ensure_history_schema(destination)
-            return 0
-        if not table_exists(source, SOURCES_TABLE):
-            raise ImportHistoryError("History table exists but source-evidence table is missing")
-        ensure_history_schema(destination)
-        history_columns = [row[1] for row in source.execute(
-            f"PRAGMA table_info({_quote_identifier(HISTORY_TABLE)})")]
-        source_columns = [row[1] for row in source.execute(
-            f"PRAGMA table_info({_quote_identifier(SOURCES_TABLE)})")]
-        history_rows = source.execute(
-            f"SELECT {', '.join(_quote_identifier(c) for c in history_columns)} "
-            f"FROM {_quote_identifier(HISTORY_TABLE)}"
-        ).fetchall()
-        source_rows = source.execute(
-            f"SELECT {', '.join(_quote_identifier(c) for c in source_columns)} "
-            f"FROM {_quote_identifier(SOURCES_TABLE)}"
-        ).fetchall()
-        destination.executemany(
-            f"INSERT INTO {_quote_identifier(HISTORY_TABLE)} "
-            f"({', '.join(_quote_identifier(c) for c in history_columns)}) "
-            f"VALUES ({', '.join('?' for _ in history_columns)})",
-            history_rows,
-        )
-        destination.executemany(
-            f"INSERT INTO {_quote_identifier(SOURCES_TABLE)} "
-            f"({', '.join(_quote_identifier(c) for c in source_columns)}) "
-            f"VALUES ({', '.join('?' for _ in source_columns)})",
-            source_rows,
-        )
+            history_rows = []
+            source_rows = []
+        else:
+            if not table_exists(source, SOURCES_TABLE):
+                raise ImportHistoryError("History table exists but source-evidence table is missing")
+            ensure_history_schema(destination)
+            history_columns = [row[1] for row in source.execute(
+                f"PRAGMA table_info({_quote_identifier(HISTORY_TABLE)})")]
+            source_columns = [row[1] for row in source.execute(
+                f"PRAGMA table_info({_quote_identifier(SOURCES_TABLE)})")]
+            history_rows = source.execute(
+                f"SELECT {', '.join(_quote_identifier(c) for c in history_columns)} "
+                f"FROM {_quote_identifier(HISTORY_TABLE)}"
+            ).fetchall()
+            source_rows = source.execute(
+                f"SELECT {', '.join(_quote_identifier(c) for c in source_columns)} "
+                f"FROM {_quote_identifier(SOURCES_TABLE)}"
+            ).fetchall()
+        if history_rows:
+            destination.executemany(
+                f"INSERT INTO {_quote_identifier(HISTORY_TABLE)} "
+                f"({', '.join(_quote_identifier(c) for c in history_columns)}) "
+                f"VALUES ({', '.join('?' for _ in history_columns)})",
+                history_rows,
+            )
+            destination.executemany(
+                f"INSERT INTO {_quote_identifier(SOURCES_TABLE)} "
+                f"({', '.join(_quote_identifier(c) for c in source_columns)}) "
+                f"VALUES ({', '.join('?' for _ in source_columns)})",
+                source_rows,
+            )
+        if table_exists(source, LEGACY_SNAPSHOT_TABLE):
+            snapshot_columns = [row[1] for row in source.execute(
+                f"PRAGMA table_info({_quote_identifier(LEGACY_SNAPSHOT_TABLE)})")]
+            snapshots = source.execute(
+                f"SELECT {', '.join(_quote_identifier(c) for c in snapshot_columns)} "
+                f"FROM {_quote_identifier(LEGACY_SNAPSHOT_TABLE)}"
+            ).fetchall()
+            if snapshots:
+                destination.executemany(
+                    f"INSERT INTO {_quote_identifier(LEGACY_SNAPSHOT_TABLE)} "
+                    f"({', '.join(_quote_identifier(c) for c in snapshot_columns)}) "
+                    f"VALUES ({', '.join('?' for _ in snapshot_columns)})",
+                    snapshots,
+                )
+        if table_exists(source, "_metadata"):
+            legacy_rows = source.execute("SELECT key, value FROM _metadata ORDER BY key").fetchall()
+            if legacy_rows:
+                snapshot_id = uuid.uuid4().hex
+                captured_at = utc_now()
+                destination.executemany(
+                    f"""INSERT INTO {LEGACY_SNAPSHOT_TABLE} (
+                        snapshot_id, source_database, captured_at_utc,
+                        metadata_key, metadata_value
+                    ) VALUES (?, ?, ?, ?, ?)""",
+                    [
+                        (snapshot_id, str(source_database), captured_at, str(key), str(value))
+                        for key, value in legacy_rows
+                    ],
+                )
         return len(history_rows)
     except sqlite3.Error as exc:
         raise ImportHistoryError(f"Could not copy previous import history: {exc}") from exc

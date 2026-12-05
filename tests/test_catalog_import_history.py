@@ -7,6 +7,7 @@ import pytest
 
 from catalog_import_history import (
     HISTORY_TABLE,
+    LEGACY_SNAPSHOT_TABLE,
     SOURCES_TABLE,
     ImportHistoryError,
     catalog_table_fingerprint,
@@ -159,6 +160,11 @@ def test_copy_history_preserves_events_into_staging_database(tmp_path):
     old_path = tmp_path / "old.sqlite"
     with sqlite3.connect(old_path) as old:
         _db(old)
+        old.execute("CREATE TABLE _metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        old.execute(
+            "INSERT INTO _metadata (key, value) VALUES ('qdmt_sha256', ?)",
+            ("historical-hash-must-survive",),
+        )
         record_import_event(
             old, definition, manifest,
             import_status="SUCCESS", importer_version="test-importer",
@@ -169,6 +175,10 @@ def test_copy_history_preserves_events_into_staging_database(tmp_path):
         copied = copy_import_history(old_path, staging)
         assert copied == 1
         assert latest_successful_import(staging, "qdmt") is not None
+        assert staging.execute(
+            f"SELECT metadata_value FROM {LEGACY_SNAPSHOT_TABLE} "
+            "WHERE metadata_key='qdmt_sha256'"
+        ).fetchone()[0] == "historical-hash-must-survive"
 
 
 def test_history_write_rolls_back_with_the_import_transaction(tmp_path):

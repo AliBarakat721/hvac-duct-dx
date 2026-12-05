@@ -331,6 +331,22 @@ def format_status_line(results: Iterable[CatalogVerificationResult]) -> str:
     )
 
 
+def format_status_summary(results: Iterable[CatalogVerificationResult]) -> str:
+    """Render a compact human-readable indicator with explicit unknown states."""
+    labels = {
+        VerificationStatus.MATCH: "verified",
+        VerificationStatus.SOURCE_CHANGED: "source changed",
+        VerificationStatus.SOURCE_MISSING: "source missing",
+        VerificationStatus.DATABASE_PROVENANCE_MISSING: "provenance unknown",
+        VerificationStatus.DATABASE_MISMATCH: "database mismatch",
+        VerificationStatus.VERIFICATION_ERROR: "verification error",
+    }
+    return "Catalogs: " + " · ".join(
+        f"{result.catalog_id.upper()} {labels[result.status]}"
+        for result in results
+    )
+
+
 def format_status_tooltip(results: Iterable[CatalogVerificationResult]) -> str:
     """Detailed, user-readable explanation for each catalog's status."""
     return "\n".join(

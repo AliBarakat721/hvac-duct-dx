@@ -32,6 +32,21 @@ from pathlib import Path
 
 import pandas as pd
 
+from app_meta import __version__ as APP_VERSION
+from catalog_import_history import (
+    catalog_table_fingerprint,
+    copy_import_history,
+    ensure_history_schema,
+    record_import_event,
+)
+from catalog_provenance import (
+    CatalogDefinition,
+    CatalogSourceSpec,
+    SourceManifest,
+    default_catalog_definitions,
+    hash_catalog_sources,
+)
+
 try:
     from miraco_loader import build_miraco_tables
 except ImportError:  # QDMT-only builds remain possible when Miraco is unavailable.
@@ -974,6 +989,111 @@ def validate_database(
     )
 
 
+def _build_catalog_definitions(
+    qdmt_xlsx: Path,
+    miraco_xlsx: Path,
+) -> dict[str, CatalogDefinition]:
+    """Bind existing catalog IDs to the exact source paths used by this build."""
+    definitions = default_catalog_definitions(
+        qdmt_xlsx.parent,
+        manual_overrides=DEFAULT_MANUAL_OVERRIDES,
+    )
+    qdmt = definitions["qdmt"]
+    definitions["qdmt"] = CatalogDefinition(
+        qdmt.catalog_id,
+        qdmt.manufacturer,
+        (
+            CatalogSourceSpec("qdmt_workbook", qdmt_xlsx),
+            CatalogSourceSpec("manual_unit_overrides", DEFAULT_MANUAL_OVERRIDES, False),
+        ),
+        qdmt.table_names,
+        qdmt.legacy_hash_key,
+        qdmt.legacy_loaded_key,
+    )
+    miraco = definitions["miraco"]
+    definitions["miraco"] = CatalogDefinition(
+        miraco.catalog_id,
+        miraco.manufacturer,
+        (CatalogSourceSpec("miraco_workbook", miraco_xlsx),),
+        miraco.table_names,
+        miraco.legacy_hash_key,
+        miraco.legacy_loaded_key,
+    )
+    return definitions
+
+
+def _record_catalog_success(
+    connection: sqlite3.Connection,
+    definition: CatalogDefinition,
+    *,
+    source_root: Path,
+    validation_summary: Mapping[str, object],
+    starting_manifest: SourceManifest | None = None,
+) -> str:
+    """Record successful provenance only after validated tables are present."""
+    final_manifest = hash_catalog_sources(definition, root=source_root)
+    if starting_manifest is not None and final_manifest != starting_manifest:
+        raise BuildError(
+            f"{definition.catalog_id} source files changed during import; "
+            "the staging build will not be marked successful"
+        )
+    manifest = starting_manifest or final_manifest
+    if manifest.fingerprint is None:
+        raise BuildError(
+            f"Cannot record successful {definition.catalog_id} import: "
+            "source manifest is incomplete or inaccessible"
+        )
+    fingerprint = catalog_table_fingerprint(connection, definition)
+    records_imported = table_row_count(connection, definition.table_names[0])
+    return record_import_event(
+        connection,
+        definition,
+        manifest,
+        import_status="SUCCESS",
+        importer_version=APP_VERSION,
+        database_build_version=APP_VERSION,
+        records_imported=records_imported,
+        records_rejected=0,
+        validation_summary=validation_summary,
+        database_fingerprint=fingerprint,
+    )
+
+
+def _append_failed_imports(
+    db_path: Path,
+    definitions: Mapping[str, CatalogDefinition],
+    *,
+    source_root: Path,
+    error_message: str,
+) -> None:
+    """Append FAILED history to an existing DB without touching catalog tables."""
+    db_path = Path(db_path)
+    if not db_path.is_file():
+        return
+    try:
+        with closing(sqlite3.connect(db_path, timeout=10.0)) as connection:
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute("BEGIN IMMEDIATE")
+            ensure_history_schema(connection)
+            for definition in definitions.values():
+                manifest = hash_catalog_sources(definition, root=source_root)
+                record_import_event(
+                    connection,
+                    definition,
+                    manifest,
+                    import_status="FAILED",
+                    importer_version=APP_VERSION,
+                    database_build_version=APP_VERSION,
+                    records_imported=0,
+                    records_rejected=0,
+                    validation_summary={"validation_status": "not_completed"},
+                    error_message=error_message,
+                )
+            connection.commit()
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        LOGGER.error("Could not persist failed import history in %s: %s", db_path, exc)
+
+
 def log_build_summary(database_path: Path) -> None:
     """Log row counts from the completed database file."""
     tables = [
@@ -1085,18 +1205,51 @@ def build_database(
     dry_run: bool = False,
 ) -> Path:
     """Build and validate the database, returning the final database path."""
-    require_file(qdmt_xlsx, "QDMT workbook")
-
     if skip_miraco:
         load_miraco = False
     else:
         load_miraco = miraco_xlsx.exists() or require_miraco
 
-    temporary_path, connection = create_temp_database(db_path)
+    definitions = _build_catalog_definitions(qdmt_xlsx, miraco_xlsx)
+    attempted_definitions = {"qdmt": definitions["qdmt"]}
+    if load_miraco:
+        attempted_definitions["miraco"] = definitions["miraco"]
+    if build_rooftop_tables is not None:
+        attempted_definitions["rooftop"] = definitions["rooftop"]
+
+    try:
+        require_file(qdmt_xlsx, "QDMT workbook")
+    except BuildError as exc:
+        _append_failed_imports(
+            db_path,
+            {"qdmt": definitions["qdmt"]},
+            source_root=DEFAULT_BASE_DIR,
+            error_message=f"{type(exc).__name__}: {exc}",
+        )
+        raise
+    try:
+        temporary_path, connection = create_temp_database(db_path)
+    except (OSError, sqlite3.Error) as exc:
+        _append_failed_imports(
+            db_path,
+            attempted_definitions,
+            source_root=DEFAULT_BASE_DIR,
+            error_message=f"{type(exc).__name__}: {exc}",
+        )
+        raise
     completed = False
 
     miraco_loaded = False
+    rooftop_loaded = False
+    rooftop_error: str | None = None
     try:
+        copy_import_history(db_path, connection)
+        ensure_history_schema(connection)
+        starting_manifests = {
+            catalog_id: hash_catalog_sources(definition, root=DEFAULT_BASE_DIR)
+            for catalog_id, definition in attempted_definitions.items()
+        }
+
         load_qdmt_tables(connection, qdmt_xlsx)
         load_manual_unit_overrides(connection)
 
@@ -1107,15 +1260,29 @@ def build_database(
                 required=require_miraco,
             )
 
-        rooftop_loaded = False
         if build_rooftop_tables is not None:
+            rooftop_source_files: list[Path] = []
             try:
-                rt_count = build_rooftop_tables(connection, qdmt_xlsx.parent)
+                rt_count = build_rooftop_tables(
+                    connection, qdmt_xlsx.parent, source_files=rooftop_source_files,
+                )
                 rooftop_loaded = rt_count > 0
                 LOGGER.info("Carrier Rooftop tables loaded: %d models", rt_count)
-            except (OSError, ImportError, ValueError, TypeError, KeyError,
-                    sqlite3.Error):
+                if not rooftop_loaded:
+                    rooftop_error = "Rooftop loader produced no equipment records."
+            except Exception as exc:
+                rooftop_error = f"{type(exc).__name__}: {exc}"
                 LOGGER.exception("Could not load optional Rooftop tables")
+                # This is an isolated staging DB: remove any partial optional
+                # catalog tables so the replacement cannot expose half a load.
+                rooftop_tables = [
+                    row[0] for row in connection.execute(
+                        "SELECT name FROM sqlite_master "
+                        "WHERE type='table' AND name LIKE 'rooftop_%'"
+                    )
+                ]
+                for table_name in rooftop_tables:
+                    connection.execute(f"DROP TABLE IF EXISTS {quote_identifier(table_name)}")
 
         create_metadata_table(connection, qdmt_xlsx, miraco_xlsx if miraco_loaded else None, miraco_loaded, rooftop_loaded=rooftop_loaded)
         create_indexes(connection)
@@ -1124,10 +1291,66 @@ def build_database(
             expect_miraco=miraco_loaded,
             expected_models=expected_models,
         )
+        validation = {"validation_status": "passed"}
+        _record_catalog_success(
+            connection, definitions["qdmt"], source_root=DEFAULT_BASE_DIR,
+            validation_summary=validation,
+            starting_manifest=starting_manifests["qdmt"],
+        )
+        if miraco_loaded:
+            _record_catalog_success(
+                connection, definitions["miraco"], source_root=DEFAULT_BASE_DIR,
+                validation_summary=validation,
+                starting_manifest=starting_manifests["miraco"],
+            )
+        if build_rooftop_tables is not None:
+            if rooftop_loaded:
+                declared_inputs = {
+                    source.path.resolve() for source in definitions["rooftop"].sources
+                }
+                untracked_inputs = [
+                    path for path in rooftop_source_files
+                    if path.resolve() not in declared_inputs
+                ]
+                if untracked_inputs:
+                    raise BuildError(
+                        "Rooftop loader consumed untracked source file(s): "
+                        f"{untracked_inputs}"
+                    )
+                _record_catalog_success(
+                    connection, definitions["rooftop"], source_root=DEFAULT_BASE_DIR,
+                    validation_summary={
+                        **validation,
+                        "source_files_read": [str(path) for path in rooftop_source_files],
+                    },
+                    starting_manifest=starting_manifests["rooftop"],
+                )
+            else:
+                rooftop_manifest = hash_catalog_sources(
+                    definitions["rooftop"], root=DEFAULT_BASE_DIR,
+                )
+                record_import_event(
+                    connection,
+                    definitions["rooftop"],
+                    rooftop_manifest,
+                    import_status="FAILED",
+                    importer_version=APP_VERSION,
+                    database_build_version=APP_VERSION,
+                    records_imported=0,
+                    records_rejected=0,
+                    validation_summary={"validation_status": "failed"},
+                    error_message=rooftop_error or "Rooftop import did not complete.",
+                )
         connection.commit()
         completed = True
-    except BaseException:
+    except BaseException as exc:
         connection.rollback()
+        _append_failed_imports(
+            db_path,
+            attempted_definitions,
+            source_root=DEFAULT_BASE_DIR,
+            error_message=f"{type(exc).__name__}: {exc}",
+        )
         raise
     finally:
         connection.close()

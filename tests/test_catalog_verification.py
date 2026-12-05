@@ -17,6 +17,7 @@ from catalog_provenance import (
 from catalog_verification import (
     VerificationStatus,
     format_status_line,
+    format_status_summary,
     format_status_tooltip,
     verify_all_catalogs,
     verify_catalog,
@@ -287,9 +288,30 @@ def test_verify_all_is_read_only_and_formats_all_statuses(tmp_path):
     assert db.read_bytes() == before
     assert {path: path.read_bytes() for path in sources_before} == sources_before
     line = format_status_line(results)
+    summary = format_status_summary(results)
     tooltip = format_status_tooltip(results)
     assert "QDMT SOURCE_CHANGED" in line
     assert "MIRACO MATCH" in line
     assert "ROOFTOP DATABASE_PROVENANCE_MISSING" in line
+    assert "QDMT source changed" in summary
+    assert "MIRACO verified" in summary
+    assert "ROOFTOP provenance unknown" in summary
     assert "historical build is not verified" in tooltip
     assert len(qdmt_hash) == 64
+
+
+def test_inaccessible_source_returns_verification_error(tmp_path, monkeypatch):
+    source = tmp_path / "protected.xlsx"
+    source.write_bytes(b"source")
+    definition = _qdmt(source)
+
+    def inaccessible(_path, *_args, **_kwargs):
+        raise PermissionError("access denied")
+
+    monkeypatch.setattr(Path, "open", inaccessible)
+    manifest = hash_catalog_sources(definition, root=tmp_path)
+    with sqlite3.connect(":memory:") as connection:
+        result = verify_catalog(connection, definition, manifest)
+
+    assert result.status is VerificationStatus.VERIFICATION_ERROR
+    assert any("access denied" in detail for detail in result.details)
