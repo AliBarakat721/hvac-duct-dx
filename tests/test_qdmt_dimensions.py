@@ -61,9 +61,8 @@ def test_qdmt_dimension_validation_is_explicit_and_family_scoped():
 
 
 def test_selection_query_and_result_headers_carry_both_dimensions():
-    source_text = (ROOT / "main.py").read_text(encoding="utf-8")
-    source = source_text[source_text.index("    def _search_family("):source_text.index("    def _sorted_for_display(")]
-    render = source_text
+    source = (ROOT / "equipment_selection" / "engine.py").read_text(encoding="utf-8")
+    render = (ROOT / "main.py").read_text(encoding="utf-8")
     assert "indoor_dimensions_mm, outdoor_dimensions_mm, eer_btu_wh" in source
     assert '"Indoor Dims"' in render
     assert '"Outdoor Dims"' in render

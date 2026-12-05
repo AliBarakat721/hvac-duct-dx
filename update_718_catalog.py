@@ -28,14 +28,19 @@ MODEL_VALUES = {
     "outdoor_sound_dba": 62,
     "outdoor_dims_mm": "860 x 570 x 350 mm",
     "outdoor_weight_kg": 62.4,
-    "pipe_liquid_inch": "3/8",
-    "pipe_gas_inch": "3/4",
+    # Phase 1c reconciliation: the PDF prints the pipe sizes with inch marks,
+    # three fan-speed airflow points, and a High/Medium/Low sound set. The
+    # earlier raw transcription ("3/8", 910, "48.2 ... @ 0.16 in.wg") was a
+    # single-point misread and is superseded by these values, which match
+    # scripts/phase1c_718_reconciliation.py and hvac_equipment.sqlite.
+    "pipe_liquid_inch": "3/8\u201d",
+    "pipe_gas_inch": "3/4\u201d",
     "max_pipe_length_m": 25,
     "max_height_diff_m": 10,
     "drain_hose_mm": 25,
-    "nominal_airflow_cfm": 910,
-    "nominal_airflow_m3h": 1542,
-    "indoor_sound_dba": "48.2 / 42.4 / 40.8 @ 0.16 in.wg (High/Medium/Low)",
+    "nominal_airflow_cfm": "910 / 730 / 645",
+    "nominal_airflow_m3h": "1542 / 1237 / 1093",
+    "indoor_sound_dba": "46.8 / 42.4 / 40.8",
     "heating_input_w": 2755,
     "heating_current_a": 12.3,
 }
