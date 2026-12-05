@@ -42,6 +42,11 @@ from .engine import (
     size_rect,
     validate_design_inputs,
 )
+from .target_friction import (
+    TargetFrictionSearchRequest,
+    TargetFrictionSearchResult,
+    search_target_friction,
+)
 from .fan import (
     BoundaryClassification,
     FanCalculationStatus,
@@ -135,6 +140,8 @@ __all__ = [
     "DuctNode",
     "DuctSegmentInput",
     "DuctSizingResult",
+    "TargetFrictionSearchRequest",
+    "TargetFrictionSearchResult",
     "BoundaryClassification",
     "FanCalculationStatus",
     "FanPressureCalculationError",
@@ -195,6 +202,7 @@ __all__ = [
     "solve_network_airflow",
     "size_rect",
     "validate_design_inputs",
+    "search_target_friction",
     "validate_network",
     "validate_height_limits",
     "calculate_fan_pressure",

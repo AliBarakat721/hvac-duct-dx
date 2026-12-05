@@ -17,7 +17,7 @@ flowchart LR
 
 ## Phase 1 — Duct sizing engine
 
-`duct_design/engine.py` is a pure-Python segment sizing engine. Inputs are CFM, feet, inches, temperature in °C, absolute pressure in kPa, roughness in mm, and user-selected screening limits. It uses ideal-gas density, Sutherland viscosity, the Huebscher rectangular equivalent diameter, Reynolds number, Darcy friction factor (`64/Re` for laminar and Colebrook–White for turbulent flow), and Darcy–Weisbach pressure loss. Outputs retain inches water gauge, fpm, and CFM. It is a preliminary section-sizing tool: it does not claim SMACNA construction compliance or a complete system pressure requirement.
+`duct_design/engine.py` is a pure-Python segment sizing engine. Inputs are CFM, feet, inches, temperature in °C, absolute pressure in kPa, roughness in mm, and user-selected screening limits. It uses ideal-gas density, Sutherland viscosity, the Huebscher rectangular equivalent diameter, Reynolds number, Darcy friction factor (`64/Re` for laminar and Colebrook–White for turbulent flow), and Darcy–Weisbach pressure loss. Outputs retain inches water gauge, fpm, and CFM. `duct_design.target_friction` adds a separate target straight-friction search: it evaluates the configured rectangular grid through `evaluate_rectangular_duct()`, applies dimensions/aspect ratio/maximum velocity constraints, and ranks by absolute deviation from the requested target with deterministic area/aspect/width/height tie-breakers. The target is not treated as the existing maximum-friction constraint, and fitting losses do not affect target ranking. It is a preliminary section-sizing tool: it does not claim SMACNA construction compliance or a complete system pressure requirement.
 
 ## Phase 2 — Connected duct network
 

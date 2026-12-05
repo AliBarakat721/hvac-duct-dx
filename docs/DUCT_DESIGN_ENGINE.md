@@ -40,6 +40,67 @@ A size is feasible only if both of these user-selected screening constraints are
 
 All flows, lengths and size criteria must be finite and positive; ΣK and roughness may be zero but not negative. Width and height ranges must be ordered. Tags must be unique. If no grid size meets both criteria, the engine returns a clear input/sizing error instead of silently using an invalid size.
 
+## Target straight-friction search
+
+`duct_design.target_friction.search_target_friction()` provides a separate
+sizing strategy for a user-specified straight-duct target friction rate. It is
+not a variant of `size_rect()`'s maximum-friction filter. The target is an
+optimization objective, while `DuctDesignOptions.max_friction_inwg_100ft` is
+not applied by this service. If a project needs both a target and a safety
+ceiling, that ceiling must be represented as an explicit, separately documented
+constraint.
+
+The service generates the configured rectangular width/height grid, rejects
+values outside the configured ranges or maximum aspect ratio, and evaluates
+every remaining candidate through `evaluate_rectangular_duct()`. Candidates
+whose actual rectangular velocity exceeds `max_velocity_fpm` are rejected.
+Fitting losses remain separate from the target: ranking uses only
+`friction_rate_inwg_100ft`, which is the calculated straight-duct rate.
+
+Candidates are ranked deterministically by:
+
+1. absolute friction deviation, `abs(actual - target)`;
+2. cross-sectional area;
+3. distance from a square aspect ratio;
+4. width, then height.
+
+The result exposes the selected `DuctSizingResult`, target friction, actual
+friction, and absolute deviation, so the target is never reported as though it
+were the calculated result. It also retains velocity, equivalent diameter,
+Reynolds number, Darcy factor, straight loss, fitting loss, total modeled loss,
+and warnings from the shared evaluator.
+
+Example:
+
+```python
+from duct_design import (
+    DuctDesignOptions,
+    DuctSegmentInput,
+    TargetFrictionSearchRequest,
+    search_target_friction,
+)
+
+request = TargetFrictionSearchRequest(
+    segment=DuctSegmentInput("MAIN", airflow_cfm=1000, length_ft=50, fitting_k=0.5),
+    options=DuctDesignOptions(
+        max_velocity_fpm=1500,
+        min_width_in=8,
+        max_width_in=48,
+        min_height_in=8,
+        max_height_in=24,
+        size_step_in=1,
+        max_aspect_ratio=4,
+    ),
+    target_friction_inwg_100ft=0.08,
+)
+selected = search_target_friction(request)
+print(selected.width_in, selected.height_in, selected.actual_friction_inwg_100ft)
+```
+
+This is still a preliminary rectangular segment-sizing service. It does not
+provide round-duct sizing, target-velocity sizing, network balancing, fitting
+coefficient selection, construction approval, or SMACNA compliance.
+
 ## Engineering limitations
 
 This is a preliminary segment-sizing tool, not a complete HVAC system designer and not a statement of SMACNA compliance. It does not model connected paths, branching flow conservation, critical-path pressure, fan/system effects, pressure regain, balancing dampers, fitting geometry or fitting-specific K selection, leakage, duct gauge, reinforcement, transverse joints, sealing class, hangers, insulation, service clearances, round/oval/flexible ducts, acoustic performance, or terminal pressure spread. It also does not round to a project-approved commercial schedule beyond the user-selected grid. The reported `PASS — screening only` means only that the entered segment met the two selected numerical constraints.
