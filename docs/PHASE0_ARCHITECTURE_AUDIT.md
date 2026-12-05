@@ -141,7 +141,7 @@ diffuser_calculator      -> catalog_data, placement_engine, placement_engine_ada
 1. **Phase 1a مطلوبة قبل Phase 1:** فصل استعلام الاختيار من `App._search_family` إلى وحدة engine قابلة للاختبار بدون Qt، مع اختبارات characterization تثبت إن النتائج الحالية لا تتغير. بدونها مفيش طريقة نختبر الـ Registry غير من خلال الـ UI.
 2. **ترحيل المشاريع القديمة:** ملفات `.ductdx` بتخزن `catalog` (label) و`table_prefix`. لازم mapping من الاتنين إلى `catalog_id` جديد، وإلا مشاريع قديمة هتفقد مرجعها للكتالوج.
 3. **تعارض 718 بين الـ workbook والـ DB:**
-   - `53QDMT30-718`: الـ DB فيها القيم المصححة (وسكربت `update_718_catalog.py` بيكتبها من صفحة 10 في الكتالوج) والـ workbook المرفوع لسه بالقيم القديمة.
+   - `53QDMT30-718`: تم تحديث صف الـ workbook من صفحة 10 عبر `update_718_catalog.py` ليتطابق مع القيم المصححة في الـ DB؛ ما زالت سجلات الموديلات الأخرى أدناه بحاجة إلى حسم من المصدر.
    - `53QDMT12/18/24-718`: العكس — الـ workbook فيه الأنابيب والـ nominal airflow والصوت، والـ DB فيها NULL.
    - الـ airflow points (اللي بتغذي الـ Diffuser) متطابقة: 210 صف + 1 override.
    - الحسم محتاج ملف الكتالوج الأصلي (PDF) أو قرار منك لكل حقل.

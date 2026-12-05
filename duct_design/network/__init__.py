@@ -21,6 +21,12 @@ from .models import (
     ValidationStatus,
 )
 from .network_engine import calculate_duct_network
+from .balancing import (
+    PressureBalancingResult,
+    PressureBalancingStatus,
+    TerminalBalancingRequirement,
+    analyze_pressure_balancing,
+)
 from .pressure_analysis import (
     CriticalPathAnalysisResult,
     PressureAnalysisStatus,
@@ -60,8 +66,12 @@ __all__ = [
     "PressureAnalysisStatus",
     "PressureSegmentResult",
     "PressureTerminalPath",
+    "PressureBalancingResult",
+    "PressureBalancingStatus",
+    "TerminalBalancingRequirement",
     "ValidationStatus",
     "analyze_critical_path",
+    "analyze_pressure_balancing",
     "build_network_topology",
     "calculate_duct_network",
     "solve_network_airflow",

@@ -144,7 +144,7 @@ python -m build
 
 ## Engineering limitations
 
-This is a preliminary segment-sizing tool, not a complete HVAC system designer and not a statement of SMACNA compliance. It does not model connected paths, branching flow conservation, critical-path pressure, fan/system effects, pressure regain, balancing dampers, fitting geometry or fitting-specific K selection, leakage, duct gauge, reinforcement, transverse joints, sealing class, hangers, insulation, service clearances, round/oval/flexible ducts, acoustic performance, or terminal pressure spread. It also does not round to a project-approved commercial schedule beyond the user-selected grid. The reported `PASS — screening only` means only that the entered segment met the two selected numerical constraints.
+This is a preliminary segment-sizing tool, not a complete HVAC system designer and not a statement of SMACNA compliance. It does not model connected paths, branching flow conservation, critical-path pressure, fan/system effects, pressure regain, damper sizing or settings, changed-flow balancing, field balancing, fitting geometry or fitting-specific K selection, leakage, duct gauge, reinforcement, transverse joints, sealing class, hangers, insulation, service clearances, round/oval/flexible ducts, acoustic performance, or terminal pressure spread. It also does not round to a project-approved commercial schedule beyond the user-selected grid. The reported `PASS — screening only` means only that the entered segment met the two selected numerical constraints.
 
 Before using results for construction or equipment selection, an HVAC engineer must verify the project criteria, segment network, duct construction class, fitting coefficients, pressure reference and locally adopted standards. Compare sizing against the project's licensed SMACNA/ASHRAE tables and design procedures.
 
@@ -339,6 +339,28 @@ This is modeled duct-segment path loss, not fan external static pressure (FESP).
 FESP may additionally require filters, coils, equipment internals, dampers,
 louvers, attenuators, terminal losses, and defined fan/system boundaries. Those
 components are outside this phase.
+
+## Phase 4 — Fixed-design-flow pressure-balancing requirements
+
+`duct_design.network.analyze_pressure_balancing()` consumes the existing
+SUPPLY-network critical-path analysis and reports an additional path-loss
+requirement for each terminal. The reference is the highest modeled path loss
+at the already-calculated design flows:
+
+```text
+ΔPadditional,i = ΔPcritical − ΔPpath,i
+ΔPequalized,i = ΔPpath,i + ΔPadditional,i
+```
+
+The critical path therefore requires zero additional loss; each lower-loss path
+receives the non-negative difference needed to equalize the modeled path-loss
+budget. **Status:** preliminary engineering decision for a fixed-design-flow
+pressure budget, with regression coverage in `tests/test_pressure_balancing.py`.
+It is not an authoritative damper sizing or setting rule. Installing a damper
+changes resistance and can change airflow; this service does not solve that
+coupled response, redistribute flow, size/select dampers, or replace iterative
+field measurement and balancing. RETURN networks are unsupported.
+
 ## Fitting & Dynamic Pressure Loss Engine
 
 `duct_design.fitting` provides an opt-in, coefficient-driven fitting API. It
