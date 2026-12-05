@@ -101,6 +101,47 @@ This is still a preliminary rectangular segment-sizing service. It does not
 provide round-duct sizing, target-velocity sizing, network balancing, fitting
 coefficient selection, construction approval, or SMACNA compliance.
 
+## Phase 3 engineering audit and transparency
+
+The Phase 3 audit checked the implementation against the ASHRAE duct-design
+methodology and the published gas-property relations cited below. No equation
+replacement was justified: the current model uses the same engineering chain
+through both sizing modes—rectangular area and velocity, circular-equivalent
+diameter, air properties, Reynolds number, Darcy friction factor, straight
+loss, and separately modeled fitting loss. The target-friction service calls
+the shared evaluator rather than maintaining a second set of equations.
+
+ASHRAE describes rectangular equivalent sizes as round equivalents selected for
+equal airflow, length, and resistance, and its duct-design material presents
+friction charts based on Darcy and Colebrook relations. Its Duct Fitting
+Database separately reports fitting loss coefficients and pressure loss. This
+supports the engine's distinction between straight-duct friction and aggregate
+`ΣK` fitting loss. The repository's Huebscher correlation and Darcy/Colebrook
+implementation therefore remain intentionally unchanged in this phase.
+
+The dry-air density implementation is the ideal-gas relation `ρ = p/(R T)`
+with absolute temperature in kelvin. NASA documents this form and the use of
+absolute temperature. Dynamic viscosity uses Sutherland's temperature
+relation, which NASA documents as a practical air-viscosity model. NIST's more
+accurate transport-property reference uses temperature and density and is
+therefore recorded as a limitation: the current Sutherland model is suitable
+for preliminary HVAC screening, not high-accuracy property certification at
+unusual states.
+
+The result models already expose selected dimensions, actual velocity, actual
+friction, target and deviation when target mode is used, straight loss, fitting
+loss, total modeled loss, and transitional-flow warnings. Phase 3 tests add
+regression coverage for both sizing paths, maximum-friction independence of
+target selection, pressure/temperature sensitivity, invalid limits, and grid
+boundary behavior. The supported verification command is:
+
+```bash
+QT_QPA_PLATFORM=offscreen python -m pytest -q
+ruff check .
+python -m compileall -q .
+python -m build
+```
+
 ## Engineering limitations
 
 This is a preliminary segment-sizing tool, not a complete HVAC system designer and not a statement of SMACNA compliance. It does not model connected paths, branching flow conservation, critical-path pressure, fan/system effects, pressure regain, balancing dampers, fitting geometry or fitting-specific K selection, leakage, duct gauge, reinforcement, transverse joints, sealing class, hangers, insulation, service clearances, round/oval/flexible ducts, acoustic performance, or terminal pressure spread. It also does not round to a project-approved commercial schedule beyond the user-selected grid. The reported `PASS — screening only` means only that the entered segment met the two selected numerical constraints.
@@ -235,14 +276,19 @@ integration, and independent supply/return networks is in
 
 ## References
 
-- Darcy–Weisbach friction pressure loss and hydraulic-diameter definitions: [1].
-- Rectangular-to-circular equivalent diameter correlation attributed to Huebscher: [2].
-- Colebrook–White friction relation and distinction between Darcy and Fanning factors: [3].
+- Rectangular equivalent diameter, Darcy/Colebrook friction, and equal-friction duct design: [1] [2].
+- Ideal-gas air density and absolute-temperature requirement: [3].
+- Sutherland dynamic-viscosity relation for air: [4].
+- Higher-accuracy temperature/density transport-property correlations and their scope: [5].
+- Separate fitting loss-coefficient and pressure-loss data: [6].
 - SMACNA Duct Design, Chapters 5 and 14, source excerpt in this repository at `extracted/smacna_duct_design.txt`; printed pages 5.9–5.12 discuss straight friction, standard-air basis, galvanized-steel roughness, fitting loss coefficients, and circular equivalents.
 
-[1]: https://www.engineeringtoolbox.com/darcy-weisbach-equation-d_646.html "Darcy-Weisbach Equation Flow Resistance and Pressure Loss"
-[2]: https://www.engineeringtoolbox.com/equivalent-diameter-d_205.html "Fluid Flow Equivalent Diameter"
-[3]: https://en.wikipedia.org/wiki/Darcy%E2%80%93Weisbach_equation "Darcy-Weisbach Equation and Colebrook-White Relation"
+[1]: https://hvacsimplified.in/wp-content/uploads/2021/09/ASHRAEs-Duct-System-Design-Guide.pdf "ASHRAE Duct System Design Guide"
+[2]: https://www.ashrae.org/file%20library/technical%20resources/publication%20errata%20and%20updates/errata_airsystdessdl2008.pdf "ASHRAE Air System Design Errata"
+[3]: https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/equation-of-state-ideal-gas-2/ "NASA Glenn Ideal Gas Equation of State"
+[4]: https://www.grc.nasa.gov/www/k-12/airplane/viscosity.html "NASA Glenn Air Viscosity and Sutherland Relation"
+[5]: https://trc.nist.gov/refprop/FAQ/NAO.PDF "NIST Viscosity and Thermal Conductivity Equations for Air"
+[6]: https://www.ashrae.org/technical-resources/bookstore/duct-fitting-database "ASHRAE Duct Fitting Database"
 
 ## Critical Path Pressure Analysis
 

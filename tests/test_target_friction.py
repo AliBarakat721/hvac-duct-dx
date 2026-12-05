@@ -77,6 +77,40 @@ def test_target_is_not_applied_as_existing_maximum_friction_constraint():
     assert result.actual_friction_inwg_100ft > request.options.max_friction_inwg_100ft
 
 
+def test_target_selection_is_independent_of_maximum_friction_option():
+    permissive = _request(
+        target=0.06,
+        options=DuctDesignOptions(
+            max_velocity_fpm=1500,
+            max_friction_inwg_100ft=0.01,
+            min_width_in=8,
+            max_width_in=24,
+            min_height_in=8,
+            max_height_in=16,
+            size_step_in=1,
+            max_aspect_ratio=3,
+        ),
+    )
+    relaxed = _request(
+        target=0.06,
+        options=DuctDesignOptions(
+            max_velocity_fpm=1500,
+            max_friction_inwg_100ft=1.0,
+            min_width_in=8,
+            max_width_in=24,
+            min_height_in=8,
+            max_height_in=16,
+            size_step_in=1,
+            max_aspect_ratio=3,
+        ),
+    )
+    first = search_target_friction(permissive)
+    second = search_target_friction(relaxed)
+    assert (first.width_in, first.height_in) == (second.width_in, second.height_in)
+    assert first.actual_friction_inwg_100ft == pytest.approx(second.actual_friction_inwg_100ft)
+    assert first.target_friction_inwg_100ft == second.target_friction_inwg_100ft
+
+
 def test_maximum_velocity_dimension_grid_and_aspect_constraints_are_respected():
     request = _request()
     result = search_target_friction(request)

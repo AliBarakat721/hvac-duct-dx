@@ -119,3 +119,60 @@ def test_run_design_returns_each_segment_without_false_network_total():
     )
     assert [item.tag for item in results] == ["Main", "Branch"]
     assert len(results) == 2
+
+
+def test_constraints_path_matches_direct_size_rect_for_equivalent_inputs():
+    options = DuctDesignOptions(
+        max_velocity_fpm=1500,
+        max_friction_inwg_100ft=0.08,
+        min_width_in=8,
+        max_width_in=32,
+        min_height_in=8,
+        max_height_in=24,
+        size_step_in=1,
+        max_aspect_ratio=4,
+    )
+    segments = (
+        DuctSegmentInput("MAIN", 1000, 50, 0.3),
+        DuctSegmentInput("BRANCH", 450, 25, 0.8),
+    )
+    from_run_design = run_design(segments, options)
+    from_direct_size = tuple(size_rect(segment, options) for segment in segments)
+    for actual, expected in zip(from_run_design, from_direct_size):
+        assert actual == expected
+
+
+def test_air_properties_respond_to_absolute_pressure_and_temperature():
+    standard_density, standard_viscosity = air_properties(20.0, 101.325)
+    low_pressure_density, low_pressure_viscosity = air_properties(20.0, 90.0)
+    hot_density, hot_viscosity = air_properties(40.0, 101.325)
+    assert low_pressure_density < standard_density
+    assert low_pressure_viscosity == pytest.approx(standard_viscosity)
+    assert hot_density < standard_density
+    assert hot_viscosity > standard_viscosity
+
+
+def test_invalid_dimension_limits_and_aspect_ratio_are_rejected():
+    segment = DuctSegmentInput("S1", 1000, 50)
+    with pytest.raises(DuctDesignCalculationError, match="Maximum width"):
+        run_design(
+            (segment,),
+            DuctDesignOptions(min_width_in=20, max_width_in=10),
+        )
+    with pytest.raises(DuctDesignCalculationError, match="aspect ratio"):
+        run_design((segment,), DuctDesignOptions(max_aspect_ratio=0.5))
+
+
+def test_size_grid_boundary_is_inclusive_when_limits_align_with_increment():
+    options = DuctDesignOptions(
+        max_velocity_fpm=5000,
+        max_friction_inwg_100ft=10,
+        min_width_in=8.5,
+        max_width_in=9.5,
+        min_height_in=8.5,
+        max_height_in=9.5,
+        size_step_in=0.5,
+        max_aspect_ratio=2,
+    )
+    result = size_rect(DuctSegmentInput("S1", 100, 10), options)
+    assert (result.width_in, result.height_in) == (8.5, 8.5)

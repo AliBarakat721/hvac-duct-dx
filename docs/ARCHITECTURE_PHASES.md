@@ -58,3 +58,11 @@ Network flows are CFM, segment lengths are feet, dimensions are inches, `fitting
 ## Verification
 
 The Phase 2 network regression suite executes independently of input ordering. Phase 7 tests cover physical return direction, shared return flow, terminal roles, and conservation. Phase 8 tests create representative DXF fixtures and verify units, entity kinds, layers, geometry diagnostics, manual mapping, return-network conversion, and import/export round-trip. The full repository quality commands and their final counts are recorded in the engineering audit report generated for the implementation branch.
+
+The Phase 3 engineering-validation audit preserves the shared rectangular
+evaluator and adds deterministic tests for constraint-mode regression,
+target-friction independence from the maximum-friction option, air-property
+response to temperature and pressure, invalid dimension limits, and size-grid
+boundaries. The calculation assumptions and external HVAC references are
+documented in `docs/DUCT_DESIGN_ENGINE.md`; this audit does not claim SMACNA
+construction or commissioning compliance.
