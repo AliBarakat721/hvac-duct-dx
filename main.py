@@ -92,6 +92,7 @@ from project_persistence import (
     save_project as write_project_file,
 )
 from report_builder import generate_detailed_report
+from room_engineering import import_hap_text
 
 
 def _cad_diffuser_records(cad_room, positions_m, throw_t50_m):
@@ -719,6 +720,8 @@ class App(QMainWindow):
         self._project_loading = False
         # ── [NEW] Batch systems state ──
         self.systems = []  # list of dicts from parse_all_systems()
+        # Additive Phase 2 contract; legacy system dictionaries remain the UI boundary.
+        self.room_engineering_result = None
         self._current_system_idx = -1
         self._updating_systems = False
         self.build()
@@ -886,6 +889,8 @@ class App(QMainWindow):
                 engineering_data={
                     "duct_design": self.duct_design_page.to_project_data(),
                     "cad": self.cad_page.to_project_data(),
+                    **({"room_engineering": self.room_engineering_result}
+                       if self.room_engineering_result is not None else {}),
                 })
             write_project_file(target, document)
         except (ProjectFileError, OSError) as exc:
@@ -939,6 +944,7 @@ class App(QMainWindow):
             "engineering_data": {
                 "duct_design": self.duct_design_page.to_project_data(),
                 "cad": self.cad_page.to_project_data(),
+                "room_engineering": self.room_engineering_result,
             },
         }
         self._project_loading = True
@@ -954,6 +960,7 @@ class App(QMainWindow):
             self._current_system_idx = -1
             self._apply_project_settings(settings)
             self._apply_project_selection_inputs(selection_inputs)
+            self.room_engineering_result = engineering_data.get("room_engineering")
             self._project_dirty = False
             self._render_systems_table()
             self._render_cart()
@@ -973,6 +980,7 @@ class App(QMainWindow):
             self._project_dirty = previous["dirty"]
             self._auto_system_n = previous["auto_system_n"]
             self._current_system_idx = previous["current_system_idx"]
+            self.room_engineering_result = previous["engineering_data"].get("room_engineering")
             self._current_floor_area = previous["floor_area_ft2"]
             try:
                 self._apply_project_settings(previous["settings"])
@@ -2944,6 +2952,21 @@ class App(QMainWindow):
             self.manual_btn.setEnabled(True)
 
         self.systems = parse_all_systems(text)
+        # Parse the same extracted text through the structured, provenance-aware
+        # Phase 2 path. The legacy dictionaries below remain untouched so Phase 1
+        # equipment selection and saved projects retain their existing contract.
+        try:
+            _parsed, room_result = import_hap_text(
+                text, report_id=Path(getattr(self, "_loaded_path", "HAP report")).name)
+            self.room_engineering_result = room_result.to_dict()
+        except (TypeError, ValueError, OSError) as exc:
+            self.room_engineering_result = {
+                "contract": "room-engineering/v1",
+                "source_report": Path(getattr(self, "_loaded_path", "HAP report")).name,
+                "validation_status": "error",
+                "validation_messages": [f"Structured room import failed: {exc}"],
+                "rooms": [],
+            }
         self._mark_project_dirty()
 
         if not self.systems:

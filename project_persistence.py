@@ -330,6 +330,19 @@ def validate_project_document(document: Any) -> dict:
                 _require_object(snapshot, "engineering_data.duct_design.result_snapshot")
         if "cad" in engineering_data:
             _require_object(engineering_data["cad"], "engineering_data.cad")
+        if "room_engineering" in engineering_data:
+            room_engineering = _require_object(
+                engineering_data["room_engineering"],
+                "engineering_data.room_engineering")
+            if room_engineering.get("contract") != "room-engineering/v1":
+                raise ProjectFileError(
+                    "engineering_data.room_engineering.contract is unsupported.")
+            if not isinstance(room_engineering.get("rooms"), list):
+                raise ProjectFileError(
+                    "engineering_data.room_engineering.rooms must be an array.")
+            if not isinstance(room_engineering.get("validation_messages", []), list):
+                raise ProjectFileError(
+                    "engineering_data.room_engineering.validation_messages must be an array.")
     selection_inputs = _require_object(
         document.get("selection_inputs"), "selection_inputs")
     text_inputs = (
@@ -430,6 +443,11 @@ def restore_engineering_data(document: Mapping[str, Any]) -> dict:
     """Return validated, detached engineering state; legacy projects return empty state."""
     validated = validate_project_document(document)
     return deepcopy(validated.get("engineering_data", {}))
+
+
+def restore_room_engineering(document: Mapping[str, Any]) -> dict:
+    """Return the persisted Phase 2 room contract, or an empty result for legacy files."""
+    return deepcopy(restore_engineering_data(document).get("room_engineering") or {})
 
 
 def restore_project_state(
@@ -548,6 +566,7 @@ __all__ = [
     "load_project",
     "restore_project_state",
     "restore_engineering_data",
+    "restore_room_engineering",
     "save_project",
     "validate_project_document",
 ]
