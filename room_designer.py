@@ -76,6 +76,14 @@ from placement_engine import (
     LayoutValidationResult,
     validate_diffuser_layout,
 )
+from indoor_unit_placement import (
+    UnitFootprint,
+    footprint_from_dims_mm,
+    footprint_rect,
+    UnitPlacementStatus,
+    auto_place_indoor_unit,
+    validate_indoor_unit_position,
+)
 from room_geometry import CLOSURE_TOLERANCE_M, RoomGeometry
 
 gl_format = QSurfaceFormat()
@@ -135,6 +143,25 @@ class ReturnPlacement:
 
 
 @dataclass
+class IndoorUnitPlacement:
+    """Plan-view indoor unit: x_m/y_m is the footprint centre, metres."""
+
+    tag: str
+    x_m: float
+    y_m: float
+    width_m: float
+    depth_m: float
+    rotation_deg: int = 0
+    mode: str = "manual"  # "manual" or "auto"
+    model: str = ""
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
+
+    @property
+    def footprint(self) -> UnitFootprint:
+        return UnitFootprint(self.width_m, self.depth_m)
+
+
+@dataclass
 class Room:
     name: str = "Room 1"
     height: float = 2.80
@@ -147,6 +174,7 @@ class Room:
     next_diffuser_tag_number: int = 1
     layout_stale: bool = False
     layout_validation_errors: list[str] = field(default_factory=list)
+    indoor_units: list = field(default_factory=list)
     _geometry_cache: RoomGeometry | None = field(
         default=None, init=False, repr=False, compare=False)
     _geometry_source_signature: tuple = field(
@@ -245,6 +273,69 @@ class Room:
         self.next_diffuser_tag_number = number + 1
         return f"D{number}"
 
+    def next_indoor_unit_tag(self) -> str:
+        used = [int(m.group(1)) for u in self.indoor_units
+                if (m := re.fullmatch(r"IU-(\d+)", u.tag))]
+        return f"IU-{max(used, default=0) + 1}"
+
+    def _diffuser_points(self):
+        return [(d.x_m, d.y_m) for d in self.diffusers]
+
+    def validate_indoor_units(self) -> list[str]:
+        """Re-check every placed unit against the current room and diffusers."""
+        errors = []
+        for unit in self.indoor_units:
+            for message in validate_indoor_unit_position(
+                    self.polygon(), unit.x_m, unit.y_m, unit.footprint,
+                    unit.rotation_deg, self._diffuser_points()):
+                errors.append(f"Indoor unit {unit.tag}: {message}")
+        return errors
+
+    def place_indoor_unit_manual(self, x_m: float, y_m: float,
+                                 footprint: UnitFootprint, rotation_deg: int = 0,
+                                 *, model: str = "", replace_index: int | None = None
+                                 ) -> tuple[str, ...]:
+        """Place or move a unit at an explicit position. Returns errors ([] = placed)."""
+        errors = validate_indoor_unit_position(
+            self.polygon(), x_m, y_m, footprint, rotation_deg, self._diffuser_points())
+        if errors:
+            return errors
+        x, y = round(float(x_m), 3), round(float(y_m), 3)
+        if replace_index is not None and 0 <= replace_index < len(self.indoor_units):
+            unit = self.indoor_units[replace_index]
+            unit.x_m, unit.y_m, unit.rotation_deg = x, y, int(rotation_deg)
+            unit.width_m, unit.depth_m = footprint.width_m, footprint.depth_m
+            unit.mode = "manual"
+        else:
+            self.indoor_units.append(IndoorUnitPlacement(
+                self.next_indoor_unit_tag(), x, y, footprint.width_m,
+                footprint.depth_m, int(rotation_deg), "manual", model))
+        return ()
+
+    def place_indoor_unit_auto(self, footprint: UnitFootprint, *, model: str = "",
+                               replace_index: int | None = None):
+        """Place a unit at the lowest-estimated-duct-cost feasible position.
+
+        Returns the :class:`IndoorUnitPlacementResult`; the room is modified only
+        when its status is SUCCESS.
+        """
+        result = auto_place_indoor_unit(
+            self.polygon(), footprint, self._diffuser_points(),
+            [(r.x_m, r.y_m) for r in self.returns])
+        if result.status is not UnitPlacementStatus.SUCCESS:
+            return result
+        best = result.best
+        if replace_index is not None and 0 <= replace_index < len(self.indoor_units):
+            unit = self.indoor_units[replace_index]
+            unit.x_m, unit.y_m, unit.rotation_deg = best.x_m, best.y_m, best.rotation_deg
+            unit.width_m, unit.depth_m = footprint.width_m, footprint.depth_m
+            unit.mode = "auto"
+        else:
+            self.indoor_units.append(IndoorUnitPlacement(
+                self.next_indoor_unit_tag(), best.x_m, best.y_m, footprint.width_m,
+                footprint.depth_m, best.rotation_deg, "auto", model))
+        return result
+
     def to_dict(self):
         data = {
             "name": self.name,
@@ -274,6 +365,12 @@ class Room:
                 {"id": r.id, "tag": r.tag, "x_m": r.x_m, "y_m": r.y_m,
                  "size_in": r.size_in}
                 for r in self.returns
+            ],
+            "indoor_units": [
+                {"id": u.id, "tag": u.tag, "x_m": u.x_m, "y_m": u.y_m,
+                 "width_m": u.width_m, "depth_m": u.depth_m,
+                 "rotation_deg": u.rotation_deg, "mode": u.mode, "model": u.model}
+                for u in self.indoor_units
             ],
             "layout_stale": self.layout_stale,
             "layout_validation_errors": list(self.layout_validation_errors),
@@ -327,6 +424,20 @@ class Room:
             )
             for index, rf in enumerate(d.get("returns", []))
         ]
+        r.indoor_units = [
+            IndoorUnitPlacement(
+                tag=str(iu.get("tag") or f"IU-{index + 1}"),
+                x_m=float(iu["x_m"]),
+                y_m=float(iu["y_m"]),
+                width_m=float(iu["width_m"]),
+                depth_m=float(iu["depth_m"]),
+                rotation_deg=int(iu.get("rotation_deg", 0)),
+                mode=str(iu.get("mode") or "manual"),
+                model=str(iu.get("model") or ""),
+                id=str(iu.get("id") or uuid.uuid4().hex),
+            )
+            for index, iu in enumerate(d.get("indoor_units", []))
+        ]
         existing_tag_numbers = [
             int(match.group(1))
             for diffuser in r.diffusers
@@ -360,6 +471,7 @@ class PlanView(QWidget):
     cursor_info_changed = Signal(float, float, int)
     wall_selected = Signal(int)
     wall_double_clicked = Signal(int)
+    unit_message = Signal(str)
 
     def __init__(self, on_change_callback=None):
         super().__init__()
@@ -393,6 +505,12 @@ class PlanView(QWidget):
         self.min_spacing_m = DEFAULT_MIN_SPACING_M
         self.setCursor(Qt.ArrowCursor)
         self.selected_diffuser_idx = -1
+
+        self.unit_footprint = footprint_from_dims_mm("")
+        self.unit_model = ""
+        self.unit_rotation = 0
+        self._drag_unit_idx = None
+        self._drag_unit_original = None
 
         self.cursor_world = (0.0, 0.0)
         self.active_osnap_target = None
@@ -482,7 +600,16 @@ class PlanView(QWidget):
         if key in (Qt.Key_Delete, Qt.Key_Backspace) and self.selected_wall_idx >= 0:
             self.delete_selected_wall()
             return
+        if key == Qt.Key_R and self.mode == "PLACE_UNIT":
+            self.rotate_unit_preview()
+            return
         if key == Qt.Key_Escape:
+            if (self._drag_unit_idx is not None and self._drag_unit_original is not None
+                    and 0 <= self._drag_unit_idx < len(self.room.indoor_units)):
+                unit = self.room.indoor_units[self._drag_unit_idx]
+                unit.x_m, unit.y_m = self._drag_unit_original
+            self._drag_unit_idx = None
+            self._drag_unit_original = None
             if (self._drag_diffuser_idx is not None
                     and self._drag_diffuser_original_position is not None
                     and 0 <= self._drag_diffuser_idx < len(self.room.diffusers)):
@@ -607,6 +734,56 @@ class PlanView(QWidget):
                 errors.append(f"Return {ret.tag}: {validation.reason}")
         return errors
 
+    def set_unit_spec(self, footprint: UnitFootprint, model: str = "") -> None:
+        self.unit_footprint = footprint
+        self.unit_model = model
+
+    def begin_manual_unit_placement(self) -> None:
+        self.mode = "PLACE_UNIT"
+        self.setCursor(Qt.CrossCursor)
+        self.setFocus()
+        self.unit_message.emit(
+            "Click inside the room to place the indoor unit. Press R to rotate, Esc to cancel.")
+        self.update()
+
+    def rotate_unit_preview(self) -> None:
+        self.unit_rotation = 90 if self.unit_rotation == 0 else 0
+        self.update()
+
+    def auto_place_unit(self, replace_index: int | None = None):
+        """Place the unit at the best computed location; report the outcome."""
+        if replace_index is None and self.room.indoor_units:
+            replace_index = 0 if len(self.room.indoor_units) == 1 else None
+        result = self.room.place_indoor_unit_auto(
+            self.unit_footprint, model=self.unit_model, replace_index=replace_index)
+        if result.status is UnitPlacementStatus.SUCCESS:
+            best = result.best
+            note = (f" ({'; '.join(result.messages)})" if result.messages else "")
+            self.unit_message.emit(
+                f"Indoor unit auto-placed at ({best.x_m:.2f}, {best.y_m:.2f}) m; "
+                f"estimated supply duct {best.est_supply_duct_m:.1f} m.{note}")
+            self._revalidate_room_layout()
+            if self.on_change:
+                self.on_change()
+        else:
+            self.unit_message.emit("; ".join(result.messages) or result.status.value)
+        self.update()
+        return result
+
+    def _unit_at(self, wx: float, wy: float) -> int | None:
+        for index, unit in enumerate(self.room.indoor_units):
+            x0, y0, x1, y1 = footprint_rect(
+                unit.x_m, unit.y_m, unit.footprint, unit.rotation_deg)
+            if x0 <= wx <= x1 and y0 <= wy <= y1:
+                return index
+        return None
+
+    def delete_indoor_unit(self, index: int) -> bool:
+        if not 0 <= index < len(self.room.indoor_units):
+            return False
+        del self.room.indoor_units[index]
+        return True
+
     def add_diffuser_at(self, x_m: float, y_m: float) -> LayoutValidationResult:
         candidate = (round(x_m, 2), round(y_m, 2))
         proposed = [(d.x_m, d.y_m) for d in self.room.diffusers]
@@ -670,6 +847,14 @@ class PlanView(QWidget):
         pos = event.position()
         if event.button() in (Qt.RightButton, Qt.MiddleButton):
             if event.button() == Qt.RightButton and self.mode == "SELECT":
+                unit_idx = self._unit_at(*self.to_world(pos))
+                if unit_idx is not None:
+                    self.delete_indoor_unit(unit_idx)
+                    self._revalidate_room_layout()
+                    if self.on_change:
+                        self.on_change()
+                    self.update()
+                    return
                 for i, d in enumerate(self.room.diffusers):
                     sd = self.to_screen((d.x_m, d.y_m))
                     if math.hypot(pos.x() - sd.x(), pos.y() - sd.y()) < 16:
@@ -693,6 +878,23 @@ class PlanView(QWidget):
                 self.update()
                 return
 
+            if self.mode == "PLACE_UNIT":
+                replace = 0 if len(self.room.indoor_units) == 1 else None
+                errors = self.room.place_indoor_unit_manual(
+                    wx, wy, self.unit_footprint, self.unit_rotation,
+                    model=self.unit_model, replace_index=replace)
+                if errors:
+                    self.unit_message.emit("; ".join(errors))
+                else:
+                    self.mode = "SELECT"
+                    self.setCursor(Qt.ArrowCursor)
+                    self.unit_message.emit("Indoor unit placed manually.")
+                    self._revalidate_room_layout()
+                    if self.on_change:
+                        self.on_change()
+                self.update()
+                return
+
             if self.mode == "DRAW":
                 self.typed_buffer = ""
                 self.drawing_points.append((wx, wy))
@@ -712,6 +914,16 @@ class PlanView(QWidget):
                         self.setCursor(Qt.ClosedHandCursor)
                         self.update()
                         return
+
+                # 1b) Indoor units: click inside the footprint to drag.
+                unit_idx = self._unit_at(wx, wy)
+                if unit_idx is not None:
+                    unit = self.room.indoor_units[unit_idx]
+                    self._drag_unit_idx = unit_idx
+                    self._drag_unit_original = (unit.x_m, unit.y_m)
+                    self.setCursor(Qt.ClosedHandCursor)
+                    self.update()
+                    return
 
                 # 2) Then check polygon vertices.
                 pts = self.room.points()
@@ -845,6 +1057,19 @@ class PlanView(QWidget):
                 self.update()
             return
 
+        # 2b. Drag an indoor unit; invalid positions are simply not applied.
+        if self._drag_unit_idx is not None and (event.buttons() & Qt.LeftButton):
+            idx = self._drag_unit_idx
+            if 0 <= idx < len(self.room.indoor_units):
+                unit = self.room.indoor_units[idx]
+                errors = self.room.place_indoor_unit_manual(
+                    self.cursor_world[0], self.cursor_world[1], unit.footprint,
+                    unit.rotation_deg, model=unit.model, replace_index=idx)
+                if errors:
+                    self.unit_message.emit("; ".join(errors))
+            self.update()
+            return
+
         # 3. Edit polygon vertices.
         if self._drag_vertex_idx is not None and event.buttons() & Qt.LeftButton:
             if self.move_vertex_to(self._drag_vertex_idx, self.cursor_world):
@@ -883,12 +1108,22 @@ class PlanView(QWidget):
             if not validation.valid:
                 errors.append(validation.reason)
         errors.extend(self.validate_return_positions())
+        errors.extend(self.room.validate_indoor_units())
         errors.extend(self.room.validate_openings())
         self.room.layout_validation_errors = list(dict.fromkeys(errors))
         self.room.layout_stale = bool(errors)
 
     def mouseReleaseEvent(self, event):
         self._last_mouse_pos = None
+        if self._drag_unit_idx is not None:
+            self._drag_unit_idx = None
+            self._drag_unit_original = None
+            self.setCursor(Qt.ArrowCursor)
+            self._revalidate_room_layout()
+            if self.on_change:
+                self.on_change()
+            self.update()
+            return
         if self._drag_vertex_idx is not None:
             self._drag_vertex_idx = None
         was_dragging_diffuser = self._drag_diffuser_idx is not None
@@ -914,6 +1149,7 @@ class PlanView(QWidget):
         self._draw_grid(p)
         self._draw_room(p)
         self._draw_diffusers(p)
+        self._draw_indoor_units(p)
         self._draw_returns(p)
         self._draw_drawing_overlay(p)
         self._draw_openings(p)
@@ -1017,6 +1253,36 @@ class PlanView(QWidget):
             p.setFont(QFont("Consolas", 8, QFont.Bold))
             p.setPen(QColor("#ffffff"))
             p.drawText(pt + QPointF(12, 4), label)
+
+    def _draw_unit_rect(self, p, rect, fill, edge, label=""):
+        x0, y0, x1, y1 = rect
+        a, b = self.to_screen((x0, y0)), self.to_screen((x1, y1))
+        box = QRectF(min(a.x(), b.x()), min(a.y(), b.y()),
+                     abs(b.x() - a.x()), abs(b.y() - a.y()))
+        p.setPen(QPen(edge, 1.8))
+        p.setBrush(QBrush(fill))
+        p.drawRect(box)
+        if label:
+            p.setFont(QFont("Consolas", 8, QFont.Bold))
+            p.setPen(QColor("#ffffff"))
+            p.drawText(box, Qt.AlignCenter, label)
+
+    def _draw_indoor_units(self, p):
+        for unit in self.room.indoor_units:
+            rect = footprint_rect(unit.x_m, unit.y_m, unit.footprint, unit.rotation_deg)
+            self._draw_unit_rect(
+                p, rect, QColor(16, 185, 129, 110), QColor("#10b981"),
+                f"{unit.tag}{' (A)' if unit.mode == 'auto' else ''}")
+        if self.mode == "PLACE_UNIT":
+            cx, cy = self.cursor_world
+            errors = validate_indoor_unit_position(
+                self.room.polygon(), cx, cy, self.unit_footprint, self.unit_rotation,
+                [(d.x_m, d.y_m) for d in self.room.diffusers])
+            ok = not errors
+            rect = footprint_rect(cx, cy, self.unit_footprint, self.unit_rotation)
+            self._draw_unit_rect(
+                p, rect, QColor(16, 185, 129, 70) if ok else QColor(239, 68, 68, 70),
+                QColor("#10b981") if ok else QColor("#ef4444"))
 
     def _draw_returns(self, p):
         for ret in self.room.returns:
@@ -1310,8 +1576,11 @@ class RoomDesignerDialog(QDialog):
                  n_target_provider: Callable[[RoomLayout], object | None] | None = None,
                  return_spec_provider: Callable[[RoomLayout], object | None] | None = None,
                  max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
-                 min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2):
+                 min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
+                 indoor_unit_dims: str = "", indoor_unit_model: str = ""):
         super().__init__(parent)
+        self.indoor_unit_footprint = footprint_from_dims_mm(indoor_unit_dims)
+        self.indoor_unit_model = str(indoor_unit_model or "")
         self.setWindowTitle(f"Room Designer Pro - CAD / BIM Architecture [{system_name}]")
         self.resize(1340, 820)
         self.system_cfm = system_cfm
@@ -1433,6 +1702,8 @@ class RoomDesignerDialog(QDialog):
         self.btn_door = QPushButton("🚪 Place Door")
         self.btn_window = QPushButton("🪟 Place Window")
         self.btn_auto_dist = QPushButton("🎯 Auto-Space (Balanced Distribution)")
+        self.btn_unit_manual = QPushButton("🧊 Indoor Unit (Manual)")
+        self.btn_unit_auto = QPushButton("⚡ Indoor Unit (Auto - Best Location)")
         self.btn_fit = QPushButton("🔍 Fit View")
         self.btn_clear = QPushButton("🗑️ Clear")
 
@@ -1450,6 +1721,10 @@ class RoomDesignerDialog(QDialog):
         tb.addWidget(self.btn_window)
         tb.addSeparator()
         tb.addWidget(self.btn_auto_dist)
+        tb.addSeparator()
+        tb.addWidget(self.btn_unit_manual)
+        tb.addWidget(self.btn_unit_auto)
+        tb.addSeparator()
         tb.addWidget(self.btn_fit)
         tb.addWidget(self.btn_clear)
         tb.addSeparator()
@@ -1464,6 +1739,8 @@ class RoomDesignerDialog(QDialog):
         self.btn_door.clicked.connect(self.set_door_mode)
         self.btn_window.clicked.connect(self.set_window_mode)
         self.btn_auto_dist.clicked.connect(self.auto_distribute_diffusers)
+        self.btn_unit_manual.clicked.connect(self.start_manual_indoor_unit)
+        self.btn_unit_auto.clicked.connect(self.auto_place_indoor_unit)
         self.btn_fit.clicked.connect(lambda: self.plan.zoom_extents())
         self.btn_clear.clicked.connect(self.action_clear)
         self.chk_osnap.toggled.connect(lambda v: setattr(self.plan, 'osnap_active', v))
@@ -1534,6 +1811,8 @@ class RoomDesignerDialog(QDialog):
         self.plan.face_half_extent_m = self.face_half_extent_m
         self.plan.min_spacing_m = DEFAULT_MIN_SPACING_M
         self.plan.polygon_drawn.connect(self.on_free_polygon_finished)
+        self.plan.unit_message.connect(self._show_unit_message)
+        self._sync_unit_spec()
         self.plan.cursor_info_changed.connect(self.on_cursor_info_update)
         self.plan.wall_selected.connect(self.on_wall_selected_from_canvas)
         self.plan.wall_double_clicked.connect(self.prompt_edit_wall_length)
@@ -1714,6 +1993,25 @@ class RoomDesignerDialog(QDialog):
         self.plan.mode = "PICK_CLOSE"
         self._highlight_btn(self.btn_pick_close)
         self.plan.setFocus()
+
+    def _sync_unit_spec(self):
+        self.plan.set_unit_spec(self.indoor_unit_footprint, self.indoor_unit_model)
+
+    def _show_unit_message(self, text: str):
+        if text and hasattr(self, "lbl_cmd_info"):
+            self.lbl_cmd_info.setText(text)
+
+    def start_manual_indoor_unit(self):
+        self._sync_unit_spec()
+        self.plan.begin_manual_unit_placement()
+
+    def auto_place_indoor_unit(self):
+        self._sync_unit_spec()
+        result = self.plan.auto_place_unit()
+        if result.status is not UnitPlacementStatus.SUCCESS:
+            QMessageBox.warning(
+                self, "Indoor unit placement",
+                "\n".join(result.messages) or result.status.value)
 
     def set_door_mode(self):
         self.plan.mode = "ADD_DOOR"

@@ -162,6 +162,30 @@ def _validate_room(room: Any, label: str) -> None:
                     f"{label}.diffusers contains duplicate diffuser id "
                     f"{diffuser_id!r}.")
             diffuser_ids.add(diffuser_id)
+    indoor_units = room.get("indoor_units", [])
+    if not isinstance(indoor_units, list):
+        raise ProjectFileError(f"{label}.indoor_units must be an array.")
+    unit_ids = set()
+    for index, unit in enumerate(indoor_units):
+        unit = _require_object(unit, f"{label}.indoor_units[{index}]")
+        for key in ("x_m", "y_m", "width_m", "depth_m"):
+            value = unit.get(key)
+            if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                    or not math.isfinite(float(value))):
+                raise ProjectFileError(
+                    f"{label}.indoor_units[{index}].{key} must be a finite number.")
+        if unit["width_m"] <= 0 or unit["depth_m"] <= 0:
+            raise ProjectFileError(
+                f"{label}.indoor_units[{index}] dimensions must be positive.")
+        if unit.get("rotation_deg", 0) not in (0, 90, 180, 270):
+            raise ProjectFileError(
+                f"{label}.indoor_units[{index}].rotation_deg must be 0 or 90.")
+        unit_id = unit.get("id")
+        if unit_id is not None:
+            if not isinstance(unit_id, str) or not unit_id or unit_id in unit_ids:
+                raise ProjectFileError(
+                    f"{label}.indoor_units[{index}].id must be a unique non-empty string.")
+            unit_ids.add(unit_id)
     stale = room.get("layout_stale", False)
     if not isinstance(stale, bool):
         raise ProjectFileError(f"{label}.layout_stale must be a boolean.")
