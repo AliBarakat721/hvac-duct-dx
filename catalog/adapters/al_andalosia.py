@@ -1,0 +1,158 @@
+"""Al-Andalosia adapter: circular and square ceiling diffusers.
+
+Diffusers are not air-conditioning units, so their canonical fields differ:
+neck size, face size, airflow, neck velocity, total pressure, throw, and NC.
+The canonical schema already carries those as optional fields, which is why a
+diffuser catalog can live in the same registry as a ducted split catalog
+without either one being forced into the other's shape.
+
+The vendor data already exists in :mod:`diffuser_catalog_records`; this adapter
+converts those records into canonical form so they can be registered, versioned,
+and audited like every other catalog.
+"""
+from __future__ import annotations
+
+from typing import Any, Mapping
+
+from ..normalization import canonical_inch
+from ..schema import CanonicalEquipment, IssueSeverity, ValidationIssue
+from .base import AdapterContext, ManufacturerAdapter, derive_equipment_id, mapped
+
+
+class AlAndalosiaAdapter(ManufacturerAdapter):
+    """Al-Andalosia diffuser catalog adapter."""
+
+    adapter_id = "al_andalosia"
+    manufacturer = "Al-Andalosia"
+    categories = ("diffuser",)
+
+    column_aliases = {
+        "equipment_id": ("equipment id", "equipment_id", "model id"),
+        "model": ("model", "model id", "model_id", "diffuser model"),
+        "category": ("category", "product type", "family"),
+        "neck_size_in": ("neck size", "neck size in", "neck_size", "neck"),
+        "face_size_in": ("face size", "face size in", "face_size", "face"),
+        "airflow_cfm": ("airflow cfm", "airflow", "cfm"),
+        "neck_velocity_fpm": ("neck velocity fpm", "neck velocity", "velocity fpm"),
+        "pressure_drop_inwg": ("pressure drop inwg", "total pressure inwg",
+                               "pressure drop", "total pressure"),
+        "throw_ft": ("throw ft", "throw", "throw max ft"),
+        "nc_level": ("nc", "nc level", "noise criteria"),
+        "sound_lwa_dba": ("sound power lwa db a", "lwa", "sound power"),
+        "source_page": ("source page", "page", "printed page"),
+        "source_document": ("source document", "catalog"),
+        "verification_status": ("verification status", "status"),
+    }
+
+    supported_fields = tuple(column_aliases)
+
+    def detect(self, columns) -> float:
+        score = super().detect(columns)
+        available = {str(column).strip().lower() for column in columns}
+        if "neck size" in available or "neck_velocity" in available:
+            score = min(1.0, score + 0.2)
+        return score
+
+    def build_record(
+        self,
+        row: Mapping[str, Any],
+        mapping: Mapping[str, str],
+        context: AdapterContext,
+        *,
+        row_number: int | None = None,
+    ) -> CanonicalEquipment:
+        model = mapped(row, mapping, "model")
+        values: dict[str, Any] = {
+            "equipment_id": mapped(row, mapping, "equipment_id")
+            or derive_equipment_id(context.catalog_id, model, row_number),
+            "manufacturer": context.default_manufacturer or self.manufacturer,
+            "model": model,
+            "category": mapped(row, mapping, "category")
+            or context.default_category or "diffuser",
+            "source_document": mapped(row, mapping, "source_document")
+            or context.source_document,
+            "source_page": mapped(row, mapping, "source_page"),
+            "source_row": row_number,
+        }
+        for field in (
+            "airflow_cfm", "neck_velocity_fpm", "pressure_drop_inwg", "throw_ft",
+            "nc_level", "sound_lwa_dba", "verification_status",
+        ):
+            value = mapped(row, mapping, field)
+            if value is not None:
+                values[field] = value
+
+        original: dict[str, Any] = {}
+        for field in ("neck_size_in", "face_size_in"):
+            raw = mapped(row, mapping, field)
+            if raw is not None:
+                values[field] = canonical_inch(raw)
+                original[field] = raw
+
+        return CanonicalEquipment(values=values, extensions={}, original=original)
+
+    def validate(self, record: CanonicalEquipment) -> list[ValidationIssue]:
+        issues: list[ValidationIssue] = []
+        if record.values.get("category") != "diffuser":
+            issues.append(ValidationIssue(
+                field="category", severity=IssueSeverity.WARNING,
+                message="Al-Andalosia adapter expects category 'diffuser'",
+            ))
+        airflow = record.values.get("airflow_cfm")
+        if isinstance(airflow, (int, float)) and airflow <= 0:
+            issues.append(ValidationIssue(
+                field="airflow_cfm", severity=IssueSeverity.ERROR,
+                message=f"diffuser airflow must be positive, got {airflow}",
+            ))
+        return issues
+
+    # -- existing vendor data -------------------------------------------
+    def catalog_rows(self) -> list[dict[str, Any]]:
+        """Return the vendor diffuser table as importable rows."""
+        from diffuser_catalog_records import operating_points
+
+        rows: list[dict[str, Any]] = []
+        for point in operating_points():
+            rows.append({
+                "model": point.model_id,
+                "category": "diffuser",
+                "neck_size": point.neck_size,
+                "face_size": point.face_size,
+                "airflow_cfm": point.airflow_cfm,
+                "neck_velocity_fpm": point.neck_velocity_fpm,
+                "total_pressure_inwg": point.total_pressure_inwg,
+                "throw": point.throw_max_ft,
+                "nc": point.nc_label,
+                "lwa": point.sound_power_lwa_db_a,
+                "page": point.printed_page,
+                "status": point.verification_status,
+            })
+        return rows
+
+    def canonical_records(self, context: AdapterContext) -> list[CanonicalEquipment]:
+        """Build canonical records from the in-repo diffuser table."""
+        rows = self.catalog_rows()
+        mapping = self.default_mapping(rows[0].keys() if rows else ())
+        records = []
+        for index, row in enumerate(rows, start=2):
+            records.append(self.build_record(row, mapping, context, row_number=index))
+        return records
+
+
+def diffuser_catalog_entry(
+    *, catalog_id: str = "al_andalosia_diffusers", version: str = "1",
+    table_prefix: str = "al_andalosia_",
+) -> dict[str, Any]:
+    """Static description of the diffuser catalog for registry bootstrap."""
+    return {
+        "catalog_id": catalog_id,
+        "manufacturer": "Al-Andalosia",
+        "name": "Al-Andalosia Circular & Square Ceiling Diffusers",
+        "category": "diffuser",
+        "version": version,
+        "table_prefix": table_prefix,
+        "adapter_id": AlAndalosiaAdapter.adapter_id,
+    }
+
+
+__all__ = ["AlAndalosiaAdapter", "diffuser_catalog_entry"]
