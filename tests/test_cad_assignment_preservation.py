@@ -11,7 +11,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from duct_design.cad.qt_page import CadIntegrationPage, _merge_manual_assignments
+from duct_design.cad.qt_page import (
+    CadIntegrationPage, _entity_signature, _merge_manual_assignments,
+)
 
 
 @pytest.fixture(scope="module")
@@ -105,6 +107,47 @@ def test_manual_assignment_wins_conflict_with_automatic_candidate():
     assert len(merged["terminal_mappings"]) == 1
     assert merged["terminal_mappings"][0]["assignment_source"] == "manual"
     assert merged["terminal_mappings"][0]["terminal_id"] == "MANUAL-T"
+
+
+def test_entity_signature_changes_when_text_or_block_identity_changes():
+    base = entity(kind="INSERT")
+    base["text"] = "DIFFUSER-A"
+    base["block_name"] = "DIFFUSER_BLOCK_A"
+    text_changed = dict(base, text="DIFFUSER-B")
+    block_changed = dict(base, block_name="DIFFUSER_BLOCK_B")
+
+    assert _entity_signature(base) != _entity_signature(text_changed)
+    assert _entity_signature(base) != _entity_signature(block_changed)
+
+
+def test_selected_indoor_unit_room_allocation_is_authoritative_for_cad_terminal():
+    raw = {
+        "equipment_diffuser": {
+            "equipment_allocations": [{
+                "equipment_id": "AHU-1", "room_id": "ROOM-1",
+                "available_airflow_cfm": 995, "allocated_airflow_cfm": 396,
+            }],
+        },
+    }
+    terminal = {"terminal_id": "T1", "room_id": "ROOM-1", "airflow_cfm": 500}
+
+    assert CadIntegrationPage._allocated_terminal_airflow(raw, terminal) == pytest.approx(396)
+
+
+def test_automatic_cad_terminal_has_no_fabricated_airflow(qapp, tmp_path):
+    source = tmp_path / "no_default_airflow.dxf"
+    doc = ezdxf.new("R2013")
+    doc.header["$INSUNITS"] = 1
+    doc.layers.new("SUPPLY-DIFFUSER")
+    doc.modelspace().add_circle((0, 0), 3, dxfattribs={"layer": "SUPPLY-DIFFUSER"})
+    doc.saveas(source)
+
+    page = CadIntegrationPage()
+    page.unit_combo.setCurrentIndex(page.unit_combo.findData("inches"))
+    page.import_file(str(source))
+    mapping = json.loads(page.mapping_json.toPlainText())
+    assert mapping["terminal_mappings"][0]["airflow_cfm"] is None
+    page.close()
 
 
 def test_mixed_assignment_types_survive_cad_project_save_restore(qapp, tmp_path):
@@ -231,14 +274,15 @@ def test_real_dxf_mapping_rejects_disconnected_and_unsupported_entity(qapp, tmp_
     doc.layers.new("SUPPLY-DIFFUSER")
     doc.layers.new("NOT-SUPPORTED")
     msp = doc.modelspace()
-    duct = msp.add_line((0, 0), (100, 0), dxfattribs={"layer": "SUPPLY-DUCT"})
-    terminal = msp.add_circle((100, 0), 3, dxfattribs={"layer": "SUPPLY-DIFFUSER"})
+    msp.add_line((0, 0), (100, 0), dxfattribs={"layer": "SUPPLY-DUCT"})
+    msp.add_circle((100, 0), 3, dxfattribs={"layer": "SUPPLY-DIFFUSER"})
     unsupported = msp.add_text("not a duct terminal", dxfattribs={"layer": "NOT-SUPPORTED"})
     doc.saveas(source)
     page = CadIntegrationPage()
     page.unit_combo.setCurrentIndex(page.unit_combo.findData("inches"))
     page.import_file(str(source))
     raw = json.loads(page.mapping_json.toPlainText())
+    raw["terminal_mappings"][0]["airflow_cfm"] = 100
     raw["source_or_sink_coordinate"] = [500, 500]
     page.mapping_json.setPlainText(json.dumps(raw))
     QTest.mouseClick(page.build_button, Qt.MouseButton.LeftButton)

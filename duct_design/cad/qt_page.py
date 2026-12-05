@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import hashlib
 import logging
+import math
 from pathlib import Path
 
 from PySide6.QtCore import Signal
@@ -32,6 +33,7 @@ def _entity_signature(entity: dict) -> str:
     payload = {
         "kind": entity["kind"], "layer": entity["layer"],
         "closed": bool(entity["closed"]), "geometry": entity["geometry"],
+        "text": entity.get("text"), "block_name": entity.get("block_name"),
     }
     return hashlib.sha256(json.dumps(
         payload, sort_keys=True, separators=(",", ":"), allow_nan=False,
@@ -266,7 +268,11 @@ class CadIntegrationPage(QWidget):
                 point = entity["geometry"][0]
                 terminal_candidates.append({
                     "handle": entity["handle"], "terminal_id": f"T{len(terminal_candidates)+1}",
-                    "airflow_cfm": 500, "node_coordinate": list(point[:2]),
+                    # Airflow is intentionally unresolved until the selected
+                    # Indoor Unit allocation or an explicit user value is
+                    # supplied.  A room load or arbitrary default must not be
+                    # presented as a diffuser design flow.
+                    "airflow_cfm": None, "node_coordinate": list(point[:2]),
                     "category": category, "room_id": None,
                     "assignment_source": "automatic", "assignment_status": "resolved",
                 })
@@ -417,6 +423,37 @@ class CadIntegrationPage(QWidget):
             }
         return assignments
 
+    @staticmethod
+    def _allocated_terminal_airflow(raw: dict, terminal: dict) -> float | None:
+        """Return the selected Indoor Unit allocation for a mapped room.
+
+        Project persistence stores selected-equipment allocations under
+        ``equipment_diffuser.equipment_allocations``.  If a mapped terminal
+        identifies a room covered by that context, its allocated equipment
+        airflow is authoritative over any room-load or stale terminal value.
+        """
+        equipment = raw.get("equipment_diffuser", {})
+        allocations = equipment.get("equipment_allocations", []) if isinstance(equipment, dict) else []
+        if not isinstance(allocations, list):
+            return None
+        room_id = terminal.get("room_id")
+        if not room_id:
+            return None
+        matches = [item for item in allocations
+                   if isinstance(item, dict) and item.get("room_id") == room_id]
+        if not matches:
+            return None
+        if len(matches) > 1:
+            raise ValueError(f"Multiple Indoor Unit airflow allocations found for CAD room {room_id}.")
+        value = matches[0].get("allocated_airflow_cfm")
+        try:
+            value = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Indoor Unit airflow allocation for CAD room {room_id} is invalid.") from exc
+        if value <= 0 or not math.isfinite(value):
+            raise ValueError(f"Indoor Unit airflow allocation for CAD room {room_id} must be positive and finite.")
+        return value
+
     def build_and_calculate(self) -> bool:
         """CAD UI action → validated mapper → application controller → engines."""
         if self._cad is None:
@@ -462,13 +499,23 @@ class CadIntegrationPage(QWidget):
                 str(key): EngineeringCategory(value)
                 for key, value in raw["layer_categories"].items()
             })
-            terminal_rows = tuple(CadTerminalMapping(
-                handle=str(item["handle"]), terminal_id=str(item["terminal_id"]),
-                airflow_cfm=float(item["airflow_cfm"]),
-                node_coordinate=tuple(map(float, item["node_coordinate"])),
-                category=EngineeringCategory(item["category"]),
-                room_id=str(item["room_id"]) if item.get("room_id") else None,
-            ) for item in raw["terminal_mappings"])
+            terminal_rows_data = []
+            for item in raw["terminal_mappings"]:
+                allocated_airflow = self._allocated_terminal_airflow(raw, item)
+                airflow = allocated_airflow if allocated_airflow is not None else item.get("airflow_cfm")
+                if airflow is None:
+                    raise ValueError(
+                        f"CAD terminal {item.get('terminal_id', item.get('handle'))} has no verified airflow; "
+                        "enter an explicit value or provide its selected Indoor Unit allocation."
+                    )
+                terminal_rows_data.append(CadTerminalMapping(
+                    handle=str(item["handle"]), terminal_id=str(item["terminal_id"]),
+                    airflow_cfm=float(airflow),
+                    node_coordinate=tuple(map(float, item["node_coordinate"])),
+                    category=EngineeringCategory(item["category"]),
+                    room_id=str(item["room_id"]) if item.get("room_id") else None,
+                ))
+            terminal_rows = tuple(terminal_rows_data)
             mapping = CadNetworkMapping(
                 network_id=str(raw["network_id"]), network_type=str(raw["network_type"]),
                 source_or_sink_coordinate=tuple(map(float, raw["source_or_sink_coordinate"])),
