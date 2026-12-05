@@ -66,6 +66,7 @@ from diffuser_calculator import (
     place_diffusers_in_geometry,
     room_layout_from_cad,
 )
+from diffuser_airflow import airflow_total_messages, parse_cfm_text
 from placement_engine import (
     DEFAULT_MIN_SPACING_M,
     DEFAULT_WALL_CLEARANCE_M,
@@ -117,6 +118,7 @@ class DiffuserPlacement:
     y_m: float
     throw_t50_m: float = 2.4
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    airflow_cfm: float = 0.0
 
 
 @dataclass
@@ -229,6 +231,21 @@ class Room:
         self.next_diffuser_tag_number = number + 1
         return f"D{number}"
 
+    def set_diffuser_airflow_text(self, index: int, text: object) -> float:
+        """Parse and store one diffuser's airflow from a Room Designer cell."""
+        if not 0 <= index < len(self.diffusers):
+            raise IndexError("Diffuser index is out of range.")
+        value = parse_cfm_text(text)
+        if value is None:
+            raise ValueError(f"Invalid airflow for diffuser #{index + 1}.")
+        self.diffusers[index].airflow_cfm = value
+        return value
+
+    def diffuser_airflow_messages(self, system_cfm: float) -> tuple[str, ...]:
+        """Return validation messages for the room's per-diffuser airflow cells."""
+        return airflow_total_messages(
+            [diffuser.airflow_cfm for diffuser in self.diffusers], system_cfm)
+
     def to_dict(self):
         data = {
             "name": self.name,
@@ -250,7 +267,7 @@ class Room:
             ],
             "diffusers": [
                 {"id": d.id, "tag": d.tag, "x_m": d.x_m, "y_m": d.y_m,
-                 "throw_t50_m": d.throw_t50_m}
+                 "throw_t50_m": d.throw_t50_m, "airflow_cfm": d.airflow_cfm}
                 for d in self.diffusers
             ],
             "layout_stale": self.layout_stale,
@@ -281,16 +298,20 @@ class Room:
             )
             for op in d.get("openings", [])
         ]
-        r.diffusers = [
-            DiffuserPlacement(
+        r.diffusers = []
+        for index, df in enumerate(d.get("diffusers", [])):
+            airflow_cfm = parse_cfm_text(df.get("airflow_cfm", 0.0))
+            if airflow_cfm is None:
+                raise ValueError(
+                    f"Invalid airflow for diffuser #{index + 1} in room data.")
+            r.diffusers.append(DiffuserPlacement(
                 tag=df.get("tag", f"D{index + 1}"),
                 x_m=float(df["x_m"]),
                 y_m=float(df["y_m"]),
                 throw_t50_m=float(df.get("throw_t50_m", 2.4)),
                 id=str(df.get("id") or uuid.uuid4().hex),
-            )
-            for index, df in enumerate(d.get("diffusers", []))
-        ]
+                airflow_cfm=airflow_cfm,
+            ))
         existing_tag_numbers = [
             int(match.group(1))
             for diffuser in r.diffusers
@@ -1784,6 +1805,7 @@ class RoomDesignerDialog(QDialog):
                     "y_ft": m_to_ft(d.y_m),
                     "throw_t50_m": d.throw_t50_m,
                     "throw_t50_ft": m_to_ft(d.throw_t50_m),
+                    "airflow_cfm": d.airflow_cfm,
                 }
                 for d in self.room.diffusers
             ],
