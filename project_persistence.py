@@ -24,7 +24,7 @@ from typing import Any
 from airflow_utils import normalize_airflow_fields
 
 PROJECT_FORMAT = "duct-dx-project"
-PROJECT_SCHEMA_VERSION = 6
+PROJECT_SCHEMA_VERSION = 7
 NONFINITE_TAG = "$ductdx_nonfinite_float"
 PROJECT_UNITS = {
     "room_geometry": "m",
@@ -360,6 +360,19 @@ def validate_project_document(document: Any) -> dict:
     if selection_inputs["floor_area_ft2"] < 0:
         raise ProjectFileError(
             "selection_inputs.floor_area_ft2 cannot be negative.")
+    selections = document.get("selections")
+    if selections is not None:
+        if not isinstance(selections, list):
+            raise ProjectFileError("selections must be an array of objects.")
+        from equipment_selection.persistence import selection_from_dict
+
+        for index, payload in enumerate(selections):
+            try:
+                selection_from_dict(payload)
+            except (TypeError, ValueError) as exc:
+                raise ProjectFileError(
+                    f"selections[{index}] is not a valid confirmed selection: {exc}"
+                ) from exc
     return deepcopy(document)
 
 
@@ -367,7 +380,8 @@ def create_project_document(
         cart: Mapping[str, Mapping[str, Any]], settings: Mapping[str, Any],
         systems: list[dict] | None = None, project_name: str = "Untitled",
         selection_inputs: Mapping[str, Any] | None = None,
-        engineering_data: Mapping[str, Any] | None = None) -> dict:
+        engineering_data: Mapping[str, Any] | None = None,
+        selections: list[Any] | None = None) -> dict:
     """Build the versioned document from runtime cart and settings values."""
     records = []
     for name, item_value in cart.items():
@@ -423,6 +437,11 @@ def create_project_document(
     }
     if engineering_data is not None:
         document["engineering_data"] = deepcopy(dict(engineering_data))
+    if selections is not None:
+        document["selections"] = [
+            selection.to_dict() if hasattr(selection, "to_dict") else deepcopy(selection)
+            for selection in selections
+        ]
     return validate_project_document(document)
 
 
@@ -430,6 +449,21 @@ def restore_engineering_data(document: Mapping[str, Any]) -> dict:
     """Return validated, detached engineering state; legacy projects return empty state."""
     validated = validate_project_document(document)
     return deepcopy(validated.get("engineering_data", {}))
+
+
+def restore_selections(document: Mapping[str, Any]) -> list:
+    """Return the confirmed equipment selections saved in a project.
+
+    Projects written before schema version 7 have no ``selections`` key and
+    simply return an empty list, so opening an older project never fails.
+    """
+    validated = validate_project_document(document)
+    from equipment_selection.persistence import selection_from_dict
+
+    return [
+        selection_from_dict(payload)
+        for payload in validated.get("selections", []) or []
+    ]
 
 
 def restore_project_state(
@@ -548,6 +582,7 @@ __all__ = [
     "load_project",
     "restore_project_state",
     "restore_engineering_data",
+    "restore_selections",
     "save_project",
     "validate_project_document",
 ]

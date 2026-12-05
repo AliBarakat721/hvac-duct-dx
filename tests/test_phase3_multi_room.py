@@ -1,0 +1,99 @@
+"""Phase 3: multi-room and shared-system selection through the real service."""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from equipment_selection import (
+    APPLICATION_ROOFTOP,
+    EquipmentSelectionService,
+    RequirementStatus,
+    aggregate_system_requirement,
+    requirement_from_room,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _service():
+    return EquipmentSelectionService(sqlite3.connect(ROOT / "hvac_equipment.sqlite"))
+
+
+def _room(room_id, total, sensible, cfm, **overrides):
+    payload = {
+        "room_id": room_id,
+        "room_name": f"Room {room_id}",
+        "system_id": "SYS-A",
+        "total_btu": total,
+        "sensible_btu": sensible,
+        "cfm": cfm,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_single_room_selection_uses_only_eligible_catalogs():
+    service = _service()
+    requirement = requirement_from_room(_room("R-1", 24_000, 18_000, 800), required_esp_inwg=0.15)
+    outcome = service.candidates_for(requirement)
+
+    assert set(outcome.catalogs_considered) == {"qdmt", "miraco"}
+    assert "rooftop" not in outcome.catalogs_considered
+    assert outcome.acceptable
+    for candidate in outcome.acceptable:
+        assert candidate.catalog_id in {"qdmt", "miraco"}
+
+
+def test_rooftop_application_considers_only_rooftop_catalog():
+    service = _service()
+    requirement = requirement_from_room(
+        _room("R-1", 60_000, 42_000, 1_800), application=APPLICATION_ROOFTOP
+    )
+    outcome = service.candidates_for(requirement)
+    assert outcome.catalogs_considered == ("rooftop",)
+
+
+def test_shared_system_aggregation_selects_one_larger_unit():
+    service = _service()
+    first = requirement_from_room(_room("R-1", 12_000, 9_000, 400), required_esp_inwg=0.12)
+    second = requirement_from_room(_room("R-2", 12_000, 9_000, 400), required_esp_inwg=0.12)
+    combined = aggregate_system_requirement([first, second], system_id="SYS-A")
+
+    outcome = service.candidates_for(combined)
+    assert outcome.acceptable
+    best = outcome.best()
+    # The combined 24,000 Btu/h load must be met by one unit, not two 12k units.
+    assert best.catalog_total_capacity_btuh >= 24_000
+    assert combined.units["served_rooms"] == ["R-1", "R-2"]
+
+
+def test_individual_room_requirements_are_preserved_in_the_system_requirement():
+    first = requirement_from_room(_room("R-1", 12_000, 9_000, 400))
+    second = requirement_from_room(_room("R-2", 15_000, 11_000, 500))
+    combined = aggregate_system_requirement([first, second], system_id="SYS-A")
+    assert combined.room_id == "system:SYS-A"
+    assert combined.required_total_capacity_btuh == 27_000
+    assert combined.units["served_rooms"] == ["R-1", "R-2"]
+    assert "Room R-1" in combined.room_name and "Room R-2" in combined.room_name
+
+
+def test_invalid_requirement_does_not_run_a_catalog_search():
+    service = _service()
+    requirement = requirement_from_room(_room("R-1", 0, 0, 0))
+    assert requirement.status is RequirementStatus.INCOMPLETE
+    outcome = service.candidates_for(requirement)
+    assert outcome.catalogs_considered == ()
+    assert outcome.evaluated_count == 0
+    assert outcome.notes
+
+
+def test_every_candidate_carries_catalog_identity_and_provenance():
+    service = _service()
+    requirement = requirement_from_room(_room("R-1", 24_000, 18_000, 800), required_esp_inwg=0.15)
+    outcome = service.candidates_for(requirement)
+    for candidate in outcome.acceptable:
+        assert candidate.catalog_id
+        assert candidate.catalog_version
+        assert candidate.catalog_name
+        assert candidate.equipment_id
+        assert candidate.provenance.get("catalog_id")

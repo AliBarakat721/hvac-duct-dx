@@ -1,0 +1,179 @@
+"""Phase 3 application integration: room result -> confirmed selection -> project.
+
+These tests drive the real ``main.App`` window (offscreen) so the whole
+workflow is exercised: the validated room engineering result is turned into an
+:class:`EquipmentRequirement`, the Phase 1 selection service evaluates the real
+catalog, the user confirms a candidate, and the confirmed selection survives a
+project save/open round-trip and is revalidated on reopen.
+"""
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def no_modal_dialogs(monkeypatch):
+    for name in ("warning", "information", "critical"):
+        monkeypatch.setattr(
+            QMessageBox, name, staticmethod(lambda *a, **k: QMessageBox.Ok))
+    monkeypatch.setattr(
+        QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.Yes))
+
+
+def _room(**overrides):
+    room = {
+        "name": "AHU-1",
+        "total_btu": 18_000.0,
+        "sensible_btu": 13_000.0,
+        "cfm": 750.0,
+        "heating_btu": 0.0,
+        "esp": 0.15,
+        "status": "Pending",
+        "model": "",
+        "floor_area_ft2": 500.0,
+        "warnings": [],
+        "critical_errors": [],
+    }
+    room.update(overrides)
+    return room
+
+
+def _window_with_room(room=None):
+    import main
+
+    window = main.App()
+    window.systems = [room or _room()]
+    window._p3_refresh_systems()
+    return window
+
+
+def _select_first_compatible(window):
+    window._p3_load_requirement()
+    assert window._p3_requirement is not None
+    assert window._p3_requirement.status.value == "valid"
+    window._p3_search_candidates()
+    outcome = window._p3_outcome
+    assert outcome is not None
+    assert outcome.acceptable, "expected at least one compatible catalog unit"
+    # Ranked candidates put acceptable units first.
+    window.p3_table.selectRow(0)
+    window._p3_on_candidate_selected()
+    assert window.p3_confirm_btn.isEnabled()
+    return outcome
+
+
+def test_ui_workflow_confirms_and_persists_selection(qapp, tmp_path):
+    window = _window_with_room()
+    try:
+        outcome = _select_first_compatible(window)
+        chosen = outcome.acceptable[0]
+        window._p3_confirm()
+        assert len(window._confirmed_selections) == 1
+        selection = next(iter(window._confirmed_selections.values()))
+        assert selection.model == chosen.model
+        assert selection.catalog_id == chosen.catalog_id
+        assert selection.provenance.get("catalog_sha256")
+
+        # The downstream contract must carry the catalog's rated airflow, not
+        # the room's required airflow.
+        contract = selection.downstream_contract()
+        assert contract["rated_airflow_cfm"] == selection.catalog_airflow_cfm
+        assert contract["selected_equipment_id"] == selection.equipment_id
+        assert contract["confirmed"] is True
+
+        path = tmp_path / "phase3.ductdx"
+        window._project_dirty = False
+        assert window.save_project(str(path)) is True
+
+        # Reopen: the confirmed selection must come back, not be recomputed.
+        window._project_dirty = False
+        assert window.open_project(str(path)) is True
+        assert len(window._confirmed_selections) == 1
+        restored = next(iter(window._confirmed_selections.values()))
+        assert restored.model == selection.model
+        assert restored.catalog_id == selection.catalog_id
+        assert restored.catalog_sha256 == selection.catalog_sha256
+        assert restored.room_id == selection.room_id
+        assert restored.system_id == selection.system_id
+        assert window.p3_saved_table.rowCount() == 1
+        assert window._p3_revalidations
+        assert all(
+            result.status.value == "current"
+            for result in window._p3_revalidations.values())
+    finally:
+        window.close()
+
+
+def test_reopened_selection_is_flagged_when_requirement_changes(qapp, tmp_path):
+    window = _window_with_room()
+    try:
+        _select_first_compatible(window)
+        window._p3_confirm()
+        original = next(iter(window._confirmed_selections.values()))
+        path = tmp_path / "phase3-stale.ductdx"
+        window._project_dirty = False
+        assert window.save_project(str(path)) is True
+
+        window._project_dirty = False
+        assert window.open_project(str(path)) is True
+
+        # The room load grows far beyond the confirmed unit's capacity.
+        window.systems[0]["total_btu"] = 90_000.0
+        window.systems[0]["sensible_btu"] = 70_000.0
+        window._p3_revalidate_all()
+
+        result = window._p3_revalidations[original.selection_id]
+        assert result.needs_attention
+        assert result.status.value in {"requirement_changed", "no_longer_compatible"}
+        # No silent replacement: the confirmed model is still the saved one.
+        assert window._confirmed_selections[original.key].model == original.model
+    finally:
+        window.close()
+
+
+def test_project_without_selections_opens_as_empty(qapp):
+    from project_persistence import create_project_document, restore_selections
+
+    settings = {
+        "diffuser_application": "Office",
+        "diffuser_type": "Square",
+        "diffuser_max_nc": 30.0,
+        "diffuser_max_dp_inwg": 0.1,
+        "energy_hours_per_year": 2000,
+        "energy_tariff": "0.15",
+        "energy_currency": "$",
+        "diffuser_room_width_ft": 20.0,
+        "diffuser_room_length_ft": 20.0,
+        "diffuser_ceiling_height_ft": 9.0,
+    }
+    document = create_project_document({}, settings, [], project_name="legacy")
+    assert "selections" not in document
+    assert restore_selections(document) == []
+
+
+def test_incomplete_requirement_does_not_claim_a_match(qapp):
+    window = _window_with_room(_room(total_btu=0.0, sensible_btu=0.0, cfm=0.0))
+    try:
+        window._p3_load_requirement()
+        assert window._p3_requirement is not None
+        assert window._p3_requirement.status.value == "incomplete"
+        window._p3_search_candidates()
+        assert window._p3_outcome is not None
+        assert window._p3_outcome.acceptable == ()
+    finally:
+        window.close()

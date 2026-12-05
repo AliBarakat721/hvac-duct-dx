@@ -1,0 +1,172 @@
+"""Phase 3: typed equipment requirement construction and validation."""
+from __future__ import annotations
+
+import pytest
+
+from equipment_selection import (
+    APPLICATION_DUCT_SPLIT,
+    APPLICATION_ROOFTOP,
+    BTUH_PER_KW,
+    CFM_PER_M3H,
+    RequirementStatus,
+    RoomEngineeringInput,
+    SelectionPolicy,
+    aggregate_system_requirement,
+    requirement_from_room,
+)
+
+
+def _room(**overrides):
+    payload = {
+        "room_id": "R-101",
+        "room_name": "Conference Room",
+        "system_id": "SYS-A",
+        "total_btu": 24_000,
+        "sensible_btu": 18_000,
+        "heating_btu": 20_000,
+        "cfm": 900,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_requirement_from_legacy_room_mapping_keeps_capacity_and_airflow_separate():
+    requirement = requirement_from_room(_room(), required_esp_inwg=0.16)
+
+    assert requirement.status is RequirementStatus.VALID
+    assert requirement.required_total_capacity_btuh == 24_000
+    assert requirement.required_sensible_capacity_btuh == 18_000
+    assert requirement.required_heating_capacity_btuh == 20_000
+    assert requirement.required_airflow_cfm == 900
+    assert requirement.required_esp_inwg == 0.16
+    assert requirement.units["thermal_load"] == "Btu/hr"
+    assert requirement.units["airflow"] == "CFM"
+
+
+def test_explicit_unit_keys_are_accepted():
+    requirement = requirement_from_room(
+        {
+            "room_id": "R-2",
+            "room_name": "Lab",
+            "system_id": "SYS-B",
+            "total_capacity_btuh": 30_000,
+            "sensible_capacity_btuh": 22_000,
+            "airflow_cfm": 1_100,
+        }
+    )
+    assert requirement.required_total_capacity_btuh == 30_000
+    assert requirement.required_airflow_cfm == 1_100
+
+
+def test_kw_and_m3h_are_converted_explicitly_not_mixed():
+    requirement = requirement_from_room(
+        {
+            "room_id": "R-3",
+            "room_name": "Metric Room",
+            "system_id": "SYS-C",
+            "total_btu": 7.0,
+            "sensible_btu": 5.0,
+            "cfm": 600,
+            "units": {"thermal_load": "kW", "airflow": "m3/h"},
+        }
+    )
+    assert requirement.required_total_capacity_btuh == pytest.approx(7.0 * BTUH_PER_KW)
+    assert requirement.required_airflow_cfm == pytest.approx(600 * CFM_PER_M3H)
+    # The stored unit statement is still Btu/hr and CFM after conversion.
+    assert requirement.units["thermal_load"] == "Btu/hr"
+
+
+def test_missing_total_load_is_incomplete_not_a_zero_capacity_search():
+    requirement = requirement_from_room(_room(total_btu=0))
+    assert requirement.status is RequirementStatus.INCOMPLETE
+    assert any("missing or zero" in issue.message for issue in requirement.issues)
+
+
+def test_sensible_greater_than_total_is_invalid():
+    requirement = requirement_from_room(_room(total_btu=10_000, sensible_btu=12_000))
+    assert requirement.status is RequirementStatus.INVALID
+    assert any("exceeds total" in issue.message for issue in requirement.issues)
+
+
+def test_negative_load_is_invalid():
+    requirement = requirement_from_room(_room(total_btu=-5))
+    assert requirement.status is RequirementStatus.INVALID
+
+
+def test_missing_identifiers_are_invalid():
+    requirement = requirement_from_room(_room(room_id="", system_id=""))
+    assert requirement.status is RequirementStatus.INVALID
+    fields = {issue.field for issue in requirement.issues}
+    assert {"room_id", "system_id"} <= fields
+
+
+def test_quantity_below_one_is_invalid():
+    requirement = requirement_from_room(_room(), quantity=0)
+    assert requirement.status is RequirementStatus.INVALID
+
+
+def test_unknown_application_without_catalog_category_is_invalid():
+    requirement = requirement_from_room(_room(application="boiler"))
+    assert requirement.status is RequirementStatus.INVALID
+    assert any(issue.field == "application" for issue in requirement.issues)
+
+
+def test_protocol_object_is_accepted():
+    class Result:
+        room_id = "R-9"
+        room_name = "Server Room"
+        system_id = "SYS-Z"
+        total_btuh = 40_000
+        sensible_btuh = 36_000
+        heating_btuh = 0
+        airflow_cfm = 1_400
+
+    requirement = requirement_from_room(Result())
+    assert requirement.status is RequirementStatus.VALID
+    assert requirement.required_total_capacity_btuh == 40_000
+
+
+def test_room_engineering_input_from_mapping_is_the_adapter_boundary():
+    source = RoomEngineeringInput.from_mapping(_room())
+    assert source.room_id == "R-101"
+    assert source.total_btuh == 24_000
+
+
+def test_policy_version_is_stamped_on_requirement():
+    policy = SelectionPolicy(version="policy-test-7")
+    requirement = requirement_from_room(_room(), policy=policy)
+    assert requirement.policy_version == "policy-test-7"
+
+
+def test_system_aggregation_sums_each_room_once():
+    first = requirement_from_room(_room(room_id="R-1", total_btu=10_000, sensible_btu=8_000, cfm=400))
+    second = requirement_from_room(
+        _room(room_id="R-2", total_btu=15_000, sensible_btu=11_000, cfm=600, heating_btu=9_000)
+    )
+    combined = aggregate_system_requirement([first, second], system_id="SYS-A")
+
+    assert combined.required_total_capacity_btuh == 25_000
+    assert combined.required_sensible_capacity_btuh == 19_000
+    assert combined.required_airflow_cfm == 1_000
+    assert combined.units["served_rooms"] == ["R-1", "R-2"]
+    assert combined.units["aggregation"] == "sum_of_room_loads"
+
+
+def test_system_aggregation_rejects_duplicate_rooms_to_prevent_double_counting():
+    room = requirement_from_room(_room(room_id="R-1"))
+    with pytest.raises(ValueError, match="double-count"):
+        aggregate_system_requirement([room, room], system_id="SYS-A")
+
+
+def test_system_aggregation_takes_worst_case_esp_and_strictest_sound():
+    first = requirement_from_room(_room(room_id="R-1"), required_esp_inwg=0.10, max_sound_dba=40)
+    second = requirement_from_room(_room(room_id="R-2"), required_esp_inwg=0.25, max_sound_dba=35)
+    combined = aggregate_system_requirement([first, second], system_id="SYS-A")
+    assert combined.required_esp_inwg == 0.25
+    assert combined.max_sound_dba == 35
+
+
+def test_application_is_preserved_for_rooftop():
+    requirement = requirement_from_room(_room(application=APPLICATION_ROOFTOP))
+    assert requirement.application == APPLICATION_ROOFTOP
+    assert requirement.application != APPLICATION_DUCT_SPLIT
