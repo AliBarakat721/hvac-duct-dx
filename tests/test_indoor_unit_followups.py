@@ -85,6 +85,23 @@ def test_auto_place_surfaces_the_airflow_warning():
     assert not any("Airflow" in m for m in clean.messages)
 
 
+def test_manual_unit_rejects_overlap_with_another_unit():
+    errors = validate_indoor_unit_position(
+        ROOM, 3.0, 2.0, UNIT, 0, FOUR,
+        other_units=[((3.0, 2.0), UNIT, 0)])
+    assert any("overlaps indoor unit #1" in error for error in errors)
+
+
+def test_auto_place_avoids_existing_unit_footprint():
+    existing = ((3.0, 2.0), UNIT, 0)
+    result = auto_place_indoor_unit(ROOM, UNIT, FOUR, other_units=[existing])
+    assert result.status is UnitPlacementStatus.SUCCESS
+    for candidate in (result.best, *result.alternatives):
+        assert not validate_indoor_unit_position(
+            ROOM, candidate.x_m, candidate.y_m, UNIT, candidate.rotation_deg,
+            FOUR, other_units=[existing])
+
+
 def test_cfm_weighting_numbers_are_unchanged_by_the_refactor():
     points = [(1.0, 1.0), (4.0, 1.0), (1.0, 3.0), (4.0, 2.0)]
     assert _trunk_branch_length((2.5, 2.0), points) == pytest.approx(6.0)

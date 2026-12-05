@@ -151,6 +151,13 @@ def _point_to_rect_distance(p: Point, rect: tuple[float, float, float, float]) -
     return math.hypot(dx, dy)
 
 
+def _rects_overlap(a: tuple[float, float, float, float],
+                   b: tuple[float, float, float, float]) -> bool:
+    """Return whether two axis-aligned plan footprints have positive overlap."""
+    return (a[0] < b[2] - _EPS and a[2] > b[0] + _EPS
+            and a[1] < b[3] - _EPS and a[3] > b[1] + _EPS)
+
+
 def _segment_intersects_rect(a: Point, b: Point,
                              rect: tuple[float, float, float, float]) -> bool:
     """Return whether a wall opening segment intersects an exclusion rectangle."""
@@ -262,6 +269,7 @@ def validate_indoor_unit_position(
     door_openings: Sequence[tuple[Point, Point]] = (),
     returns: Sequence[Point] = (),
     return_gap_m: float = DEFAULT_RETURN_GAP_M,
+    other_units: Sequence[tuple[Point, UnitFootprint, int]] = (),
 ) -> tuple[str, ...]:
     """Return human-readable errors for a manual placement (empty = valid)."""
     errors: list[str] = []
@@ -293,6 +301,12 @@ def validate_indoor_unit_position(
         if _point_to_rect_distance((float(r[0]), float(r[1])), bare) < return_gap_m:
             errors.append(
                 f"Indoor unit is closer than {return_gap_m:.2f} m to return #{index}.")
+    for index, (other_center, other_footprint, other_rotation) in enumerate(other_units, start=1):
+        other_rect = footprint_rect(
+            float(other_center[0]), float(other_center[1]), other_footprint,
+            other_rotation)
+        if _rects_overlap(bare, other_rect):
+            errors.append(f"Indoor unit overlaps indoor unit #{index}.")
     service_zone = footprint_rect(x, y, footprint, rotation_deg, service_zone_m)
     for index, (start, end) in enumerate(door_openings, start=1):
         if _segment_intersects_rect(start, end, service_zone):
@@ -315,6 +329,7 @@ def auto_place_indoor_unit(
     diffuser_airflows_cfm: Sequence[float] | None = None,
     door_openings: Sequence[tuple[Point, Point]] = (),
     service_zone_m: float = DEFAULT_SERVICE_ZONE_M,
+    other_units: Sequence[tuple[Point, UnitFootprint, int]] = (),
     max_alternatives: int = 3,
 ) -> IndoorUnitPlacementResult:
     """Find the feasible unit position with the shortest estimated duct run.
@@ -349,6 +364,10 @@ def auto_place_indoor_unit(
         if any(_point_to_rect_distance(d, bare) < diffuser_gap_m for d in sup):
             return None
         if any(_point_to_rect_distance(r, bare) < return_gap_m for r in ret):
+            return None
+        if any(_rects_overlap(bare, footprint_rect(
+                float(center[0]), float(center[1]), other_footprint, other_rotation))
+               for center, other_footprint, other_rotation in other_units):
             return None
         if not rect_inside_polygon(footprint_rect(cx, cy, footprint, rot, clearance_m), polygon):
             return None

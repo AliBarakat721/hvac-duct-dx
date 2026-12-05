@@ -95,6 +95,13 @@ def test_room_manual_placement_rejects_return_clearance():
     assert room.indoor_units == []
 
 
+def test_room_rejects_overlapping_second_indoor_unit():
+    room = _room()
+    assert room.place_indoor_unit_manual(3.0, 2.0, UNIT, 0) == ()
+    assert room.place_indoor_unit_manual(3.0, 2.0, UNIT, 0)
+    assert len(room.indoor_units) == 1
+
+
 def test_unit_becomes_invalid_when_room_shrinks():
     room = _room()
     room.place_indoor_unit_manual(5.0, 2.0, UNIT, 0)

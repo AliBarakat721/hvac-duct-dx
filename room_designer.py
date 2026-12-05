@@ -303,15 +303,23 @@ class Room:
             segments.append((start, end))
         return segments
 
+    def _other_indoor_units(self, exclude_index=None):
+        return [
+            ((unit.x_m, unit.y_m), unit.footprint, unit.rotation_deg)
+            for index, unit in enumerate(self.indoor_units)
+            if index != exclude_index
+        ]
+
     def validate_indoor_units(self) -> list[str]:
         """Re-check every placed unit against the current room and diffusers."""
         errors = []
-        for unit in self.indoor_units:
+        for index, unit in enumerate(self.indoor_units):
             for message in validate_indoor_unit_position(
                     self.polygon(), unit.x_m, unit.y_m, unit.footprint,
                     unit.rotation_deg, self._diffuser_points(),
                     door_openings=self._door_opening_segments(),
-                    returns=[(r.x_m, r.y_m) for r in self.returns]):
+                    returns=[(r.x_m, r.y_m) for r in self.returns],
+                    other_units=self._other_indoor_units(index)):
                 errors.append(f"Indoor unit {unit.tag}: {message}")
         return errors
 
@@ -323,7 +331,8 @@ class Room:
         errors = validate_indoor_unit_position(
             self.polygon(), x_m, y_m, footprint, rotation_deg, self._diffuser_points(),
             door_openings=self._door_opening_segments(),
-            returns=[(r.x_m, r.y_m) for r in self.returns])
+            returns=[(r.x_m, r.y_m) for r in self.returns],
+            other_units=self._other_indoor_units(replace_index))
         if errors:
             return errors
         x, y = round(float(x_m), 3), round(float(y_m), 3)
@@ -349,7 +358,8 @@ class Room:
             self.polygon(), footprint, self._diffuser_points(),
             [(r.x_m, r.y_m) for r in self.returns],
             diffuser_airflows_cfm=[d.airflow_cfm for d in self.diffusers],
-            door_openings=self._door_opening_segments())
+            door_openings=self._door_opening_segments(),
+            other_units=self._other_indoor_units(replace_index))
         if result.status is not UnitPlacementStatus.SUCCESS:
             return result
         best = result.best
@@ -1312,7 +1322,9 @@ class PlanView(QWidget):
                 self.room.polygon(), cx, cy, self.unit_footprint, self.unit_rotation,
                 [(d.x_m, d.y_m) for d in self.room.diffusers],
                 door_openings=self.room._door_opening_segments(),
-                returns=[(r.x_m, r.y_m) for r in self.room.returns])
+                returns=[(r.x_m, r.y_m) for r in self.room.returns],
+                other_units=self.room._other_indoor_units(
+                    0 if len(self.room.indoor_units) == 1 else None))
             ok = not errors
             rect = footprint_rect(cx, cy, self.unit_footprint, self.unit_rotation)
             service = footprint_rect(cx, cy, self.unit_footprint, self.unit_rotation,
