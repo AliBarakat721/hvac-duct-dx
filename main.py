@@ -35,7 +35,9 @@ from equipment_selection import (
     EquipmentSelectionRequest,
     EquipmentSelectionService,
     RequirementStatus,
+    load_room_engineering_result,
     requirement_from_room,
+    requirement_from_room_engineering,
 )
 
 from hap_parser import parse_all_systems, parse_hap, parse_hap_detailed
@@ -826,13 +828,43 @@ class App(QMainWindow):
         "Confirmed status", "Staleness",
     ]
 
+    def _p3_phase2_rooms(self):
+        """Official Phase 2 rooms, when the project carries a room result.
+
+        The persisted ``engineering_data.room_engineering`` payload is rebuilt
+        through the official ``RoomEngineeringResult`` model, so Phase 3 never
+        invents a second room representation.
+        """
+        payload = getattr(self, "room_engineering_result", None)
+        if not payload:
+            return ()
+        try:
+            return tuple(load_room_engineering_result(payload).rooms)
+        except (TypeError, ValueError) as exc:
+            logging.warning("Phase 2 room engineering payload unusable: %s", exc)
+            return ()
+
     def _p3_room_records(self):
         """Explicit room/system records from the validated HAP results.
 
         Each record carries stable identifiers, so a confirmed selection is
-        always tied to a room/system by ID rather than by table position.
+        always tied to a room/system by ID rather than by table position. When
+        the project carries the official Phase 2 room contract those rooms are
+        used directly; otherwise the legacy system dictionaries are adapted for
+        backward compatibility with projects and imports created before Phase 2.
         """
         records = []
+        for room in self._p3_phase2_rooms():
+            records.append({
+                "room_id": str(room.room_id or "").strip(),
+                "room_name": str(room.room_name or "").strip(),
+                "system_id": str(room.system_id or "").strip(),
+                "application": "duct_split",
+                "source": "phase2_room_engineering",
+                "phase2_room": room,
+            })
+        if records:
+            return [record for record in records if record["room_id"]]
         for system in self.systems:
             name = str(system.get("name") or "").strip()
             if not name:
@@ -847,6 +879,7 @@ class App(QMainWindow):
                 "airflow_cfm": float(system.get("cfm") or 0.0),
                 "application": "duct_split",
                 "source": "hap_room_engineering",
+                "phase2_room": None,
             })
         return records
 
@@ -905,6 +938,15 @@ class App(QMainWindow):
         application = (
             self.p3_application.currentText()
             if hasattr(self, "p3_application") else "duct_split")
+        phase2_room = room.get("phase2_room")
+        if phase2_room is not None:
+            return requirement_from_room_engineering(
+                phase2_room,
+                application=application,
+                required_esp_inwg=esp if esp > 0 else None,
+                max_sound_dba=max_sound if max_sound > 0 else None,
+                phase=self.phase.currentText(),
+            )
         return requirement_from_room(
             room,
             application=application,
@@ -3354,6 +3396,7 @@ class App(QMainWindow):
                 "in this report.\n\n"
                 "The file was loaded as a single system instead.",
             )
+            self._p3_refresh_systems()
             return
 
         self._current_system_idx = -1

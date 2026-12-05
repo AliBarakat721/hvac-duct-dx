@@ -12,11 +12,14 @@ and a unit that moves enough air is not thereby proven to meet the load. The
 requirement keeps both, and the evaluator checks both independently.
 
 The room engineering interface is consumed through a narrow protocol rather than
-by importing any Phase 2 parser. Until the Phase 2 agent publishes its Room
-Engineering Interface Contract, :class:`RoomEngineeringInput` documents exactly
-which fields and units this phase needs; :func:`requirement_from_room` accepts
-either that object or a plain mapping with the same keys, so aligning later is a
-mapping change, not a rewrite.
+by importing any Phase 2 parser. The official Phase 2 contract
+(``room-engineering/v1``) is adapted explicitly in
+:mod:`equipment_selection.room_adapter`, which converts the canonical SI room
+values (W, m³/s) into the catalog units used here (Btu/h, CFM) and records the
+conversion in the requirement provenance. :class:`RoomEngineeringInput` and
+:func:`requirement_from_room` remain the unit-stated, mapping-friendly surface so
+legacy system dictionaries and the official Phase 2 model both work without a
+second room model.
 """
 from __future__ import annotations
 
@@ -266,6 +269,11 @@ class EquipmentRequirement:
     status: RequirementStatus = RequirementStatus.VALID
     issues: tuple[RequirementIssue, ...] = ()
     policy_version: str = "phase3-policy-1"
+    #: Traceability back to the room engineering source. Populated by the Phase 2
+    #: adapter with the contract id, source report, source sections, raw values
+    #: and units, the conversion factors applied, and the room validation state.
+    #: Empty for legacy mapping-based requirements.
+    provenance: Mapping[str, Any] = field(default_factory=dict)
 
     @property
     def is_valid(self) -> bool:
@@ -303,6 +311,7 @@ class EquipmentRequirement:
             "status": str(self.status),
             "issues": [issue.as_dict() for issue in self.issues],
             "policy_version": self.policy_version,
+            "provenance": dict(self.provenance),
         }
 
 
@@ -333,6 +342,7 @@ def requirement_from_room(
     voltage_v: float | None = None,
     quantity: int = 1,
     policy: SelectionPolicy | None = None,
+    provenance: Mapping[str, Any] | None = None,
 ) -> EquipmentRequirement:
     """Build and validate a requirement from a room engineering result.
 
@@ -440,6 +450,7 @@ def requirement_from_room(
         status=status,
         issues=tuple(issues),
         policy_version=policy.version,
+        provenance=dict(provenance or {}),
     )
 
 

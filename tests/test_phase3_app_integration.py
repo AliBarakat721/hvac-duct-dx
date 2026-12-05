@@ -177,3 +177,69 @@ def test_incomplete_requirement_does_not_claim_a_match(qapp):
         assert window._p3_outcome.acceptable == ()
     finally:
         window.close()
+
+
+def _phase2_payload(total_w=5275.0, sensible_w=3810.0, airflow_m3_s=0.354):
+    """A real Phase 2 room result, as persisted under engineering_data."""
+    from room_engineering import (
+        EngineeringValue, RoomAirflow, RoomEngineering, RoomEngineeringResult, RoomLoads,
+    )
+
+    def ev(value, unit):
+        return EngineeringValue(value, unit, "hap_report", "Cooling", 12, "G01.RTF#x")
+
+    room = RoomEngineering(
+        room_id="G01:zone-1:space-g01",
+        room_name="Office",
+        system_id="G01",
+        zone_id="zone-1",
+        loads=RoomLoads(
+            total_cooling_w=ev(total_w, "W") if total_w is not None else None,
+            sensible_cooling_w=ev(sensible_w, "W") if sensible_w is not None else None,
+        ),
+        airflow=RoomAirflow(
+            supply_m3_s=ev(airflow_m3_s, "m³/s") if airflow_m3_s is not None else None),
+        source_report="G01.RTF#x",
+        validation_status="passed",
+    )
+    return RoomEngineeringResult((room,), "G01.RTF#x", "passed").to_dict()
+
+
+def test_app_builds_requirement_from_real_phase2_contract(qapp):
+    window = _window_with_room()
+    try:
+        window.room_engineering_result = _phase2_payload()
+        window._p3_refresh_systems()
+
+        # The combo now lists the official Phase 2 room id, not the legacy name.
+        assert window.p3_system_combo.currentData() == "G01:zone-1:space-g01"
+
+        window._p3_load_requirement()
+        requirement = window._p3_requirement
+        assert requirement is not None
+        assert requirement.status.value == "valid"
+        assert requirement.room_id == "G01:zone-1:space-g01"
+        assert requirement.provenance["contract"] == "room-engineering/v1"
+        assert requirement.provenance["values"]["total_cooling"]["si_unit"] == "W"
+        # 5275 W -> Btu/h via the documented factor.
+        assert requirement.required_total_capacity_btuh == pytest.approx(
+            5275.0 * 3.412141633)
+    finally:
+        window.close()
+
+
+def test_app_reports_incomplete_when_phase2_room_has_no_load(qapp):
+    window = _window_with_room()
+    try:
+        window.room_engineering_result = _phase2_payload(total_w=None, sensible_w=None)
+        window._p3_refresh_systems()
+        window._p3_load_requirement()
+        requirement = window._p3_requirement
+        assert requirement is not None
+        assert requirement.status.value == "incomplete"
+        # A search is still permitted, but it must never claim a match.
+        window._p3_search_candidates()
+        assert window._p3_outcome is not None
+        assert window._p3_outcome.acceptable == ()
+    finally:
+        window.close()

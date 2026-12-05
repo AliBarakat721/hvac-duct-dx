@@ -28,6 +28,17 @@ from .registry_repository import (
     catalog_specs_from_registry,
 )
 from .repository import EquipmentRepository
+from .room_adapter import (
+    PHASE2_CONTRACT,
+    BTUH_PER_W,
+    CFM_PER_M3_S,
+    load_room_engineering_result,
+    provenance_for_room,
+    requirement_from_room_engineering,
+    requirements_from_room_engineering_result,
+    room_engineering_to_input,
+    rooms_grouped_by_system,
+)
 from .requirements import (
     APPLICATION_DIFFUSER,
     APPLICATION_DUCT_SPLIT,
@@ -57,6 +68,15 @@ __all__ = [
     "APPLICATION_ROOFTOP",
     "APPLICATION_UNKNOWN",
     "BTUH_PER_KW",
+    "BTUH_PER_W",
+    "CFM_PER_M3_S",
+    "PHASE2_CONTRACT",
+    "load_room_engineering_result",
+    "provenance_for_room",
+    "requirement_from_room_engineering",
+    "requirements_from_room_engineering_result",
+    "room_engineering_to_input",
+    "rooms_grouped_by_system",
     "CATALOGS",
     "CFM_PER_M3H",
     "CandidateEvaluation",
