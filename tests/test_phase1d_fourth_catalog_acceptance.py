@@ -55,14 +55,15 @@ def test_fourth_catalog_travels_the_whole_pipeline(workspace):
     # 1. The registry does not know Aurora yet, and the file has no adapter.
     assert not registry.exists("aurora")
 
-    # 2. Plan: generic adapter maps the canonical headings, no vendor code.
+    # 2. Plan: the engine discovers the generic adapter from the headings alone.
+    #    No adapter_id is supplied, so this also proves that a vendor adapter
+    #    cannot hijack a brand-new manufacturer's file.
     plan = engine.plan(
         source,
         catalog_id="aurora",
         catalog_name="Aurora Ducted Split",
         manufacturer="Aurora",
         category="duct_split",
-        adapter_id="generic",
         source_document="Aurora 2024 Catalogue",
     )
     assert plan.adapter_id == "generic"

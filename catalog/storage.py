@@ -40,6 +40,8 @@ EQUIPMENT_COLUMNS = (
     ("id", "INTEGER PRIMARY KEY AUTOINCREMENT"),
     ("equipment_id", "TEXT"),
     ("system_model", "TEXT"),
+    ("manufacturer", "TEXT"),
+    ("category", "TEXT"),
     ("nominal_class_kbtu", "REAL"),
     ("indoor_model", "TEXT"),
     ("outdoor_model", "TEXT"),
@@ -136,6 +138,8 @@ LAYOUT = {
 EQUIPMENT_FIELD_MAP = {
     "equipment_id": "equipment_id",
     "model": "system_model",
+    "manufacturer": "manufacturer",
+    "category": "category",
     "nominal_capacity_kbtu": "nominal_class_kbtu",
     "indoor_model": "indoor_model",
     "outdoor_model": "outdoor_model",
@@ -200,11 +204,18 @@ def table_exists(connection: sqlite3.Connection, name: str) -> bool:
 
 
 def ensure_tables(connection: sqlite3.Connection, prefix: str) -> tuple[str, ...]:
-    """Create the five catalog tables for ``prefix`` if they do not exist."""
+    """Create the five catalog tables for ``prefix`` if they do not exist.
+
+    Tables created by an earlier version of this module are upgraded in place:
+    additive canonical columns (``manufacturer``, ``category``) are added when
+    missing. Legacy tables that were not created here are left untouched.
+    """
     created = []
     for role, columns in LAYOUT.items():
         name = table_name(prefix, role)
         if table_exists(connection, name):
+            if role == "equipment":
+                _add_missing_equipment_columns(connection, name, columns)
             continue
         body = ", ".join(f'"{column}" {declaration}' for column, declaration in columns)
         connection.execute(f'CREATE TABLE "{name}" ({body})')
@@ -218,6 +229,26 @@ def ensure_tables(connection: sqlite3.Connection, prefix: str) -> tuple[str, ...
         f'ON "{table_name(prefix, "cooling")}" (equipment_model_id, fan_speed)'
     )
     return tuple(created)
+
+
+def _add_missing_equipment_columns(
+    connection: sqlite3.Connection, name: str, columns: tuple[tuple[str, str], ...],
+) -> tuple[str, ...]:
+    """Add canonical columns that an older table created here is missing.
+
+    Only tables that already carry the canonical identity column are touched, so
+    the legacy QDMT/Miraco/Rooftop tables are never altered.
+    """
+    existing = {row[1] for row in connection.execute(f'PRAGMA table_info("{name}")')}
+    if "equipment_id" not in existing:
+        return ()
+    added = []
+    for column, declaration in columns:
+        if column in existing or "PRIMARY KEY" in declaration.upper():
+            continue
+        connection.execute(f'ALTER TABLE "{name}" ADD COLUMN "{column}" {declaration}')
+        added.append(column)
+    return tuple(added)
 
 
 def supports_canonical_writes(connection: sqlite3.Connection, prefix: str) -> bool:
@@ -460,8 +491,11 @@ def read_records(
                     original[canonical] = value
                     value = canonical_inch(value)
             values[canonical] = value
-        values["manufacturer"] = provenance.manufacturer if provenance else None
-        values["category"] = None
+        values["manufacturer"] = (
+            row.get("manufacturer")
+            or (provenance.manufacturer if provenance else None)
+        )
+        values["category"] = row.get("category")
         values["source_document"] = provenance.source_document if provenance else None
         values["source_page"] = row.get("source_page")
         values["verification_status"] = row.get("verification_status")

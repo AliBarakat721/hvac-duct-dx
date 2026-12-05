@@ -151,3 +151,55 @@ def test_every_adapter_describes_itself_for_the_registry():
         described = adapter.describe()
         assert described["adapter_id"] == adapter.adapter_id
         assert described["supported_fields"]
+
+
+def test_canonical_headings_from_a_new_manufacturer_fall_back_to_generic():
+    """A brand-new vendor must never be captured by another vendor's adapter.
+
+    Canonical headings overlap every adapter's alias list, so a short vendor
+    list can outscore ``generic`` on a file it has never seen. Discovery must
+    treat headings that are shared between vendors as *no* evidence for any of
+    them, and only hand a file to a vendor adapter when that adapter recognises
+    vocabulary the generic adapter does not know.
+    """
+    registry = default_adapter_registry()
+    canonical = [
+        "Equipment ID", "Manufacturer", "Model", "Category",
+        "Nominal Capacity BTUH", "Nominal Capacity kBTU", "Nominal Airflow CFM",
+        "Nominal Airflow m3/h", "Indoor Sound dBA", "Power Supply",
+        "Liquid Line In", "Gas Line In", "Source Document",
+    ]
+    adapter, _ = registry.discover(canonical, manufacturer="Aurora")
+    assert adapter.adapter_id == "generic"
+
+    # Vendor-specific headings still select the vendor adapter.
+    carrier_columns = ["System Model", "Nominal Class kBTU", "Rated Cooling BTUH",
+                       "Rated Heating BTUH", "Nominal Airflow CFM", "Power Supply"]
+    adapter, _ = registry.discover(carrier_columns, manufacturer="Carrier")
+    assert adapter.adapter_id == "carrier"
+
+    adapter, _ = registry.discover(["System Model", "MBTU", "Rated Cooling BTUH"],
+                                   manufacturer="Miraco")
+    assert adapter.adapter_id == "miraco"
+
+    # Headings that match nothing at all must not invent an adapter.
+    assert registry.discover(["alpha", "beta", "gamma"]) is None
+
+
+def test_discovery_is_scale_invariant_across_adapter_breadth():
+    """Coverage is measured against the file, not the adapter's alias count.
+
+    The generic adapter owns far more aliases than any vendor adapter. Scoring
+    by "fraction of my aliases present" would therefore always favour the
+    narrow adapter; scoring by "fraction of the file I understand" does not.
+    """
+    registry = default_adapter_registry()
+    canonical = [
+        "Equipment ID", "Manufacturer", "Model", "Category",
+        "Nominal Capacity BTUH", "Nominal Capacity kBTU", "Nominal Airflow CFM",
+        "Nominal Airflow m3/h", "Indoor Sound dBA", "Power Supply",
+        "Liquid Line In", "Gas Line In", "Source Document",
+    ]
+    generic = registry.get("generic")
+    carrier = registry.get("carrier")
+    assert generic.detect(canonical) > carrier.detect(canonical)

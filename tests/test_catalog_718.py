@@ -341,3 +341,21 @@ def test_migration_apply_and_rollback_round_trip(tmp_path):
 
     reconciliation.rollback(scratch, Path(evidence["backup"]))
     assert reconciliation.sha256_file(scratch) == corrupted_hash
+
+
+def test_update_718_script_matches_the_reconciled_workbook():
+    """The legacy updater must not be able to revert Phase 1c again.
+
+    ``update_718_catalog.py`` once carried the pre-reconciliation transcription
+    of 53QDMT30-718 (``3/8``, ``910``, ``48.2 ... @ 0.16 in.wg``). Running it
+    overwrote the reconciled row and broke workbook/database consistency, so the
+    script's constants are pinned to the workbook here.
+    """
+    import update_718_catalog
+
+    row = next(
+        r for r in _workbook_rows("Equipment_Models")
+        if r["system_model"] == update_718_catalog.MODEL
+    )
+    for field, value in update_718_catalog.MODEL_VALUES.items():
+        assert row[field] == value, f"{update_718_catalog.MODEL}.{field}"

@@ -237,3 +237,38 @@ def test_load_canonical_catalog_round_trips_every_field(engine, source):
     assert values["liquid_line_in"] == "3/8"
     assert values["refrigerant"] == "R410A"
     assert values["weight_kg"] == 32.0
+
+
+def test_round_trip_preserves_required_identity_fields(engine, source):
+    """A required canonical field must survive storage, not become NULL.
+
+    Regression guard: ``category`` is required by the canonical schema, so a
+    read-back that returned ``None`` would make a stored catalog fail its own
+    validation and would hide the equipment family from consumers.
+    """
+    engine.apply(_plan(engine, source))
+    records = load_canonical_catalog(engine.connection, "aurora_", catalog_id="aurora")
+    for record in records:
+        assert record.values["category"] == "duct_split"
+        assert record.values["manufacturer"] == "Aurora"
+        assert record.values["equipment_id"].startswith("aurora:")
+        assert record.missing_required == ()
+
+
+def test_older_catalog_tables_are_upgraded_additively(engine, source, tmp_path):
+    """Tables created before the identity columns existed are migrated in place."""
+    engine.apply(_plan(engine, source))
+    engine.connection.execute('ALTER TABLE "aurora_equipment_model" DROP COLUMN category')
+    engine.connection.execute('ALTER TABLE "aurora_equipment_model" DROP COLUMN manufacturer')
+    engine.connection.commit()
+
+    from catalog.storage import ensure_tables
+
+    ensure_tables(engine.connection, "aurora_")
+    columns = {
+        row[1]
+        for row in engine.connection.execute('PRAGMA table_info("aurora_equipment_model")')
+    }
+    assert {"category", "manufacturer"} <= columns
+    # Existing rows are preserved; only the new columns are NULL until rewritten.
+    assert count_records(engine.connection, "aurora_") == 2
