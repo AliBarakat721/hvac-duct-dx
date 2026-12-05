@@ -62,6 +62,13 @@ def test_g01_rtf_becomes_canonical_room_data_with_provenance():
     assert room.volume_m3 is None
 
 
+def test_multi_system_text_import_aggregates_each_air_system_section():
+    text = RTFNativeText().extract(ROOT / "tests/hap/fixtures/G01.RTF")
+    _parsed, result = import_hap_text(text + "\n" + text.replace("G01", "G02"), report_id="combined#fixture")
+    assert len(result.rooms) == 2
+    assert [room.source_report for room in result.rooms] == ["combined#fixture", "combined#fixture"]
+
+
 def test_matching_is_deterministic_and_never_positional():
     imported = [RoomEngineering("hap-1", "Office"), RoomEngineering("hap-2", "Missing")]
     app = [RoomEngineering("app-2", "Office"), RoomEngineering("app-1", "Office")]

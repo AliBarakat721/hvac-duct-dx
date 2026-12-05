@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 from typing import Any
 
@@ -83,14 +84,29 @@ def rooms_from_hap_result(result, report_id: str | None = None) -> tuple[RoomEng
 
 
 def import_hap_text(text: str, *, report_id: str | None = None) -> tuple[Any, RoomEngineeringResult]:
-    parsed = StructuredHAPParser().parse_text(text)
-    rooms = rooms_from_hap_result(parsed, report_id)
+    parser = StructuredHAPParser()
+    headers = list(re.finditer(r"^\s*Air\s+System\s+Information\s*$", text, re.I | re.M))
+    named_headers = []
+    for match in headers:
+        preview = text[match.start():match.start() + 1200]
+        preview = re.sub(r"\s+", " ", preview)
+        name_match = re.search(r"Air System Name\s+([A-Za-z0-9_.-]+)", preview, re.I)
+        name = name_match.group(1).strip() if name_match else None
+        if name and (not named_headers or name.casefold() != named_headers[-1][1].casefold()):
+            named_headers.append((match, name))
+    selected_headers = [item[0] for item in named_headers]
+    segments = [text[match.start():selected_headers[index + 1].start() if index + 1 < len(selected_headers) else len(text)]
+                for index, match in enumerate(selected_headers)] or [text]
+    parsed_results = [parser.parse_text(segment) for segment in segments]
+    parsed = parsed_results[0]
+    rooms = tuple(room for item in parsed_results for room in rooms_from_hap_result(item, report_id))
     issues = validate_rooms(rooms)
-    status = "error" if any(item.severity == "ERROR" for item in issues) else "warning" if issues or parsed.validation.status == "warning" else "passed"
+    parser_messages = tuple(issue.message for item in parsed_results for issue in item.validation.issues)
+    status = "error" if any(item.severity == "ERROR" for item in issues) else "warning" if issues or parser_messages else "passed"
     for room in rooms:
         room.validation_status = "error" if any(item.room_id == room.room_id and item.severity == "ERROR" for item in issues) else "warning" if any(item.room_id == room.room_id for item in issues) else "passed"
         room.validation_messages = [item.message for item in issues if item.room_id == room.room_id]
-    return parsed, RoomEngineeringResult(tuple(rooms), report_id, status, tuple(item.message for item in issues))
+    return parsed, RoomEngineeringResult(tuple(rooms), report_id, status, tuple(item.message for item in issues) + parser_messages)
 
 
 def import_hap_report(path: str | Path) -> tuple[Any, RoomEngineeringResult]:
