@@ -79,7 +79,18 @@ def validate_project(project: DuctDesignProject) -> tuple[DuctDesignDiagnostic, 
             diagnostics.append(_diag("unknown_terminal_room", DiagnosticSeverity.ERROR,
                                      f"Terminal references unknown room {terminal.room_id!r}.", terminal_id=terminal.terminal_id))
         if terminal.design_airflow_m3_s is not None:
-            diagnostics.extend(_check_value(terminal.design_airflow_m3_s, "terminal airflow", terminal.room_id or ""))
+            airflow = terminal.design_airflow_m3_s
+            if not math.isfinite(airflow.value) or airflow.value < 0:
+                diagnostics.append(_diag(
+                    "invalid_value", DiagnosticSeverity.ERROR,
+                    "terminal airflow must be finite and non-negative.",
+                    room_id=terminal.room_id, terminal_id=terminal.terminal_id))
+            elif airflow.value == 0:
+                diagnostics.append(_diag(
+                    "zero_terminal_airflow", DiagnosticSeverity.ERROR,
+                    "Assigned terminal design airflow is zero.",
+                    room_id=terminal.room_id, terminal_id=terminal.terminal_id,
+                    suggested_action="Assign a positive terminal airflow."))
         if terminal.room_id and terminal.design_airflow_m3_s is None:
             diagnostics.append(_diag("missing_terminal_airflow", DiagnosticSeverity.WARNING,
                                      "Assigned terminal has no explicit design airflow.", terminal_id=terminal.terminal_id,

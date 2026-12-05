@@ -179,17 +179,53 @@ class DuctTerminalInput:
 
 @dataclass(frozen=True)
 class DuctDesignOptions:
-    """Versioned design assumptions; empty values mean no assumption was added."""
+    """Versioned design assumptions, each with an explicit unit.
+
+    ``None`` means "no assumption was made". The contract never supplies an
+    implicit engineering default: a downstream solver must either receive an
+    explicit value here or report the assumption as missing. ``values`` is kept
+    for forward-compatible extension and is not interpreted by Phase 3.1.
+    """
 
     contract_version: str = CONTRACT_VERSION
+    #: Target friction rate in Pa per metre of duct.
+    default_friction_rate_pa_per_m: float | None = None
+    #: Upper velocity limit in metres per second.
+    default_max_velocity_m_s: float | None = None
+    #: Allowed relative deviation between room and terminal airflow (ratio).
+    terminal_airflow_tolerance_ratio: float | None = None
     values: Mapping[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        for name in (
+            "default_friction_rate_pa_per_m",
+            "default_max_velocity_m_s",
+            "terminal_airflow_tolerance_ratio",
+        ):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be finite and non-negative.")
+
     def to_dict(self) -> dict[str, Any]:
-        return {"contract_version": self.contract_version, "values": dict(self.values)}
+        return {
+            "contract_version": self.contract_version,
+            "default_friction_rate_pa_per_m": self.default_friction_rate_pa_per_m,
+            "default_max_velocity_m_s": self.default_max_velocity_m_s,
+            "terminal_airflow_tolerance_ratio": self.terminal_airflow_tolerance_ratio,
+            "values": dict(self.values),
+        }
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "DuctDesignOptions":
-        return cls(str(data.get("contract_version", CONTRACT_VERSION)), dict(data.get("values", {})))
+        return cls(
+            contract_version=str(data.get("contract_version", CONTRACT_VERSION)),
+            default_friction_rate_pa_per_m=data.get("default_friction_rate_pa_per_m"),
+            default_max_velocity_m_s=data.get("default_max_velocity_m_s"),
+            terminal_airflow_tolerance_ratio=data.get("terminal_airflow_tolerance_ratio"),
+            values=dict(data.get("values", {})),
+        )
 
 
 @dataclass(frozen=True)

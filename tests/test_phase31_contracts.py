@@ -152,3 +152,80 @@ def test_legacy_project_without_duct_design_remains_valid():
         "diffuser_ceiling_height_ft": 10.0,
     })
     assert restore_duct_design(document) == {}
+
+
+def test_unknown_value_source_is_reported_not_relabelled():
+    from room_engineering import RoomAirflow
+
+    room = RoomEngineering(
+        "R1", "Office",
+        loads=RoomLoads(total_cooling_w=_value(3000.0, "W", source="mystery_source")),
+        airflow=RoomAirflow(supply_m3_s=_value(0.5, "m³/s")),
+        source_report="report#hash",
+    )
+    result = adapt_room_engineering_result(RoomEngineeringResult((room,), "report#hash", "passed"))
+    adapted = result.project.rooms[0]
+    assert adapted.total_cooling_w is None
+    assert adapted.supply_airflow_m3_s is not None
+    diagnostic = next(item for item in result.diagnostics if item.code == "unknown_value_source")
+    assert diagnostic.severity is DiagnosticSeverity.ERROR
+    assert diagnostic.room_id == "R1"
+
+
+def test_invalid_override_is_reported_exactly_once():
+    adapted = adapt_room_engineering_result(_result(), {
+        "R1": {"supply_airflow_m3_s": {"value": 1, "unit": "unsupported", "reason": "bad"}}
+    })
+    matches = [item for item in adapted.diagnostics if item.code == "invalid_override"]
+    assert len(matches) == 1
+    assert sum(1 for item in adapted.project.diagnostics if item.code == "invalid_override") == 1
+
+
+def test_override_without_unit_is_rejected_and_imported_value_kept():
+    adapted = adapt_room_engineering_result(_result(), {
+        "R1": {"supply_airflow_m3_s": {"value": 0.9}}
+    })
+    room = adapted.project.rooms[0]
+    assert room.supply_airflow_m3_s.source is ValueSource.HAP_IMPORT
+    assert room.supply_airflow_m3_s.value == pytest.approx(0.5)
+    assert any(item.code == "invalid_override" for item in adapted.diagnostics)
+
+
+def test_unsupported_override_field_is_rejected():
+    adapted = adapt_room_engineering_result(_result(), {
+        "R1": {"area_m2": {"value": 30, "unit": "m²"}}
+    })
+    assert any(item.code == "invalid_override" and "Unsupported override field" in item.message
+               for item in adapted.diagnostics)
+    assert adapted.project.rooms[0].area_m2.value == pytest.approx(20.0)
+
+
+def test_adapter_rejects_non_phase2_objects():
+    with pytest.raises(TypeError):
+        adapt_room_engineering_result({"rooms": [], "source_report": "x"})
+
+
+def test_options_carry_explicit_units_and_round_trip():
+    from duct_design.contracts import DuctDesignOptions
+
+    options = DuctDesignOptions(
+        default_friction_rate_pa_per_m=1.2,
+        default_max_velocity_m_s=6.0,
+        terminal_airflow_tolerance_ratio=0.1,
+    )
+    restored = DuctDesignOptions.from_dict(options.to_dict())
+    assert restored == options
+    with pytest.raises(ValueError):
+        DuctDesignOptions(default_max_velocity_m_s=-1.0)
+
+
+def test_zero_terminal_airflow_is_identified_by_terminal_id():
+    project = DuctDesignProject(
+        "P1", "report#hash", (DuctDesignRoomInput("R1", "Office"),),
+        terminals=(DuctTerminalInput(
+            "T1", room_id="R1",
+            design_airflow_m3_s=DuctDesignValue(0.0, "m³/s", ValueSource.USER_INPUT)),),
+    )
+    diagnostic = next(item for item in validate_project(project) if item.code == "zero_terminal_airflow")
+    assert diagnostic.terminal_id == "T1"
+    assert diagnostic.room_id == "R1"
