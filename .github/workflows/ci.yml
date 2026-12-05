@@ -33,7 +33,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install Qt runtime libraries
+      - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
@@ -46,7 +46,8 @@ jobs:
             libxcb-image0 \
             libxcb-keysyms1 \
             libxcb-render-util0 \
-            libxcb-xinerama0
+            libxcb-xinerama0 \
+            poppler-utils
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -63,6 +64,19 @@ jobs:
         run: |
           python -c "import PySide6; print('PySide6', PySide6.__version__)"
           test -f tests/hap/fixtures/G01.RTF
+
+      - name: Verify PDF tooling prerequisites
+        run: |
+          pdftotext -v
+          python - <<'PY'
+          import shutil
+          import subprocess
+
+          path = shutil.which("pdftotext")
+          assert path, "pdftotext not found on PATH; install poppler-utils"
+          print("pdftotext:", path)
+          subprocess.run([path, "-v"], check=True)
+          PY
 
       - name: Compile Python files
         run: python -m compileall -q .
