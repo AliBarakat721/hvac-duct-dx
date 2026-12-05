@@ -77,6 +77,7 @@ from placement_engine import (
     validate_diffuser_layout,
 )
 from indoor_unit_placement import (
+    DEFAULT_SERVICE_ZONE_M,
     UnitFootprint,
     footprint_from_dims_mm,
     footprint_rect,
@@ -131,6 +132,7 @@ class DiffuserPlacement:
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     pattern: str = ""
     blank_side_deg: int | None = None
+    airflow_cfm: float = 0.0
 
 
 @dataclass
@@ -281,13 +283,34 @@ class Room:
     def _diffuser_points(self):
         return [(d.x_m, d.y_m) for d in self.diffusers]
 
+    def _door_opening_segments(self):
+        """Return valid door spans in world coordinates for unit exclusions."""
+        segments = []
+        walls = self.geometry.walls
+        for opening in self.openings:
+            if str(opening.kind).upper() != "DOOR":
+                continue
+            if not 0 <= opening.wall_index < len(walls):
+                continue
+            wall = walls[opening.wall_index]
+            start_distance = max(0.0, float(opening.offset))
+            end_distance = min(wall.length_m, start_distance + max(0.0, float(opening.width)))
+            angle = math.radians(wall.angle_deg)
+            start = (wall.start_point[0] + start_distance * math.cos(angle),
+                     wall.start_point[1] + start_distance * math.sin(angle))
+            end = (wall.start_point[0] + end_distance * math.cos(angle),
+                   wall.start_point[1] + end_distance * math.sin(angle))
+            segments.append((start, end))
+        return segments
+
     def validate_indoor_units(self) -> list[str]:
         """Re-check every placed unit against the current room and diffusers."""
         errors = []
         for unit in self.indoor_units:
             for message in validate_indoor_unit_position(
                     self.polygon(), unit.x_m, unit.y_m, unit.footprint,
-                    unit.rotation_deg, self._diffuser_points()):
+                    unit.rotation_deg, self._diffuser_points(),
+                    door_openings=self._door_opening_segments()):
                 errors.append(f"Indoor unit {unit.tag}: {message}")
         return errors
 
@@ -297,7 +320,8 @@ class Room:
                                  ) -> tuple[str, ...]:
         """Place or move a unit at an explicit position. Returns errors ([] = placed)."""
         errors = validate_indoor_unit_position(
-            self.polygon(), x_m, y_m, footprint, rotation_deg, self._diffuser_points())
+            self.polygon(), x_m, y_m, footprint, rotation_deg, self._diffuser_points(),
+            door_openings=self._door_opening_segments())
         if errors:
             return errors
         x, y = round(float(x_m), 3), round(float(y_m), 3)
@@ -321,7 +345,9 @@ class Room:
         """
         result = auto_place_indoor_unit(
             self.polygon(), footprint, self._diffuser_points(),
-            [(r.x_m, r.y_m) for r in self.returns])
+            [(r.x_m, r.y_m) for r in self.returns],
+            diffuser_airflows_cfm=[d.airflow_cfm for d in self.diffusers],
+            door_openings=self._door_opening_segments())
         if result.status is not UnitPlacementStatus.SUCCESS:
             return result
         best = result.best
@@ -358,7 +384,7 @@ class Room:
             "diffusers": [
                 {"id": d.id, "tag": d.tag, "x_m": d.x_m, "y_m": d.y_m,
                  "throw_t50_m": d.throw_t50_m, "pattern": d.pattern,
-                 "blank_side_deg": d.blank_side_deg}
+                 "blank_side_deg": d.blank_side_deg, "airflow_cfm": d.airflow_cfm}
                 for d in self.diffusers
             ],
             "returns": [
@@ -411,6 +437,7 @@ class Room:
                 blank_side_deg=(
                     None if df.get("blank_side_deg") is None
                     else int(df["blank_side_deg"])),
+                airflow_cfm=float(df.get("airflow_cfm", 0.0) or 0.0),
             )
             for index, df in enumerate(d.get("diffusers", []))
         ]
@@ -1270,6 +1297,10 @@ class PlanView(QWidget):
     def _draw_indoor_units(self, p):
         for unit in self.room.indoor_units:
             rect = footprint_rect(unit.x_m, unit.y_m, unit.footprint, unit.rotation_deg)
+            service = footprint_rect(unit.x_m, unit.y_m, unit.footprint,
+                                    unit.rotation_deg, DEFAULT_SERVICE_ZONE_M)
+            self._draw_unit_rect(p, service, QColor(245, 158, 11, 18),
+                                 QColor("#f59e0b"))
             self._draw_unit_rect(
                 p, rect, QColor(16, 185, 129, 110), QColor("#10b981"),
                 f"{unit.tag}{' (A)' if unit.mode == 'auto' else ''}")
@@ -1277,9 +1308,14 @@ class PlanView(QWidget):
             cx, cy = self.cursor_world
             errors = validate_indoor_unit_position(
                 self.room.polygon(), cx, cy, self.unit_footprint, self.unit_rotation,
-                [(d.x_m, d.y_m) for d in self.room.diffusers])
+                [(d.x_m, d.y_m) for d in self.room.diffusers],
+                door_openings=self.room._door_opening_segments())
             ok = not errors
             rect = footprint_rect(cx, cy, self.unit_footprint, self.unit_rotation)
+            service = footprint_rect(cx, cy, self.unit_footprint, self.unit_rotation,
+                                    DEFAULT_SERVICE_ZONE_M)
+            self._draw_unit_rect(p, service, QColor(245, 158, 11, 18),
+                                 QColor("#f59e0b"))
             self._draw_unit_rect(
                 p, rect, QColor(16, 185, 129, 70) if ok else QColor(239, 68, 68, 70),
                 QColor("#10b981") if ok else QColor("#ef4444"))

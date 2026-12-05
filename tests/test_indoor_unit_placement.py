@@ -17,6 +17,8 @@ ROOM = [(0.0, 0.0), (6.0, 0.0), (6.0, 4.0), (0.0, 4.0)]
 L_ROOM = [(0.0, 0.0), (6.0, 0.0), (6.0, 2.0), (2.0, 2.0), (2.0, 5.0), (0.0, 5.0)]
 FOUR = [(1.5, 1.0), (4.5, 1.0), (1.5, 3.0), (4.5, 3.0)]
 UNIT = UnitFootprint(0.9, 0.7)
+ROOM_5X4 = [(0.0, 0.0), (5.0, 0.0), (5.0, 4.0), (0.0, 4.0)]
+FOUR_5X4 = [(1.0, 1.0), (4.0, 1.0), (1.0, 3.0), (4.0, 3.0)]
 
 
 def test_trunk_branch_length_of_known_points():
@@ -24,6 +26,27 @@ def test_trunk_branch_length_of_known_points():
     assert _trunk_branch_length((0, 0), [(4, 1), (4, -1)]) == pytest.approx(6.0)
     # Along-Y alternative is longer (2 + 8), so the minimum is used.
     assert _trunk_branch_length((0, 0), []) == 0.0
+
+
+def test_5x4_four_diffuser_verifier_has_exact_supply_length():
+    # X trunk spans 3 m and four 1 m branches add 4 m: no hidden rounding.
+    result = auto_place_indoor_unit(ROOM_5X4, UNIT, FOUR_5X4,
+                                    grid_step_m=0.20)
+    assert result.status is UnitPlacementStatus.SUCCESS
+    best = result.best
+    assert best.est_supply_duct_m == pytest.approx(
+        _trunk_branch_length((best.x_m, best.y_m), FOUR_5X4), abs=1e-9)
+    assert best.est_supply_duct_m >= 7.0
+
+
+def test_cfm_weighting_changes_branch_cost_but_uniform_cfm_is_legacy_compatible():
+    points = [(1.0, 1.0), (4.0, 1.0), (1.0, 3.0), (4.0, 2.0)]
+    assert _trunk_branch_length((2.5, 2.0), points) == pytest.approx(6.0)
+    weighted = _trunk_branch_length((2.5, 2.0), points,
+                                    airflow_cfm=[100.0, 100.0, 100.0, 400.0])
+    assert weighted == pytest.approx(3.0 + 3.0 / 1.75)
+    assert _trunk_branch_length((2.5, 2.0), points,
+                                airflow_cfm=[250.0] * 4) == pytest.approx(6.0)
 
 
 def test_footprint_parsing_uses_width_and_depth_not_height():
@@ -128,6 +151,22 @@ def test_manual_touching_wall_rejected_by_clearance():
 def test_manual_overlapping_diffuser_rejected():
     errors = validate_indoor_unit_position(ROOM, 1.6, 1.0, UNIT, 0, FOUR)
     assert any("diffuser #1" in e for e in errors)
+
+
+def test_door_opening_is_excluded_by_service_zone():
+    door = ((1.0, 0.0), (1.9, 0.0))
+    errors = validate_indoor_unit_position(
+        ROOM_5X4, 1.45, 0.80, UNIT, 0, (), door_openings=[door], service_zone_m=0.60)
+    assert any("door opening #1" in e for e in errors)
+
+
+def test_auto_placement_respects_door_opening_service_zone():
+    result = auto_place_indoor_unit(
+        ROOM_5X4, UNIT, FOUR_5X4, door_openings=[((1.0, 0.0), (1.9, 0.0))])
+    assert result.status is UnitPlacementStatus.SUCCESS
+    assert validate_indoor_unit_position(
+        ROOM_5X4, result.best.x_m, result.best.y_m, UNIT, result.best.rotation_deg,
+        FOUR_5X4, door_openings=[((1.0, 0.0), (1.9, 0.0))]) == ()
 
 
 def test_manual_rotation_changes_footprint():

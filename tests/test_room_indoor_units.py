@@ -2,7 +2,7 @@ import pytest
 
 from indoor_unit_placement import UnitFootprint, UnitPlacementStatus
 from project_persistence import ProjectFileError, _validate_room
-from room_designer import DiffuserPlacement, Room, Wall
+from room_designer import DiffuserPlacement, Opening, Room, Wall
 
 UNIT = UnitFootprint(0.9, 0.7)
 
@@ -71,6 +71,21 @@ def test_legacy_room_without_units_loads_empty():
     data = _room().to_dict()
     data.pop("indoor_units")
     assert Room.from_dict(data).indoor_units == []
+
+
+def test_legacy_diffuser_without_cfm_defaults_to_zero_and_new_cfm_round_trips():
+    room = _room()
+    assert room.diffusers[0].airflow_cfm == 0.0
+    room.diffusers[0].airflow_cfm = 275.0
+    clone = Room.from_dict(room.to_dict())
+    assert clone.diffusers[0].airflow_cfm == pytest.approx(275.0)
+
+
+def test_room_manual_placement_rejects_door_service_zone():
+    room = _room()
+    room.openings = [Opening("DOOR", 0, 1.0, 0.9)]
+    assert room.place_indoor_unit_manual(1.45, 0.80, UNIT, 0)
+    assert room.indoor_units == []
 
 
 def test_unit_becomes_invalid_when_room_shrinks():

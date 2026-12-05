@@ -38,6 +38,7 @@ from placement_engine import Point, point_in_polygon, validate_polygon
 
 DEFAULT_CLEARANCE_M = 0.10
 DEFAULT_DIFFUSER_GAP_M = 0.30
+DEFAULT_SERVICE_ZONE_M = 0.60
 DEFAULT_GRID_STEP_M = 0.20
 DEFAULT_RETURN_WEIGHT = 0.5
 DEFAULT_CRITICAL_PATH_WEIGHT = 0.5
@@ -149,17 +150,72 @@ def _point_to_rect_distance(p: Point, rect: tuple[float, float, float, float]) -
     return math.hypot(dx, dy)
 
 
-def _trunk_branch_length(unit: Point, outlets: Sequence[Point]) -> float:
+def _segment_intersects_rect(a: Point, b: Point,
+                             rect: tuple[float, float, float, float]) -> bool:
+    """Return whether a wall opening segment intersects an exclusion rectangle."""
+    x0, y0, x1, y1 = rect
+    def inside(point: Point) -> bool:
+        return x0 - _EPS <= point[0] <= x1 + _EPS and y0 - _EPS <= point[1] <= y1 + _EPS
+
+    if inside(a) or inside(b):
+        return True
+    corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+    edges = tuple(zip(corners, corners[1:] + corners[:1]))
+    def on_segment(p: Point, q: Point, r: Point) -> bool:
+        return (min(p[0], r[0]) - _EPS <= q[0] <= max(p[0], r[0]) + _EPS
+                and min(p[1], r[1]) - _EPS <= q[1] <= max(p[1], r[1]) + _EPS)
+    def intersects(p: Point, q: Point, r: Point, s: Point) -> bool:
+        o1, o2, o3, o4 = _orient(p, q, r), _orient(p, q, s), _orient(r, s, p), _orient(r, s, q)
+        if ((o1 > _EPS and o2 < -_EPS) or (o1 < -_EPS and o2 > _EPS)) and \
+                ((o3 > _EPS and o4 < -_EPS) or (o3 < -_EPS and o4 > _EPS)):
+            return True
+        return ((abs(o1) <= _EPS and on_segment(p, r, q))
+                or (abs(o2) <= _EPS and on_segment(p, s, q))
+                or (abs(o3) <= _EPS and on_segment(r, p, s))
+                or (abs(o4) <= _EPS and on_segment(r, q, s)))
+    return any(intersects(a, b, edge_a, edge_b) for edge_a, edge_b in edges)
+
+
+def _outlet_points_and_flows(outlets: Sequence[Point | Sequence[float]],
+                             airflow_cfm: Sequence[float] | None = None
+                             ) -> tuple[list[Point], list[float]]:
+    points: list[Point] = []
+    flows: list[float] = []
+    for index, outlet in enumerate(outlets):
+        points.append((float(outlet[0]), float(outlet[1])))
+        value = (airflow_cfm[index] if airflow_cfm is not None and index < len(airflow_cfm)
+                 else (outlet[2] if len(outlet) >= 3 else 1.0))
+        try:
+            flow = float(value)
+        except (TypeError, ValueError):
+            flow = 0.0
+        flows.append(flow if math.isfinite(flow) and flow > 0 else 0.0)
+    positive = [flow for flow in flows if flow > 0]
+    if not positive:
+        flows = [1.0] * len(points)
+    else:
+        mean_flow = sum(positive) / len(positive)
+        flows = [flow / mean_flow if flow > 0 else 1.0 for flow in flows]
+    return points, flows
+
+
+def _trunk_branch_length(unit: Point, outlets: Sequence[Point | Sequence[float]],
+                         airflow_cfm: Sequence[float] | None = None) -> float:
     """Estimated duct length: one straight trunk through the unit + branches.
 
-    Tries a trunk along X and along Y and returns the shorter total.
+    Tries a trunk along X and along Y and returns the shorter total. Positive
+    CFM values are normalized to mean weight 1.0, so uniform airflow preserves
+    the legacy result while high-flow branches contribute proportionally more.
     """
     if not outlets:
         return 0.0
-    xs = [unit[0], *(p[0] for p in outlets)]
-    ys = [unit[1], *(p[1] for p in outlets)]
-    along_x = (max(xs) - min(xs)) + sum(abs(p[1] - unit[1]) for p in outlets)
-    along_y = (max(ys) - min(ys)) + sum(abs(p[0] - unit[0]) for p in outlets)
+    points, flows = _outlet_points_and_flows(outlets, airflow_cfm)
+    xs = [unit[0], *(p[0] for p in points)]
+    ys = [unit[1], *(p[1] for p in points)]
+    along_x = (max(xs) - min(xs)) + sum(
+        flow * abs(point[1] - unit[1]) for point, flow in zip(points, flows))
+    along_y = (max(ys) - min(ys)) + sum(
+        flow * abs(point[0] - unit[0]) for point, flow in zip(points, flows))
     return min(along_x, along_y)
 
 
@@ -173,6 +229,8 @@ def validate_indoor_unit_position(
     *,
     clearance_m: float = DEFAULT_CLEARANCE_M,
     diffuser_gap_m: float = DEFAULT_DIFFUSER_GAP_M,
+    service_zone_m: float = DEFAULT_SERVICE_ZONE_M,
+    door_openings: Sequence[tuple[Point, Point]] = (),
 ) -> tuple[str, ...]:
     """Return human-readable errors for a manual placement (empty = valid)."""
     errors: list[str] = []
@@ -184,6 +242,9 @@ def validate_indoor_unit_position(
         return ("Indoor unit position must be finite.",)
     if int(rotation_deg) % 180 not in (0, 90):
         errors.append("Indoor unit rotation must be 0 or 90 degrees.")
+    if not math.isfinite(service_zone_m) or service_zone_m < 0:
+        errors.append("Indoor unit service-zone clearance must be finite and non-negative.")
+        service_zone_m = 0.0
     ok, info = validate_polygon(list(polygon))
     if not ok:
         return (f"Room boundary is invalid: {info}",)
@@ -197,6 +258,10 @@ def validate_indoor_unit_position(
         if _point_to_rect_distance((float(d[0]), float(d[1])), bare) < diffuser_gap_m:
             errors.append(
                 f"Indoor unit is closer than {diffuser_gap_m:.2f} m to diffuser #{index}.")
+    service_zone = footprint_rect(x, y, footprint, rotation_deg, service_zone_m)
+    for index, (start, end) in enumerate(door_openings, start=1):
+        if _segment_intersects_rect(start, end, service_zone):
+            errors.append(f"Indoor unit service zone overlaps door opening #{index}.")
     return tuple(errors)
 
 
@@ -211,6 +276,9 @@ def auto_place_indoor_unit(
     grid_step_m: float = DEFAULT_GRID_STEP_M,
     return_weight: float = DEFAULT_RETURN_WEIGHT,
     critical_path_weight: float = DEFAULT_CRITICAL_PATH_WEIGHT,
+    diffuser_airflows_cfm: Sequence[float] | None = None,
+    door_openings: Sequence[tuple[Point, Point]] = (),
+    service_zone_m: float = DEFAULT_SERVICE_ZONE_M,
     max_alternatives: int = 3,
 ) -> IndoorUnitPlacementResult:
     """Find the feasible unit position with the shortest estimated duct run.
@@ -235,6 +303,7 @@ def auto_place_indoor_unit(
             UnitPlacementStatus.INVALID_GEOMETRY, messages=(f"Room boundary is invalid: {info}",))
 
     sup = [(float(p[0]), float(p[1])) for p in diffusers]
+    _, sup_flows = _outlet_points_and_flows(sup, diffuser_airflows_cfm)
     ret = [(float(p[0]), float(p[1])) for p in returns]
     xs = [p[0] for p in polygon]
     ys = [p[1] for p in polygon]
@@ -245,7 +314,11 @@ def auto_place_indoor_unit(
             return None
         if not rect_inside_polygon(footprint_rect(cx, cy, footprint, rot, clearance_m), polygon):
             return None
-        supply = _trunk_branch_length((cx, cy), sup)
+        service_zone = footprint_rect(cx, cy, footprint, rot, service_zone_m)
+        if any(_segment_intersects_rect(start, end, service_zone)
+               for start, end in door_openings):
+            return None
+        supply = _trunk_branch_length((cx, cy), sup, sup_flows)
         ret_len = _trunk_branch_length((cx, cy), ret)
         critical = max(abs(cx - d[0]) + abs(cy - d[1]) for d in sup)
         score = supply + return_weight * ret_len + critical_path_weight * critical
@@ -299,6 +372,7 @@ def auto_place_indoor_unit(
 
 __all__ = [
     "DEFAULT_CLEARANCE_M", "DEFAULT_DIFFUSER_GAP_M", "DEFAULT_FOOTPRINT_M",
+    "DEFAULT_SERVICE_ZONE_M",
     "DEFAULT_CRITICAL_PATH_WEIGHT", "DEFAULT_GRID_STEP_M", "DEFAULT_RETURN_WEIGHT", "IndoorUnitPlacementResult",
     "UnitCandidate", "UnitFootprint", "UnitPlacementStatus", "auto_place_indoor_unit",
     "footprint_from_dims_mm", "footprint_rect", "rect_inside_polygon",

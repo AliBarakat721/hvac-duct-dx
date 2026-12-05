@@ -152,6 +152,12 @@ def _validate_room(room: Any, label: str) -> None:
         if "tag" in diffuser and not isinstance(diffuser["tag"], str):
             raise ProjectFileError(
                 f"{label}.diffusers[{index}].tag must be a string.")
+        if "airflow_cfm" in diffuser:
+            airflow = diffuser["airflow_cfm"]
+            if (not isinstance(airflow, (int, float)) or isinstance(airflow, bool)
+                    or not math.isfinite(float(airflow)) or airflow < 0):
+                raise ProjectFileError(
+                    f"{label}.diffusers[{index}].airflow_cfm must be a finite non-negative number.")
         diffuser_id = diffuser.get("id")
         if diffuser_id is not None:
             if not isinstance(diffuser_id, str) or not diffuser_id:
