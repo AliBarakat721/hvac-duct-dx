@@ -16,15 +16,15 @@ The best location is the feasible one that minimises an estimated duct cost:
 
 * ``trunk-and-branch length``: a straight trunk through the unit (along X or Y,
   whichever is shorter) spanning every outlet, plus a perpendicular branch to
-  each outlet. This is the layout the duct router builds, so the estimate and
-  the routed result agree in structure.
+  each outlet.
 * plus ``return_weight`` times the same estimate for return grilles;
 * plus ``critical_path_weight`` times the Manhattan distance to the farthest
   outlet. Trunk-and-branch length is flat along the trunk, so this term pulls
   the unit toward the middle of the layout and shortens the critical (highest
   pressure drop) path that sizes the fan.
 
-All terms are estimates used to rank candidates; none is the routed duct length.
+All terms are estimates used only to rank candidate positions. No duct router
+exists yet, so none of them is a routed duct length or a pressure-loss result.
 """
 from __future__ import annotations
 
@@ -38,6 +38,7 @@ from placement_engine import Point, point_in_polygon, validate_polygon
 
 DEFAULT_CLEARANCE_M = 0.10
 DEFAULT_DIFFUSER_GAP_M = 0.30
+DEFAULT_RETURN_GAP_M = 0.30
 DEFAULT_SERVICE_ZONE_M = 0.60
 DEFAULT_GRID_STEP_M = 0.20
 DEFAULT_RETURN_WEIGHT = 0.5
@@ -176,6 +177,15 @@ def _segment_intersects_rect(a: Point, b: Point,
     return any(intersects(a, b, edge_a, edge_b) for edge_a, edge_b in edges)
 
 
+def _clean_flow(value: object) -> float:
+    """Return a finite positive airflow, or 0.0 when the value is unusable."""
+    try:
+        flow = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0.0
+    return flow if math.isfinite(flow) and flow > 0 else 0.0
+
+
 def _outlet_points_and_flows(outlets: Sequence[Point | Sequence[float]],
                              airflow_cfm: Sequence[float] | None = None
                              ) -> tuple[list[Point], list[float]]:
@@ -185,11 +195,7 @@ def _outlet_points_and_flows(outlets: Sequence[Point | Sequence[float]],
         points.append((float(outlet[0]), float(outlet[1])))
         value = (airflow_cfm[index] if airflow_cfm is not None and index < len(airflow_cfm)
                  else (outlet[2] if len(outlet) >= 3 else 1.0))
-        try:
-            flow = float(value)
-        except (TypeError, ValueError):
-            flow = 0.0
-        flows.append(flow if math.isfinite(flow) and flow > 0 else 0.0)
+        flows.append(_clean_flow(value))
     positive = [flow for flow in flows if flow > 0]
     if not positive:
         flows = [1.0] * len(points)
@@ -197,6 +203,29 @@ def _outlet_points_and_flows(outlets: Sequence[Point | Sequence[float]],
         mean_flow = sum(positive) / len(positive)
         flows = [flow / mean_flow if flow > 0 else 1.0 for flow in flows]
     return points, flows
+
+
+def airflow_input_warnings(count: int,
+                           airflow_cfm: Sequence[float] | None) -> tuple[str, ...]:
+    """Warn when only some diffusers have usable airflow.
+
+    Weighting treats a missing, zero, negative or non-finite value as the
+    average of the valid ones. That is a silent guess when the data is
+    partially present, so the caller is told which diffusers were guessed.
+    If no diffuser has airflow (or no list is given) the result is plain equal
+    weighting, which is a consistent choice and produces no warning.
+    """
+    if airflow_cfm is None or count <= 0:
+        return ()
+    flows = [_clean_flow(airflow_cfm[i]) if i < len(airflow_cfm) else 0.0
+             for i in range(count)]
+    missing = [i + 1 for i, flow in enumerate(flows) if flow <= 0]
+    if not missing or len(missing) == count:
+        return ()
+    names = ", ".join(f"#{n}" for n in missing)
+    return (f"Airflow is missing or invalid for diffuser {names}; it was weighted "
+            "as the average of the others, so the unit location may be biased. "
+            "Enter CFM for every diffuser.",)
 
 
 def _trunk_branch_length(unit: Point, outlets: Sequence[Point | Sequence[float]],
@@ -231,6 +260,8 @@ def validate_indoor_unit_position(
     diffuser_gap_m: float = DEFAULT_DIFFUSER_GAP_M,
     service_zone_m: float = DEFAULT_SERVICE_ZONE_M,
     door_openings: Sequence[tuple[Point, Point]] = (),
+    returns: Sequence[Point] = (),
+    return_gap_m: float = DEFAULT_RETURN_GAP_M,
 ) -> tuple[str, ...]:
     """Return human-readable errors for a manual placement (empty = valid)."""
     errors: list[str] = []
@@ -258,6 +289,10 @@ def validate_indoor_unit_position(
         if _point_to_rect_distance((float(d[0]), float(d[1])), bare) < diffuser_gap_m:
             errors.append(
                 f"Indoor unit is closer than {diffuser_gap_m:.2f} m to diffuser #{index}.")
+    for index, r in enumerate(returns, start=1):
+        if _point_to_rect_distance((float(r[0]), float(r[1])), bare) < return_gap_m:
+            errors.append(
+                f"Indoor unit is closer than {return_gap_m:.2f} m to return #{index}.")
     service_zone = footprint_rect(x, y, footprint, rotation_deg, service_zone_m)
     for index, (start, end) in enumerate(door_openings, start=1):
         if _segment_intersects_rect(start, end, service_zone):
@@ -273,6 +308,7 @@ def auto_place_indoor_unit(
     *,
     clearance_m: float = DEFAULT_CLEARANCE_M,
     diffuser_gap_m: float = DEFAULT_DIFFUSER_GAP_M,
+    return_gap_m: float = DEFAULT_RETURN_GAP_M,
     grid_step_m: float = DEFAULT_GRID_STEP_M,
     return_weight: float = DEFAULT_RETURN_WEIGHT,
     critical_path_weight: float = DEFAULT_CRITICAL_PATH_WEIGHT,
@@ -312,6 +348,8 @@ def auto_place_indoor_unit(
         bare = footprint_rect(cx, cy, footprint, rot, 0.0)
         if any(_point_to_rect_distance(d, bare) < diffuser_gap_m for d in sup):
             return None
+        if any(_point_to_rect_distance(r, bare) < return_gap_m for r in ret):
+            return None
         if not rect_inside_polygon(footprint_rect(cx, cy, footprint, rot, clearance_m), polygon):
             return None
         service_zone = footprint_rect(cx, cy, footprint, rot, service_zone_m)
@@ -343,8 +381,9 @@ def auto_place_indoor_unit(
         return IndoorUnitPlacementResult(
             UnitPlacementStatus.NO_FEASIBLE_LOCATION, footprint=footprint,
             messages=("No position fits the unit footprint inside the room with the "
-                      "required clearance and diffuser gap. Use a smaller clearance, "
-                      "move diffusers, or place the unit manually.",))
+                      "required clearance and diffuser/return gap. Use a smaller "
+                      "clearance, move diffusers or returns, or place the unit "
+                      "manually.",))
     coarse.sort(key=key)
     # Refine around the best coarse cells at one quarter of the step.
     fine_step = grid_step_m / 4.0
@@ -366,15 +405,17 @@ def auto_place_indoor_unit(
     if footprint.assumed:
         messages.append("Unit dimensions were not available; a default footprint of "
                         "%.2f x %.2f m was assumed." % (footprint.width_m, footprint.depth_m))
+    messages.extend(airflow_input_warnings(len(sup), diffuser_airflows_cfm))
     return IndoorUnitPlacementResult(
         UnitPlacementStatus.SUCCESS, best, footprint, tuple(alts), tuple(messages))
 
 
 __all__ = [
     "DEFAULT_CLEARANCE_M", "DEFAULT_DIFFUSER_GAP_M", "DEFAULT_FOOTPRINT_M",
-    "DEFAULT_SERVICE_ZONE_M",
+    "DEFAULT_RETURN_GAP_M", "DEFAULT_SERVICE_ZONE_M",
     "DEFAULT_CRITICAL_PATH_WEIGHT", "DEFAULT_GRID_STEP_M", "DEFAULT_RETURN_WEIGHT", "IndoorUnitPlacementResult",
-    "UnitCandidate", "UnitFootprint", "UnitPlacementStatus", "auto_place_indoor_unit",
+    "UnitCandidate", "UnitFootprint", "UnitPlacementStatus", "airflow_input_warnings",
+    "auto_place_indoor_unit",
     "footprint_from_dims_mm", "footprint_rect", "rect_inside_polygon",
     "validate_indoor_unit_position",
 ]

@@ -2,7 +2,7 @@ import pytest
 
 from indoor_unit_placement import UnitFootprint, UnitPlacementStatus
 from project_persistence import ProjectFileError, _validate_room
-from room_designer import DiffuserPlacement, Opening, Room, Wall
+from room_designer import DiffuserPlacement, Opening, ReturnPlacement, Room, Wall
 
 UNIT = UnitFootprint(0.9, 0.7)
 
@@ -85,6 +85,13 @@ def test_room_manual_placement_rejects_door_service_zone():
     room = _room()
     room.openings = [Opening("DOOR", 0, 1.0, 0.9)]
     assert room.place_indoor_unit_manual(1.45, 0.80, UNIT, 0)
+    assert room.indoor_units == []
+
+
+def test_room_manual_placement_rejects_return_clearance():
+    room = _room()
+    room.returns = [ReturnPlacement("R1", 3.0, 2.0)]
+    assert room.place_indoor_unit_manual(3.0, 2.0, UNIT, 0)
     assert room.indoor_units == []
 
 
