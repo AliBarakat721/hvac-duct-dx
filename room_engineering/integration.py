@@ -1,0 +1,121 @@
+"""HAP-to-room engineering integration; independent of Qt and widgets."""
+from __future__ import annotations
+
+import hashlib
+import re
+from pathlib import Path
+from typing import Any
+
+from hap import StructuredHAPParser
+from hap.models import AirSystem, SourceValue
+from hap.normalization import UnitNormalizationError, convert
+
+from .calculations import latent_from_total_and_sensible
+from .models import EngineeringValue, RoomAirflow, RoomEngineering, RoomEngineeringResult, RoomLoads
+from .validation import validate_rooms
+
+
+def _value(item: SourceValue | None, quantity: str, unit: str, report_id: str | None) -> EngineeringValue | None:
+    if item is None or item.normalized_value is None:
+        return None
+    try:
+        canonical = convert(item.normalized_value, item.normalized_unit, quantity)
+    except UnitNormalizationError:
+        # Existing structured parser values are already canonical in their own
+        # imperial units; this branch keeps unsupported fields visible rather
+        # than inventing a conversion.
+        return EngineeringValue(float(item.normalized_value), unit, "hap_report", item.source_section, item.source_line, report_id, "extracted", item.value, item.unit)
+    return EngineeringValue(canonical, unit, "hap_report", item.source_section, item.source_line, report_id, item.state, item.value, item.unit)
+
+
+def _room_from_space(space, system: AirSystem, report_id: str | None) -> RoomEngineering:
+    total = _value(space.cooling_load.total, "load", "W", report_id)
+    sensible = _value(space.cooling_load.sensible, "load", "W", report_id)
+    latent = None
+    if total is not None and sensible is not None:
+        try:
+            latent = latent_from_total_and_sensible(total, sensible)
+        except ValueError:
+            latent = None
+    heating = _value(space.heating_load.total, "load", "W", report_id)
+    area = _value(space.area, "area", "m²", report_id)
+    supply = _value(space.cooling_load.airflow, "airflow", "m³/s", report_id)
+    outdoor = _value(space.ventilation.outdoor_airflow, "airflow", "m³/s", report_id)
+    sections = tuple(dict.fromkeys(filter(None, (getattr(item, "source_section", None) for item in (
+        space.area, space.cooling_load.total, space.cooling_load.airflow, space.heating_load.total)))))
+    return RoomEngineering(
+        room_id=space.space_id, room_name=space.space_name, system_id=system.system_id,
+        zone_id=space.zone_id, area_m2=area,
+        loads=RoomLoads(sensible_cooling_w=sensible, latent_cooling_w=latent, total_cooling_w=total, heating_w=heating),
+        airflow=RoomAirflow(supply_m3_s=supply, outdoor_m3_s=outdoor), source_report=report_id,
+        source_sections=sections, extraction_metadata={"hap_space_id": space.space_id, "hap_zone_id": space.zone_id},
+    )
+
+
+def _room_from_zone(zone, system: AirSystem, report_id: str | None) -> RoomEngineering:
+    total = _value(zone.cooling_load.total, "load", "W", report_id)
+    supply = _value(zone.cooling_load.airflow, "airflow", "m³/s", report_id)
+    heating = _value(zone.heating_load.total, "load", "W", report_id)
+    area = _value(zone.area, "area", "m²", report_id)
+    return RoomEngineering(room_id=zone.zone_id, room_name=zone.zone_name, system_id=system.system_id,
+        zone_id=zone.zone_id, area_m2=area,
+        loads=RoomLoads(total_cooling_w=total, heating_w=heating),
+        airflow=RoomAirflow(supply_m3_s=supply), source_report=report_id,
+        source_sections=tuple(filter(None, (getattr(zone.area, "source_section", None), getattr(zone.cooling_load.total, "source_section", None)))),
+        extraction_metadata={"hap_zone_id": zone.zone_id})
+
+
+def report_identity(path: str | Path) -> str:
+    """Return a stable report identity (filename plus SHA-256) for provenance."""
+    source = Path(path)
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    return f"{source.name}#{digest}"
+
+
+def rooms_from_hap_result(result, report_id: str | None = None) -> tuple[RoomEngineering, ...]:
+    rooms: list[RoomEngineering] = []
+    for system in result.project.systems:
+        spaces = [space for space in result.project.spaces if space.zone_id in set(system.zone_ids)]
+        if spaces:
+            rooms.extend(_room_from_space(space, system, report_id) for space in spaces)
+        else:
+            rooms.extend(_room_from_zone(zone, system, report_id) for zone in result.project.zones if zone.zone_id in set(system.zone_ids))
+    return tuple(rooms)
+
+
+def import_hap_text(text: str, *, report_id: str | None = None) -> tuple[Any, RoomEngineeringResult]:
+    parser = StructuredHAPParser()
+    headers = list(re.finditer(r"^\s*Air\s+System\s+Information\s*$", text, re.I | re.M))
+    named_headers = []
+    for match in headers:
+        preview = text[match.start():match.start() + 1200]
+        preview = re.sub(r"\s+", " ", preview)
+        name_match = re.search(r"Air System Name\s+([A-Za-z0-9_.-]+)", preview, re.I)
+        name = name_match.group(1).strip() if name_match else None
+        if name and (not named_headers or name.casefold() != named_headers[-1][1].casefold()):
+            named_headers.append((match, name))
+    selected_headers = [item[0] for item in named_headers]
+    segments = [text[match.start():selected_headers[index + 1].start() if index + 1 < len(selected_headers) else len(text)]
+                for index, match in enumerate(selected_headers)] or [text]
+    parsed_results = [parser.parse_text(segment) for segment in segments]
+    parsed = parsed_results[0]
+    rooms = tuple(room for item in parsed_results for room in rooms_from_hap_result(item, report_id))
+    issues = validate_rooms(rooms)
+    parser_messages = tuple(issue.message for item in parsed_results for issue in item.validation.issues)
+    status = "error" if any(item.severity == "ERROR" for item in issues) else "warning" if issues or parser_messages else "passed"
+    for room in rooms:
+        room.validation_status = "error" if any(item.room_id == room.room_id and item.severity == "ERROR" for item in issues) else "warning" if any(item.room_id == room.room_id for item in issues) else "passed"
+        room.validation_messages = [item.message for item in issues if item.room_id == room.room_id]
+    return parsed, RoomEngineeringResult(tuple(rooms), report_id, status, tuple(item.message for item in issues) + parser_messages)
+
+
+def import_hap_report(path: str | Path) -> tuple[Any, RoomEngineeringResult]:
+    report_id = report_identity(path)
+    parsed = StructuredHAPParser().parse(path)
+    rooms = rooms_from_hap_result(parsed, report_id)
+    issues = validate_rooms(rooms)
+    status = "error" if any(item.severity == "ERROR" for item in issues) else "warning" if issues or parsed.validation.status == "warning" else "passed"
+    for room in rooms:
+        room.validation_status = "error" if any(item.room_id == room.room_id and item.severity == "ERROR" for item in issues) else "warning" if any(item.room_id == room.room_id for item in issues) else "passed"
+        room.validation_messages = [item.message for item in issues if item.room_id == room.room_id]
+    return parsed, RoomEngineeringResult(tuple(rooms), report_id, status, tuple(item.message for item in issues))
