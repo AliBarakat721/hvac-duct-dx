@@ -602,7 +602,14 @@ class DiffuserLayoutWorker(QThread):
                 sensible_load_btuh=s["sensible_load_btuh"],
                 selected_option_index=s["selected_option_index"])
             self.progress.emit(100)
-            self.result_ready.emit({"ranked_candidates": ranked, "layout": layout})
+            self.result_ready.emit({
+                "ranked_candidates": ranked,
+                "layout": layout,
+                # The GUI must verify this before applying the result.  Keeping
+                # the signature with the result prevents a fast replacement
+                # request from accidentally consuming an older calculation.
+                "input_signature": s.get("input_signature"),
+            })
         except Exception as exc:
             logging.getLogger(__name__).exception("Diffuser calculation failed")
             self.error.emit(str(exc))
@@ -706,6 +713,8 @@ class App(QMainWindow):
         self._extraction_generation = 0
         self._shutdown_requested = False
         self._shutdown_accepted = False
+        self._diffuser_calculation_pending = False
+        self._diffuser_request_signature = None
         self.raw = ""
         self.selected_row = -1
         # Fan-speed caching now lives in EquipmentRepository (Phase 1a).
@@ -3198,6 +3207,7 @@ class App(QMainWindow):
         in the Diffusers page. Blocks every input widget while the
         values are being populated so the per-widget ``valueChanged``
         slots do not trigger eight back-to-back recalculations."""
+        self._invalidate_diffuser_fallback()
         sys_name = self.diff_sys_combo.currentText()
         if not sys_name or sys_name not in self.cart:
             return
@@ -3510,6 +3520,17 @@ class App(QMainWindow):
         if worker is not None and worker.isRunning():
             worker.requestInterruption()
         self._diffuser_generation = getattr(self, "_diffuser_generation", 0) + 1
+        self._diffuser_calculation_pending = False
+        self._diffuser_request_signature = None
+        if hasattr(self, "diff_apply_fallback_btn"):
+            self.diff_apply_fallback_btn.setEnabled(False)
+
+    def _invalidate_diffuser_fallback(self):
+        """Invalidate review acceptance as soon as any input changes."""
+        self._pending_diffuser_result = None
+        self._diffuser_request_signature = None
+        if hasattr(self, "diff_apply_fallback_btn"):
+            self.diff_apply_fallback_btn.setEnabled(False)
 
     def _calculate_current_diffuser(self, *, replace_invalid_saved_layout=False,
                                     _from_worker=False):
@@ -3517,8 +3538,10 @@ class App(QMainWindow):
         if _from_worker:
             return self._calculate_current_diffuser_sync(
                 replace_invalid_saved_layout=replace_invalid_saved_layout)
+        self._invalidate_diffuser_fallback()
         sys_name = self.diff_sys_combo.currentText()
         if not sys_name or sys_name not in self.cart:
+            self._diffuser_calculation_pending = False
             return
         item = self.cart[sys_name]
         from airflow_utils import design_airflow_cfm
@@ -3572,8 +3595,17 @@ class App(QMainWindow):
             "max_dp": self.diff_max_dp.value(),
             "selected_option_index": selected_index,
         }
+        from diffuser_calculator import selection_input_signature
+        snapshot["input_signature"] = selection_input_signature(
+            cfm, sensible if sensible > 0 else None,
+            {"vertices": [list(point) for point in geometry.vertices],
+             "height_m": geometry.height_m},
+            snapshot["type_label"], snapshot["app_key"],
+            snapshot["max_nc"], snapshot["max_dp"], selected_index)
         self._cancel_diffuser_worker()
         generation = self._diffuser_generation
+        self._diffuser_request_signature = snapshot["input_signature"]
+        self._diffuser_calculation_pending = True
         worker = DiffuserLayoutWorker(snapshot)
         self._diffuser_worker = worker
         self._track_thread(worker)
@@ -3595,7 +3627,15 @@ class App(QMainWindow):
             return
         if sys_name not in self.cart or self.diff_sys_combo.currentText() != sys_name:
             return
+        if not isinstance(result, dict) or result.get("input_signature") is None:
+            return
+        from diffuser_calculator import selection_signatures_match
+        if not selection_signatures_match(
+                result.get("input_signature"),
+                getattr(self, "_diffuser_request_signature", None)):
+            return
         self._pending_diffuser_result = result
+        self._diffuser_calculation_pending = False
         self._calculate_current_diffuser_sync(
             replace_invalid_saved_layout=replace, precomputed=result)
         if getattr(self, "_diffuser_auto_active", False):
@@ -3611,6 +3651,10 @@ class App(QMainWindow):
             return
         if generation != getattr(self, "_diffuser_generation", 0):
             return
+        self._diffuser_calculation_pending = False
+        self._diffuser_request_signature = None
+        if hasattr(self, "diff_apply_fallback_btn"):
+            self.diff_apply_fallback_btn.setEnabled(False)
         if sys_name in self.cart:
             self.cart[sys_name]["diffuser_selection"] = {
                 "success": False, "status": "calculation_error", "errors": [message]}
@@ -3622,6 +3666,7 @@ class App(QMainWindow):
     def _calculate_current_diffuser_sync(self, *, replace_invalid_saved_layout=False,
                                          precomputed=None):
         """Apply a diffuser calculation using worker results on the GUI thread."""
+        self._diffuser_calculation_pending = False
         sys_name = self.diff_sys_combo.currentText()
         if not sys_name or sys_name not in self.cart:
             if hasattr(self, "diff_apply_fallback_btn"):
@@ -4005,6 +4050,8 @@ class App(QMainWindow):
                     "positions": fallback_positions_ft,
                     "positions_m": fallback_positions_m,
                     "fallback_available": True,
+                    "fallback_accepted": False,
+                    "engineering_compliant": False,
                     "fallback_criteria": {
                         "catalog_ok": fallback_selection.rationale.get(
                             "catalog_valid", not any(
@@ -4038,8 +4085,12 @@ class App(QMainWindow):
                 "layout_stale": cad_room is not None,
                 "room_w_ft": w_ft, "room_l_ft": l_ft, "room_h_ft": h_ft,
                 "app_key": app_key, "type_label": type_label,
+                "selected_option_index": selected_option_index,
                 "max_nc": max_nc_val, "max_dp": max_dp,
                 "is_cad": cad_room is not None,
+                "fallback_available": fallback,
+                "fallback_accepted": False,
+                "engineering_compliant": False if fallback else None,
             }
             preserve_acceptance = (
                 fallback
@@ -4051,6 +4102,7 @@ class App(QMainWindow):
                     "success": True,
                     "status": "fallback_accepted",
                     "fallback_accepted": True,
+                    "engineering_compliant": False,
                     "layout_stale": False,
                 })
                 accepted_warning = (
@@ -4128,6 +4180,9 @@ class App(QMainWindow):
 
         item["diffuser_selection"] = {
             "success": True, "status": "valid",
+            "fallback_available": False,
+            "fallback_accepted": False,
+            "engineering_compliant": True,
             "model": sel.model, "size": sel.size_label,
             "requested_quantity": layout.requested_quantity,
             "recommended_quantity": layout.recommended_quantity,
@@ -4146,6 +4201,7 @@ class App(QMainWindow):
             "delta_t_f": delta_t_f,
             "delta_t_limit_f": delta_t_limit,
             "rationale": dict(sel.rationale),
+            "selected_option_index": selected_option_index,
             "input_signature": input_signature,
             "positions": positions, "positions_m": layout.positions_m,
             "room_w_ft": w_ft, "room_l_ft": l_ft, "room_h_ft": h_ft,
@@ -4217,22 +4273,111 @@ class App(QMainWindow):
         self._calculate_current_diffuser()
 
     def _apply_diffuser_fallback(self):
-        """Accept the current review candidate while preserving its warning status."""
+        """Validate, then atomically accept the current review candidate."""
         sys_name = self.diff_sys_combo.currentText()
         item = self.cart.get(sys_name)
+        reason = None
         if not item:
-            return
-        selection = item.get("diffuser_selection") or {}
-        if (selection.get("status") != "no_fully_compliant_option"
-                or not selection.get("fallback_available")
-                or not selection.get("positions")
-                or selection.get("fallback_accepted")):
-            self.diff_apply_fallback_btn.setEnabled(False)
-            return
+            reason = "No current system is selected."
+        selection = (item or {}).get("diffuser_selection") or {}
+        if reason is None and self._diffuser_calculation_pending:
+            reason = "Diffuser calculation is still in progress."
+        if reason is None and selection.get("status") != "no_fully_compliant_option":
+            reason = "The latest result is not an acceptable fallback candidate."
+        if reason is None and not selection.get("fallback_available"):
+            reason = "No fallback layout is available."
+        if reason is None and selection.get("fallback_accepted"):
+            reason = "This fallback layout has already been accepted."
 
+        positions = selection.get("positions")
+        positions_m = selection.get("positions_m")
+        if reason is None and (not isinstance(positions, (list, tuple))
+                               or not isinstance(positions_m, (list, tuple))
+                               or not positions or len(positions) != len(positions_m)):
+            reason = "Fallback coordinates are missing or their quantities do not match."
+        if reason is None and selection.get("qty") not in (None, len(positions)):
+            reason = "Fallback quantity does not match the proposed coordinates."
+
+        def finite_points(value, label):
+            try:
+                points = [(float(point[0]), float(point[1])) for point in value]
+            except (IndexError, KeyError, TypeError, ValueError):
+                return None, f"Fallback {label} contain malformed coordinates."
+            if any(not math.isfinite(x) or not math.isfinite(y) for x, y in points):
+                return None, f"Fallback {label} contain non-finite coordinates."
+            return points, None
+
+        points_ft = points_meters = None
+        if reason is None:
+            points_ft, reason = finite_points(positions, "feet")
+        if reason is None:
+            points_meters, reason = finite_points(positions_m, "meters")
+
+        cad_room = item.get("cad_room_data") if item else None
+        geometry = None
+        if reason is None:
+            from room_geometry import RoomGeometry
+            try:
+                if cad_room is not None:
+                    geometry = RoomGeometry.from_dict(cad_room)
+                else:
+                    from diffuser_calculator import ft_to_m
+                    width = float(selection.get("room_w_ft"))
+                    length = float(selection.get("room_l_ft"))
+                    height = float(selection.get("room_h_ft"))
+                    geometry = RoomGeometry.from_vertices(
+                        [(0, 0), (ft_to_m(width), 0),
+                         (ft_to_m(width), ft_to_m(length)), (0, ft_to_m(length))],
+                        ft_to_m(height))
+            except (KeyError, TypeError, ValueError, IndexError):
+                geometry = None
+            if geometry is None or not geometry.is_valid:
+                reason = "Current room geometry is invalid and must be corrected."
+
+        if reason is None:
+            from airflow_utils import design_airflow_cfm
+            from diffuser_calculator import selection_input_signature, selection_signatures_match
+            sensible = float(item.get("sensible_btu") or 0)
+            expected_signature = selection_input_signature(
+                design_airflow_cfm(item), sensible if sensible > 0 else None,
+                {"vertices": [list(point) for point in geometry.vertices],
+                 "height_m": geometry.height_m},
+                selection.get("type_label", ""), selection.get("app_key", "office_priv"),
+                (float(selection.get("max_nc") or 0) or None),
+                float(selection.get("max_dp", 0.20) or 0.20),
+                int(selection.get("selected_option_index", 0) or 0))
+            if not selection_signatures_match(
+                    selection.get("input_signature"), expected_signature):
+                reason = "Fallback inputs are stale; recalculate before accepting."
+
+        if reason is None:
+            from diffuser_calculator import diffuser_face_half_extent_m, get_catalog
+            from placement_engine import validate_diffuser_layout
+            try:
+                candidate = next(
+                    option for option in get_catalog(selection.get("type_label", ""))
+                    if option.model == selection.get("model")
+                    and option.size_label == selection.get("size"))
+                face_extent = diffuser_face_half_extent_m(candidate)
+            except (StopIteration, ValueError, TypeError):
+                reason = "The fallback diffuser model is no longer in the catalog."
+            if reason is None:
+                validation = validate_diffuser_layout(
+                    geometry, points_meters, face_half_extent_m=face_extent)
+                if not validation.valid:
+                    reason = f"Fallback placement is unsafe: {validation.reason}"
+
+        if reason is not None:
+            self.diff_apply_fallback_btn.setEnabled(False)
+            self.status.setText(f"Fallback not accepted: {reason}")
+            self.status.setStyleSheet("color: #f87171;")
+            return False
+
+        # No mutable project state is changed until every check above passes.
         selection["success"] = True
         selection["status"] = "fallback_accepted"
         selection["fallback_accepted"] = True
+        selection["engineering_compliant"] = False
         selection["layout_stale"] = False
         selection["warnings"] = list(selection.get("warnings", []))
         acceptance_warning = (
@@ -4241,30 +4386,21 @@ class App(QMainWindow):
         if acceptance_warning not in selection["warnings"]:
             selection["warnings"].append(acceptance_warning)
 
-        cad_room = item.get("cad_room_data")
         if cad_room is not None:
-            from diffuser_calculator import ft_to_m
-            positions_m = selection.get("positions_m", [])
-            t50_m = ft_to_m(float(selection.get("t50_ft", 0) or 0))
             cad_room["diffusers"] = _cad_diffuser_records(
-                cad_room, positions_m, t50_m)
+                cad_room, points_meters, float(selection.get("t50_ft", 0) or 0) * 0.3048)
             cad_room["layout_stale"] = False
-            cad_room["layout_validation_errors"] = []
             self.diff_canvas.cad_room = cad_room
         self._mark_project_dirty()
-
         self.diff_model_name.setText(
             f"Fallback Accepted: {selection['qty']} × "
             f"{selection['size']} ({selection['model']})")
         self.diff_metrics_lbl.setText(ui_shell.format_fallback_status(selection))
         self.diff_canvas.set_data(
             max(float(selection.get("room_w_ft", 1) or 1), 1),
-            max(float(selection.get("room_l_ft", 1) or 1), 1),
-            selection.get("positions", []),
-            float(selection.get("t50_ft", 0) or 0),
-            selection.get("model", ""),
-            cad_room=cad_room,
-        )
+            max(float(selection.get("room_l_ft", 1) or 1), 1), points_ft,
+            float(selection.get("t50_ft", 0) or 0), selection.get("model", ""),
+            cad_room=cad_room)
         ui_shell.set_diffuser_rationale(
             self.diff_rationale_lbl, selection.get("rationale", {}))
         self.diff_apply_fallback_btn.setEnabled(False)
@@ -4274,6 +4410,7 @@ class App(QMainWindow):
             f"Fallback diffuser layout accepted for {sys_name}; engineering "
             "review is still required.")
         self.status.setStyleSheet("color: #fbbf24;")
+        return True
 
     def _auto_select_all_diffusers(self):
         """Queue all cart systems and solve them sequentially off the GUI thread."""
