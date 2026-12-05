@@ -13,6 +13,7 @@ pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import main  # noqa: E402
+from equipment_selection import EquipmentRepository, EquipmentSelectionEngine  # noqa: E402
 
 
 class _Widget:
@@ -30,6 +31,7 @@ def _legacy_app():
     app = main.App.__new__(main.App)
     app.conn = sqlite3.connect(main.DB)
     app._speed_cache = {}
+    app.selection_engine = EquipmentSelectionEngine(EquipmentRepository(app.conn))
     app.capm = SimpleNamespace(value=lambda: 0)
     app.ceiling_void = _Widget(0)
     app.ceiling_clear = _Widget(0)
