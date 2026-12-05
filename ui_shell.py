@@ -1690,20 +1690,34 @@ class DiffuserCanvas(QWidget):
         self.room_l = 20.0
         self.positions = []
         self.throw_t50 = 8.0
+        self.throw_reach = 0.0
         self.model_label = "CCD"
         self.cad_room = None
         self.geometry = None
 
     def set_data(self, width_ft, length_ft, positions,
-                 throw_t50, model_label="CCD", cad_room=None, geometry=None):
+                 throw_t50, model_label="CCD", cad_room=None, geometry=None,
+                 throw_reach=0.0):
         self.room_w = max(1.0, float(width_ft or 0))
         self.room_l = max(1.0, float(length_ft or 0))
         self.positions = list(positions or [])
         self.throw_t50 = max(0.5, float(throw_t50 or 0))
+        self.throw_reach = max(0.0, float(throw_reach or 0))
         self.model_label = str(model_label or "CCD")
         self.cad_room = cad_room
         self.geometry = geometry
         self.update()
+
+    def _draw_reach(self, p, cx, cy, scale):
+        """Dotted square: the throw module (T50 / band low) this outlet serves."""
+        if self.throw_reach <= 0:
+            return
+        half = self.throw_reach * scale
+        p.save()
+        p.setPen(QPen(QColor(16, 185, 129, 160), 1.0, Qt.DotLine))
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(QRectF(cx - half, cy - half, 2 * half, 2 * half))
+        p.restore()
 
     def _display_tags(self):
         diffusers = (self.cad_room or {}).get("diffusers", [])
@@ -1782,6 +1796,7 @@ class DiffuserCanvas(QWidget):
                 p.setPen(QPen(QColor(37, 99, 235, 110), 1.0, Qt.DashLine))
                 p.setBrush(QBrush(QColor(37, 99, 235, 35)))
                 p.drawEllipse(QPointF(cx, cy), r, r)
+                self._draw_reach(p, cx, cy, scale)
 
                 # Draw the diffuser marker.
                 p.setPen(QPen(QColor("#FFFFFF"), 1.5))
@@ -1823,6 +1838,9 @@ class DiffuserCanvas(QWidget):
             cy = oy + (self.room_l - py) * scale
             r = self.throw_t50 * scale
             p.drawEllipse(QPointF(cx, cy), r, r)
+            self._draw_reach(p, cx, cy, scale)
+            p.setPen(QPen(QColor(37, 99, 235, 90), 1.0, Qt.DashLine))
+            p.setBrush(QBrush(QColor(37, 99, 235, 30)))
 
         # ── Diffuser dots + coordinate labels ──
         for tag, (px, py) in zip(
@@ -2150,7 +2168,7 @@ def _build_diffuser_page(app):
         f"border-radius:6px;padding:8px 10px;color:{C_TEXT};")
     rv.addWidget(app.diff_rationale_lbl)
 
-    rv.addWidget(_label("FLOOR-PLAN LAYOUT (T50 coverage shown)", "section"))
+    rv.addWidget(_label("FLOOR-PLAN LAYOUT (T50 circle, throw-coverage square)", "section"))
     app.diff_canvas = DiffuserCanvas()
     rv.addWidget(app.diff_canvas, 1)
 

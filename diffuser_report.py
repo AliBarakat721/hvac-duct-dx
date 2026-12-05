@@ -323,10 +323,117 @@ def _return_floor_area_ft2(item: dict[str, Any],
     return area if area > 0 else None
 
 
+_BLANK_SIDE_LABELS = {0: "+X", 90: "+Y", 180: "-X", 270: "-Y"}
+
+
+def _three_way_model(model: str) -> str:
+    from diffuser_calculator import ANDALOSIA_SUPPLY_3SCD
+
+    size = model.rsplit("-", 1)[-1]
+    match = next((m.model for m in ANDALOSIA_SUPPLY_3SCD
+                  if m.model.rsplit("-", 1)[-1] == size), None)
+    return match or model
+
+
+def _attach_cad_layout(result: dict[str, Any], cad_room: dict | None) -> None:
+    """Add saved 3-way orientation and return locations to a supply result."""
+    if "error" in result or not cad_room:
+        return
+    from diffuser_calculator import m_to_ft
+
+    model = result["model"]
+    positions = list(result.get("positions") or [])
+    diffusers = list(cad_room.get("diffusers") or [])
+    matched = len(diffusers) == len(positions) and all(
+        math.dist((m_to_ft(float(d["x_m"])), m_to_ft(float(d["y_m"]))),
+                  (float(x), float(y))) <= 0.05
+        for d, (x, y) in zip(diffusers, positions, strict=True))
+    supply = []
+    for index, (x, y) in enumerate(positions):
+        saved = diffusers[index] if matched else {}
+        pattern = saved.get("pattern") or ""
+        three_way = pattern == "3-way"
+        supply.append({
+            "tag": saved.get("tag") or f"D{index + 1}",
+            "x_ft": float(x), "y_ft": float(y),
+            "pattern": pattern,
+            "blank_side_deg": saved.get("blank_side_deg") if three_way else None,
+            "model": (_three_way_model(model)
+                      if three_way and model.startswith("4SCD") else model),
+        })
+    counts: dict[str, int] = {}
+    for diffuser in supply:
+        counts[diffuser["model"]] = counts.get(diffuser["model"], 0) + 1
+    result["supply_layout"] = supply
+    result["model_counts"] = counts
+    result["return_layout"] = [
+        {"tag": r.get("tag") or f"R{i}",
+         "x_ft": m_to_ft(float(r["x_m"])), "y_ft": m_to_ft(float(r["y_m"])),
+         "size_in": r.get("size_in")}
+        for i, r in enumerate(cad_room.get("returns") or [], 1)]
+
+
+def _model_text(result: dict[str, Any]) -> str:
+    counts = result.get("model_counts") or {}
+    if len(counts) <= 1:
+        return result["model"]
+    return ", ".join(f"{qty} × {model}" for model, qty in counts.items())
+
+
+def _supply_bom_rows(result: dict[str, Any]) -> list[tuple]:
+    if "error" in result:
+        return []
+    counts = result.get("model_counts") or {result["model"]: result["qty"]}
+    rows = []
+    for model, qty in counts.items():
+        three_way = model.startswith("3SCD")
+        rows.append((
+            "Supply ceiling diffuser"
+            + (" 3-way (blank side to wall)" if three_way else ""),
+            f"{model} ({result['size']})", qty,
+            f"{result['cfm_each']:,.0f} CFM each; T50 {result['t50_ft']:.1f} ft"))
+    return rows
+
+
+def _position_rows(result: dict[str, Any]) -> list[tuple]:
+    rows = []
+    supply = result.get("supply_layout") or [
+        {"tag": f"D{i}", "x_ft": x, "y_ft": y, "pattern": "",
+         "blank_side_deg": None, "model": result["model"]}
+        for i, (x, y) in enumerate(result.get("positions") or [], 1)]
+    for d in supply:
+        side = d.get("blank_side_deg")
+        rows.append((
+            d["tag"], d["x_ft"], d["y_ft"], d["model"],
+            "—" if side is None
+            else f"{int(side)}° ({_BLANK_SIDE_LABELS.get(int(side), '')})"))
+    returns = result.get("return_layout") or []
+    scheduled = result.get("return_diffuser") or {}
+    stale = bool(scheduled) and len(returns) != scheduled.get("quantity")
+    for r in returns:
+        model = scheduled.get("model") or (
+            f'RETURN-CCD-{r["size_in"]}' if r.get("size_in") else "Return")
+        if stale:
+            model += " (layout stale: re-run Auto-Space)"
+        rows.append((r["tag"], r["x_ft"], r["y_ft"], model, "—"))
+    return rows
+
+
+def _excel_text(value):
+    """Keep saved text (tags) from being evaluated as Excel formulas."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
+POSITION_HEADERS = ("#", "X (ft)", "Y (ft)", "Model", "Blank side")
+
+
 def _solve_system_diffuser(item: dict[str, Any],
                            default_app: str = "office_priv") -> dict[str, Any]:
     """Add a return CCD schedule to the existing supply diffuser result."""
     result = _solve_supply_diffuser(item, default_app)
+    _attach_cad_layout(result, item.get("cad_room_data"))
     from airflow_utils import design_airflow_cfm
     supply_cfm = design_airflow_cfm(item)
     raw_return_cfm = item.get("return_cfm", supply_cfm)
@@ -529,7 +636,7 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
         vcd_data = r.get("vcd_estimate", {})
         vals = [
             r["system"], r.get("status", "Valid"),
-            r["model"], r["size"], str(r["qty"]),
+            _model_text(r), r["size"], str(r["qty"]),
             f"{r['cfm_each']:,.0f}", f"{r['v_fpm']:,.0f}",
             f"{r['dp_inwg']:.4f}", f"{r['nc']:.0f}",
             str(return_data.get("quantity", "—")),
@@ -566,7 +673,8 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
             rr.font.color.rgb = RGBColor(0xB4, 0x53, 0x09)
 
     doc.add_paragraph()
-    bom_heading = doc.add_heading("Return & Damper Accessories BOM", level=2)
+    bom_heading = doc.add_heading(
+        "Diffuser, Return & Damper Accessories BOM", level=2)
     bom_heading.paragraph_format.keep_with_next = True
     bom = doc.add_table(rows=1, cols=5)
     bom.style = "Light Grid Accent 1"
@@ -579,7 +687,7 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
             run.font.size = Pt(8)
     for result in results:
         system = result.get("system", "?")
-        rows = []
+        rows = _supply_bom_rows(result)
         returned = result.get("return_diffuser")
         if returned:
             rows.append((
@@ -656,7 +764,7 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
             f"return selection unavailable: {r.get('return_error', 'unknown')}, "
         )
         run = p.add_run(
-            f"{r['system']}: {r['qty']} × {r['model']} ({r['size']}) — "
+            f"{r['system']}: {r['qty']} × {_model_text(r)} ({r['size']}) — "
             f"{r['cfm_each']:,.0f} CFM each, {r['v_fpm']:,.0f} fpm, "
             f"ΔP {r['dp_inwg']:.4f} in.wg, NC≈{r['nc']:.0f}, "
             + return_summary
@@ -710,20 +818,21 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
             wr.font.size = Pt(9)
             wr.font.color.rgb = RGBColor(0xB4, 0x53, 0x09)
 
-        pos_tbl = doc.add_table(rows=1, cols=3)
+        pos_tbl = doc.add_table(rows=1, cols=len(POSITION_HEADERS))
         pos_tbl.style = "Light Grid Accent 1"
-        for i, name in enumerate(["#", "X (ft)", "Y (ft)"]):
+        for i, name in enumerate(POSITION_HEADERS):
             c = pos_tbl.rows[0].cells[i]
             c.text = name
             for pp in c.paragraphs:
                 for rr in pp.runs:
                     rr.bold = True
                     rr.font.size = Pt(8)
-        for i, (x, y) in enumerate(r["positions"], 1):
+        for tag, x, y, model, side in _position_rows(r):
             cells = pos_tbl.add_row().cells
-            cells[0].text = f"D{i}"
-            cells[1].text = f"{x:.2f}"
-            cells[2].text = f"{y:.2f}"
+            for cell, value in zip(
+                    cells, (tag, f"{x:.2f}", f"{y:.2f}", model, side),
+                    strict=True):
+                cell.text = value
             for c in cells:
                 for pp in c.paragraphs:
                     for rr in pp.runs:
@@ -805,7 +914,7 @@ def add_diffuser_sheet_to_excel(wb, cart_items, application="office_priv"):
         vcd_data = r.get("vcd_estimate", {})
         vals = [
             r["system"], r.get("status", "Valid"),
-            r["model"], r["size"], r["qty"],
+            _model_text(r), r["size"], r["qty"],
             round(r["cfm_each"], 0), round(r["v_fpm"], 0),
             round(r["dp_inwg"], 4), round(r["nc"], 0),
             return_data.get("quantity"),
@@ -852,29 +961,30 @@ def add_diffuser_sheet_to_excel(wb, cart_items, application="office_priv"):
         if "error" in r:
             continue
         ws.cell(row=row, column=1,
-                value=(f"{r['system']}: {r['qty']} x {r['model']} "
+                value=(f"{r['system']}: {r['qty']} x {_model_text(r)} "
                        f"({r['size']}) - {r['cfm_each']:,.0f} CFM each, "
                        f"{r['v_fpm']:,.0f} fpm, "
                        f"dP {r['dp_inwg']:.4f} in.wg, "
                        f"NC~{r['nc']:.0f}, T50 = {r['t50_ft']:.1f} ft")
                 ).font = Font(bold=True)
         row += 1
-        for col, h in enumerate(["#", "X (ft)", "Y (ft)"], start=1):
+        for col, h in enumerate(POSITION_HEADERS, start=1):
             c = ws.cell(row=row, column=col, value=h)
             c.fill = LIGHT
             c.font = Font(bold=True)
             c.alignment = CENTER
         row += 1
-        for i, (x, y) in enumerate(r["positions"], 1):
-            ws.cell(row=row, column=1, value=f"D{i}").alignment = CENTER
-            ws.cell(row=row, column=2, value=round(x, 2)).alignment = CENTER
-            ws.cell(row=row, column=3, value=round(y, 2)).alignment = CENTER
+        for tag, x, y, model, side in _position_rows(r):
+            for col, value in enumerate(
+                    (tag, round(x, 2), round(y, 2), model, side), start=1):
+                ws.cell(row=row, column=col,
+                        value=_excel_text(value)).alignment = CENTER
             row += 1
         row += 1
 
     row += 2
     ws.cell(row=row, column=1,
-            value="Return & Damper Accessories BOM"
+            value="Diffuser, Return & Damper Accessories BOM"
             ).font = Font(bold=True, size=12, color="2563EB")
     row += 1
     bom_headers = ["System", "Component", "Size", "Qty", "Airflow / Notes"]
@@ -886,7 +996,7 @@ def add_diffuser_sheet_to_excel(wb, cart_items, application="office_priv"):
     row += 1
     for result in results:
         system = result.get("system", "?")
-        lines = []
+        lines = _supply_bom_rows(result)
         returned = result.get("return_diffuser")
         if returned:
             lines.append((
