@@ -117,6 +117,11 @@ def format_fallback_status(selection):
     status = [
         f"<b>Status:</b> {headline}",
         f"<b>Best Fallback:</b> {qty} × {size} ({model})",
+        f"<b>CFM / diffuser:</b> {float(selection.get('cfm_each') or 0):,.0f} &nbsp;|&nbsp; "
+        f"<b>Neck velocity:</b> {float(selection.get('v_fpm') or 0):,.0f} FPM &nbsp;|&nbsp; "
+        f"<b>Pressure drop:</b> {float(selection.get('dp_inwg') or 0):.4f} in.wg &nbsp;|&nbsp; "
+        f"<b>Estimated NC:</b> {float(selection.get('nc') or 0):.0f} &nbsp;|&nbsp; "
+        f"<b>T50:</b> {float(selection.get('t50_ft') or 0):.1f} ft",
     ]
     criteria = selection.get("fallback_criteria") or {}
     failed = []
@@ -151,6 +156,7 @@ def format_fallback_status(selection):
         "ADPI not verified)",
         f"<b>Failure Reason:</b> {escape(reason)}",
         f"<b>Passed Criteria:</b> {escape(passed_text)}",
+        "<b>Engineering status:</b> Not fully compliant; engineering review is required.",
     ))
     return "<br>".join(status)
 
@@ -1906,7 +1912,8 @@ def _build_diffuser_page(app):
     app.diff_sys_combo = QComboBox()
     app.diff_sys_combo.setMinimumWidth(260)
     app.diff_sys_combo.currentTextChanged.connect(
-        lambda _: (_cancel_diffuser_calc(app),
+        lambda _: (app._invalidate_diffuser_fallback(),
+                   _cancel_diffuser_calc(app),
                    app._on_diffuser_sys_changed()))
     app.diff_prev_btn = _btn("\u2b05 Prev", "secondary",
                              lambda: _diffuser_step(app, -1))
@@ -2035,11 +2042,16 @@ def _build_diffuser_page(app):
     for w in (app.diff_width, app.diff_length, app.diff_height,
               app.diff_max_nc, app.diff_max_dp):
         w.valueChanged.connect(lambda *_: app._mark_project_dirty())
+        w.valueChanged.connect(lambda *_: app._invalidate_diffuser_fallback())
         w.valueChanged.connect(lambda _: _schedule_diffuser_calc(app))
     app.diff_app_combo.currentTextChanged.connect(
         lambda *_: app._mark_project_dirty())
     app.diff_type_combo.currentTextChanged.connect(
         lambda *_: app._mark_project_dirty())
+    app.diff_app_combo.currentTextChanged.connect(
+        lambda *_: app._invalidate_diffuser_fallback())
+    app.diff_type_combo.currentTextChanged.connect(
+        lambda *_: app._invalidate_diffuser_fallback())
     app.diff_app_combo.currentTextChanged.connect(
         lambda _: _schedule_diffuser_calc(app))
     app.diff_type_combo.currentTextChanged.connect(
