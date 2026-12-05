@@ -1,48 +1,630 @@
-"""Optional PySide6 adapter for the pure-Python CAD pipeline."""
+"""Qt CAD workflow: import, explicit mapping, network construction and calculation."""
 from __future__ import annotations
 
+import json
+import hashlib
+import logging
+import math
 from pathlib import Path
 
-from .io import geometry_diagnostics, import_dxf
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QComboBox, QFileDialog, QGroupBox, QLabel, QListWidget, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+)
 
-try:
-    from PySide6.QtWidgets import QFileDialog, QLabel, QListWidget, QPushButton, QVBoxLayout, QWidget
-except ImportError:  # pragma: no cover
-    QWidget = object  # type: ignore[misc, assignment]
+from ..engine import DuctDesignOptions
+from ..orchestrator import (
+    EngineeringCalculationResult, EngineeringWorkflowController,
+    FanBoundaryInput, to_primitive,
+)
+from ..reporting import export_engineering_report
+from .io import geometry_diagnostics, import_dxf, suggest_layer_mapping
+from .mapping import build_network_from_cad
+from .models import (
+    CadNetworkMapping, CadTerminalMapping, EngineeringCategory, LayerMapping,
+)
+
+logger = logging.getLogger(__name__)
+_TARGET_TO_METERS = {"feet": 0.3048, "inches": 0.0254, "millimeters": 0.001, "centimeters": 0.01, "meters": 1.0}
+
+
+def _entity_signature(entity: dict) -> str:
+    """Stable signature of source geometry relevant to CAD assignments."""
+    payload = {
+        "kind": entity["kind"], "layer": entity["layer"],
+        "closed": bool(entity["closed"]), "geometry": entity["geometry"],
+        "text": entity.get("text"), "block_name": entity.get("block_name"),
+    }
+    return hashlib.sha256(json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+
+
+def _merge_manual_assignments(previous: dict, template: dict,
+                              entity_lines: list[dict]) -> tuple[dict, list[str]]:
+    """Retain manual decisions; regenerate only auto suggestions for live entities.
+
+    Legacy mapping rows without provenance are considered manual because they
+    may contain user-authored decisions from a previous application version.
+    Missing manual handles remain represented and block calculation rather
+    than silently moving the assignment to a newly suggested entity.
+    """
+    current = {item["handle"]: _entity_signature(item) for item in entity_lines}
+    previous_signatures = previous.get("entity_signatures", {})
+    diagnostics: list[str] = []
+    merged = dict(template)
+
+    for key in ("network_id", "network_type", "source_or_sink_coordinate", "tolerance"):
+        if key in previous:
+            merged[key] = previous[key]
+
+    # A user-edited category remains authoritative; default suggestions are
+    # regenerated from the imported layers on every import.
+    auto_layers = dict(template.get("layer_categories", {}))
+    old_layers = previous.get("layer_categories", {})
+    old_sources = previous.get("layer_assignment_sources", {})
+    if isinstance(old_layers, dict):
+        for layer, category in old_layers.items():
+            if layer not in auto_layers:
+                continue
+            if old_sources.get(layer, "manual") == "manual":
+                auto_layers[layer] = category
+    merged["layer_categories"] = auto_layers
+    merged["layer_assignment_sources"] = {
+        layer: ("manual" if old_sources.get(layer) == "manual" else "automatic")
+        for layer in auto_layers
+    }
+
+    live_handles = set(current)
+    diagnostics_for_entities = []
+    for handle, old_signature in previous_signatures.items():
+        if handle not in live_handles:
+            diagnostics_for_entities.append(
+                f"Previously imported DXF entity {handle} is missing; manual assignments may be unresolved.")
+        elif old_signature != current[handle]:
+            diagnostics_for_entities.append(
+                f"DXF entity {handle} geometry or identity changed; review manual assignments before recalculation.")
+    diagnostics.extend(diagnostics_for_entities)
+
+    old_segments = previous.get("segment_handles")
+    if isinstance(old_segments, list):
+        old_segment_sources = previous.get("segment_assignment_sources", {})
+        automatic_segments = list(template.get("segment_handles", []))
+        manual_segments = []
+        for handle in old_segments:
+            source = old_segment_sources.get(str(handle), "manual")
+            if source == "manual":
+                if str(handle) not in live_handles:
+                    diagnostics.append(f"Manual duct segment handle {handle} is missing; assignment unresolved.")
+                manual_segments.append(str(handle))
+                if str(handle) in automatic_segments:
+                    automatic_segments.remove(str(handle))
+            elif str(handle) in live_handles and str(handle) in automatic_segments:
+                # It is already present as the fresh automatic candidate.
+                pass
+        merged["segment_handles"] = manual_segments + automatic_segments
+        merged["segment_assignment_sources"] = {
+            **{handle: "manual" for handle in manual_segments},
+            **{handle: "automatic" for handle in automatic_segments},
+        }
+
+    for key in ("terminal_mappings", "rooms"):
+        generated = list(template.get(key, []))
+        retained: list[dict] = []
+        old_rows = previous.get(key, [])
+        if isinstance(old_rows, list):
+            for old in old_rows:
+                if not isinstance(old, dict) or "handle" not in old:
+                    continue
+                source = old.get("assignment_source", "manual")
+                handle = str(old["handle"])
+                if source == "manual":
+                    item = dict(old)
+                    item["assignment_source"] = "manual"
+                    if handle not in live_handles:
+                        item["assignment_status"] = "unresolved_missing_entity"
+                        diagnostics.append(
+                            f"Manual {key} assignment {old.get('room_id', old.get('terminal_id', handle))} references missing entity {handle}.")
+                    elif (previous_signatures.get(handle) not in (None, current[handle])
+                          or old.get("assignment_status") == "review_geometry_changed"):
+                        item["assignment_status"] = "review_geometry_changed"
+                    else:
+                        item["assignment_status"] = "resolved"
+                    retained.append(item)
+                elif source == "automatic" and handle in live_handles:
+                    # Keep auto assignments only when the source geometry did
+                    # not change; otherwise the new candidate replaces them.
+                    if previous_signatures.get(handle) == current[handle]:
+                        retained.append(dict(old))
+            retained_handles = {str(row["handle"]) for row in retained}
+            retained.extend(row for row in generated
+                            if str(row.get("handle")) not in retained_handles)
+        else:
+            retained = generated
+        for row in retained:
+            row.setdefault("assignment_source", "automatic")
+            row.setdefault("assignment_status", "resolved")
+        merged[key] = retained
+
+    merged["entity_signatures"] = current
+    merged["mapping_diagnostics"] = list(dict.fromkeys(diagnostics))
+    return merged, diagnostics
 
 
 class CadIntegrationPage(QWidget):
-    """Small hostable page for import, layer inspection, and validation summary."""
+    """CAD assignment UI; all network mappings require explicit user review."""
+
+    project_changed = Signal()
 
     def __init__(self, parent=None):
-        if QWidget is object:
-            raise RuntimeError("CAD GUI requires PySide6")
         super().__init__(parent)
         self._cad = None
-        self.status = QLabel("No DXF loaded")
-        self.layers = QListWidget()
-        button = QPushButton("Import DXF")
-        button.clicked.connect(self.import_file)
+        self._room_assignments: dict[str, dict] = {}
+        self._network = None
+        self._engineering_result: EngineeringCalculationResult | None = None
+        self._controller = EngineeringWorkflowController()
+        self._automatic_assignment_defaults: dict = {}
+
         layout = QVBoxLayout(self)
-        layout.addWidget(button)
+        title = QLabel("CAD Geometry → Engineering Network")
+        title.setObjectName("pageTitle")
+        layout.addWidget(title)
+        note = QLabel(
+            "Import a DXF, confirm physical units, review the entity mapping JSON, "
+            "and explicitly assign rooms and terminal flows before building the network. "
+            "Closed non-rectangular room polylines are validated as polygons."
+        )
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.unit_combo = QComboBox()
+        self.unit_combo.addItem("Confirm/choose drawing units…", "")
+        for unit in ("inches", "feet", "millimeters", "centimeters", "meters"):
+            self.unit_combo.addItem(unit, unit)
+        layout.addWidget(self.unit_combo)
+        self.import_button = QPushButton("Import DXF")
+        self.import_button.clicked.connect(self.import_file)
+        layout.addWidget(self.import_button)
+        self.status = QLabel("No DXF loaded")
+        self.status.setWordWrap(True)
         layout.addWidget(self.status)
-        layout.addWidget(self.layers)
+        entities_group = QGroupBox("Imported entity handles, layers, and geometry")
+        entities_layout = QVBoxLayout(entities_group)
+        self.layers = QListWidget()
+        self.layers.setMinimumHeight(100)
+        entities_layout.addWidget(self.layers)
+        layout.addWidget(entities_group)
+        self.mapping_json = QPlainTextEdit()
+        self.mapping_json.setObjectName("cadMappingInput")
+        self.mapping_json.setPlaceholderText("Import a DXF to populate candidate handles; review and edit the mapping JSON.")
+        self.mapping_json.setMinimumHeight(230)
+        layout.addWidget(self.mapping_json, 1)
+        self.build_button = QPushButton("Build and calculate mapped network")
+        self.build_button.setObjectName("success")
+        self.build_button.clicked.connect(self.build_and_calculate)
+        layout.addWidget(self.build_button)
+        self.export_button = QPushButton("Export CAD-derived engineering report")
+        self.export_button.setEnabled(False)
+        self.export_button.clicked.connect(self.export_report)
+        layout.addWidget(self.export_button)
+        self.results = QPlainTextEdit()
+        self.results.setObjectName("cadEngineeringResults")
+        self.results.setReadOnly(True)
+        self.results.setMaximumHeight(230)
+        layout.addWidget(self.results)
+        self.mapping_json.textChanged.connect(self._mapping_changed)
 
     def import_file(self, path: str | None = None) -> None:
         if path is None:
             path, _ = QFileDialog.getOpenFileName(self, "Import DXF", "", "DXF Files (*.dxf)")
         if not path:
             return
+        selected_units = self.unit_combo.currentData()
         try:
-            self._cad = import_dxf(Path(path))
+            # When target units have not been confirmed, import to a neutral
+            # display convention but block engineering conversion below.
+            target_units = selected_units or "inches"
+            self._cad = import_dxf(Path(path), target_units=target_units)
             diagnostics = geometry_diagnostics(self._cad)
             self.layers.clear()
-            self.layers.addItems(list(self._cad.layers))
+            suggested = suggest_layer_mapping(self._cad.layers)
+            entity_lines = []
+            for entity in self._cad.entities:
+                category = suggested.category_for(entity.layer)
+                record = {
+                    "handle": entity.handle, "kind": entity.kind.value,
+                    "layer": entity.layer, "category_suggestion": category.value if category else None,
+                    "closed": entity.closed, "geometry": [list(point) for point in entity.geometry],
+                    "text": entity.text, "block_name": entity.block_name,
+                }
+                entity_lines.append(record)
+                self.layers.addItem(
+                    f"{entity.handle} | {entity.kind.value} | {entity.layer} | "
+                    f"closed={entity.closed} | points={len(entity.geometry)} | "
+                    f"suggested={category.value if category else 'unassigned'}"
+                )
+            self.layers.addItems([f"Layer: {name}" for name in self._cad.layers])
             errors = sum(item.severity == "ERROR" for item in diagnostics)
-            self.status.setText(f"DXF {self._cad.version}: {len(self._cad.entities)} entities; {errors} geometry errors")
+            source_note = (f"Source units: {self._cad.units}; target units: {self._cad.target_units}. "
+                           if self._cad.units != "unitless" else
+                           "DXF source units are unitless; select/confirm target units before mapping. ")
+            self.status.setText(f"Imported DXF {self._cad.version}: {len(self._cad.entities)} entities; {errors} geometry errors. {source_note}")
+            self._set_mapping_template(entity_lines, suggested)
+            self.project_changed.emit()
         except (OSError, ValueError, RuntimeError) as exc:
             self._cad = None
             self.status.setText(f"Import failed: {exc}")
+
+    def _set_mapping_template(self, entity_lines: list[dict], suggested: LayerMapping) -> None:
+        """Refresh CAD suggestions without discarding surviving manual mappings."""
+        duct_handles = []
+        terminal_candidates = []
+        room_candidates = []
+        for entity in entity_lines:
+            category = entity["category_suggestion"]
+            if category in {EngineeringCategory.SUPPLY_DUCT.value, EngineeringCategory.RETURN_DUCT.value,
+                            EngineeringCategory.DUCT_CENTERLINE.value}:
+                duct_handles.append(entity["handle"])
+            elif category in {EngineeringCategory.DIFFUSER.value, EngineeringCategory.GRILLE.value} and entity["geometry"]:
+                point = entity["geometry"][0]
+                terminal_candidates.append({
+                    "handle": entity["handle"], "terminal_id": f"T{len(terminal_candidates)+1}",
+                    # Airflow is intentionally unresolved until the selected
+                    # Indoor Unit allocation or an explicit user value is
+                    # supplied.  A room load or arbitrary default must not be
+                    # presented as a diffuser design flow.
+                    "airflow_cfm": None, "node_coordinate": list(point[:2]),
+                    "category": category, "room_id": None,
+                    "assignment_source": "automatic", "assignment_status": "resolved",
+                })
+            if entity["closed"] and entity["kind"] in {"LWPOLYLINE", "POLYLINE"}:
+                room_candidates.append({
+                    "handle": entity["handle"], "room_id": f"ROOM-{len(room_candidates)+1}",
+                    "height_m": 3.0, "assignment_source": "automatic",
+                    "assignment_status": "resolved",
+                })
+        categories = {layer: category.value for layer, category in suggested.layer_to_category.items()}
+        template = {
+            "network_id": "CAD-NETWORK-1", "network_type": "SUPPLY",
+            "layer_categories": categories, "segment_handles": duct_handles,
+            "segment_assignment_sources": {handle: "automatic" for handle in duct_handles},
+            "layer_assignment_sources": {layer: "automatic" for layer in categories},
+            "source_or_sink_coordinate": None, "terminal_mappings": terminal_candidates,
+            "rooms": room_candidates, "tolerance": 0.001,
+        }
+        self._automatic_assignment_defaults = {
+            "layer_categories": dict(categories),
+            "segment_handles": list(duct_handles),
+            "terminal_mappings": list(terminal_candidates),
+            "rooms": list(room_candidates),
+        }
+        try:
+            previous = json.loads(self.mapping_json.toPlainText())
+        except (json.JSONDecodeError, TypeError):
+            previous = {}
+        diagnostics = []
+        if isinstance(previous, dict):
+            template, diagnostics = _merge_manual_assignments(
+                previous, template, entity_lines,
+            )
+        if diagnostics:
+            self.status.setText("CAD re-import requires assignment review: " + " ".join(diagnostics))
+        self.mapping_json.blockSignals(True)
+        self.mapping_json.setPlainText(json.dumps(template, indent=2))
+        self.mapping_json.blockSignals(False)
+
+    def _mapping_changed(self) -> None:
+        try:
+            raw = json.loads(self.mapping_json.toPlainText())
+            if isinstance(raw, dict):
+                self._promote_edited_assignments(raw)
+                self.mapping_json.blockSignals(True)
+                self.mapping_json.setPlainText(json.dumps(raw, indent=2))
+                self.mapping_json.blockSignals(False)
+        except (json.JSONDecodeError, TypeError):
+            pass
+        self._network = None
+        self._engineering_result = None
+        self.results.clear()
+        self.export_button.setEnabled(False)
+        if hasattr(self, "status") and self._cad is not None:
+            self.status.setText("Mapping inputs changed; prior CAD-derived result invalidated.")
+        self.project_changed.emit()
+
+    def _promote_edited_assignments(self, raw: dict) -> None:
+        """A changed generated suggestion becomes manual before any re-import."""
+        defaults = self._automatic_assignment_defaults
+        default_categories = defaults.get("layer_categories", {})
+        for layer, category in raw.get("layer_categories", {}).items():
+            if category != default_categories.get(layer):
+                raw.setdefault("layer_assignment_sources", {})[layer] = "manual"
+            else:
+                raw.setdefault("layer_assignment_sources", {}).setdefault(layer, "automatic")
+        automatic_handles = set(map(str, defaults.get("segment_handles", [])))
+        sources = raw.setdefault("segment_assignment_sources", {})
+        for handle in raw.get("segment_handles", []):
+            handle = str(handle)
+            if handle not in automatic_handles:
+                sources[handle] = "manual"
+            else:
+                sources.setdefault(handle, "automatic")
+        for key in ("terminal_mappings", "rooms"):
+            defaults_by_handle = {
+                str(row["handle"]): row for row in defaults.get(key, [])
+                if isinstance(row, dict) and "handle" in row
+            }
+            for row in raw.get(key, []):
+                if not isinstance(row, dict) or "handle" not in row:
+                    continue
+                default = defaults_by_handle.get(str(row["handle"]))
+                fields = set(row) - {"assignment_source", "assignment_status"}
+                if default is None or any(row.get(field) != default.get(field) for field in fields):
+                    row["assignment_source"] = "manual"
+                    row["assignment_status"] = "resolved"
+                else:
+                    row.setdefault("assignment_source", "automatic")
+                    row.setdefault("assignment_status", "resolved")
+
+    @staticmethod
+    def _fingerprint_context(raw: dict, units: str) -> dict:
+        """Select calculation-relevant CAD/equipment context, excluding paths/UI state."""
+        mapped_handles = set(map(str, raw.get("segment_handles", [])))
+        mapped_handles.update(
+            str(row.get("handle"))
+            for key in ("terminal_mappings", "rooms")
+            for row in raw.get(key, []) if isinstance(row, dict)
+        )
+        signatures = raw.get("entity_signatures", {})
+        entity_signatures = {
+            handle: signatures[handle]
+            for handle in sorted(mapped_handles) if handle in signatures
+        }
+        return {
+            "cad_assignments": {
+                "network_id": raw.get("network_id"),
+                "network_type": raw.get("network_type"),
+                "layer_categories": raw.get("layer_categories", {}),
+                "segment_handles": raw.get("segment_handles", []),
+                "segment_assignment_sources": raw.get("segment_assignment_sources", {}),
+                "terminal_mappings": raw.get("terminal_mappings", []),
+                "rooms": raw.get("rooms", []),
+                "entity_signatures": entity_signatures,
+            },
+            "units": {"cad_target_units": units},
+            "equipment_diffuser": raw.get("equipment_diffuser", {}),
+            "related_networks": raw.get("related_networks", []),
+            "calculation_assumptions": raw.get("calculation_assumptions", {}),
+        }
+
+    def _build_room_assignments(self, raw_rooms: list[dict]) -> dict[str, dict]:
+        if self._cad is None:
+            raise ValueError("Import a DXF before mapping.")
+        try:
+            from room_geometry import RoomGeometry
+        except ImportError as exc:
+            raise RuntimeError("Room geometry validation is unavailable.") from exc
+        by_handle = {entity.handle: entity for entity in self._cad.entities}
+        scale = _TARGET_TO_METERS[self._cad.target_units]
+        assignments = {}
+        for item in raw_rooms:
+            handle, room_id = str(item["handle"]), str(item["room_id"])
+            entity = by_handle.get(handle)
+            if entity is None or not entity.closed or entity.kind.value not in {"LWPOLYLINE", "POLYLINE"}:
+                raise ValueError(f"Room {room_id} must reference an imported closed polyline handle.")
+            vertices = [(point[0] * scale, point[1] * scale) for point in entity.geometry]
+            geometry = RoomGeometry.from_vertices(vertices, float(item["height_m"]), closed=entity.closed)
+            errors = geometry.validate()
+            if errors:
+                raise ValueError(f"CAD room {room_id} is invalid: {'; '.join(errors)}")
+            assignments[room_id] = {
+                "handle": handle, "room_id": room_id,
+                "vertices": [list(point) for point in geometry.vertices],
+                "height_m": geometry.height_m, "area_m2": geometry.area_m2,
+                "closed": geometry.closed,
+            }
+        return assignments
+
+    @staticmethod
+    def _allocated_terminal_airflow(raw: dict, terminal: dict) -> float | None:
+        """Return the selected Indoor Unit allocation for a mapped room.
+
+        Project persistence stores selected-equipment allocations under
+        ``equipment_diffuser.equipment_allocations``.  If a mapped terminal
+        identifies a room covered by that context, its allocated equipment
+        airflow is authoritative over any room-load or stale terminal value.
+        """
+        equipment = raw.get("equipment_diffuser", {})
+        allocations = equipment.get("equipment_allocations", []) if isinstance(equipment, dict) else []
+        if not isinstance(allocations, list):
+            return None
+        room_id = terminal.get("room_id")
+        if not room_id:
+            return None
+        matches = [item for item in allocations
+                   if isinstance(item, dict) and item.get("room_id") == room_id]
+        if not matches:
+            return None
+        if len(matches) > 1:
+            raise ValueError(f"Multiple Indoor Unit airflow allocations found for CAD room {room_id}.")
+        value = matches[0].get("allocated_airflow_cfm")
+        try:
+            value = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Indoor Unit airflow allocation for CAD room {room_id} is invalid.") from exc
+        if value <= 0 or not math.isfinite(value):
+            raise ValueError(f"Indoor Unit airflow allocation for CAD room {room_id} must be positive and finite.")
+        return value
+
+    def build_and_calculate(self) -> bool:
+        """CAD UI action → validated mapper → application controller → engines."""
+        if self._cad is None:
+            self.status.setText("Import a DXF before building a network.")
+            return False
+        units = self.unit_combo.currentData()
+        if not units:
+            self.status.setText("NOT VERIFIED: explicitly confirm/choose drawing units before engineering conversion.")
+            return False
+        try:
+            if units != self._cad.target_units:
+                old_units = self._cad.target_units
+                scale = _TARGET_TO_METERS[old_units] / _TARGET_TO_METERS[units]
+                raw_mapping = json.loads(self.mapping_json.toPlainText())
+                root = raw_mapping.get("source_or_sink_coordinate")
+                if root is not None:
+                    raw_mapping["source_or_sink_coordinate"] = [float(value) * scale for value in root]
+                raw_mapping["tolerance"] = float(raw_mapping.get("tolerance", 1e-6)) * scale
+                for terminal in raw_mapping.get("terminal_mappings", []):
+                    terminal["node_coordinate"] = [float(value) * scale for value in terminal["node_coordinate"]]
+                self._cad = import_dxf(Path(self._cad.path), target_units=units)
+                self.mapping_json.blockSignals(True)
+                self.mapping_json.setPlainText(json.dumps(raw_mapping, indent=2))
+                self.mapping_json.blockSignals(False)
+            raw = json.loads(self.mapping_json.toPlainText())
+            if not isinstance(raw, dict):
+                raise ValueError("Mapping JSON top level must be an object.")
+            unresolved = raw.get("mapping_diagnostics", [])
+            if unresolved:
+                raise ValueError("Resolve CAD re-import diagnostics before calculation: "
+                                 + "; ".join(map(str, unresolved)))
+            for group in ("terminal_mappings", "rooms"):
+                for row in raw.get(group, []):
+                    if row.get("assignment_status") in {
+                        "unresolved_missing_entity", "review_geometry_changed",
+                    }:
+                        raise ValueError(
+                            f"CAD {group} assignment for {row.get('handle')} is "
+                            f"{row['assignment_status']}; explicitly review/resolve it first.")
+            if not raw.get("source_or_sink_coordinate"):
+                raise ValueError("Set source_or_sink_coordinate explicitly; no CAD root is assumed.")
+            layer_mapping = LayerMapping({
+                str(key): EngineeringCategory(value)
+                for key, value in raw["layer_categories"].items()
+            })
+            terminal_rows_data = []
+            for item in raw["terminal_mappings"]:
+                allocated_airflow = self._allocated_terminal_airflow(raw, item)
+                airflow = allocated_airflow if allocated_airflow is not None else item.get("airflow_cfm")
+                if airflow is None:
+                    raise ValueError(
+                        f"CAD terminal {item.get('terminal_id', item.get('handle'))} has no verified airflow; "
+                        "enter an explicit value or provide its selected Indoor Unit allocation."
+                    )
+                terminal_rows_data.append(CadTerminalMapping(
+                    handle=str(item["handle"]), terminal_id=str(item["terminal_id"]),
+                    airflow_cfm=float(airflow),
+                    node_coordinate=tuple(map(float, item["node_coordinate"])),
+                    category=EngineeringCategory(item["category"]),
+                    room_id=str(item["room_id"]) if item.get("room_id") else None,
+                ))
+            terminal_rows = tuple(terminal_rows_data)
+            mapping = CadNetworkMapping(
+                network_id=str(raw["network_id"]), network_type=str(raw["network_type"]),
+                source_or_sink_coordinate=tuple(map(float, raw["source_or_sink_coordinate"])),
+                segment_handles=tuple(map(str, raw["segment_handles"])),
+                terminal_mappings=terminal_rows, tolerance=float(raw.get("tolerance", 1e-6)),
+            )
+            rooms = self._build_room_assignments(raw.get("rooms", []))
+            network, diagnostics = build_network_from_cad(self._cad, mapping, layer_mapping)
+            if network is None:
+                raise ValueError("CAD mapping rejected: " + "; ".join(item.message for item in diagnostics))
+            result = self._controller.calculate_network(
+                network, DuctDesignOptions(), fan_boundary=FanBoundaryInput(),
+                fingerprint_context=self._fingerprint_context(raw, units),
+            )
+        except (KeyError, TypeError, ValueError, RuntimeError, json.JSONDecodeError) as exc:
+            self._network = None
+            self._engineering_result = None
+            self.status.setText(f"CAD mapping/calculation not completed: {exc}")
+            return False
+        self._room_assignments = rooms
+        self._network = network
+        self._engineering_result = result
+        self.results.setPlainText(json.dumps(to_primitive({
+            "room_assignments": rooms, "engineering_result": result,
+        }), indent=2, ensure_ascii=False))
+        self.status.setText(
+            f"Mapped {network.network_type.value} network {network.network_id}: "
+            f"{result.network_result.calculated_airflow_cfm:g} CFM; "
+            f"{len(rooms)} validated CAD room(s); result fingerprint {result.input_fingerprint[:12]}."
+        )
+        self.export_button.setEnabled(True)
+        self.project_changed.emit()
+        return True
+
+    def export_report(self, path: str | None = None) -> bool:
+        if self._engineering_result is None:
+            return False
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Export CAD Engineering Report", "cad-engineering-report.pdf",
+                "PDF (*.pdf);;Excel (*.xlsx);;Markdown (*.md);;JSON (*.json);;CSV (*.csv)",
+            )
+            if not path:
+                return False
+        try:
+            export_engineering_report(self._engineering_result, path)
+        except Exception as exc:
+            logger.exception("CAD-derived report export failed")
+            self.status.setText(f"Report export failed: {exc}")
+            return False
+        self.status.setText(f"Authoritative CAD-derived report exported: {path}")
+        return True
+
+    def to_project_data(self) -> dict:
+        return {
+            "source_path": self._cad.path if self._cad else None,
+            "target_units": self.unit_combo.currentData() or "",
+            "mapping_json": self.mapping_json.toPlainText(),
+            "room_assignments": self._room_assignments,
+            "network": to_primitive(self._network) if self._network else None,
+            "result_snapshot": to_primitive(self._engineering_result) if self._engineering_result else None,
+        }
+
+    def restore_project_data(self, payload: dict | None) -> bool:
+        payload = payload or {}
+        mapping_json = payload.get("mapping_json", "")
+        if not isinstance(mapping_json, str):
+            raise ValueError("Saved CAD mapping_json must be a string.")
+        self._room_assignments = payload.get("room_assignments", {}) or {}
+        self.mapping_json.blockSignals(True)
+        self.mapping_json.setPlainText(mapping_json)
+        self.mapping_json.blockSignals(False)
+        units = payload.get("target_units", "")
+        index = self.unit_combo.findData(units)
+        if index >= 0:
+            self.unit_combo.setCurrentIndex(index)
+        network_data = payload.get("network")
+        if network_data and payload.get("result_snapshot"):
+            from ..orchestrator import network_from_mapping
+            network = network_from_mapping(network_data)
+            try:
+                raw_mapping = json.loads(mapping_json)
+            except json.JSONDecodeError as exc:
+                raise ValueError("Saved CAD mapping is not valid JSON.") from exc
+            result = self._controller.calculate_network(
+                network, DuctDesignOptions(), fan_boundary=FanBoundaryInput(),
+                fingerprint_context=self._fingerprint_context(
+                    raw_mapping, str(payload.get("target_units", "")),
+                ),
+            )
+            expected = payload["result_snapshot"]
+            if expected.get("input_fingerprint") != result.input_fingerprint:
+                raise ValueError("Saved CAD input fingerprint differs after canonical context reconstruction.")
+            if expected.get("result_fingerprint") != result.result_fingerprint:
+                raise ValueError("Saved CAD result fingerprint differs from recalculated results.")
+            self._network = network
+            self._engineering_result = result
+            self.results.setPlainText(json.dumps(to_primitive({
+                "room_assignments": self._room_assignments, "engineering_result": result,
+            }), indent=2, ensure_ascii=False))
+            self.export_button.setEnabled(True)
+            self.status.setText("Restored and recalculated saved CAD-derived engineering network.")
+        else:
+            self._network = None
+            self._engineering_result = None
+            self.results.clear()
+            self.export_button.setEnabled(False)
+            self.status.setText("Saved CAD mapping restored. Re-import drawing to rebuild the network.")
+        return True
 
     @property
     def cad_import(self):

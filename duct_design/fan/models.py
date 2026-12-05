@@ -87,8 +87,8 @@ class FanPressureInput:
     fan_inlet_reference: str | None
     fan_outlet_reference: str | None
     air_density_kg_m3: float = 1.204
-    inlet_velocity_fpm: float = 0.0
-    outlet_velocity_fpm: float = 0.0
+    inlet_velocity_fpm: float | None = None
+    outlet_velocity_fpm: float | None = None
     boundaries_defined: bool = False
     known_components_complete: bool = False
 

@@ -1,0 +1,99 @@
+{
+  "kind": "return",
+  "project": "/tmp/hvac-return-roundtrip.ductdx",
+  "input_fingerprint": "c41cece790cdffad8cfb312c0a02e41b9b3d61600828adf6bdce57179dbdc2af",
+  "input_fingerprint_schema": "hvac-duct-dx:engineering-input:v1",
+  "result_fingerprint": "7bf17ae906155dd39decb76405214185d69980cb2dc3c868bda00f12c21a651d",
+  "result_fingerprint_schema": "hvac-duct-dx:engineering-result:v1",
+  "network_id": "RET-RT03",
+  "network_type": "RETURN",
+  "airflow_cfm": 1000.0,
+  "segment_flows_cfm": {
+    "RET-A": 400.0,
+    "RET-B": 600.0,
+    "RET-MAIN": 1000.0
+  },
+  "fitting_loss_pa": null,
+  "fitting_loss_inwg": null,
+  "pdf": "/tmp/hvac-return-roundtrip.pdf",
+  "xlsx": "/tmp/hvac-return-roundtrip.xlsx",
+  "excel_rows": [
+    [
+      "Duct DX Equipment Selection Report",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      "Authoritative result fingerprint: c41cece790cdffad8cfb312c0a02e41b9b3d61600828adf6bdce57179dbdc2af. Values are copied from the saved engineering result model; this report does not recalculate.",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      "Record",
+      "ID",
+      "Airflow (CFM)",
+      "Straight loss (in.w.g.)",
+      "Fitting loss (in.w.g.)",
+      "Total loss (in.w.g.)",
+      "Status"
+    ],
+    [
+      "Network",
+      "RET-RT03",
+      1000,
+      null,
+      null,
+      null,
+      "COMPLETE"
+    ],
+    [
+      "Duct segment",
+      "RET-A",
+      400,
+      0.01648416586922251,
+      0,
+      0.01648416586922251,
+      "PASS"
+    ],
+    [
+      "Duct segment",
+      "RET-B",
+      600,
+      0.04191306022615476,
+      0,
+      0.04191306022615476,
+      "PASS"
+    ],
+    [
+      "Duct segment",
+      "RET-MAIN",
+      1000,
+      0.1367011564766607,
+      0,
+      0.1367011564766607,
+      "PASS"
+    ]
+  ],
+  "reopen_mode": "reopen",
+  "reopened_input_fingerprint": "c41cece790cdffad8cfb312c0a02e41b9b3d61600828adf6bdce57179dbdc2af",
+  "reopened_result_fingerprint": "7bf17ae906155dd39decb76405214185d69980cb2dc3c868bda00f12c21a651d",
+  "reopened_report_pdf": "/tmp/hvac-return-roundtrip-reopened.pdf",
+  "reopened_report_xlsx": "/tmp/hvac-return-roundtrip-reopened.xlsx"
+}

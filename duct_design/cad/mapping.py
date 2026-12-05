@@ -160,7 +160,9 @@ def build_network_from_cad(
         if error or cluster is None:
             diagnostics.append(CadDiagnostic("ERROR", "terminal_not_connected", f"Terminal {item.terminal_id} is not on mapped duct geometry.", item.handle))
             continue
-        mapped_terminals.append(DuctTerminal(item.terminal_id, node_ids[cluster], item.airflow_cfm))
+        mapped_terminals.append(DuctTerminal(
+            item.terminal_id, node_ids[cluster], item.airflow_cfm, item.room_id,
+        ))
     if diagnostics:
         return None, tuple(diagnostics)
     network = DuctNetwork(

@@ -61,6 +61,18 @@ from .fan import (
     pressure_to_inwg,
     velocity_pressure_inwg,
 )
+from .orchestrator import (
+    EngineeringCalculationResult,
+    EngineeringOrchestrator,
+    EngineeringWorkflowController,
+    EngineeringWorkflowError,
+    FanBoundaryInput,
+    fitting_from_mapping,
+    network_from_mapping,
+    to_primitive,
+    workflow_from_json,
+)
+from .reporting import engineering_report_table, export_engineering_report
 from .network import (
     AirflowSolution,
     AirflowSource,
@@ -155,6 +167,17 @@ __all__ = [
     "PressureSegmentResult",
     "PressureTerminalPath",
     "ValidationStatus",
+    "EngineeringCalculationResult",
+    "EngineeringOrchestrator",
+    "EngineeringWorkflowController",
+    "EngineeringWorkflowError",
+    "FanBoundaryInput",
+    "engineering_report_table",
+    "export_engineering_report",
+    "fitting_from_mapping",
+    "network_from_mapping",
+    "to_primitive",
+    "workflow_from_json",
     "analyze_critical_path",
     "air_properties",
     "append_note_once",

@@ -48,6 +48,8 @@ def fan_input(system_type, paths, **kwargs):
         fan_outlet_reference=kwargs.pop("fan_outlet_reference", "fan outlet plane"),
         boundaries_defined=kwargs.pop("boundaries_defined", True),
         known_components_complete=kwargs.pop("known_components_complete", True),
+        inlet_velocity_fpm=kwargs.pop("inlet_velocity_fpm", 0.0),
+        outlet_velocity_fpm=kwargs.pop("outlet_velocity_fpm", 0.0),
         **kwargs,
     )
 

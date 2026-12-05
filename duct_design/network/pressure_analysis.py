@@ -27,6 +27,7 @@ class PressureSegmentResult:
     """Pressure-loss components copied from one existing sizing result."""
 
     segment_id: str
+    airflow_cfm: float
     straight_loss_inwg: float
     fitting_loss_inwg: float
     total_loss_inwg: float
@@ -196,6 +197,7 @@ def analyze_critical_path(
             continue
         loss_by_id[segment_id] = PressureSegmentResult(
             segment_id=segment_id,
+            airflow_cfm=float(getattr(segment_result, "calculated_airflow_cfm")),
             straight_loss_inwg=float(values["straight"]),
             fitting_loss_inwg=float(values["fitting"]),
             total_loss_inwg=float(values["total"]),
