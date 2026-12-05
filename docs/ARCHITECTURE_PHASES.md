@@ -29,7 +29,7 @@ The integrated `duct_design.network.pressure_analysis` package analyzes validate
 
 ## Phase 4 — Duct pressure balancing
 
-No branch-balancing solver is present in this repository state. The network engine calculates required terminal flows but does not redistribute flow, size balancing dampers, solve resistance changes, or model field balancing. This is missing functionality, not an assertion that balancing is out of scope for an eventual product.
+`duct_design.network.analyze_pressure_balancing()` consumes the existing SUPPLY critical-path analysis and reports the additional modeled loss needed on each lower-loss path to match the critical path at the prescribed design flows. This is a fixed-flow balancing requirement calculation, not a damper sizing/setting method: it does not redistribute airflow, solve changed system resistance, or model iterative field balancing. RETURN balancing remains unsupported.
 
 ## Phase 5 — Fitting and dynamic loss engine
 
