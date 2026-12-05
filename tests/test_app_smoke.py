@@ -48,6 +48,42 @@ def test_g01_loads_and_search_does_not_raise(qapp):
     assert window.table.rowCount() > 0
 
 
+def test_catalog_status_is_persistent_tooltipped_and_read_only(qapp, monkeypatch):
+    import main
+    from catalog_verification import CatalogVerificationResult, VerificationStatus
+
+    calls = []
+    results = (
+        CatalogVerificationResult(
+            "qdmt", "Carrier / Miraco", VerificationStatus.SOURCE_CHANGED,
+            "Historical QDMT source does not match.", (), details=("Historical hash preserved.",),
+        ),
+        CatalogVerificationResult(
+            "miraco", "Carrier / Miraco", VerificationStatus.MATCH,
+            "Source matches legacy hash.", (),
+        ),
+        CatalogVerificationResult(
+            "rooftop", "Carrier", VerificationStatus.DATABASE_PROVENANCE_MISSING,
+            "No historical source hash exists.", (),
+        ),
+    )
+
+    def verify(*args, **kwargs):
+        calls.append((args, kwargs))
+        return results
+
+    monkeypatch.setattr(main, "verify_all_catalogs", verify)
+    window = main.App()
+
+    assert len(calls) == 1
+    assert window.catalog_status_indicator.text() == (
+        "Catalogs: QDMT source changed · MIRACO verified · "
+        "ROOFTOP provenance unknown"
+    )
+    assert "Historical hash preserved." in window.catalog_status_indicator.toolTip()
+    assert window.statusBar().isAncestorOf(window.catalog_status_indicator)
+
+
 def test_open_project_in_fresh_session(qapp, tmp_path):
     import main
     path = tmp_path / "project.ductdx"
