@@ -32,6 +32,7 @@ all = ["easyocr>=1.7", "pyvista>=0.43", "pyvistaqt>=0.11", "vtk>=9.2"]
 hvac-duct-dx = "main:main"
 hvac-duct-dx-diffuser = "diffuser_cli:main"
 hvac-duct-dx-build-db = "build_db:main"
+hvac-duct-dx-verify-catalogs = "catalog_verification:main"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
@@ -44,7 +45,7 @@ select = ["F", "E9"]
 
 [tool.setuptools]
 py-modules = [
-  "airflow_utils", "app_meta", "build_db", "catalog_data", "catalog_import_history", "catalog_provenance", "diffuser_catalog_records", "diffuser_calculator",
+  "airflow_utils", "app_meta", "build_db", "catalog_data", "catalog_import_history", "catalog_provenance", "catalog_verification", "diffuser_catalog_records", "diffuser_calculator",
   "diffuser_cli", "diffuser_report", "exporters", "extractors", "hap_parser",
   "main", "manual_input", "miraco_loader", "placement_engine",
   "placement_engine_adapter", "project_persistence", "report_builder",
