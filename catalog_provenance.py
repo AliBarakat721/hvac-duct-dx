@@ -202,6 +202,21 @@ def default_catalog_definitions(
 ) -> dict[str, CatalogDefinition]:
     """Return source mappings for the three catalogs already used by the app."""
     data_dir = Path(data_dir)
+    # Keep fallback discovery aligned with the loader, which may consume CSV
+    # exports instead of individual workbook sheets.
+    try:
+        from rooftop_loader import rooftop_source_specs
+    except ImportError:  # pragma: no cover - Rooftop remains an optional loader
+        rooftop_specs = tuple(
+            (key, data_dir / filename, True)
+            for key, filename in (
+                ("50tff", "50TFFProductData_reviewed.xlsx"),
+                ("50tj", "50TJProductData_extracted(1).xlsx"),
+                ("50tjs", "50TJS_Product_Catalog_Complete_Database_corrected(1).xlsx"),
+            )
+        )
+    else:
+        rooftop_specs = rooftop_source_specs(data_dir)
     override_path = (
         Path(manual_overrides) if manual_overrides is not None
         else data_dir / "manual_unit_overrides.json"
@@ -242,13 +257,9 @@ def default_catalog_definitions(
         "rooftop": CatalogDefinition(
             catalog_id="rooftop",
             manufacturer="Carrier",
-            sources=(
-                CatalogSourceSpec("50tff", data_dir / "50TFFProductData_reviewed.xlsx"),
-                CatalogSourceSpec("50tj", data_dir / "50TJProductData_extracted(1).xlsx"),
-                CatalogSourceSpec(
-                    "50tjs",
-                    data_dir / "50TJS_Product_Catalog_Complete_Database_corrected(1).xlsx",
-                ),
+            sources=tuple(
+                CatalogSourceSpec(key, path, required)
+                for key, path, required in rooftop_specs
             ),
             table_names=(
                 "rooftop_equipment_model", "rooftop_airflow_point",

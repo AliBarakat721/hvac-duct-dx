@@ -34,28 +34,92 @@ def _f(val, default=None):
 
 
 def _find_csv(data_dir: Path, prefix: str, sheet_suffix: str) -> Path | None:
-    for p in data_dir.glob(f"*{prefix}*{sheet_suffix}*.csv"):
+    for p in sorted(data_dir.glob(f"*{prefix}*{sheet_suffix}*.csv")):
         return p
-    for p in data_dir.parent.glob(f"*{prefix}*{sheet_suffix}*.csv"):
+    for p in sorted(data_dir.parent.glob(f"*{prefix}*{sheet_suffix}*.csv")):
         return p
     return None
 
 
-def _get_sheet(xlsx_path: Path, sheet_name: str, csv_path: Path | None) -> list[dict]:
+def rooftop_source_specs(data_dir: Path) -> tuple[tuple[str, Path, bool], ...]:
+    """Describe the three Rooftop workbooks plus any selected CSV fallbacks.
+
+    Workbook entries are retained even when CSVs supersede them, so their
+    individual fingerprints remain visible. A workbook is required only when
+    at least one of its sheets has no CSV fallback; selected CSV files are
+    always required inputs.
+    """
+    data_dir = Path(data_dir)
+    groups = (
+        (
+            "50tjs",
+            data_dir / "50TJS_Product_Catalog_Complete_Database_corrected(1).xlsx",
+            (("50TJS", "Models"), ("50TJS", "Physical_English"),
+             ("50TJS", "Sound_Power"), ("50TJS", "Electrical_Data")),
+        ),
+        (
+            "50tj",
+            data_dir / "50TJProductData_extracted(1).xlsx",
+            (("50TJProductData", "Unit_Specs"),),
+        ),
+        (
+            "50tff",
+            data_dir / "50TFFProductData_reviewed.xlsx",
+            (("50TFF", "Unit_Specs"), ("50TFF", "Electrical_Data")),
+        ),
+    )
+    specs: list[tuple[str, Path, bool]] = []
+    csv_paths: dict[Path, str] = {}
+    for catalog_key, workbook, sheets in groups:
+        fallbacks = [
+            _find_csv(data_dir, prefix, suffix) for prefix, suffix in sheets
+        ]
+        specs.append((catalog_key, workbook, not all(
+            path is not None and path.is_file() for path in fallbacks
+        )))
+        for path in fallbacks:
+            if path is not None and path.is_file():
+                csv_paths.setdefault(path.resolve(), path.name)
+    specs.extend(
+        (f"rooftop_csv_{name}", path, True)
+        for path, name in sorted(csv_paths.items(), key=lambda item: item[1])
+    )
+    return tuple(specs)
+
+
+def _record_source(source_files: list[Path] | None, path: Path) -> None:
+    if source_files is not None and path not in source_files:
+        source_files.append(path)
+
+
+def _get_sheet(
+    xlsx_path: Path,
+    sheet_name: str,
+    csv_path: Path | None,
+    source_files: list[Path] | None = None,
+) -> list[dict]:
     if csv_path and csv_path.is_file():
         with open(csv_path, encoding="utf-8-sig") as f:
-            return list(csv.DictReader(f))
+            rows = list(csv.DictReader(f))
+        _record_source(source_files, csv_path)
+        return rows
     if xlsx_path and xlsx_path.is_file():
         try:
             df = pd.read_excel(xlsx_path, sheet_name=sheet_name)
             df.columns = [str(c).strip() for c in df.columns]
+            _record_source(source_files, xlsx_path)
             return df.to_dict(orient="records")
         except (ImportError, OSError, ValueError, KeyError) as exc:
             LOGGER.warning("Could not read rooftop workbook %s: %s", xlsx_path, exc)
     return []
 
 
-def build_rooftop_tables(conn: sqlite3.Connection, data_dir: Path) -> int:
+def build_rooftop_tables(
+    conn: sqlite3.Connection,
+    data_dir: Path,
+    *,
+    source_files: list[Path] | None = None,
+) -> int:
     eq_rows = []
     cool_rows = []
     air_rows = []
@@ -70,21 +134,21 @@ def build_rooftop_tables(conn: sqlite3.Connection, data_dir: Path) -> int:
     # -------------------------------------------------------------------------
     tjs_xlsx = data_dir / "50TJS_Product_Catalog_Complete_Database_corrected(1).xlsx"
     tjs_models_csv = _find_csv(data_dir, "50TJS", "Models")
-    tjs_models = _get_sheet(tjs_xlsx, "Models", tjs_models_csv)
+    tjs_models = _get_sheet(tjs_xlsx, "Models", tjs_models_csv, source_files)
 
     tjs_phys_csv = _find_csv(data_dir, "50TJS", "Physical_English")
-    tjs_phys = _get_sheet(tjs_xlsx, "Physical_English", tjs_phys_csv)
+    tjs_phys = _get_sheet(tjs_xlsx, "Physical_English", tjs_phys_csv, source_files)
     tjs_phys_map = {r.get("Model"): r for r in tjs_phys if r.get("Model")}
 
     tjs_sound_csv = _find_csv(data_dir, "50TJS", "Sound_Power")
-    tjs_sound = _get_sheet(tjs_xlsx, "Sound_Power", tjs_sound_csv)
+    tjs_sound = _get_sheet(tjs_xlsx, "Sound_Power", tjs_sound_csv, source_files)
     tjs_sound_map = {
         r.get("Model"): (_f(r.get("Sound rating Bels"), 8.6) * 10.0)
         for r in tjs_sound if r.get("Model")
     }
 
     tjs_elec_csv = _find_csv(data_dir, "50TJS", "Electrical_Data")
-    tjs_elec = _get_sheet(tjs_xlsx, "Electrical_Data", tjs_elec_csv)
+    tjs_elec = _get_sheet(tjs_xlsx, "Electrical_Data", tjs_elec_csv, source_files)
     tjs_elec_map = {}
     for r in tjs_elec:
         m = r.get("Model")
@@ -203,7 +267,7 @@ def build_rooftop_tables(conn: sqlite3.Connection, data_dir: Path) -> int:
     # -------------------------------------------------------------------------
     tj_xlsx = data_dir / "50TJProductData_extracted(1).xlsx"
     tj_specs_csv = _find_csv(data_dir, "50TJProductData", "Unit_Specs")
-    tj_specs = _get_sheet(tj_xlsx, "Unit_Specs", tj_specs_csv)
+    tj_specs = _get_sheet(tj_xlsx, "Unit_Specs", tj_specs_csv, source_files)
 
     for r in tj_specs:
         m_name = r.get("model")
@@ -304,10 +368,10 @@ def build_rooftop_tables(conn: sqlite3.Connection, data_dir: Path) -> int:
     # -------------------------------------------------------------------------
     tff_xlsx = data_dir / "50TFFProductData_reviewed.xlsx"
     tff_specs_csv = _find_csv(data_dir, "50TFF", "Unit_Specs")
-    tff_specs = _get_sheet(tff_xlsx, "Unit_Specs", tff_specs_csv)
+    tff_specs = _get_sheet(tff_xlsx, "Unit_Specs", tff_specs_csv, source_files)
 
     tff_elec_csv = _find_csv(data_dir, "50TFF", "Electrical_Data")
-    tff_elec = _get_sheet(tff_xlsx, "Electrical_Data", tff_elec_csv)
+    tff_elec = _get_sheet(tff_xlsx, "Electrical_Data", tff_elec_csv, source_files)
     tff_elec_map = {r.get("model"): r for r in tff_elec if r.get("model")}
 
     for r in tff_specs:
