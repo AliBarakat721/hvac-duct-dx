@@ -48,6 +48,14 @@ def _entity(entity, scale: float, units: str) -> CadEntity:
         geometry = (_point(entity.dxf.center, scale) + (float(entity.dxf.radius) * scale,),)
     elif kind == "INSERT":
         geometry = (_point(entity.dxf.insert, scale),)
+        return CadEntity(
+            handle, CadEntityKind(kind), layer, geometry, None,
+            str(entity.dxf.name), units,
+            rotation_deg=float(entity.dxf.rotation),
+            xscale=float(entity.dxf.xscale),
+            yscale=float(entity.dxf.yscale),
+            zscale=float(entity.dxf.zscale),
+        )
     elif kind in {"TEXT", "MTEXT"}:
         location = entity.dxf.insert
         text = entity.dxf.text if kind == "TEXT" else entity.text
@@ -218,8 +226,8 @@ def export_dxf_report(path: str | Path, cad: CadImport, *, layer_mapping: LayerM
                 ]
                 write_block(doc, block_name, target_primitives)
                 diagnostics.append(CadDiagnostic(
-                    "INFO", "symbol_block_recreated",
-                    f"Known HVAC symbol block {block_name} was rebuilt from the shared symbol geometry.",
+                    "WARNING", "symbol_block_recreated",
+                    f"Known HVAC symbol block {block_name} was replaced with shared symbol geometry; original block contents may differ.",
                     entity.handle))
             elif block_name not in doc.blocks:
                 doc.blocks.new(block_name)
@@ -227,7 +235,15 @@ def export_dxf_report(path: str | Path, cad: CadImport, *, layer_mapping: LayerM
                     "INFO", "block_reference_only",
                     "INSERT block reference exported; original block contents are not reproduced.",
                     entity.handle))
-            msp.add_blockref(block_name, entity.geometry[0], dxfattribs=attrs)
+            msp.add_blockref(
+                block_name, entity.geometry[0],
+                dxfattribs={
+                    **attrs,
+                    "rotation": entity.rotation_deg,
+                    "xscale": entity.xscale,
+                    "yscale": entity.yscale,
+                    "zscale": entity.zscale,
+                })
         else:
             diagnostics.append(CadDiagnostic("WARNING", "entity_omitted", f"Unsupported entity {entity.kind} was omitted from export.", entity.handle))
     doc.saveas(destination)

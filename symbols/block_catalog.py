@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import re
 
-from . import return_4way, supply_4way
+from . import damper, indoor_unit, return_4way, supply_4way
+from .primitives import centered
 
 _SUPPLY_4 = re.compile(r"^SCD4_(\d+)$")
 _SUPPLY_3 = re.compile(r"^SCD3_(\d+)_(\d+)$")
 _RETURN_4 = re.compile(r"^RETURN4_(\d+)$")
+_DAMPER_SCALE = re.compile(r"^DAMPER_SCALE_(\d+)$")
 
 
 def symbol_primitives_for_block_name(name: str):
@@ -35,4 +37,14 @@ def symbol_primitives_for_block_name(name: str):
             return None
         half_m = face_mm / 2000.0
         return return_4way.build(half_m)
+    if normalized == "DAMPER":
+        return centered(damper.build())
+    if normalized == "INDOOR_UNIT":
+        return centered(indoor_unit.build())
+    match = _DAMPER_SCALE.fullmatch(normalized)
+    if match:
+        scale_key = int(match.group(1))
+        if not 1 <= scale_key <= 10000:
+            return None
+        return centered(damper.build(0.0025 * scale_key / 1000.0))
     return None

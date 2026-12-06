@@ -1,5 +1,7 @@
 import os
 
+import pytest
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPoint, QPointF, Qt
@@ -35,6 +37,26 @@ def test_legacy_room_dict_without_new_components_loads_with_empty_lists():
     assert room.dampers == []
     assert room.indoor_units == []
     assert Room.from_dict(room.to_dict()).to_dict()["dampers"] == []
+
+
+def test_legacy_component_origin_is_migrated_once_to_center():
+    legacy = {
+        "height": 2.8,
+        "walls": [
+            {"length": 8, "angle": 0}, {"length": 6, "angle": 90},
+            {"length": 8, "angle": 180}, {"length": 6, "angle": 270},
+        ],
+        "dampers": [{"x_m": 1.0, "y_m": 1.0, "rotation_deg": 0, "scale": 1}],
+        "indoor_units": [{"x_m": 2.0, "y_m": 2.0, "rotation_deg": 0}],
+    }
+    centered = Room.from_dict(legacy)
+    assert centered.dampers[0].x_m == pytest.approx(1.515)
+    assert centered.dampers[0].y_m == pytest.approx(1.0025)
+    assert centered.indoor_units[0].x_m == pytest.approx(2.4075)
+    assert centered.indoor_units[0].y_m == pytest.approx(2.775)
+    again = Room.from_dict(centered.to_dict())
+    assert again.dampers[0].x_m == pytest.approx(centered.dampers[0].x_m)
+    assert again.indoor_units[0].y_m == pytest.approx(centered.indoor_units[0].y_m)
 
 
 def test_component_placements_round_trip_through_project_document():
@@ -101,6 +123,8 @@ def test_toolbar_placement_modes_add_components_on_click():
     view.resize(520, 500)
     view.zoom = 48.0
     view.pan = QPointF(100.0, 360.0)
+    view.set_room(Room(
+        walls=[Wall(8, 0), Wall(6, 90), Wall(8, 180), Wall(6, 270)]))
     view.show()
     app.processEvents()
     view.mode = "ADD_DAMPER"
@@ -108,9 +132,26 @@ def test_toolbar_placement_modes_add_components_on_click():
     QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(196, 264))
     assert len(view.room.dampers) == 1
     assert view.mode == "SELECT"
+    assert view.selected_component == ("damper", 0)
+    assert view.rotate_selected_component()
+    assert view.room.dampers[0].rotation_deg == 90
+    assert view.delete_selected_component()
+    assert view.room.dampers == []
     view.mode = "ADD_INDOOR_UNIT"
     QTest.mouseMove(view, QPoint(244, 216))
     QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(244, 216))
     assert len(view.room.indoor_units) == 1
     assert view.mode == "SELECT"
     view.close()
+
+
+def test_component_placement_rejects_outside_and_overlapping_footprints():
+    view = PlanView()
+    view.set_room(Room(
+        walls=[Wall(8, 0), Wall(6, 90), Wall(8, 180), Wall(6, 270)]))
+    assert not view.add_indoor_unit_at(0.1, 0.1)
+    assert view.last_component_placement_error
+    assert view.add_damper_at(2, 2)
+    assert not view.add_indoor_unit_at(2, 2)
+    assert len(view.room.dampers) == 1
+    assert view.room.indoor_units == []

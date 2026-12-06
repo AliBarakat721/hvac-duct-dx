@@ -5,7 +5,7 @@ plan and dxf_render.py writes them as DXF BLOCKs, so the shape is defined once.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 # layer -> RGB (same colours as the original block scripts)
 LAYER_COLORS: dict[str, tuple[int, int, int]] = {
@@ -54,6 +54,16 @@ def bbox(prims):
             xs += [q[0] for q in p.pts]
             ys += [q[1] for q in p.pts]
     return min(xs), min(ys), max(xs), max(ys)
+
+
+def centered(prims):
+    """Return primitives translated so their overall geometric bbox is centered at 0,0."""
+    prims = list(prims)
+    min_x, min_y, max_x, max_y = bbox(prims)
+    cx, cy = (min_x + max_x) / 2, (min_y + max_y) / 2
+    return [replace(
+        prim, pts=tuple((x - cx, y - cy) for x, y in prim.pts))
+        for prim in prims]
 
 
 def catmull_rom(pts, per_seg=8):

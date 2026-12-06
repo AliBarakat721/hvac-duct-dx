@@ -1837,7 +1837,7 @@ class DiffuserCanvas(QWidget):
         self.throw_t50 = max(0.5, float(throw_t50 or 0))
         self.model_label = str(model_label or "CCD")
         self.cad_room = cad_room
-        self.geometry = geometry
+        self.geometry = geometry if cad_room is not None else None
         self.face_half_extent_m = face_half_extent_m
         self.returns = list(
             (returns if returns is not None else (cad_room or {}).get("returns")) or [])
@@ -1922,6 +1922,8 @@ class DiffuserCanvas(QWidget):
 
             # Draw the calculated diffusers.
             diffuser_records = (cad_room or {}).get("diffusers", [])
+            if len(diffuser_records) != len(self.positions):
+                diffuser_records = []
             symbol_half_m = self.face_half_extent_m or 0.30
             for index, (tag, (px, py)) in enumerate(zip(
                     self._display_tags(), self.positions, strict=True)):
@@ -1937,7 +1939,7 @@ class DiffuserCanvas(QWidget):
 
                 # Symbol graphics are available only for a CAD room. Keep the
                 # historical square marker on the ordinary rectangular page.
-                record = diffuser_records[index] if index < len(diffuser_records) else {}
+                record = diffuser_records[index] if diffuser_records else {}
                 is_3way = (cad_room is not None and record.get("pattern") == "3-way"
                            and record.get("blank_side_deg") is not None)
                 drawn = False

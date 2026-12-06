@@ -7,6 +7,8 @@ import ezdxf
 import pytest
 from ezdxf import bbox as ezbbox
 
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
 from symbols import damper, indoor_unit, outdoor_unit, return_4way, supply_4way
 from symbols.primitives import bbox
 
@@ -89,10 +91,11 @@ def test_dxf_roundtrip(tmp_path):
 def test_qt_offscreen():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtCore import QPointF
-    from PySide6.QtGui import QGuiApplication, QImage, QPainter
+    from PySide6.QtGui import QImage, QPainter
+    from PySide6.QtWidgets import QApplication
     from symbols.qt_render import draw_return_symbol, draw_supply_symbol
 
-    app = QGuiApplication.instance() or QGuiApplication([])
+    app = QApplication.instance() or QApplication([])
     assert app is not None
     img = QImage(300, 300, QImage.Format_ARGB32)
     img.fill(0xFF1E222A)

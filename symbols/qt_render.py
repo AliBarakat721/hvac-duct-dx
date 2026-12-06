@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
 
 from . import damper, indoor_unit, return_4way, supply_4way
-from .primitives import LAYER_COLORS
+from .primitives import LAYER_COLORS, bbox as primitive_bbox
 
 MIN_SYMBOL_PX = 14.0     # outer square smaller than this -> caller draws simple marker
 MIN_ARROWS_PX = 28.0     # arrows hidden below this size (they would clutter)
@@ -43,12 +43,46 @@ def _return_paths(half_key, arrows):
 
 @lru_cache(maxsize=64)
 def _damper_paths(scale_key):
-    return _build_paths(damper.build(scale_key / 10000.0))
+    prims = damper.build(scale_key / 10000.0)
+    return _center_paths(_build_paths(prims), prims)
 
 
 @lru_cache(maxsize=64)
 def _indoor_unit_paths(scale_key):
-    return _build_paths(indoor_unit.build(scale_key / 10000.0))
+    prims = indoor_unit.build(scale_key / 10000.0)
+    return _center_paths(_build_paths(prims), prims)
+
+
+def _center_paths(paths, prims):
+    min_x, min_y, max_x, max_y = primitive_bbox(prims)
+    dx, dy = -(min_x + max_x) / 2, -(min_y + max_y) / 2
+    for _layer, path, _fill in paths:
+        path.translate(dx, dy)
+    return paths
+
+
+def component_local_bounds(kind, scale=1.0):
+    """Return centered local bounds (metres) for a placed component symbol."""
+    if kind == "damper":
+        bounds = primitive_bbox(damper.build(0.0025 * scale))
+    elif kind == "indoor_unit":
+        bounds = primitive_bbox(indoor_unit.build(0.005))
+    else:
+        raise ValueError(f"unknown component kind: {kind}")
+    min_x, min_y, max_x, max_y = bounds
+    cx, cy = (min_x + max_x) / 2, (min_y + max_y) / 2
+    return min_x - cx, min_y - cy, max_x - cx, max_y - cy
+
+
+def legacy_origin_offset(kind, scale=1.0):
+    """Center offset from the legacy symbol origin, preserving old saved placement."""
+    if kind == "damper":
+        min_x, min_y, max_x, max_y = primitive_bbox(damper.build(0.0025 * scale))
+    elif kind == "indoor_unit":
+        min_x, min_y, max_x, max_y = primitive_bbox(indoor_unit.build(0.005))
+    else:
+        raise ValueError(f"unknown component kind: {kind}")
+    return (min_x + max_x) / 2, (min_y + max_y) / 2
 
 
 def draw_paths(painter, paths, center, px_per_m, rotation_deg=0.0):
@@ -98,19 +132,19 @@ def draw_return_symbol(painter, center, px_per_m, half_m, show_arrows=True) -> b
     return True
 
 
-def draw_damper_symbol(painter, origin, px_per_m, scale=1.0,
+def draw_damper_symbol(painter, center, px_per_m, scale=1.0,
                        rotation_deg=0.0) -> bool:
-    """Draw a damper at its reference origin; scale is relative to its CAD size."""
+    """Draw centered damper; scale is relative to its standard CAD size."""
     if scale <= 0:
         return False
     paths = _damper_paths(round(0.0025 * scale * 10000))
-    draw_paths(painter, paths, origin, px_per_m, rotation_deg)
+    draw_paths(painter, paths, center, px_per_m, rotation_deg)
     return True
 
 
-def draw_indoor_unit_symbol(painter, origin, px_per_m,
+def draw_indoor_unit_symbol(painter, center, px_per_m,
                             rotation_deg=0.0) -> bool:
-    """Draw indoor unit at reference size; equipment selection can set size later."""
+    """Draw centered unit at reference size; equipment selection can set size later."""
     paths = _indoor_unit_paths(round(0.005 * 10000))
-    draw_paths(painter, paths, origin, px_per_m, rotation_deg)
+    draw_paths(painter, paths, center, px_per_m, rotation_deg)
     return True

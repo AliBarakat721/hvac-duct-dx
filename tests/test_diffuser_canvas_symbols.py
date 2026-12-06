@@ -65,6 +65,7 @@ def test_diffuser_canvas_without_cad_room_keeps_old_marker_path(monkeypatch):
     app.processEvents()
     assert not canvas.grab().toImage().isNull()
     assert calls == []
+    assert canvas.geometry is None
 
 
 def test_main_helper_uses_selected_catalog_face_extent():
@@ -78,3 +79,25 @@ def test_main_helper_uses_selected_catalog_face_extent():
 
     assert app._diffuser_canvas_face_half_extent_m() == pytest.approx(
         diffuser_face_half_extent_m(spec))
+
+
+def test_canvas_does_not_pair_mismatched_saved_records_by_index(monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    blanks = []
+    monkeypatch.setattr(
+        ui_shell, "draw_supply_symbol",
+        lambda _p, _c, _scale, _half, blank, _arrows: blanks.append(blank) or True)
+    geometry = RoomGeometry.from_vertices(
+        [(0, 0), (6.0, 0), (6.0, 4.8), (0, 4.8)], 2.8)
+    canvas = ui_shell.DiffuserCanvas()
+    canvas.resize(500, 400)
+    canvas.set_data(
+        20, 16, [(5, 5), (10, 8)], 0.5,
+        cad_room={"diffusers": [{"tag": "D1", "pattern": "3-way",
+                                 "blank_side_deg": 180}]},
+        geometry=geometry)
+    canvas.show()
+    app.processEvents()
+    assert not canvas.grab().toImage().isNull()
+    assert len(blanks) >= 2
+    assert set(blanks) == {None}

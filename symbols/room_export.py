@@ -11,6 +11,8 @@ from room_geometry import RoomGeometry
 
 from . import return_4way, supply_4way
 from .dxf_render import insert, write_block
+from . import damper, indoor_unit
+from .primitives import centered
 
 _METRES_TO_INCHES = 1.0 / 0.0254
 
@@ -137,8 +139,13 @@ def _return_block_name(return_item):
     return f"RETURN4_{face_mm}", return_4way.build(half_m)
 
 
+def _component_insert(msp, name, primitives, x_m, y_m, rotation_deg):
+    write_block(msp.doc, name, centered(primitives))
+    insert(msp, name, x_m, y_m, rotation_deg)
+
+
 def export_room_dxf(path: str | Path, room, *, face_half_extent_m: float | None = None) -> Path:
-    """Export room walls, opening markers and placed supply/return symbol blocks.
+    """Export room walls, openings, and placed HVAC symbol blocks.
 
     Room geometry, placement coordinates and block shapes use metres. If no face
     extent is supplied, supply diffusers use the documented 0.30 m fallback.
@@ -181,6 +188,28 @@ def export_room_dxf(path: str | Path, room, *, face_half_extent_m: float | None 
         x = _finite(_value(return_item, "x_m"), "return x")
         y = _finite(_value(return_item, "y_m"), "return y")
         insert(msp, name, x, y)
+
+    for item in data.get("dampers", []) or []:
+        scale = _finite(_value(item, "scale", 1.0), "damper scale")
+        if scale <= 0 or scale > 10:
+            raise ValueError("damper scale must be greater than 0 and at most 10")
+        rotation = _finite(_value(item, "rotation_deg", 0.0),
+                           "damper rotation")
+        key = round(scale * 1000)
+        name = "DAMPER" if key == 1000 else f"DAMPER_SCALE_{key}"
+        primitives = damper.build(0.0025 * key / 1000.0)
+        _component_insert(
+            msp, name, primitives,
+            _finite(_value(item, "x_m"), "damper x"),
+            _finite(_value(item, "y_m"), "damper y"), rotation)
+
+    for item in data.get("indoor_units", []) or []:
+        rotation = _finite(_value(item, "rotation_deg", 0.0),
+                           "indoor unit rotation")
+        _component_insert(
+            msp, "INDOOR_UNIT", indoor_unit.build(),
+            _finite(_value(item, "x_m"), "indoor unit x"),
+            _finite(_value(item, "y_m"), "indoor unit y"), rotation)
 
     doc.saveas(destination)
     return destination
