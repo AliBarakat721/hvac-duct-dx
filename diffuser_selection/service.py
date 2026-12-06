@@ -1,0 +1,256 @@
+"""Catalog-driven diffuser selection service for Phase 4.
+
+The service consumes an explicit room allocation, never the room load as an
+implicit substitute. Catalog records are supplied through a registry, so adding
+or disabling a diffuser catalog does not require changes to this engine.
+"""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, replace
+from typing import Any, Iterable, Mapping
+
+from .models import (
+    DiffuserSelectionRequest,
+    DiffuserSelectionResult,
+    DiffuserSelectionStatus,
+)
+
+
+@dataclass(frozen=True)
+class DiffuserCatalog:
+    catalog_id: str
+    manufacturer: str
+    version: str
+    records: tuple[Mapping[str, Any], ...]
+    enabled: bool = True
+    source_file: str | None = None
+    source_sha256: str | None = None
+
+
+class DiffuserCatalogRegistry:
+    """Small data-driven registry for diffuser records and versions."""
+
+    def __init__(self, catalogs: Iterable[DiffuserCatalog] = ()) -> None:
+        self._catalogs: dict[tuple[str, str], DiffuserCatalog] = {}
+        for catalog in catalogs:
+            self.register(catalog)
+
+    def register(self, catalog: DiffuserCatalog, *, replace_existing: bool = False) -> None:
+        if not catalog.catalog_id.strip() or not catalog.version.strip():
+            raise ValueError("catalog_id and version must be non-empty")
+        key = (catalog.catalog_id, catalog.version)
+        if key in self._catalogs and not replace_existing:
+            raise ValueError(f"diffuser catalog {catalog.catalog_id}:{catalog.version} already exists")
+        self._catalogs[key] = catalog
+
+    def unregister(self, catalog_id: str, version: str | None = None) -> None:
+        keys = [key for key in self._catalogs if key[0] == catalog_id and (version is None or key[1] == version)]
+        for key in keys:
+            del self._catalogs[key]
+
+    def set_enabled(self, catalog_id: str, enabled: bool, *, version: str | None = None) -> None:
+        matches = [key for key in self._catalogs if key[0] == catalog_id and (version is None or key[1] == version)]
+        if not matches:
+            raise KeyError(f"unknown diffuser catalog {catalog_id!r}")
+        for key in matches:
+            catalog = self._catalogs[key]
+            self._catalogs[key] = replace(catalog, enabled=bool(enabled))
+
+    def get(self, catalog_id: str, version: str | None = None) -> DiffuserCatalog:
+        matches = [catalog for (cid, _), catalog in self._catalogs.items() if cid == catalog_id]
+        if version is not None:
+            try:
+                return self._catalogs[(catalog_id, version)]
+            except KeyError as exc:
+                raise KeyError(f"unknown diffuser catalog {catalog_id}:{version}") from exc
+        if not matches:
+            raise KeyError(f"unknown diffuser catalog {catalog_id!r}")
+        return sorted(matches, key=lambda item: item.version)[-1]
+
+    def list(self, *, enabled_only: bool = True) -> tuple[DiffuserCatalog, ...]:
+        values = [catalog for catalog in self._catalogs.values() if not enabled_only or catalog.enabled]
+        return tuple(sorted(values, key=lambda item: (item.catalog_id, item.version)))
+
+
+def default_diffuser_registry() -> DiffuserCatalogRegistry:
+    """Build the shipped registry from the traceable normalized catalog."""
+    from diffuser_catalog_records import operating_points
+
+    records = tuple(point.__dict__ for point in operating_points())
+    return DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="al_andalosia_diffusers", manufacturer="Al-Andalosia", version="1",
+        records=records, source_file="diffuser_catalog_records.py",
+    ),))
+
+
+def _number(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _neck_number(value: Any) -> float | None:
+    match = re.search(r"\d+(?:\.\d+)?", str(value or ""))
+    return float(match.group()) if match else None
+
+
+def request_from_equipment(
+    *, room_id: str, equipment: Mapping[str, Any], room_airflow_cfm: float,
+    equipment_id: str | None = None, **kwargs: Any,
+) -> DiffuserSelectionRequest:
+    """Create a request from a confirmed-equipment/downstream contract."""
+    rated = equipment.get("rated_airflow_cfm", equipment.get("equipment_airflow_cfm"))
+    selected_id = equipment_id or equipment.get("selected_equipment_id", equipment.get("equipment_id"))
+    if _number(rated) is None:
+        raise ValueError("equipment contract must include a finite positive airflow")
+    if _number(room_airflow_cfm) is None:
+        raise ValueError("room_airflow_cfm must be finite")
+    return DiffuserSelectionRequest(
+        room_id=room_id, equipment_id=str(selected_id or ""),
+        room_airflow_cfm=float(room_airflow_cfm), equipment_airflow_cfm=float(rated), **kwargs,
+    )
+
+
+class DiffuserSelectionService:
+    """Pure selection engine over registered diffuser operating points."""
+
+    def __init__(self, registry: DiffuserCatalogRegistry | None = None) -> None:
+        self.registry = registry or default_diffuser_registry()
+
+    def select(self, request: DiffuserSelectionRequest) -> DiffuserSelectionResult:
+        invalid = self._validate_request(request)
+        if invalid:
+            status = (DiffuserSelectionStatus.AIRFLOW_MISMATCH
+                      if any("airflow" in item for item in invalid)
+                      else DiffuserSelectionStatus.INVALID_REQUEST)
+            return self._rejected(request, status, invalid)
+        catalogs = self.registry.list()
+        if request.catalog_id:
+            catalogs = tuple(catalog for catalog in catalogs if catalog.catalog_id == request.catalog_id)
+        if not catalogs:
+            return self._rejected(request, DiffuserSelectionStatus.NO_CANDIDATE,
+                                  ["no enabled diffuser catalog matches the request"])
+
+        rejected: list[str] = []
+        candidates: list[tuple[tuple[float, ...], DiffuserCatalog, Mapping[str, Any], int]] = []
+        max_quantity = max(request.quantity, request.max_quantity if request.allow_additional_diffusers else request.quantity)
+        for catalog in catalogs:
+            for record in catalog.records:
+                if request.family and str(record.get("family")) != request.family:
+                    continue
+                if request.diffuser_type == "return" and "return" not in str(record.get("family", "")).lower():
+                    continue
+                if request.diffuser_type != "return" and "return" in str(record.get("family", "")).lower():
+                    continue
+                if request.neck_size and str(record.get("neck_size")) != request.neck_size:
+                    continue
+                airflow = _number(record.get("airflow_cfm"))
+                pressure = _number(record.get("total_pressure_inwg"))
+                nc = _number(record.get("nc_numeric"))
+                throw_max = _number(record.get("throw_max_ft"))
+                if airflow is None or airflow <= 0:
+                    continue
+                for quantity in range(request.quantity, max_quantity + 1):
+                    per_diffuser = request.room_airflow_cfm / quantity
+                    if airflow + request.tolerance_cfm < per_diffuser:
+                        continue
+                    if request.max_pressure_drop_inwg is not None and (
+                            pressure is None or pressure > request.max_pressure_drop_inwg):
+                        continue
+                    if request.max_nc is not None and (nc is None or nc > request.max_nc):
+                        continue
+                    if request.required_throw_ft is not None and (
+                            throw_max is None or throw_max < request.required_throw_ft):
+                        continue
+                    neck = _neck_number(record.get("neck_size"))
+                    score = (
+                        float(quantity),
+                        max(0.0, airflow - per_diffuser),
+                        pressure if pressure is not None else float("inf"),
+                        nc if nc is not None else float("inf"),
+                        neck if neck is not None else float("inf"),
+                    )
+                    candidates.append((score, catalog, record, quantity))
+                    break
+        if not candidates:
+            if request.max_nc is not None:
+                rejected.append("no candidate satisfies the requested NC limit")
+            if request.max_pressure_drop_inwg is not None:
+                rejected.append("no candidate satisfies the requested pressure-drop limit")
+            if request.required_throw_ft is not None:
+                rejected.append("no candidate satisfies the requested throw")
+            if not rejected:
+                rejected.append("no enabled diffuser operating point can carry the allocated room airflow")
+            return self._rejected(request, DiffuserSelectionStatus.NO_CANDIDATE, rejected)
+
+        _, catalog, record, quantity = min(candidates, key=lambda item: item[0])
+        return DiffuserSelectionResult(
+            status=DiffuserSelectionStatus.SELECTED, room_id=request.room_id,
+            equipment_id=request.equipment_id, catalog_id=catalog.catalog_id,
+            catalog_version=catalog.version, model_id=str(record.get("model_id")),
+            family=str(record.get("family")) if record.get("family") is not None else None,
+            quantity=quantity, room_airflow_cfm=request.room_airflow_cfm,
+            equipment_airflow_cfm=request.equipment_airflow_cfm,
+            airflow_per_diffuser_cfm=request.room_airflow_cfm / quantity,
+            catalog_airflow_cfm=_number(record.get("airflow_cfm")),
+            neck_size=record.get("neck_size"), throw_max_ft=_number(record.get("throw_max_ft")),
+            pressure_drop_inwg=_number(record.get("total_pressure_inwg")),
+            nc_numeric=_number(record.get("nc_numeric")),
+            warnings=tuple(self._warnings(record)),
+            provenance={
+                "catalog_id": catalog.catalog_id, "catalog_version": catalog.version,
+                "manufacturer": catalog.manufacturer, "source_file": catalog.source_file,
+                "source_sha256": catalog.source_sha256,
+                "printed_page": record.get("printed_page"),
+                "verification_status": record.get("verification_status"),
+            },
+            candidate=dict(record),
+        )
+
+    @staticmethod
+    def _validate_request(request: DiffuserSelectionRequest) -> list[str]:
+        errors: list[str] = []
+        if not request.room_id.strip() or not request.equipment_id.strip():
+            errors.append("room_id and equipment_id are required")
+        if not math.isfinite(request.room_airflow_cfm) or request.room_airflow_cfm <= 0:
+            errors.append("room airflow must be positive")
+        if not math.isfinite(request.equipment_airflow_cfm) or request.equipment_airflow_cfm <= 0:
+            errors.append("equipment airflow must be positive")
+        tolerance = request.tolerance_cfm
+        if request.room_airflow_cfm > request.equipment_airflow_cfm + tolerance:
+            errors.append("room airflow allocation exceeds equipment airflow")
+        if request.quantity < 1 or request.max_quantity < request.quantity:
+            errors.append("quantity bounds are invalid")
+        return errors
+
+    @staticmethod
+    def _warnings(record: Mapping[str, Any]) -> list[str]:
+        warnings: list[str] = []
+        status = str(record.get("verification_status") or "")
+        if status and status != "verified":
+            warnings.append(f"catalog point status: {status}")
+        if record.get("notes"):
+            warnings.append(str(record["notes"]))
+        return warnings
+
+    @staticmethod
+    def _rejected(request: DiffuserSelectionRequest, status: DiffuserSelectionStatus,
+                  reasons: Iterable[str]) -> DiffuserSelectionResult:
+        return DiffuserSelectionResult(
+            status=status, room_id=request.room_id, equipment_id=request.equipment_id,
+            catalog_id=request.catalog_id, catalog_version=None, model_id=None, family=None,
+            quantity=0, room_airflow_cfm=request.room_airflow_cfm,
+            equipment_airflow_cfm=request.equipment_airflow_cfm, airflow_per_diffuser_cfm=None,
+            catalog_airflow_cfm=None, neck_size=None, throw_max_ft=None,
+            pressure_drop_inwg=None, nc_numeric=None, rejection_reasons=tuple(reasons),
+        )
+
+
+__all__ = [
+    "DiffuserCatalog", "DiffuserCatalogRegistry", "DiffuserSelectionService",
+    "default_diffuser_registry", "request_from_equipment",
+]
