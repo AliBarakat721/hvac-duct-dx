@@ -1,6 +1,6 @@
 """Versioned, JSON-based persistence for Duct DX engineering projects.
 
-Schema ``duct-dx-project`` versions 1-6 store equipment cart inputs, source
+Schema ``duct-dx-project`` versions 1-7 store equipment cart inputs, source
 system records, UI calculation settings, and room/layout state. Cached
 diffuser selections are explicitly stored as calculation snapshots; room
 coordinates remain the authoritative editable layout. Unknown fields are
@@ -564,6 +564,55 @@ def restore_project_state(
     )
 
 
+def migrate_project_document(document: Any) -> dict:
+    """Upgrade a supported older project document to the current schema.
+
+    Migrations are additive: existing engineering values are preserved, and
+    missing fields are only defaulted when the newer schema defines an empty
+    value as unambiguous (currently, confirmed selections). Each applied
+    version edge is recorded in metadata for auditability.
+    """
+    document = deepcopy(_require_object(document, "Project document"))
+    if document.get("format") != PROJECT_FORMAT:
+        raise ProjectFileError(
+            f"Unsupported project format {document.get('format')!r}.")
+    version = document.get("schema_version")
+    if not isinstance(version, int) or isinstance(version, bool):
+        raise ProjectFileError("schema_version must be an integer.")
+    if version > PROJECT_SCHEMA_VERSION:
+        raise ProjectFileError(
+            f"Project schema version {version} is newer than supported "
+            f"version {PROJECT_SCHEMA_VERSION}.")
+    if version < 1:
+        raise ProjectFileError(f"Unsupported project schema version {version}.")
+    if version == PROJECT_SCHEMA_VERSION:
+        return document
+
+    metadata = _require_object(document.get("metadata"), "metadata")
+    migration_history = metadata.setdefault("schema_migrations", [])
+    if not isinstance(migration_history, list):
+        raise ProjectFileError("metadata.schema_migrations must be an array.")
+
+    while version < PROJECT_SCHEMA_VERSION:
+        next_version = version + 1
+        if version < 5:
+            # Earlier accepted versions share the same required core shape;
+            # preserve all optional/unknown payload fields unchanged.
+            pass
+        elif version == 5:
+            # v6 made engineering_data a supported optional container. Older
+            # projects without it remain valid, so do not invent empty data.
+            pass
+        elif version == 6:
+            # v7 added confirmed selection snapshots. Do not infer a past user
+            # confirmation from legacy cart rows.
+            document.setdefault("selections", [])
+        migration_history.append({"from": version, "to": next_version})
+        version = next_version
+        document["schema_version"] = version
+    return document
+
+
 def load_project(path: str | os.PathLike[str]) -> dict:
     """Read and validate a project document without changing application state."""
     try:
@@ -579,7 +628,7 @@ def load_project(path: str | os.PathLike[str]) -> dict:
         document = _decode_special_floats(document)
     except (TypeError, KeyError) as exc:
         raise ProjectFileError(f"Malformed project values: {exc}") from exc
-    return validate_project_document(document)
+    return validate_project_document(migrate_project_document(document))
 
 
 def save_project(path: str | os.PathLike[str], document: Mapping[str, Any]) -> None:
@@ -617,6 +666,7 @@ __all__ = [
     "ProjectFileError",
     "create_project_document",
     "load_project",
+    "migrate_project_document",
     "restore_project_state",
     "restore_engineering_data",
     "restore_room_engineering",
