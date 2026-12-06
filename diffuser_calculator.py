@@ -204,6 +204,24 @@ def option_key(option: object) -> str:
     return f"{option.model}|{option.size_label}|{int(option.qty)}"
 
 
+def adjust_option_key(key: str | None, delta: int, max_qty: int = 24) -> str | None:
+    """Return the same model/size at an adjusted quantity, or None at a bound."""
+    if not isinstance(key, str):
+        return None
+    try:
+        model, size, quantity_text = key.rsplit("|", 2)
+        quantity = int(quantity_text)
+        change = int(delta)
+    except (TypeError, ValueError):
+        return None
+    if change not in (-1, 1) or not model or not size:
+        return None
+    next_quantity = quantity + change
+    if not 1 <= next_quantity <= int(max_qty):
+        return None
+    return f"{model}|{size}|{next_quantity}"
+
+
 def resolve_option_index(options: Sequence[object], key: str | None,
                          fallback_index: int = 0) -> int:
     """Index of the candidate identified by ``key`` in ``options``.
@@ -2323,22 +2341,36 @@ def select_layout_for_geometry(
             failure_kind="airflow_infeasible",
             errors=["No diffuser catalog option satisfies the airflow constraints."])
 
-    explicit_option_key = None
-    if selected_option_key:
-        # Key wins over the index; an unknown key means "no explicit choice".
-        selected_option_index = next(
-            (idx for idx, o in enumerate(options)
-             if option_key(o) == selected_option_key), None)
-    if selected_option_index is not None:
-        selected_option_index = max(0, min(int(selected_option_index), len(options) - 1))
-        _chosen = options[selected_option_index]
-        explicit_option_key = (_chosen.model, _chosen.size_label, _chosen.qty)
-        ranked = options[selected_option_index: selected_option_index + 1]
-        remaining = [candidate for idx, candidate in enumerate(options)
-                     if idx != selected_option_index]
-        options = ranked + remaining
-
     recommended_quantity = options[0].qty
+    explicit_option_key = None
+    chosen_option = None
+    if selected_option_key:
+        # A quantity override may not be among the default top 24. Search the
+        # complete bounded catalog ranking, then place only that requested item.
+        chosen_option = next(
+            (candidate for candidate in options
+             if option_key(candidate) == selected_option_key),
+            None)
+        if chosen_option is None:
+            expanded_options = rank_options(
+                total_cfm, application, active_catalog, max_nc, max_dp_inwg,
+                room, delta_t_f, max_qty=24, top=10_000,
+                sensible_load_btuh=sensible_load,
+                listener_distance_ft=listener_distance_ft,
+                max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
+                min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
+            chosen_option = next(
+                (candidate for candidate in expanded_options
+                 if option_key(candidate) == selected_option_key),
+                None)
+    elif selected_option_index is not None:
+        safe_index = max(0, min(int(selected_option_index), len(options) - 1))
+        chosen_option = options[safe_index]
+
+    if chosen_option is not None:
+        explicit_option_key = (
+            chosen_option.model, chosen_option.size_label, chosen_option.qty)
+        options = [chosen_option]
     feasible_layouts = []
     tested_options = set()
     placement_errors = []

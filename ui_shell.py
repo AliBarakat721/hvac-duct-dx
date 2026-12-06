@@ -1987,6 +1987,25 @@ def _build_diffuser_page(app):
     al.addWidget(_row("Application", app.diff_app_combo))
     al.addWidget(_row("Diffuser Type", app.diff_type_combo))
     al.addWidget(_row("Candidate", app.diff_candidate_combo))
+    quantity_row = QHBoxLayout()
+    quantity_row.addWidget(_label("Quantity"))
+    app.diff_qty_minus_btn = _btn("−", "secondary",
+                                  lambda: app._adjust_diffuser_quantity(-1))
+    app.diff_quantity_label = _label("—", "hint")
+    app.diff_qty_plus_btn = _btn("+", "secondary",
+                                 lambda: app._adjust_diffuser_quantity(1))
+    app.diff_qty_minus_btn.setEnabled(False)
+    app.diff_qty_plus_btn.setEnabled(False)
+    quantity_row.addWidget(app.diff_qty_minus_btn)
+    quantity_row.addWidget(app.diff_quantity_label)
+    quantity_row.addWidget(app.diff_qty_plus_btn)
+    quantity_row.addStretch()
+    al.addLayout(quantity_row)
+    app.diff_compare_btn = _btn(
+        "Compare Candidates", "secondary",
+        app._compare_diffuser_candidates,
+        "Compare airflow, neck velocity, pressure, NC, T50/L and Table 4 screening.")
+    al.addWidget(app.diff_compare_btn)
     lv.addWidget(grp_app)
 
     app.diff_candidate_combo.currentIndexChanged.connect(
