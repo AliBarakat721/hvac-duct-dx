@@ -98,6 +98,43 @@ except (ImportError, OSError) as exc:
 CLOSURE_TOL = CLOSURE_TOLERANCE_M
 
 
+def return_placement_status(expected_quantity, placed_quantity):
+    """Compare the selected return count with the count actually placed."""
+    try:
+        expected = int(expected_quantity)
+        placed = int(placed_quantity)
+    except (TypeError, ValueError):
+        return {
+            "status": "review",
+            "expected_quantity": None,
+            "placed_quantity": None,
+            "warning": "Return diffuser count could not be verified.",
+        }
+    if expected < 0 or placed < 0:
+        return {
+            "status": "review",
+            "expected_quantity": expected,
+            "placed_quantity": placed,
+            "warning": "Return diffuser count cannot be negative.",
+        }
+    if expected == placed:
+        return {
+            "status": "matched",
+            "expected_quantity": expected,
+            "placed_quantity": placed,
+            "warning": None,
+        }
+    direction = "missing" if placed < expected else "extra"
+    return {
+        "status": "review",
+        "expected_quantity": expected,
+        "placed_quantity": placed,
+        "warning": (
+            f"Return diffuser placement mismatch: {expected} selected, "
+            f"{placed} placed ({direction}). Review or auto-space Returns."),
+    }
+
+
 @dataclass
 class Wall:
     length: float

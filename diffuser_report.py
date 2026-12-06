@@ -387,6 +387,12 @@ def _solve_system_diffuser(item: dict[str, Any],
     except ValueError as exc:
         result["return_error"] = str(exc)
     else:
+        stored_return = item.get("return_diffuser_selection") or {}
+        return_warnings = list(returned.warnings)
+        if stored_return.get("placement_status") == "review":
+            warning = stored_return.get("placement_warning")
+            if warning and warning not in return_warnings:
+                return_warnings.append(warning)
         result["return_diffuser"] = {
             "model": f"RETURN-CCD-{returned.size_in}",
             "quantity": returned.quantity,
@@ -397,7 +403,10 @@ def _solve_system_diffuser(item: dict[str, Any],
             "nc": returned.nc,
             "nc_label": returned.nc_label,
             "total_cfm": return_cfm,
-            "warnings": list(returned.warnings),
+            "warnings": return_warnings,
+            "placement_status": stored_return.get(
+                "placement_status", "unverified"),
+            "placed_quantity": stored_return.get("placed_quantity"),
         }
     width_mm = float(item.get("vcd_duct_width_mm", 0) or 0)
     height_mm = float(item.get("vcd_duct_height_mm", 0) or 0)

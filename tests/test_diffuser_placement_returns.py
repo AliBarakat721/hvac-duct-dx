@@ -17,6 +17,7 @@ from diffuser_calculator import (
     select_return_diffusers,
 )
 from room_geometry import RoomGeometry
+from room_designer import return_placement_status
 
 
 def _rect(w, l, h=2.8):
@@ -69,6 +70,40 @@ def test_return_placement_reports_shortfall():
     result = place_return_diffusers(geometry, 4, [(0.6, 0.6)])
     assert not result.success
     assert "returns fit" in result.errors[0]
+
+
+@pytest.mark.parametrize(
+    ("expected", "placed", "status", "warning_part"),
+    [
+        (1, 1, "matched", None),
+        (1, 0, "review", "1 selected, 0 placed"),
+        (1, 2, "review", "1 selected, 2 placed"),
+    ],
+)
+def test_return_placement_status_compares_selected_and_placed_counts(
+        expected, placed, status, warning_part):
+    result = return_placement_status(expected, placed)
+    assert result["status"] == status
+    if warning_part:
+        assert warning_part in result["warning"]
+    else:
+        assert result["warning"] is None
+
+
+@pytest.mark.parametrize(
+    ("expected", "placed", "warning_part"),
+    [
+        (None, 0, "could not be verified"),
+        (1, None, "could not be verified"),
+        (-1, 0, "cannot be negative"),
+        (1, -1, "cannot be negative"),
+    ],
+)
+def test_return_placement_status_rejects_invalid_or_negative_counts(
+        expected, placed, warning_part):
+    result = return_placement_status(expected, placed)
+    assert result["status"] == "review"
+    assert warning_part in result["warning"]
 
 
 def test_ray_distance_to_walls_in_l_shape():

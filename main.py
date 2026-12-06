@@ -4874,6 +4874,17 @@ class App(QMainWindow):
             self.diff_canvas.cad_room = res["room_dict"]
 
             diff_list = res.get("diffusers") or res["room_dict"].get("diffusers", [])
+            return_list = res.get("returns") or res["room_dict"].get("returns", [])
+            expected_return = item.get("return_diffuser_selection") or {}
+            from room_designer import return_placement_status
+            return_status = return_placement_status(
+                expected_return.get("quantity"), len(return_list))
+            expected_return.update({
+                "placement_status": return_status["status"],
+                "placed_quantity": return_status["placed_quantity"],
+                "placement_warning": return_status["warning"],
+            })
+            item["return_diffuser_selection"] = expected_return
             layout_validation_errors = list(
                 res.get("layout_validation_errors", []))
             if diff_list and not res["layout_stale"]:
@@ -4934,10 +4945,20 @@ class App(QMainWindow):
                 self.status.setStyleSheet("color: #fbbf24;")
                 self._refresh_shell()
                 return
-            self.status.setText(
-                f"📐 CAD Room applied to {sys_name}: "
-                f"{res['area_m2']:.2f} m² ({res['area_sqft']:,.0f} ft²)")
-            self.status.setStyleSheet("color: #34d399;")
+            if return_status["status"] == "review":
+                self.diff_return_result_lbl.setText(
+                    self.diff_return_result_lbl.text()
+                    + "<br><b style='color:#FBBF24'>Review:</b> "
+                    + return_status["warning"])
+                self.status.setText(
+                    f"⚠ CAD Room applied to {sys_name}; "
+                    f"{return_status['warning']}")
+                self.status.setStyleSheet("color: #fbbf24;")
+            else:
+                self.status.setText(
+                    f"📐 CAD Room applied to {sys_name}: "
+                    f"{res['area_m2']:.2f} m² ({res['area_sqft']:,.0f} ft²)")
+                self.status.setStyleSheet("color: #34d399;")
             self._calculate_current_diffuser()
             self._refresh_shell()
 
