@@ -96,7 +96,8 @@ from report_builder import generate_detailed_report
 from room_engineering import import_hap_text
 
 
-def _cad_diffuser_records(cad_room, positions_m, throw_t50_m):
+def _cad_diffuser_records(cad_room, positions_m, throw_t50_m,
+                          orientations=None):
     """Serialize a placed layout without reassigning surviving diffuser identities."""
     existing = list((cad_room or {}).get("diffusers", []))
     used_existing = set()
@@ -108,7 +109,7 @@ def _cad_diffuser_records(cad_room, positions_m, throw_t50_m):
          if (match := re.fullmatch(r"D(\d+)", tag))),
         default=0)
     records = []
-    for x_m, y_m in positions_m:
+    for index, (x_m, y_m) in enumerate(positions_m):
         match_index = next((
             index for index, diffuser in enumerate(existing)
             if index not in used_existing
@@ -135,14 +136,18 @@ def _cad_diffuser_records(cad_room, positions_m, throw_t50_m):
                 if tag not in used_tags:
                     break
         used_tags.add(tag)
+        orientation = (
+            orientations[index] if orientations and index < len(orientations)
+            else {})
         records.append({
             "id": diffuser_id,
             "tag": tag,
             "x_m": x_m,
             "y_m": y_m,
             "throw_t50_m": throw_t50_m,
-            "pattern": old.get("pattern", ""),
-            "blank_side_deg": old.get("blank_side_deg"),
+            "pattern": orientation.get("pattern", old.get("pattern", "")),
+            "blank_side_deg": orientation.get(
+                "blank_side_deg", old.get("blank_side_deg")),
         })
     return records
 
@@ -4280,7 +4285,15 @@ class App(QMainWindow):
                 list(layout.positions_m) if fallback else [])
             fallback_warnings = list(layout.warnings) if fallback else []
             fallback_data = {}
+            orientation_records = []
+            orientation_warnings = []
             if fallback_selection is not None:
+                from diffuser_calculator import diffuser_orientation_records
+                orientation_records = diffuser_orientation_records(
+                    geometry, fallback_positions_m, fallback_selection)
+                orientation_warnings = [
+                    warning for record in orientation_records
+                    for warning in record.get("warnings", [])]
                 configured_nc = (
                     max_nc if max_nc is not None and max_nc > 0
                     else APPLICATION_NC.get(app_key, 35))
@@ -4307,6 +4320,8 @@ class App(QMainWindow):
                     "rationale": dict(fallback_selection.rationale),
                     "positions": fallback_positions_ft,
                     "positions_m": fallback_positions_m,
+                    "orientations": orientation_records,
+                    "orientation_warnings": orientation_warnings,
                     "fallback_available": True,
                     "fallback_accepted": False,
                     "engineering_compliant": False,
@@ -4352,6 +4367,8 @@ class App(QMainWindow):
                 "engineering_compliant": False if fallback else None,
                 "compliant_alternatives": (
                     list(layout.compliant_alternatives) if layout else []),
+                "orientations": orientation_records,
+                "orientation_warnings": orientation_warnings,
             }
             preserve_acceptance = (
                 fallback
@@ -4426,6 +4443,12 @@ class App(QMainWindow):
         room = room_layout_from_geometry(geometry)
         room_ach = ach(cfm, room)
         positions = layout.positions_ft
+        from diffuser_calculator import diffuser_orientation_records
+        orientation_records = diffuser_orientation_records(
+            geometry, layout.positions_m, sel)
+        orientation_warnings = [
+            warning for record in orientation_records
+            for warning in record.get("warnings", [])]
         adpi_pass = sel.adpi_ok
         adpi_val = sel.adpi_ratio
         adpi_val_min = sel.adpi_ratio_min
@@ -4434,7 +4457,8 @@ class App(QMainWindow):
         delta_t_limit = sel.delta_t_limit_f
         if cad_room is not None:
             diffuser_positions = _cad_diffuser_records(
-                cad_room, layout.positions_m, ft_to_m(sel.throw_t50_ft))
+                cad_room, layout.positions_m, ft_to_m(sel.throw_t50_ft),
+                orientation_records)
             cad_room["diffusers"] = diffuser_positions
             cad_room["layout_stale"] = False
             cad_room["layout_validation_errors"] = []
@@ -4466,6 +4490,8 @@ class App(QMainWindow):
             "selected_option_key": selected_option_key,
             "input_signature": input_signature,
             "positions": positions, "positions_m": layout.positions_m,
+            "orientations": orientation_records,
+            "orientation_warnings": orientation_warnings,
             "room_w_ft": w_ft, "room_l_ft": l_ft, "room_h_ft": h_ft,
             "app_key": app_key, "type_label": type_label,
             "max_nc": max_nc_val, "max_dp": max_dp,
@@ -4513,6 +4539,8 @@ class App(QMainWindow):
             f"{sel.throw_t50_ft:.1f} ft &nbsp;|&nbsp; "
             f"<b>ACH:</b> {room_ach:.1f} &nbsp;|&nbsp; "
             f"<b>ΔT:</b> {dt_html}<br>"
+            f"<b>Air pattern:</b> "
+            f"{ui_shell.diffuser_orientation_summary(orientation_records)}<br>"
             f"{ui_shell.format_t50_screening(adpi_pass, adpi_val_min, adpi_val, adpi_lo, adpi_hi)}"
             + warn_html)
         self.diff_canvas.set_data(
@@ -4651,7 +4679,9 @@ class App(QMainWindow):
 
         if cad_room is not None:
             cad_room["diffusers"] = _cad_diffuser_records(
-                cad_room, points_meters, float(selection.get("t50_ft", 0) or 0) * 0.3048)
+                cad_room, points_meters,
+                float(selection.get("t50_ft", 0) or 0) * 0.3048,
+                selection.get("orientations"))
             cad_room["layout_stale"] = False
             self.diff_canvas.cad_room = cad_room
         self._mark_project_dirty()
@@ -4885,6 +4915,18 @@ class App(QMainWindow):
                 ds["positions_m"] = []
                 ds["layout_stale"] = True
 
+            ds["orientations"] = [
+                {
+                    "tag": str(diffuser.get("tag") or f"D{i + 1}"),
+                    "pattern": diffuser.get("pattern", ""),
+                    "model": diffuser.get("model", ""),
+                    "blank_side_deg": diffuser.get("blank_side_deg"),
+                    "wall_ratios": dict(diffuser.get("wall_ratios", {})),
+                    "warnings": list(diffuser.get("warnings", [])),
+                }
+                for i, diffuser in enumerate(diff_list or [])
+            ]
+
             if layout_validation_errors:
                 self.status.setText(
                     f"⚠ CAD Room applied to {sys_name}, but its saved diffuser "
@@ -4904,6 +4946,7 @@ class App(QMainWindow):
         headers = [
             "System",
             "Model",
+            "Pattern / Blanked Side",
             "Size",
             "Qty",
             "CFM/ea",

@@ -2917,8 +2917,28 @@ def orient_supply_diffusers(
     return results
 
 
+def diffuser_orientation_records(
+        geometry: RoomGeometry,
+        positions_m: Sequence[tuple[float, float]],
+        selection: DiffuserSelection) -> list[dict[str, object]]:
+    """Return JSON-friendly orientation data for UI, CAD, and reports."""
+    orientations = orient_supply_diffusers(geometry, positions_m, selection)
+    return [
+        {
+            "tag": f"D{index + 1}",
+            "pattern": orientation.pattern,
+            "model": orientation.model,
+            "blank_side_deg": orientation.blank_side_deg,
+            "wall_ratios": dict(orientation.wall_ratios),
+            "warnings": list(orientation.warnings),
+        }
+        for index, orientation in enumerate(orientations)
+    ]
+
+
 def format_report(sel: DiffuserSelection, room: RoomLayout, total_cfm: float,
-                  application: str) -> str:
+                  application: str,
+                  orientations: Sequence[dict[str, object]] | None = None) -> str:
     ac = ach(total_cfm, room)
     tl_band = (sel.rationale.get("tl_band") or (0.7, 1.2))
     verification_status = sel.rationale.get(
@@ -2958,6 +2978,15 @@ def format_report(sel: DiffuserSelection, room: RoomLayout, total_cfm: float,
         f"Throw Range (T100-T50): {sel.throw_t100_ft:.1f} - {sel.throw_t50_ft:.1f} ft",
         f"Max Spacing          : {sel.spacing_max_ft:.1f} ft",
     ]
+    if orientations:
+        pattern_text = "; ".join(
+            f"{record.get('tag', f'D{index + 1}')}: "
+            f"{record.get('pattern', '—')}"
+            + (f" {record.get('model')}" if record.get("model") else "")
+            + (f" (blank {int(record['blank_side_deg'])}°)"
+               if record.get("blank_side_deg") is not None else "")
+            for index, record in enumerate(orientations))
+        lines.append(f"Air pattern          : {pattern_text}")
     for w in sel.warnings:
         lines.append(f"⚠ {w}")
     return "\n".join(lines)

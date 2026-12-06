@@ -19,6 +19,7 @@ from typing import Any
 
 from diffuser_calculator import (
     RoomLayout,
+    diffuser_orientation_records,
     get_catalog,
     select_layout_for_geometry,
 )
@@ -40,6 +41,25 @@ def _ach_warning(ach: float) -> tuple[str, str]:
         return ("warn",
                 f"High ACH ({ach:.1f}) — verify sensible/ventilation loads")
     return ("ok", "")
+
+
+def _orientation_summary(orientations: list[dict[str, Any]] | None) -> str:
+    """Format 4-way/3-way and blank-side data for exported reports."""
+    records = orientations or []
+    if not records:
+        return "—"
+    values = []
+    for index, record in enumerate(records):
+        pattern = str(record.get("pattern") or "—")
+        model = str(record.get("model") or "")
+        blank = record.get("blank_side_deg")
+        value = f"D{index + 1}: {pattern}"
+        if model:
+            value += f" {model}"
+        if blank is not None:
+            value += f" (blank {int(blank)}°)"
+        values.append(value)
+    return "; ".join(values)
 
 
 def _solve_supply_diffuser(item: dict[str, Any],
@@ -196,6 +216,8 @@ def _solve_supply_diffuser(item: dict[str, Any],
             "delta_t_f":  ds.get("delta_t_f"),
             "delta_t_limit_f": ds.get("delta_t_limit_f"),
             "positions":  ds.get("positions", []),
+            "orientations": ds.get("orientations", []),
+            "orientation_warnings": ds.get("orientation_warnings", []),
             "warnings":   selection_warnings,
             "rationale":  ds.get("rationale", {}),
         }
@@ -221,6 +243,11 @@ def _solve_supply_diffuser(item: dict[str, Any],
         sel = result.performance
         room = room_layout_from_geometry(geometry)
         report_warnings = list(result.warnings)
+        orientation_records = diffuser_orientation_records(
+            geometry, result.positions_m, sel)
+        orientation_warnings = [
+            warning for record in orientation_records
+            for warning in record.get("warnings", [])]
         report_status = "Valid"
         if cad_room.get("layout_stale"):
             report_status = "Fresh calculation - not saved"
@@ -247,6 +274,8 @@ def _solve_supply_diffuser(item: dict[str, Any],
             "delta_t_f": sel.delta_t_f,
             "delta_t_limit_f": sel.delta_t_limit_f,
             "positions": result.positions_ft,
+            "orientations": orientation_records,
+            "orientation_warnings": orientation_warnings,
             "warnings": report_warnings,
             "rationale": dict(sel.rationale),
         }
@@ -274,6 +303,11 @@ def _solve_supply_diffuser(item: dict[str, Any],
     sel = layout.performance
     room = room_layout_from_geometry(geometry)
     positions = layout.positions_ft
+    orientation_records = diffuser_orientation_records(
+        geometry, layout.positions_m, sel)
+    orientation_warnings = [
+        warning for record in orientation_records
+        for warning in record.get("warnings", [])]
     ok = sel.adpi_ok
     ratio = sel.adpi_ratio
     report_status = (
@@ -299,6 +333,8 @@ def _solve_supply_diffuser(item: dict[str, Any],
         "delta_t_f":  getattr(sel, "delta_t_f", None),
         "delta_t_limit_f": getattr(sel, "delta_t_limit_f", None),
         "positions":  positions,
+        "orientations": orientation_records,
+        "orientation_warnings": orientation_warnings,
         "warnings":   list(layout.warnings),
         "rationale":  dict(sel.rationale),
     }
@@ -655,11 +691,13 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
             if returned else
             f"return selection unavailable: {r.get('return_error', 'unknown')}, "
         )
+        orientation_text = _orientation_summary(r.get("orientations"))
         run = p.add_run(
             f"{r['system']}: {r['qty']} × {r['model']} ({r['size']}) — "
             f"{r['cfm_each']:,.0f} CFM each, {r['v_fpm']:,.0f} fpm, "
             f"ΔP {r['dp_inwg']:.4f} in.wg, NC≈{r['nc']:.0f}, "
             + return_summary
+            + f"Air pattern = {orientation_text}, "
             + f"T50 = {r['t50_ft']:.1f} ft, ACH {r['ach']:.1f}, "
             f"T50/L screening = {'within band' if r['adpi_ok'] else 'review'} "
             "(ADPI not verified)"
@@ -704,6 +742,13 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
                                  else RGBColor(0xB4, 0x53, 0x09))
 
         for wtxt in r.get("warnings", []):
+            wp = doc.add_paragraph()
+            wr = wp.add_run("⚠ " + wtxt)
+            wr.italic = True
+            wr.font.size = Pt(9)
+            wr.font.color.rgb = RGBColor(0xB4, 0x53, 0x09)
+
+        for wtxt in r.get("orientation_warnings", []):
             wp = doc.add_paragraph()
             wr = wp.add_run("⚠ " + wtxt)
             wr.italic = True
@@ -773,7 +818,7 @@ def add_diffuser_sheet_to_excel(wb, cart_items, application="office_priv"):
             continue
         results.append(_solve_system_diffuser(item, application))
 
-    headers = ["System", "Status", "Model", "Size", "Qty", "CFM/ea", "V (fpm)",
+    headers = ["System", "Status", "Model", "Pattern / Blanked Side", "Size", "Qty", "CFM/ea", "V (fpm)",
                "dP (in.wg)", "NC", "Return Qty", "Return Size",
                "Return CFM/ea", "Return V (fpm)", "Return dP (in.wg)",
                "Return NC", "VCD dP est (in.wg)", "Branch dP (in.wg)",
@@ -805,7 +850,8 @@ def add_diffuser_sheet_to_excel(wb, cart_items, application="office_priv"):
         vcd_data = r.get("vcd_estimate", {})
         vals = [
             r["system"], r.get("status", "Valid"),
-            r["model"], r["size"], r["qty"],
+            r["model"], _orientation_summary(r.get("orientations")),
+            r["size"], r["qty"],
             round(r["cfm_each"], 0), round(r["v_fpm"], 0),
             round(r["dp_inwg"], 4), round(r["nc"], 0),
             return_data.get("quantity"),
@@ -824,7 +870,7 @@ def add_diffuser_sheet_to_excel(wb, cart_items, application="office_priv"):
         for col, v in enumerate(vals, start=1):
             c = ws.cell(row=row, column=col, value=v)
             c.alignment = CENTER
-            if col == 20:
+            if col == 21:
                 if ach_level == "warn":
                     c.fill = YELLOW_FILL
                     c.font = Font(bold=True, color="B45309")

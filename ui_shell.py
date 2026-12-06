@@ -175,6 +175,11 @@ def format_fallback_status(selection):
         status.append(
             "<b>Compliant alternatives:</b> "
             + escape("; ".join(str(a) for a in alternatives)))
+    orientations = selection.get("orientations") or []
+    if orientations:
+        status.append(
+            "<b>Air pattern:</b> "
+            + escape(diffuser_orientation_summary(orientations)))
     status.append(
         "<b>Engineering status:</b> Not fully compliant; engineering review is required.")
     return "<br>".join(status)
@@ -185,7 +190,7 @@ def diffuser_summary_values(name, selection):
     selection = selection or {}
     if selection.get("status") == "invalid_saved_layout":
         return [
-            name, "—", "—", "—", "—", "—", "—",
+            name, "—", "—", "—", "—", "—", "—", "—",
             "—", "—", "—", "—", "—", "Needs review",
         ]
     candidate_available = bool(
@@ -193,7 +198,7 @@ def diffuser_summary_values(name, selection):
     success = bool(selection.get("success", bool(selection.get("model"))))
     if not success and not candidate_available:
         return [
-            name, "—", "—", "—", "—", "—", "—",
+            name, "—", "—", "—", "—", "—", "—", "—",
             "—", "—", "—", "—", "—",
             f"No feasible layout ({selection.get('status', 'unknown')})",
         ]
@@ -213,6 +218,7 @@ def diffuser_summary_values(name, selection):
     return [
         name,
         selection.get("model", "—"),
+        diffuser_orientation_summary(selection.get("orientations")),
         selection.get("size", "—"),
         str(selection.get("qty", "—")),
         f"{selection.get('cfm_each', 0):,.0f}",
@@ -225,6 +231,25 @@ def diffuser_summary_values(name, selection):
         screening,
         status,
     ]
+
+
+def diffuser_orientation_summary(orientations):
+    """Format saved 4-way/3-way and blank-side details for UI/report use."""
+    records = orientations or []
+    if not records:
+        return "—"
+    values = []
+    for index, record in enumerate(records):
+        pattern = str(record.get("pattern") or "—")
+        model = str(record.get("model") or "")
+        blank = record.get("blank_side_deg")
+        label = f"D{index + 1}: {pattern}"
+        if model:
+            label += f" {model}"
+        if blank is not None:
+            label += f" · blank {int(blank)}°"
+        values.append(label)
+    return "; ".join(values)
 
 
 # ═══════════════════════════════════════════════════════════════

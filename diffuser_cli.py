@@ -15,6 +15,7 @@ from diffuser_calculator import (
     APPLICATION_NC,
     RoomLayout,
     access_door_select,
+    diffuser_orientation_records,
     format_report,
     ft_to_m,
     get_catalog,
@@ -137,9 +138,12 @@ def solve(name, cfm, room, application, type_key, delta_t=None,
                 "dp_inwg": damper_dp,
                 "branch_dp_inwg": s.pressure_drop_inwg + damper_dp,
             }
+    orientations = diffuser_orientation_records(
+        geometry, layout.positions_m, s)
     return {"system": name, "status": "OK", "sel": s, "options": opts,
             "layout": layout, "positions": layout.positions_ft,
-            "report": format_report(s, room, cfm, application),
+            "orientations": orientations,
+            "report": format_report(s, room, cfm, application, orientations),
             "return": returned, "return_error": return_error,
             "access_door": access_door,
             "access_door_error": access_door_error,

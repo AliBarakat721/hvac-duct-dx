@@ -7,6 +7,8 @@ from diffuser_calculator import (
     ANDALOSIA_SUPPLY_3SCD,
     ANDALOSIA_SUPPLY_4SCD,
     evaluation_catalog_for_saved_layout,
+    diffuser_orientation_records,
+    format_report,
     ft_to_m,
     is_fully_compliant,
     option_key,
@@ -19,6 +21,7 @@ from diffuser_calculator import (
 from room_geometry import RoomGeometry
 from ui_shell import (
     diffuser_assignment_state,
+    diffuser_orientation_summary,
     diffuser_progress_text,
     format_fallback_status,
 )
@@ -162,6 +165,22 @@ def test_orientation_no_warning_when_below_load_based_band(geometry):
     result = orient_supply_diffusers(
         geometry, [(dist, 2.15), (2.15, 2.15), (3.7, 2.15)], chosen)[0]
     assert not any("180° wall" in w for w in result.warnings)
+
+
+def test_orientation_records_are_available_to_page_and_report(geometry):
+    chosen = _non_compliant_triple(geometry)
+    records = diffuser_orientation_records(
+        geometry, [(0.6, 2.15), (2.15, 2.15), (3.7, 2.15)], chosen)
+    assert records[0]["pattern"] == "3-way"
+    assert records[0]["model"] == "3SCD-9"
+    assert records[0]["blank_side_deg"] == 180
+    summary = diffuser_orientation_summary(records)
+    assert "3-way 3SCD-9" in summary
+    assert "blank 180°" in summary
+    report = format_report(
+        chosen, room_layout_from_geometry(geometry), CFM, "retail", records)
+    assert "Air pattern" in report
+    assert "blank 180°" in report
 
 
 def test_is_fully_compliant_requires_every_criterion(geometry):
