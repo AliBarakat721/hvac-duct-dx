@@ -1939,11 +1939,11 @@ def _projection_axis(points: list[tuple[float, float]]) -> tuple[float, float]:
     return axis
 
 
-def _alternative_irregular_layouts(
+def _alternative_polygon_layouts(
         geometry: RoomGeometry, quantity: int, wall_clearance_m: float,
         min_spacing_m: float,
         existing: list[tuple[float, float]]) -> list[list[tuple[float, float]]]:
-    """Generate deterministic, strictly verified layouts for irregular rooms."""
+    """Generate deterministic, strictly verified layouts for any polygon."""
     import placement_engine
 
     vertices = geometry.vertices
@@ -2419,8 +2419,6 @@ def select_layout_for_geometry(
     feasible_layouts = []
     tested_options = set()
     placement_errors = []
-    from placement_engine import is_orthogonal_polygon
-    irregular_room = not is_orthogonal_polygon(geometry.vertices)
     is_rectangular_room = False
     if len(geometry.vertices) == 4:
         min_x, max_x, min_y, max_y = geometry.bounding_box
@@ -2482,7 +2480,13 @@ def select_layout_for_geometry(
     default_fully_compliant = any(
         is_fully_compliant(candidate[0], configured_nc)
         for candidate in feasible_layouts)
-    if irregular_room and not default_fully_compliant:
+    # A layout can fail T50/L because the first placement is a poor shape even
+    # when the diffuser model and quantity are suitable. Try alternate rows,
+    # grids and spread-out layouts for rectangles too. An explicit candidate
+    # must get this treatment independently of other candidates' compliance.
+    try_alternative_layouts = (
+        explicit_option_key is not None or not default_fully_compliant)
+    if try_alternative_layouts:
         for evaluated, placement, _ in tuple(feasible_layouts):
             if evaluated.adpi_ok:
                 continue
@@ -2497,7 +2501,7 @@ def select_layout_for_geometry(
             face_half_extent_m = diffuser_face_half_extent_m(evaluated)
             wall_clearance_m = min_wall_clearance_m + face_half_extent_m
             default_positions = tuple(sorted(placement.positions_m))
-            for alternative_positions in _alternative_irregular_layouts(
+            for alternative_positions in _alternative_polygon_layouts(
                     geometry, evaluated.qty, wall_clearance_m,
                     min_spacing_m, placement.positions_m):
                 if tuple(alternative_positions) == default_positions:

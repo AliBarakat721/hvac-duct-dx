@@ -57,16 +57,17 @@ def _layout(geometry, option):
 
 def test_explicit_noncompliant_choice_reports_compliant_alternatives(geometry):
     layout = _layout(geometry, _non_compliant_triple(geometry))
-    assert not layout.success
-    assert layout.compliant_alternatives
-    assert "No candidate meets all" not in layout.errors[0]
-    assert "compliant alternatives exist" in layout.errors[0]
+    assert layout.success
+    assert layout.performance.model == "4SCD-9"
+    assert layout.performance.qty == 3
+    assert layout.performance.adpi_ok
+    assert layout.performance.adpi_ratio <= layout.performance.rationale["tl_band"][1]
+    assert len({round(y, 3) for _, y in layout.positions_m}) > 1
 
 
 def test_warning_and_status_text_have_no_raw_floats(geometry):
-    layout = _layout(geometry, _non_compliant_triple(geometry))
-    texts = list(layout.warnings) + list(layout.errors)
-    perf = layout.performance
+    perf = _non_compliant_triple(geometry)
+    texts = list(perf.warnings)
     data = {
         "model": perf.model, "size": perf.size_label, "qty": perf.qty,
         "cfm_each": perf.cfm_per_unit, "v_fpm": perf.neck_velocity_fpm,
@@ -74,7 +75,7 @@ def test_warning_and_status_text_have_no_raw_floats(geometry):
         "t50_ft": perf.throw_t50_ft, "adpi_val": perf.adpi_ratio,
         "adpi_val_min": perf.adpi_ratio_min,
         "rationale": dict(perf.rationale),
-        "compliant_alternatives": layout.compliant_alternatives,
+        "compliant_alternatives": ["4SCD-12 12×12\" 1 × 444 CFM"],
         "fallback_criteria": {},
     }
     texts.append(format_fallback_status(data))
