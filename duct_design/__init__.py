@@ -78,6 +78,15 @@ from .orchestrator import (
     workflow_from_json,
 )
 from .reporting import engineering_report_table, export_engineering_report
+from .integration import (
+    EspVerification,
+    EspVerificationStatus,
+    IntegratedNetworkResult,
+    NetworkTerminalInput,
+    build_network_from_equipment,
+    calculate_integrated_network,
+    verify_equipment_esp,
+)
 from .network import (
     AirflowSolution,
     PressureBalancingResult,
@@ -188,6 +197,13 @@ __all__ = [
     "FanBoundaryInput",
     "engineering_report_table",
     "export_engineering_report",
+    "EspVerification",
+    "EspVerificationStatus",
+    "IntegratedNetworkResult",
+    "NetworkTerminalInput",
+    "build_network_from_equipment",
+    "calculate_integrated_network",
+    "verify_equipment_esp",
     "fitting_from_mapping",
     "network_from_mapping",
     "to_primitive",

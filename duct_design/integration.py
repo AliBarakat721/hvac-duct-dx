@@ -1,0 +1,239 @@
+"""Integration boundary from selected equipment/diffusers to duct networks.
+
+This module owns workflow translation and reconciliation only.  It delegates
+airflow propagation, segment sizing, and critical-path pressure calculations to
+the existing network engines.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any, Mapping, Sequence
+
+from .engine import DuctDesignOptions
+from .network import (
+    CriticalPathAnalysisResult,
+    DuctNetwork,
+    DuctNetworkResult,
+    DuctNetworkSegment,
+    DuctNode,
+    DuctTerminal,
+    NetworkType,
+    NodeType,
+    NetworkValidationPolicy,
+    calculate_duct_network,
+)
+from .network.pressure_analysis import PressureAnalysisStatus, analyze_critical_path
+
+
+class EspVerificationStatus(StrEnum):
+    PASS = "pass"
+    FAIL = "fail"
+    UNVERIFIED = "unverified"
+
+
+@dataclass(frozen=True)
+class NetworkTerminalInput:
+    """One explicit diffuser-to-terminal allocation and its duct geometry."""
+
+    terminal_id: str
+    room_id: str
+    length_ft: float
+    airflow_cfm: float | None = None
+    diffuser_selection: Any = None
+    width_in: float | None = None
+    height_in: float | None = None
+    fitting_k: float = 0.0
+
+
+@dataclass(frozen=True)
+class EspVerification:
+    status: EspVerificationStatus
+    available_esp_inwg: float | None
+    critical_path_pressure_inwg: float | None
+    margin_inwg: float | None
+    reasons: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class IntegratedNetworkResult:
+    """Single result snapshot for equipment → diffusers → duct calculations."""
+
+    equipment_id: str
+    network: DuctNetwork
+    network_result: DuctNetworkResult
+    critical_path: CriticalPathAnalysisResult
+    equipment_airflow_cfm: float
+    allocated_airflow_cfm: float
+    unallocated_airflow_cfm: float
+    airflow_reconciliation: str
+    esp_verification: EspVerification
+
+
+def _finite(value: Any) -> float | None:
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return None
+    return result if math.isfinite(result) else None
+
+
+def _value(source: Any, key: str, default: Any = None) -> Any:
+    if isinstance(source, Mapping):
+        return source.get(key, default)
+    return getattr(source, key, default)
+
+
+def _selection_airflow(selection: Any) -> float | None:
+    """Extract actual selected diffuser flow, never an unselected candidate."""
+    if selection is None:
+        return None
+    status = _value(selection, "status")
+    status_value = getattr(status, "value", status)
+    if status_value is not None and str(status_value) not in {"selected", "SELECTED"}:
+        return None
+    direct = _finite(_value(selection, "terminal_airflow_cfm"))
+    if direct is not None:
+        return direct
+    per = _finite(_value(selection, "airflow_per_diffuser_cfm"))
+    quantity = _finite(_value(selection, "quantity", 1))
+    if per is not None and quantity is not None and quantity >= 1:
+        return per * quantity
+    return _finite(_value(selection, "airflow_cfm"))
+
+
+def _terminal_airflow(item: NetworkTerminalInput) -> float:
+    value = _finite(item.airflow_cfm)
+    if value is None:
+        value = _selection_airflow(item.diffuser_selection)
+    if value is None or value <= 0:
+        raise ValueError(f"terminal {item.terminal_id!r} requires a positive selected diffuser airflow")
+    return value
+
+
+def build_network_from_equipment(
+    equipment: Mapping[str, Any],
+    terminals: Sequence[NetworkTerminalInput],
+    *,
+    network_id: str | None = None,
+    network_type: NetworkType = NetworkType.SUPPLY,
+    airflow_tolerance_cfm: float = 1.0,
+) -> DuctNetwork:
+    """Build a rooted branch network from explicit diffuser allocations.
+
+    No length, airflow, or terminal is invented.  A rated equipment airflow is
+    used as a capacity check; the network source flow is the sum of selected
+    diffuser allocations so unused rated capacity remains visible.
+    """
+    if network_type is not NetworkType.SUPPLY:
+        raise ValueError("equipment-to-diffuser integration currently supports SUPPLY networks only")
+    equipment_id = str(equipment.get("selected_equipment_id") or equipment.get("equipment_id") or "")
+    if not equipment_id:
+        raise ValueError("equipment contract requires selected_equipment_id")
+    equipment_airflow = _finite(equipment.get("rated_airflow_cfm", equipment.get("equipment_airflow_cfm")))
+    if equipment_airflow is None or equipment_airflow <= 0:
+        raise ValueError("equipment contract requires positive rated_airflow_cfm")
+    if not terminals:
+        raise ValueError("at least one diffuser terminal is required")
+    if airflow_tolerance_cfm < 0 or not math.isfinite(airflow_tolerance_cfm):
+        raise ValueError("airflow_tolerance_cfm must be finite and non-negative")
+
+    terminal_rows = []
+    seen: set[str] = set()
+    for item in terminals:
+        if item.terminal_id in seen:
+            raise ValueError(f"duplicate terminal_id {item.terminal_id!r}")
+        seen.add(item.terminal_id)
+        airflow = _terminal_airflow(item)
+        if item.length_ft <= 0 or not math.isfinite(item.length_ft):
+            raise ValueError(f"terminal {item.terminal_id!r} requires positive finite length_ft")
+        terminal_rows.append((item, airflow))
+    allocated = math.fsum(flow for _, flow in terminal_rows)
+    if allocated > equipment_airflow + airflow_tolerance_cfm:
+        raise ValueError(
+            f"allocated diffuser airflow {allocated:g} CFM exceeds equipment airflow "
+            f"{equipment_airflow:g} CFM"
+        )
+    source_id = f"{equipment_id}:SUPPLY"
+    nodes = [DuctNode(source_id, NodeType.SOURCE)]
+    segments = []
+    duct_terminals = []
+    for item, airflow in terminal_rows:
+        node_id = f"{item.terminal_id}:NODE"
+        nodes.append(DuctNode(node_id, NodeType.TERMINAL, name=item.room_id))
+        segments.append(DuctNetworkSegment(
+            segment_id=f"{item.terminal_id}:DUCT", start_node_id=source_id,
+            end_node_id=node_id, length_ft=item.length_ft, airflow_cfm=None,
+            width_in=item.width_in, height_in=item.height_in, fitting_k=item.fitting_k,
+        ))
+        duct_terminals.append(DuctTerminal(item.terminal_id, node_id, airflow, item.room_id))
+    return DuctNetwork(
+        network_id=network_id or f"{equipment_id}:NETWORK", network_type=network_type,
+        nodes=tuple(nodes), segments=tuple(segments), terminals=tuple(duct_terminals),
+        source_node_id=source_id, source_airflow_cfm=allocated,
+    )
+
+
+def verify_equipment_esp(
+    equipment: Mapping[str, Any], critical_path: CriticalPathAnalysisResult,
+    *, tolerance_inwg: float = 0.005,
+) -> EspVerification:
+    """Compare modeled critical duct loss with the equipment ESP contract."""
+    available = _finite(equipment.get("available_esp_inwg", equipment.get("catalog_max_esp_inwg")))
+    critical = critical_path.critical_path_pressure_loss_inwg
+    if tolerance_inwg < 0 or not math.isfinite(tolerance_inwg):
+        raise ValueError("tolerance_inwg must be finite and non-negative")
+    if critical_path.status is not PressureAnalysisStatus.COMPLETE or critical is None:
+        return EspVerification(EspVerificationStatus.UNVERIFIED, available, None, None,
+                               ("critical path pressure is unavailable",))
+    if available is None or available < 0:
+        return EspVerification(EspVerificationStatus.UNVERIFIED, None, critical, None,
+                               ("equipment ESP is unavailable or invalid",))
+    margin = available - critical
+    if critical > available + tolerance_inwg:
+        return EspVerification(EspVerificationStatus.FAIL, available, critical, margin,
+                               ("critical duct pressure exceeds available equipment ESP",))
+    return EspVerification(EspVerificationStatus.PASS, available, critical, margin)
+
+
+def calculate_integrated_network(
+    equipment: Mapping[str, Any], terminals: Sequence[NetworkTerminalInput],
+    options: DuctDesignOptions, *, network_id: str | None = None,
+    network_type: NetworkType = NetworkType.SUPPLY,
+    airflow_tolerance_cfm: float = 1.0,
+    esp_tolerance_inwg: float = 0.005,
+) -> IntegratedNetworkResult:
+    """Run dynamic airflow, sizing, critical-path pressure, and ESP verification."""
+    network = build_network_from_equipment(
+        equipment, terminals, network_id=network_id, network_type=network_type,
+        airflow_tolerance_cfm=airflow_tolerance_cfm,
+    )
+    result = calculate_duct_network(
+        network, options,
+        validation_policy=NetworkValidationPolicy(
+            absolute_tolerance_cfm=airflow_tolerance_cfm,
+            relative_tolerance=0.0,
+        ),
+    )
+    critical = analyze_critical_path(network, result)
+    esp = verify_equipment_esp(equipment, critical, tolerance_inwg=esp_tolerance_inwg)
+    equipment_airflow = _finite(equipment.get("rated_airflow_cfm", equipment.get("equipment_airflow_cfm")))
+    assert equipment_airflow is not None
+    allocated = result.calculated_airflow_cfm
+    delta = equipment_airflow - allocated
+    reconciliation = "MATCH" if abs(delta) <= airflow_tolerance_cfm else "UNALLOCATED"
+    return IntegratedNetworkResult(
+        equipment_id=str(equipment.get("selected_equipment_id") or equipment.get("equipment_id")),
+        network=network, network_result=result, critical_path=critical,
+        equipment_airflow_cfm=equipment_airflow, allocated_airflow_cfm=allocated,
+        unallocated_airflow_cfm=max(delta, 0.0), airflow_reconciliation=reconciliation,
+        esp_verification=esp,
+    )
+
+
+__all__ = [
+    "EspVerification", "EspVerificationStatus", "IntegratedNetworkResult",
+    "NetworkTerminalInput", "build_network_from_equipment", "calculate_integrated_network",
+    "verify_equipment_esp",
+]
