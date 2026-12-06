@@ -247,8 +247,21 @@ def selection_input_signature(
         max_dp_inwg: float,
         selected_option_index: int | None = None,
         selected_option_key: str | None = None) -> dict[str, object]:
-    """Stable inputs required to safely reuse a cached diffuser selection."""
-    signature = {
+    """Stable inputs required to safely reuse a cached diffuser selection.
+
+    The returned mapping always contains the *same* keys, including the
+    candidate identity.  That invariant is what makes a signature written by
+    the calculation path comparable with a signature rebuilt by a reader
+    (the diffuser tab and the report generators).  An earlier version added
+    the candidate keys only when they were supplied, so writers emitted eight
+    keys while readers emitted seven and ``selection_signatures_match`` could
+    never succeed.
+
+    The chosen candidate is part of the contract on purpose: a different
+    diffuser has a different face size, throw and pressure drop, so a layout
+    placed for one candidate must not be reused for another.
+    """
+    return {
         "cfm": float(total_cfm),
         "sensible_load_btuh": (
             float(sensible_load_btuh) if sensible_load_btuh is not None else None),
@@ -257,16 +270,43 @@ def selection_input_signature(
         "application": str(application),
         "max_nc": float(max_nc) if max_nc is not None else None,
         "max_dp_inwg": float(max_dp_inwg),
+        "selected_option_key": (
+            str(selected_option_key) if selected_option_key else None),
+        "selected_option_index": (
+            int(selected_option_index) if selected_option_index is not None else None),
     }
-    if selected_option_key:
-        signature["selected_option_key"] = str(selected_option_key)
-    elif selected_option_index is not None:
-        signature["selected_option_index"] = int(selected_option_index)
-    return signature
+
+
+def selection_signature_from_stored(
+        selection: dict[str, object], *,
+        total_cfm: float, sensible_load_btuh: float | None,
+        geometry_signature: dict[str, object], type_label: str,
+        application: str, max_nc: float | None,
+        max_dp_inwg: float) -> dict[str, object]:
+    """Rebuild the signature that a stored selection was written with.
+
+    Readers must go through this helper instead of calling
+    :func:`selection_input_signature` directly, because the candidate identity
+    lives on the stored selection and has to be fed back into the signature.
+    Omitting it is precisely the defect that made every saved selection look
+    stale and be replaced by a freshly ranked default.
+    """
+    return selection_input_signature(
+        total_cfm, sensible_load_btuh, geometry_signature, type_label,
+        application, max_nc, max_dp_inwg,
+        selection.get("selected_option_index"),
+        selection.get("selected_option_key"))
 
 
 def selection_signatures_match(saved: object, current: dict[str, object]) -> bool:
-    """Only reuse a selection when every recorded input still matches."""
+    """Only reuse a selection when every recorded input still matches.
+
+    Signatures produced by :func:`selection_input_signature` always share the
+    same key set, so this strict comparison is meaningful.  A signature saved
+    by an older schema (for example one that carried only
+    ``selected_option_key``) will not match and is therefore recalculated
+    rather than silently reused.
+    """
     return isinstance(saved, dict) and saved == current
 
 

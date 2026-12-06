@@ -93,7 +93,28 @@ def test_signature_changes_with_selected_key():
     a = selection_input_signature(*args, selected_option_key="A|1|1")
     b = selection_input_signature(*args, selected_option_key="B|1|3")
     assert a != b
-    assert "selected_option_index" not in a
+    # The schema is invariant: the candidate keys are always present so a
+    # signature written by one caller can be compared with one rebuilt by
+    # another.  ``selected_option_index`` stays None when a key is supplied.
+    assert a["selected_option_key"] == "A|1|1"
+    assert a["selected_option_index"] is None
+    assert set(a) == set(b)
+
+
+def test_signature_schema_is_identical_with_and_without_candidate():
+    args = (CFM, SENSIBLE, {"vertices": [], "height_m": 3.0}, "t", "office_priv",
+            None, 0.2)
+    without_candidate = selection_input_signature(*args)
+    with_key = selection_input_signature(*args, selected_option_key="A|1|1")
+    with_index = selection_input_signature(*args, selected_option_index=0)
+    assert set(without_candidate) == set(with_key) == set(with_index)
+    assert without_candidate["selected_option_key"] is None
+    assert without_candidate["selected_option_index"] is None
+    assert with_index["selected_option_index"] == 0
+    # A candidate chosen by key must not compare equal to no candidate at all.
+    assert with_key != without_candidate
+    # Index 0 is a real candidate, not "no candidate".
+    assert with_index != without_candidate
 
 
 

@@ -96,6 +96,10 @@ def _candidate_selection():
         "room_l_ft": 20,
         "room_h_ft": 10,
         "max_dp": 0.20,
+        # The production writer always records the chosen candidate alongside the
+        # signature; readers rebuild the signature from these fields.
+        "selected_option_index": 0,
+        "selected_option_key": None,
         "input_signature": None,
         "warnings": ["Original screening warning"],
         "rationale": {"summary": "Review"},

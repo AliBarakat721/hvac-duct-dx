@@ -5034,17 +5034,20 @@ class App(QMainWindow):
 
         if reason is None:
             from airflow_utils import design_airflow_cfm
-            from diffuser_calculator import selection_input_signature, selection_signatures_match
+            from diffuser_calculator import (
+                selection_signature_from_stored, selection_signatures_match)
             sensible = float(item.get("sensible_btu") or 0)
-            expected_signature = selection_input_signature(
-                design_airflow_cfm(item), sensible if sensible > 0 else None,
-                {"vertices": [list(point) for point in geometry.vertices],
-                 "height_m": geometry.height_m},
-                selection.get("type_label", ""), selection.get("app_key", "office_priv"),
-                (float(selection.get("max_nc") or 0) or None),
-                float(selection.get("max_dp", 0.20) or 0.20),
-                int(selection.get("selected_option_index", 0) or 0),
-                selection.get("selected_option_key"))
+            expected_signature = selection_signature_from_stored(
+                selection,
+                total_cfm=design_airflow_cfm(item),
+                sensible_load_btuh=sensible if sensible > 0 else None,
+                geometry_signature={
+                    "vertices": [list(point) for point in geometry.vertices],
+                    "height_m": geometry.height_m},
+                type_label=selection.get("type_label", ""),
+                application=selection.get("app_key", "office_priv"),
+                max_nc=(float(selection.get("max_nc") or 0) or None),
+                max_dp_inwg=float(selection.get("max_dp", 0.20) or 0.20))
             if not selection_signatures_match(
                     selection.get("input_signature"), expected_signature):
                 reason = "Fallback inputs are stale; recalculate before accepting."

@@ -2031,7 +2031,7 @@ def _diffuser_selection_matches_inputs(app, item):
 
     from diffuser_calculator import (
         ft_to_m,
-        selection_input_signature,
+        selection_signature_from_stored,
         selection_signatures_match,
     )
     from room_geometry import RoomGeometry
@@ -2059,15 +2059,16 @@ def _diffuser_selection_matches_inputs(app, item):
     }
     sensible_load = float(item.get("sensible_btu", 0) or 0)
     from airflow_utils import design_airflow_cfm
-    expected_signature = selection_input_signature(
-        design_airflow_cfm(item),
-        sensible_load if sensible_load > 0 else None,
-        geometry_signature,
-        selection.get("type_label", ""),
-        selection.get("app_key", "office_priv"),
-        (float(selection.get("max_nc", 0) or 0)
-         if float(selection.get("max_nc", 0) or 0) > 0 else None),
-        float(selection.get("max_dp", 0.20) or 0.20))
+    expected_signature = selection_signature_from_stored(
+        selection,
+        total_cfm=design_airflow_cfm(item),
+        sensible_load_btuh=sensible_load if sensible_load > 0 else None,
+        geometry_signature=geometry_signature,
+        type_label=selection.get("type_label", ""),
+        application=selection.get("app_key", "office_priv"),
+        max_nc=(float(selection.get("max_nc", 0) or 0)
+                if float(selection.get("max_nc", 0) or 0) > 0 else None),
+        max_dp_inwg=float(selection.get("max_dp", 0.20) or 0.20))
     return selection_signatures_match(saved_signature, expected_signature)
 
 

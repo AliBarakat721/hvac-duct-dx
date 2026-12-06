@@ -154,10 +154,11 @@ def _solve_supply_diffuser(item: dict[str, Any],
             ],
             "height_m": ft_to_m(h),
         }
-    from diffuser_calculator import selection_input_signature
-    expected_input_signature = selection_input_signature(
-        cfm, sensible_load_btuh, current_signature, type_label, app_key,
-        max_nc, max_dp)
+    from diffuser_calculator import selection_signature_from_stored
+    expected_input_signature = selection_signature_from_stored(
+        ds, total_cfm=cfm, sensible_load_btuh=sensible_load_btuh,
+        geometry_signature=current_signature, type_label=type_label,
+        application=app_key, max_nc=max_nc, max_dp_inwg=max_dp)
     reusable_selection = ds.get("input_signature") == expected_input_signature
     if reusable_selection and cad_room is not None:
         if cad_room.get("layout_stale") or ds.get("layout_stale"):
