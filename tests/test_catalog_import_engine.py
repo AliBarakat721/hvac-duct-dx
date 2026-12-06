@@ -131,6 +131,40 @@ def test_changed_content_is_detected_and_applied(engine, source, tmp_path):
     assert count_records(engine.connection, "aurora_") == 3
 
 
+def test_apply_rejects_source_changed_after_plan(engine, source):
+    plan = _plan(engine, source)
+    source.write_text(source.read_text(encoding="utf-8") + _row("AU-48K", 48, 48000, 1600),
+                      encoding="utf-8")
+
+    with pytest.raises(CatalogImportError, match="source changed after planning"):
+        engine.apply(plan)
+
+    assert count_records(engine.connection, "aurora_") == 0
+    assert not engine.registry.exists("aurora")
+    assert engine.history("aurora") == []
+
+
+def test_source_hash_mismatch_preserves_existing_catalog(engine, source):
+    engine.apply(_plan(engine, source))
+    before_rows = engine.connection.execute(
+        'SELECT system_model, rated_cooling_btuh FROM "aurora_equipment_model" ORDER BY id'
+    ).fetchall()
+    before_entry = engine.registry.get("aurora")
+    plan = _plan(engine, source)
+    source.write_text(source.read_text(encoding="utf-8") + _row("AU-48K", 48, 48000, 1600),
+                      encoding="utf-8")
+
+    with pytest.raises(CatalogImportError, match="source changed after planning"):
+        engine.apply(plan)
+
+    after_rows = engine.connection.execute(
+        'SELECT system_model, rated_cooling_btuh FROM "aurora_equipment_model" ORDER BY id'
+    ).fetchall()
+    assert after_rows == before_rows
+    assert engine.registry.get("aurora") == before_entry
+    assert len(engine.history("aurora")) == 1
+
+
 def test_version_bump_is_additive_and_leaves_the_old_version_intact(
     engine, source, tmp_path
 ):

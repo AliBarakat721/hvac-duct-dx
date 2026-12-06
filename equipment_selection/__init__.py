@@ -1,5 +1,12 @@
 """Qt-free equipment selection API."""
 
+from .compatibility import (
+    ACCEPTABLE_STATUSES,
+    CandidateEvaluation,
+    CompatibilityStatus,
+    evaluate_candidate,
+    rank_candidates,
+)
 from .engine import EquipmentSelectionEngine
 from .models import (
     CATALOGS,
@@ -7,21 +14,99 @@ from .models import (
     EquipmentSelectionRequest,
     EquipmentSelectionResult,
 )
+from .persistence import (
+    SELECTION_SCHEMA_VERSION,
+    ConfirmedSelection,
+    SelectionRevalidation,
+    SelectionStaleness,
+    selection_from_dict,
+    utc_now,
+)
 from .registry_repository import (
     ALL_CATALOGS_LABEL,
     RegistryCatalogSource,
     catalog_specs_from_registry,
 )
 from .repository import EquipmentRepository
+from .room_adapter import (
+    PHASE2_CONTRACT,
+    BTUH_PER_W,
+    CFM_PER_M3_S,
+    load_room_engineering_result,
+    provenance_for_room,
+    requirement_from_room_engineering,
+    requirements_from_room_engineering_result,
+    room_engineering_to_input,
+    rooms_grouped_by_system,
+)
+from .requirements import (
+    APPLICATION_DIFFUSER,
+    APPLICATION_DUCT_SPLIT,
+    APPLICATION_ROOFTOP,
+    APPLICATION_UNKNOWN,
+    BTUH_PER_KW,
+    CFM_PER_M3H,
+    DEFAULT_APPLICATION_CATEGORIES,
+    REQUIRED_ROOM_FIELDS,
+    EquipmentRequirement,
+    IssueSeverity,
+    RequirementIssue,
+    RequirementStatus,
+    RoomEngineeringInput,
+    RoomEngineeringResult,
+    SelectionPolicy,
+    aggregate_system_requirement,
+    requirement_from_room,
+)
+from .service import EquipmentSelectionService, SelectionOutcome
 
 __all__ = [
+    "ACCEPTABLE_STATUSES",
     "ALL_CATALOGS_LABEL",
+    "APPLICATION_DIFFUSER",
+    "APPLICATION_DUCT_SPLIT",
+    "APPLICATION_ROOFTOP",
+    "APPLICATION_UNKNOWN",
+    "BTUH_PER_KW",
+    "BTUH_PER_W",
+    "CFM_PER_M3_S",
+    "PHASE2_CONTRACT",
+    "load_room_engineering_result",
+    "provenance_for_room",
+    "requirement_from_room_engineering",
+    "requirements_from_room_engineering_result",
+    "room_engineering_to_input",
+    "rooms_grouped_by_system",
     "CATALOGS",
+    "CFM_PER_M3H",
+    "CandidateEvaluation",
     "CatalogSpec",
-    "EquipmentSelectionEngine",
+    "CompatibilityStatus",
+    "ConfirmedSelection",
+    "DEFAULT_APPLICATION_CATEGORIES",
+    "EquipmentRequirement",
     "EquipmentRepository",
+    "EquipmentSelectionEngine",
     "EquipmentSelectionRequest",
     "EquipmentSelectionResult",
+    "EquipmentSelectionService",
+    "IssueSeverity",
+    "REQUIRED_ROOM_FIELDS",
     "RegistryCatalogSource",
+    "RequirementIssue",
+    "RequirementStatus",
+    "RoomEngineeringInput",
+    "RoomEngineeringResult",
+    "SELECTION_SCHEMA_VERSION",
+    "SelectionOutcome",
+    "SelectionPolicy",
+    "SelectionRevalidation",
+    "SelectionStaleness",
+    "aggregate_system_requirement",
     "catalog_specs_from_registry",
+    "evaluate_candidate",
+    "rank_candidates",
+    "requirement_from_room",
+    "selection_from_dict",
+    "utc_now",
 ]

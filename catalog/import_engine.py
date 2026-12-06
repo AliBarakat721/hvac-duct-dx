@@ -32,6 +32,7 @@ from .errors import (
     MappingError,
 )
 from .readers import SourceInspection, inspect_source, read_rows
+from .readers import sha256_file
 from .registry import (
     STATUS_FAILED,
     STATUS_IMPORTED,
@@ -391,6 +392,17 @@ class ImportEngine:
     def apply(self, plan: ImportPlan, *, dry_run: bool = False) -> ImportResult:
         """Write the plan transactionally, or report what would happen."""
         run_id = _now_run_id()
+        try:
+            current_sha256 = sha256_file(plan.source_path)
+        except OSError as exc:
+            raise CatalogImportError(
+                f"catalog source is unavailable after planning: {plan.source_path}"
+            ) from exc
+        if current_sha256 != plan.source_sha256:
+            raise CatalogImportError(
+                "catalog source changed after planning; create a new import plan "
+                "before applying it"
+            )
         if dry_run:
             return ImportResult(
                 run_id=run_id,
