@@ -73,6 +73,51 @@ def test_invalid_hap_data_blocks_equipment_search_until_overridden(qapp):
     assert window._last_search_blocked is False
 
 
+def test_hap_system_switch_replaces_zero_and_missing_fields(qapp, monkeypatch):
+    import main
+
+    window = main.App()
+    monkeypatch.setattr(window, "search", lambda: None)
+    window.systems = [
+        {
+            "name": "System A",
+            "total_btu": 10_000.0,
+            "sensible_btu": 8_000.0,
+            "cfm": 500.0,
+            "heating_btu": 4_000.0,
+            "esp": 0.5,
+            "status": "Pending",
+            "model": "",
+            "warnings": [],
+            "critical_errors": [],
+        },
+        {
+            "name": "System B",
+            "total_btu": 0.0,
+            "sensible_btu": None,
+            "cfm": 0.0,
+            "heating_btu": None,
+            "esp": None,
+            "status": "Pending",
+            "model": "",
+            "warnings": [],
+            "critical_errors": [],
+        },
+    ]
+
+    window._load_system_into_fields(0)
+    assert (window.btu.text(), window.sens.text(), window.cfm.text(),
+            window.heat.text()) == ("10000", "8000", "500", "4000")
+
+    window._load_system_into_fields(1)
+    assert (window.btu.text(), window.sens.text(), window.cfm.text(),
+            window.heat.text()) == ("0", "", "0", "")
+
+    window._load_system_into_fields(0)
+    assert (window.btu.text(), window.sens.text(), window.cfm.text(),
+            window.heat.text()) == ("10000", "8000", "500", "4000")
+
+
 def test_catalog_status_is_persistent_tooltipped_and_read_only(qapp, monkeypatch):
     import main
     from catalog_verification import CatalogVerificationResult, VerificationStatus

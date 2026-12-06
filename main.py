@@ -3724,14 +3724,18 @@ class App(QMainWindow):
         self._hap_validation_override_reason = s.get(
             "validation_override_reason")
 
-        if s["total_btu"] > 0:
-            self.btu.setText(f"{s['total_btu']:.0f}")
-        if s["sensible_btu"] > 0:
-            self.sens.setText(f"{s['sensible_btu']:.0f}")
-        if s["cfm"] > 0:
-            self.cfm.setText(f"{s['cfm']:.0f}")
-        if s["heating_btu"] > 0:
-            self.heat.setText(f"{s['heating_btu']:.0f}")
+        # Replace every HAP field when switching systems. In particular,
+        # zero and missing values must clear the previous system's values
+        # rather than leaving stale inputs in the active search form.
+        for key, widget in (
+                ("total_btu", self.btu),
+                ("sensible_btu", self.sens),
+                ("cfm", self.cfm),
+                ("heating_btu", self.heat)):
+            value = s.get(key)
+            widget.clear()
+            if value is not None:
+                widget.setText(f"{value:.0f}")
 
         if s.get("esp") and s["esp"] > 0.001:
             self.esp.setText(f"{s['esp']:.3f}")
