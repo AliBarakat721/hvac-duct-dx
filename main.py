@@ -3927,8 +3927,10 @@ class App(QMainWindow):
             ach,
             diffuser_face_half_extent_m,
             evaluate_layout,
+            evaluation_catalog_for_saved_layout,
             ft_to_m,
             get_catalog,
+            is_fully_compliant,
             m2_to_ft2,
             m_to_ft,
             option_key,
@@ -4208,24 +4210,23 @@ class App(QMainWindow):
             ]
             saved_positions_ft = [
                 (m_to_ft(x), m_to_ft(y)) for x, y in saved_positions_m]
+            evaluation_catalog = evaluation_catalog_for_saved_layout(
+                catalog,
+                (ranked_candidates[selected_option_index]
+                 if ranked_candidates
+                 and 0 <= selected_option_index < len(ranked_candidates)
+                 else None),
+                len(saved_positions_ft))
             evaluated, _ = evaluate_layout(
                 cfm, positions_ft=saved_positions_ft,
                 room=room_layout_from_geometry(geometry),
-                application=app_key, catalog=catalog, max_nc=max_nc,
+                application=app_key, catalog=evaluation_catalog,
+                max_nc=max_nc,
                 max_dp_inwg=max_dp, sensible_load_btuh=sensible_load_btuh)
             configured_nc = (
                 max_nc if max_nc is not None and max_nc > 0
                 else APPLICATION_NC.get(app_key, 35))
-            compliant = (
-                evaluated.adpi_ok
-                and evaluated.pressure_ok
-                and evaluated.nc_estimated <= configured_nc
-                and not any(
-                    "CFM/diffuser exceeds Table 4" in warning
-                    for warning in evaluated.warnings)
-                and not any(
-                    warning.startswith("Neck velocity ")
-                    for warning in evaluated.warnings))
+            compliant = is_fully_compliant(evaluated, configured_nc)
             cached_layout = DiffuserLayoutResult(
                 success=compliant, geometry=geometry,
                 requested_quantity=len(saved_positions_ft),
@@ -4349,6 +4350,8 @@ class App(QMainWindow):
                 "fallback_available": fallback,
                 "fallback_accepted": False,
                 "engineering_compliant": False if fallback else None,
+                "compliant_alternatives": (
+                    list(layout.compliant_alternatives) if layout else []),
             }
             preserve_acceptance = (
                 fallback
@@ -4731,6 +4734,7 @@ class App(QMainWindow):
                 get_catalog,
                 m_to_ft,
                 rank_options,
+                resolve_option_index,
                 select_return_diffusers,
             )
             from room_designer import RoomDesignerDialog
@@ -4774,14 +4778,28 @@ class App(QMainWindow):
         sensible_load = float(item.get("sensible_btu", 0) or 0)
         sensible_load_btuh = sensible_load if sensible_load > 0 else None
 
+        selected_option_key = selection.get("selected_option_key")
+        selected_option_index = int(
+            selection.get("selected_option_index", 0) or 0)
+
         def recommended_diffuser_count(room_layout):
+            """Spec for the candidate chosen on the Diffuser page.
+
+            The Room Designer must screen throw, T50/L and 3-way patterns with
+            the same model, quantity and airflow per outlet as the page; using
+            the global best-ranked option here made it report wall-throw
+            warnings for a different diffuser than the one selected.
+            """
             if cfm <= 0:
                 return None
             options = rank_options(
                 cfm, application=app_key, catalog=get_catalog(type_label),
                 max_nc=max_nc, max_dp_inwg=max_dp, room=room_layout,
-                sensible_load_btuh=sensible_load_btuh, top=1)
-            return options[0] if options else None
+                sensible_load_btuh=sensible_load_btuh, top=24)
+            if not options:
+                return None
+            return options[resolve_option_index(
+                options, selected_option_key, selected_option_index)]
 
         return_cfm = float(self.diff_return_cfm.value() or 0.0)
 

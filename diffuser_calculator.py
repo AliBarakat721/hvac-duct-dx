@@ -1487,7 +1487,7 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
             p.t50, p.t50_back, (lo, hi), grid=g)
         if not ok and include_tl_screening:
             viol.append(
-                f"T50/L screening {r_lo:.2f}–{r_hi:.2f} outside band {lo}-{hi}")
+                f"T50/L screening {r_lo:.2f}–{r_hi:.2f} outside band {lo:.2f}-{hi:.2f}")
         spacing = round(2 * p.t50 / lo, 1)
         wall = round(g.L_min, 1)
     adpi_c = (r_hi + r_lo) / 2.0 if room is not None else rules_tl_target()
@@ -1769,7 +1769,7 @@ def evaluate_layout(total_cfm: float,
         if not adpi_ok:
             lo, hi = band
             sel.warnings.append(
-                f"T50/L screening {r_lo:.2f}–{r_hi:.2f} outside band {lo}-{hi}")
+                f"T50/L screening {r_lo:.2f}–{r_hi:.2f} outside band {lo:.2f}-{hi:.2f}")
         sel.warnings.extend(
             jet_collision_warnings(
                 positions_ft, [p.t50] * len(positions_ft)))
@@ -2244,6 +2244,43 @@ def select_diffuser(total_cfm: float, application: str = "office_priv",
     return opts[0]
 
 
+def is_fully_compliant(selection: "DiffuserSelection",
+                       configured_nc: float) -> bool:
+    """Single definition of "fully compliant" used by every selection path.
+
+    A candidate is compliant only when T50/L screening, catalog total
+    pressure, the configured NC limit, Table 4 CFM-per-diffuser and the
+    catalog neck-velocity range all pass.
+    """
+    return (
+        bool(selection.adpi_ok)
+        and bool(selection.pressure_ok)
+        and selection.nc_estimated <= configured_nc
+        and not any("CFM/diffuser exceeds Table 4" in warning
+                    for warning in selection.warnings)
+        and not any(warning.startswith("Neck velocity ")
+                    for warning in selection.warnings))
+
+
+def evaluation_catalog_for_saved_layout(
+        catalog: Sequence[DiffuserModel], chosen: "DiffuserSelection | None",
+        saved_count: int) -> list[DiffuserModel]:
+    """Catalog used to re-evaluate manually arranged saved positions.
+
+    When the saved layout has exactly the selected candidate's quantity, only
+    that candidate's model is evaluated so the model cannot silently change.
+    With a different count the whole catalog is searched, because the selected
+    quantity no longer describes the layout.
+    """
+    if chosen is not None and int(chosen.qty) == int(saved_count):
+        model = next((m for m in catalog
+                      if (m.model, m.size_label)
+                      == (chosen.model, chosen.size_label)), None)
+        if model is not None:
+            return [model]
+    return list(catalog)
+
+
 @dataclass
 class DiffuserLayoutResult:
     success: bool
@@ -2263,6 +2300,9 @@ class DiffuserLayoutResult:
     fallback_available: bool = False
     warnings: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    # Fully compliant candidates that exist even though the explicitly chosen
+    # candidate is not compliant (``model size qty × cfm`` labels, best first).
+    compliant_alternatives: list[str] = field(default_factory=list)
 
 
 def select_layout_for_geometry(
@@ -2370,7 +2410,12 @@ def select_layout_for_geometry(
     if chosen_option is not None:
         explicit_option_key = (
             chosen_option.model, chosen_option.size_label, chosen_option.qty)
-        options = [chosen_option]
+        # Keep the explicit choice first, but still evaluate the other ranked
+        # candidates so a non-compliant choice can report compliant
+        # alternatives. The explicit-option filter below keeps the chosen
+        # layout as the returned result.
+        options = [chosen_option] + [
+            candidate for candidate in options if candidate is not chosen_option]
     feasible_layouts = []
     tested_options = set()
     placement_errors = []
@@ -2435,15 +2480,8 @@ def select_layout_for_geometry(
         max_nc if max_nc is not None and max_nc > 0
         else APPLICATION_NC.get(application, 35))
     default_fully_compliant = any(
-        candidate[0].adpi_ok
-        and candidate[0].pressure_ok
-        and candidate[0].nc_estimated <= configured_nc
-        and not any("CFM/diffuser exceeds Table 4" in warning
-                    for warning in candidate[0].warnings)
-        and not any(warning.startswith("Neck velocity ")
-                    for warning in candidate[0].warnings)
-        for candidate in feasible_layouts
-    )
+        is_fully_compliant(candidate[0], configured_nc)
+        for candidate in feasible_layouts)
     if irregular_room and not default_fully_compliant:
         for evaluated, placement, _ in tuple(feasible_layouts):
             if evaluated.adpi_ok:
@@ -2480,19 +2518,8 @@ def select_layout_for_geometry(
                 except (RuntimeError, ValueError) as exc:
                     placement_errors.append(str(exc))
                     continue
-                fully_compliant_alternative = (
-                    alternative.adpi_ok
-                    and alternative.pressure_ok
-                    and alternative.nc_estimated <= configured_nc
-                    and not any(
-                        "CFM/diffuser exceeds Table 4" in warning
-                        for warning in alternative.warnings
-                    )
-                    and not any(
-                        warning.startswith("Neck velocity ")
-                        for warning in alternative.warnings
-                    )
-                )
+                fully_compliant_alternative = is_fully_compliant(
+                    alternative, configured_nc)
                 if fully_compliant_alternative:
                     placement_result = GeometryPlacementResult(
                         True, evaluated.qty,
@@ -2534,6 +2561,7 @@ def select_layout_for_geometry(
                 *placement_errors[:3],
             ])
 
+    all_feasible_layouts = list(feasible_layouts)
     if explicit_option_key is not None:
         # The user picked a specific candidate: keep the choice (including its
         # quantity) instead of letting the global ranking replace it with a
@@ -2549,26 +2577,38 @@ def select_layout_for_geometry(
         key=lambda item: _selection_rank_key(item[0]))
     fully_compliant = [
         candidate for candidate in feasible_layouts
-        if candidate[0].adpi_ok
-        and candidate[0].pressure_ok
-        and candidate[0].nc_estimated <= configured_nc
-        and not any("CFM/diffuser exceeds Table 4" in warning
-                    for warning in candidate[0].warnings)
-        and not any(warning.startswith("Neck velocity ")
-                    for warning in candidate[0].warnings)
+        if is_fully_compliant(candidate[0], configured_nc)
     ]
     if not fully_compliant:
         any_noise_compliant = any(
             candidate[0].nc_estimated <= configured_nc
             for candidate in feasible_layouts)
         acoustic_failure = not any_noise_compliant
-        reason = (
-            f"No candidate meets the configured NC limit of "
-            f"{configured_nc:.0f}; no acoustically compliant layout is available."
-            if acoustic_failure else
-            "No candidate meets all T50/L, Table 4, pressure, and acoustic "
-            "screening criteria."
-        )
+        alternatives = []
+        if explicit_option_key is not None:
+            ranked_alternatives = sorted(
+                (item for item in all_feasible_layouts
+                 if is_fully_compliant(item[0], configured_nc)),
+                key=lambda item: _selection_rank_key(item[0]))
+            alternatives = [
+                f"{item[0].model} {item[0].size_label} "
+                f"{item[0].qty} × {item[0].cfm_per_unit:,.0f} CFM"
+                for item in ranked_alternatives[:3]]
+        if alternatives:
+            reason = (
+                f"The selected candidate ({selection.model} "
+                f"{selection.size_label} × {selection.qty}) does not meet all "
+                "T50/L, Table 4, pressure, and acoustic screening criteria; "
+                f"compliant alternatives exist, e.g. {alternatives[0]}.")
+        elif acoustic_failure:
+            reason = (
+                f"No candidate meets the configured NC limit of "
+                f"{configured_nc:.0f}; no acoustically compliant layout is "
+                "available.")
+        else:
+            reason = (
+                "No candidate meets all T50/L, Table 4, pressure, and "
+                "acoustic screening criteria.")
         status = (
             "no_acoustically_compliant_option"
             if acoustic_failure else "no_fully_compliant_option"
@@ -2584,6 +2624,7 @@ def select_layout_for_geometry(
             performance=selection, failure_kind=status,
             warnings=list(selection.warnings),
             errors=[reason, selection.rationale.get("summary", "")],
+            compliant_alternatives=alternatives,
         )
     selection, placement, positions_ft = min(
         fully_compliant, key=lambda item: _selection_rank_key(item[0]))
@@ -2786,17 +2827,39 @@ def orient_supply_diffusers(
     with the highest T50/L.  Round diffusers cannot be blanked and only get
     a relocation warning.
     """
-    _, hi = ADPI_BANDS.get(selection.kind, ADPI_BANDS["square"])
+    # Use the same load-based T50/L band as the Diffuser Selection page; the
+    # static per-kind band is only the fallback for legacy selections.
+    tl_band = (getattr(selection, "rationale", None) or {}).get("tl_band")
+    if tl_band and len(tl_band) == 2:
+        hi = float(tl_band[1])
+    else:
+        _, hi = ADPI_BANDS.get(selection.kind, ADPI_BANDS["square"])
+
+    # The placed count can differ from the selected candidate's quantity
+    # (diffusers added/removed in the Room Designer).  The airflow per outlet,
+    # and therefore T50, must follow the number actually placed.
+    placed = len(positions_m)
+    cfm_per_unit = selection.cfm_per_unit
+    throw_t50_ft = selection.throw_t50_ft
+    if placed > 0 and selection.qty > 0 and placed != selection.qty:
+        cfm_per_unit = selection.cfm_per_unit * selection.qty / placed
+        base_model = next(
+            (m for m in (*ANDALOSIA_SUPPLY_4SCD, *ANDALOSIA_SUPPLY_3SCD,
+                         *ANDALOSIA_SUPPLY_CCD)
+             if m.model == selection.model), None)
+        if base_model is not None:
+            throw_t50_ft = performance(base_model, cfm_per_unit).t50
+
     three_way = (three_way_model_for(selection)
                  if selection.kind in ("square", "square3") else None)
-    three_perf = (performance(three_way, selection.cfm_per_unit)
+    three_perf = (performance(three_way, cfm_per_unit)
                   if three_way is not None else None)
     results = []
     for index, (x, y) in enumerate(positions_m):
         tag = f"D{index + 1}"
         distances = {d: ray_distance_to_walls(geometry, x, y, d)
                      for d in THROW_DIRECTIONS_DEG}
-        t50_m = ft_to_m(selection.throw_t50_ft)
+        t50_m = ft_to_m(throw_t50_ft)
         ratios = {d: (t50_m / dist if dist > 0 else math.inf)
                   for d, dist in distances.items()}
         worst = max(THROW_DIRECTIONS_DEG, key=lambda d: (ratios[d], -d))
@@ -2808,7 +2871,7 @@ def orient_supply_diffusers(
         if selection.kind == "round":
             if overshoot:
                 orient.warnings.append(
-                    f"{tag}: T50/L {ratios[worst]:.2f} > {hi} toward the "
+                    f"{tag}: T50/L {ratios[worst]:.2f} > {hi:.2f} toward the "
                     f"{worst}° wall; jet reaches the wall. Move the diffuser "
                     "or use a square 3-way (3SCD) with that side blanked.")
             results.append(orient)
@@ -2835,16 +2898,16 @@ def orient_supply_diffusers(
                 for d in still:
                     orient.warnings.append(
                         f"{tag}: 3-way jet still reaches the {d}° wall "
-                        f"(T50/L {remaining[d]:.2f} > {hi}); move the diffuser.")
+                        f"(T50/L {remaining[d]:.2f} > {hi:.2f}); move the diffuser.")
             if selection.kind == "square" and overshoot:
                 orient.warnings.insert(0,
-                    f"{tag}: 4-way T50/L {ratios[worst]:.2f} > {hi} toward the "
+                    f"{tag}: 4-way T50/L {ratios[worst]:.2f} > {hi:.2f} toward the "
                     f"{worst}° wall; changed to {orient.model} with that side "
                     "blanked (same neck, airflow and pressure table; review "
                     "throw and NC).")
         elif overshoot:
             orient.warnings.append(
-                f"{tag}: T50/L {ratios[worst]:.2f} > {hi} toward the {worst}° "
+                f"{tag}: T50/L {ratios[worst]:.2f} > {hi:.2f} toward the {worst}° "
                 "wall; no 3-way model is available for this size.")
         results.append(orient)
     return results
@@ -2867,7 +2930,7 @@ def format_report(sel: DiffuserSelection, room: RoomLayout, total_cfm: float,
         f"Air changes per hour : {ac:.1f} ACH",
         f"Layout               : {sel.rows} × {sel.cols}  (L = {sel.char_L_ft:.1f} ft)",
         (f"T50/L screening     : {sel.adpi_ratio_min:.2f} – {sel.adpi_ratio:.2f}  "
-        f"(screening band {tl_band[0]}–{tl_band[1]}, "
+        f"(screening band {tl_band[0]:.2f}–{tl_band[1]:.2f}, "
         f"{'within band' if sel.adpi_ok else 'review'}; ADPI not verified)"),
         "Supply ΔT            : "
         + (f"{sel.delta_t_f:.1f}°F (Table 4 max {sel.delta_t_limit_f:.0f}°F)"

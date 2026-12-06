@@ -107,8 +107,12 @@ def format_fallback_status(selection):
     size = escape(str(selection.get("size") or "Unknown size"))
     qty = int(selection.get("qty") or 0)
     failure_kind = selection.get("fallback_failure_kind")
-    headline = "Fallback Accepted — Review Required" if selection.get(
-        "fallback_accepted") else {
+    if selection.get("fallback_accepted"):
+        headline = "Fallback Accepted — Review Required"
+    elif selection.get("compliant_alternatives"):
+        headline = "Selected Candidate Not Fully Compliant"
+    else:
+        headline = {
             "no_acoustically_compliant_option":
                 "No Acoustically Compliant Option Found",
             "no_fully_compliant_option":
@@ -116,7 +120,7 @@ def format_fallback_status(selection):
         }.get(failure_kind, "No Fully Compliant Option Found")
     status = [
         f"<b>Status:</b> {headline}",
-        f"<b>Best Fallback:</b> {qty} × {size} ({model})",
+        f"<b>{'Selected' if selection.get('compliant_alternatives') else 'Best Fallback'}:</b> {qty} × {size} ({model})",
         f"<b>CFM / diffuser:</b> {float(selection.get('cfm_each') or 0):,.0f} &nbsp;|&nbsp; "
         f"<b>Neck velocity:</b> {float(selection.get('v_fpm') or 0):,.0f} FPM &nbsp;|&nbsp; "
         f"<b>Pressure drop:</b> {float(selection.get('dp_inwg') or 0):.4f} in.wg &nbsp;|&nbsp; "
@@ -148,16 +152,31 @@ def format_fallback_status(selection):
         failed.append("Catalog total pressure exceeds configured limit")
     reason = "; ".join(failed) or "No fully compliant candidate"
     passed_text = "; ".join(passed) or "None"
+    band = (selection.get("rationale") or {}).get("tl_band")
+    band_text = (
+        f"{float(band[0]):.2f}–{float(band[1]):.2f}"
+        if band and len(band) == 2 else "—")
+    ratio_min = selection.get("adpi_val_min")
+    ratio_max = selection.get("adpi_val")
+    if ratio_min is not None and ratio_max is not None:
+        ratio_text = f"{float(ratio_min):.2f}–{float(ratio_max):.2f}"
+    elif ratio_max is not None:
+        ratio_text = f"{float(ratio_max):.2f}"
+    else:
+        ratio_text = "—"
     status.extend((
-        f"<b>T50/L Screening:</b> {selection.get('adpi_val_min', '—')}–"
-        f"{selection.get('adpi_val', '—')} "
-        f"(band {((selection.get('rationale') or {}).get('tl_band') or ('—', '—'))[0]}–"
-        f"{((selection.get('rationale') or {}).get('tl_band') or ('—', '—'))[1]}; "
-        "ADPI not verified)",
+        f"<b>T50/L Screening:</b> {ratio_text} "
+        f"(band {band_text}; ADPI not verified)",
         f"<b>Failure Reason:</b> {escape(reason)}",
         f"<b>Passed Criteria:</b> {escape(passed_text)}",
-        "<b>Engineering status:</b> Not fully compliant; engineering review is required.",
     ))
+    alternatives = selection.get("compliant_alternatives") or []
+    if alternatives:
+        status.append(
+            "<b>Compliant alternatives:</b> "
+            + escape("; ".join(str(a) for a in alternatives)))
+    status.append(
+        "<b>Engineering status:</b> Not fully compliant; engineering review is required.")
     return "<br>".join(status)
 
 
@@ -1840,6 +1859,44 @@ class DiffuserCanvas(QWidget):
         p.end()
 
 
+def diffuser_assignment_state(selection):
+    """Separate *assignment* (a layout exists) from *engineering compliance*.
+
+    Returns one of ``none`` (nothing assigned), ``review`` (a candidate or
+    fallback is assigned but failed screening / needs review), ``accepted``
+    (a failed fallback the user accepted; review is still required) and
+    ``compliant`` (passed every screening criterion).  Only ``compliant``
+    may be shown with a completion tick.
+    """
+    selection = selection or {}
+    if not selection:
+        return "none"
+    if selection.get("status") == "invalid_saved_layout":
+        return "review"
+    if selection.get("fallback_accepted"):
+        return "accepted"
+    if selection.get("success") and selection.get("engineering_compliant") is not False:
+        return "compliant"
+    if selection.get("model") or selection.get("fallback_available"):
+        return "review"
+    return "review"
+
+
+def diffuser_progress_text(selections):
+    """'2/3 assigned · 1 compliant · 1 needs review' style progress."""
+    states = [diffuser_assignment_state(s) for s in selections]
+    total = len(states)
+    if not total:
+        return "—"
+    assigned = sum(1 for st in states if st != "none")
+    compliant = states.count("compliant")
+    review = states.count("review") + states.count("accepted")
+    text = f"{assigned}/{total} assigned · {compliant} compliant"
+    if review:
+        text += f" · {review} need review"
+    return text
+
+
 def _refresh_diffuser_summary(app):
     """Compat shim: refresh_shell() calls this, but the actual
     rendering lives on the App class (added by
@@ -2291,12 +2348,17 @@ def refresh_shell(app):
     done = {P_HAP: has_input, P_SYS: n > 0, P_EQ: cart_n > 0,
             P_CART: cart_n > 0, P_ENERGY: cart_n > 0,
             P_DIFF: bool(cart_n) and all(
-                it.get("diffuser_selection") for it in app.cart.values()),
+                diffuser_assignment_state(it.get("diffuser_selection"))
+                == "compliant" for it in app.cart.values()),
             P_DUCT: False, P_CAD: False, P_REPORT: False}
     cur = app.stack.currentIndex()
     for i, b in enumerate(app.step_btns):
         st = "done" if done[i] and i != cur else "pending"
         mark = "✓ " if done[i] else ("● " if i == cur else "○ ")
+        if (i == P_DIFF and not done[i] and cart_n and all(
+                diffuser_assignment_state(it.get("diffuser_selection"))
+                != "none" for it in app.cart.values())):
+            mark = "⚠ "  # everything assigned, but not all compliant
         b.setText((mark + PAGES[i]).replace("&", "&&"))
         b.setProperty("state", st)
         b.setProperty("current", "true" if i == cur else "false")
@@ -2356,11 +2418,10 @@ def refresh_shell(app):
                         or not _diffuser_selection_matches_inputs(app, item)):
                     app._on_diffuser_sys_changed(recalculate=True)
 
-        done_d = sum(1 for it in app.cart.values()
-                     if it.get("diffuser_selection"))
         if hasattr(app, "diff_progress"):
-            app.diff_progress.setText(
-                f"{done_d}/{cart_n} selected" if cart_n else "—")
+            app.diff_progress.setText(diffuser_progress_text(
+                [it.get("diffuser_selection") for it in app.cart.values()])
+                if cart_n else "—")
         _refresh_diffuser_summary(app)
 
     # cart + energy
