@@ -1,0 +1,95 @@
+"""An explicitly chosen candidate must be honoured by the layout selection."""
+import pytest
+
+from diffuser_calculator import (
+    ANDALOSIA_SUPPLY_4SCD,
+    option_key,
+    rank_options,
+    resolve_option_index,
+    room_layout_from_geometry,
+    select_layout_for_geometry,
+    selection_input_signature,
+)
+from room_geometry import RoomGeometry
+
+FT = 1 / 3.28084
+CFM = 396.0
+SENSIBLE = 9000.0
+
+
+@pytest.fixture(scope="module")
+def geometry():
+    side = 14.1 * FT
+    return RoomGeometry.from_vertices(
+        [(0, 0), (side, 0), (side, side), (0, side)], 10 * FT)
+
+
+def _layout(geometry, **kwargs):
+    return select_layout_for_geometry(
+        geometry, CFM, application="office_priv",
+        catalog=ANDALOSIA_SUPPLY_4SCD, max_dp_inwg=0.20,
+        sensible_load_btuh=SENSIBLE, **kwargs)
+
+
+def _ranked(geometry):
+    return rank_options(
+        CFM, application="office_priv", catalog=ANDALOSIA_SUPPLY_4SCD,
+        max_dp_inwg=0.20, room=room_layout_from_geometry(geometry),
+        sensible_load_btuh=SENSIBLE, top=8)
+
+
+def test_explicit_multi_diffuser_choice_is_not_replaced_by_best_ranked(geometry):
+    ranked = _ranked(geometry)
+    multi = next(o for o in ranked if o.qty > 1)
+    layout = _layout(geometry, selected_option_key=option_key(multi))
+    chosen = layout.selected_model
+    assert (chosen.model, chosen.size_label, chosen.qty) == (
+        multi.model, multi.size_label, multi.qty)
+    assert layout.placed_quantity == multi.qty
+
+
+def test_every_ranked_candidate_is_honoured(geometry):
+    for option in _ranked(geometry):
+        layout = _layout(geometry, selected_option_key=option_key(option))
+        chosen = layout.selected_model
+        assert option_key(chosen) == option_key(option)
+
+
+def test_legacy_index_still_works(geometry):
+    ranked = _ranked(geometry)
+    index = next(i for i, o in enumerate(ranked) if o.qty > 1)
+    layout = _layout(geometry, selected_option_index=index)
+    assert option_key(layout.selected_model) == option_key(ranked[index])
+
+
+def test_unknown_key_falls_back_to_best_ranked(geometry):
+    layout = _layout(geometry, selected_option_key="nope|x|9")
+    default = _layout(geometry)
+    assert option_key(layout.selected_model) == option_key(default.selected_model)
+
+
+def test_resolve_option_index_follows_key_when_order_changes(geometry):
+    ranked = _ranked(geometry)
+    target = ranked[3]
+    reordered = list(reversed(ranked))
+    assert resolve_option_index(
+        reordered, option_key(target), fallback_index=3) == reordered.index(target)
+
+
+def test_resolve_option_index_missing_key_uses_best_not_stale_index(geometry):
+    ranked = _ranked(geometry)
+    assert resolve_option_index(ranked, "gone|x|1", fallback_index=4) == 0
+
+
+def test_resolve_option_index_legacy_clamps_index(geometry):
+    ranked = _ranked(geometry)
+    assert resolve_option_index(ranked, None, fallback_index=99) == len(ranked) - 1
+
+
+def test_signature_changes_with_selected_key():
+    args = (CFM, SENSIBLE, {"vertices": [], "height_m": 3.0}, "t", "office_priv",
+            None, 0.2)
+    a = selection_input_signature(*args, selected_option_key="A|1|1")
+    b = selection_input_signature(*args, selected_option_key="B|1|3")
+    assert a != b
+    assert "selected_option_index" not in a

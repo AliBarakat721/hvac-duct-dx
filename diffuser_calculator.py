@@ -196,12 +196,39 @@ def diffuser_face_half_extent_m(selection: object) -> float:
     return half_width_m * math.sqrt(2.0)
 
 
+def option_key(option: object) -> str:
+    """Stable identity of a ranked candidate: ``model|size|qty``.
+
+    Unlike a list index, this survives re-ranking when inputs change.
+    """
+    return f"{option.model}|{option.size_label}|{int(option.qty)}"
+
+
+def resolve_option_index(options: Sequence[object], key: str | None,
+                         fallback_index: int = 0) -> int:
+    """Index of the candidate identified by ``key`` in ``options``.
+
+    Falls back to the (clamped) saved index only for legacy data without a key.
+    When a key is saved but no longer present, the best-ranked option (0) is
+    used rather than silently pointing at a different candidate.
+    """
+    if not options:
+        return 0
+    if key:
+        for idx, option in enumerate(options):
+            if option_key(option) == key:
+                return idx
+        return 0
+    return max(0, min(int(fallback_index or 0), len(options) - 1))
+
+
 def selection_input_signature(
         total_cfm: float, sensible_load_btuh: float | None,
         geometry_signature: dict[str, object], type_label: str,
         application: str, max_nc: float | None,
         max_dp_inwg: float,
-        selected_option_index: int | None = None) -> dict[str, object]:
+        selected_option_index: int | None = None,
+        selected_option_key: str | None = None) -> dict[str, object]:
     """Stable inputs required to safely reuse a cached diffuser selection."""
     signature = {
         "cfm": float(total_cfm),
@@ -213,7 +240,9 @@ def selection_input_signature(
         "max_nc": float(max_nc) if max_nc is not None else None,
         "max_dp_inwg": float(max_dp_inwg),
     }
-    if selected_option_index is not None:
+    if selected_option_key:
+        signature["selected_option_key"] = str(selected_option_key)
+    elif selected_option_index is not None:
         signature["selected_option_index"] = int(selected_option_index)
     return signature
 
@@ -2231,9 +2260,15 @@ def select_layout_for_geometry(
         listener_distance_ft: float | None = None,
         selected_option_index: int | None = None,
         max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
-        min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
+        min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
+        selected_option_key: str | None = None
         ) -> DiffuserLayoutResult:
-    """Select, place, and evaluate one complete layout for actual geometry."""
+    """Select, place, and evaluate one complete layout for actual geometry.
+
+    ``selected_option_key`` (``model|size|qty``, see :func:`option_key`) is the
+    preferred way to request a specific candidate; ``selected_option_index`` is
+    kept for backward compatibility and is ignored when a key is given.
+    """
     errors = geometry.validate()
     if errors:
         return DiffuserLayoutResult(
@@ -2288,8 +2323,16 @@ def select_layout_for_geometry(
             failure_kind="airflow_infeasible",
             errors=["No diffuser catalog option satisfies the airflow constraints."])
 
+    explicit_option_key = None
+    if selected_option_key:
+        # Key wins over the index; an unknown key means "no explicit choice".
+        selected_option_index = next(
+            (idx for idx, o in enumerate(options)
+             if option_key(o) == selected_option_key), None)
     if selected_option_index is not None:
         selected_option_index = max(0, min(int(selected_option_index), len(options) - 1))
+        _chosen = options[selected_option_index]
+        explicit_option_key = (_chosen.model, _chosen.size_label, _chosen.qty)
         ranked = options[selected_option_index: selected_option_index + 1]
         remaining = [candidate for idx, candidate in enumerate(options)
                      if idx != selected_option_index]
@@ -2319,10 +2362,10 @@ def select_layout_for_geometry(
         if option.throw_t50_ft < minimum_throw_ft:
             continue
         quantity = option.qty
-        option_key = (quantity, option.model, option.size_label)
-        if option_key in tested_options:
+        tested_key = (quantity, option.model, option.size_label)
+        if tested_key in tested_options:
             continue
-        tested_options.add(option_key)
+        tested_options.add(tested_key)
         model = next(
             (candidate for candidate in active_catalog
              if (candidate.model, candidate.size_label)
@@ -2459,6 +2502,16 @@ def select_layout_for_geometry(
                 *placement_errors[:3],
             ])
 
+    if explicit_option_key is not None:
+        # The user picked a specific candidate: keep the choice (including its
+        # quantity) instead of letting the global ranking replace it with a
+        # lower-quantity option.
+        chosen_layouts = [
+            item for item in feasible_layouts
+            if (item[0].model, item[0].size_label, item[0].qty)
+            == explicit_option_key]
+        if chosen_layouts:
+            feasible_layouts = chosen_layouts
     selection, placement, positions_ft = min(
         feasible_layouts,
         key=lambda item: _selection_rank_key(item[0]))

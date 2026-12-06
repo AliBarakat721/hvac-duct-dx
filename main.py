@@ -600,7 +600,8 @@ class DiffuserLayoutWorker(QThread):
                 geometry, s["cfm"], application=s["app_key"], catalog=catalog,
                 max_nc=s["max_nc"], max_dp_inwg=s["max_dp"],
                 sensible_load_btuh=s["sensible_load_btuh"],
-                selected_option_index=s["selected_option_index"])
+                selected_option_index=s["selected_option_index"],
+                selected_option_key=s.get("selected_option_key"))
             self.progress.emit(100)
             self.result_ready.emit({
                 "ranked_candidates": ranked,
@@ -3170,6 +3171,7 @@ class App(QMainWindow):
         combo = getattr(self, "diff_candidate_combo", None)
         if combo is None:
             return
+        from diffuser_calculator import option_key
         combo.blockSignals(True)
         try:
             combo.clear()
@@ -3180,7 +3182,7 @@ class App(QMainWindow):
                 combo.addItem(
                     f"{idx + 1}. {option.model} {option.size_label} - "
                     f"{option.qty} × {option.cfm_per_unit:,.0f} CFM",
-                    idx,
+                    option_key(option),
                 )
             safe_index = max(0, min(int(selected_index or 0), combo.count() - 1))
             combo.setEnabled(combo.count() > 1)
@@ -3198,7 +3200,11 @@ class App(QMainWindow):
             return
         index = combo.currentIndex()
         item = self.cart[sys_name]
-        item.setdefault("diffuser_selection", {})["selected_option_index"] = index
+        saved = item.setdefault("diffuser_selection", {})
+        saved["selected_option_index"] = index
+        # The key identifies the candidate itself, so it stays correct even if
+        # the ranked list is reordered by later input changes.
+        saved["selected_option_key"] = combo.currentData()
         self._mark_project_dirty()
         self._calculate_current_diffuser()
 
@@ -3583,6 +3589,7 @@ class App(QMainWindow):
 
         previous = item.get("diffuser_selection") or {}
         selected_index = int(previous.get("selected_option_index", 0) or 0)
+        selected_key = previous.get("selected_option_key")
         max_nc_value = self.diff_max_nc.value()
         snapshot = {
             "vertices": tuple(tuple(point) for point in geometry.vertices),
@@ -3594,6 +3601,7 @@ class App(QMainWindow):
             "max_nc": max_nc_value if max_nc_value > 0 else None,
             "max_dp": self.diff_max_dp.value(),
             "selected_option_index": selected_index,
+            "selected_option_key": selected_key,
         }
         from diffuser_calculator import selection_input_signature
         snapshot["input_signature"] = selection_input_signature(
@@ -3601,7 +3609,8 @@ class App(QMainWindow):
             {"vertices": [list(point) for point in geometry.vertices],
              "height_m": geometry.height_m},
             snapshot["type_label"], snapshot["app_key"],
-            snapshot["max_nc"], snapshot["max_dp"], selected_index)
+            snapshot["max_nc"], snapshot["max_dp"], selected_index,
+            selected_key)
         self._cancel_diffuser_worker()
         generation = self._diffuser_generation
         self._diffuser_request_signature = snapshot["input_signature"]
@@ -3693,7 +3702,9 @@ class App(QMainWindow):
             get_catalog,
             m2_to_ft2,
             m_to_ft,
+            option_key,
             rank_options,
+            resolve_option_index,
             room_layout_from_geometry,
             select_layout_for_geometry,
             select_return_diffusers,
@@ -3791,6 +3802,7 @@ class App(QMainWindow):
 
         selected_option_index = int(
             previous_selection.get("selected_option_index", 0) or 0)
+        selected_option_key = previous_selection.get("selected_option_key")
         saved_layout_errors = list(
             (cad_room or {}).get("layout_validation_errors", []))
         ranked_candidates = []
@@ -3803,8 +3815,11 @@ class App(QMainWindow):
                     room=room_layout_from_geometry(geometry),
                     sensible_load_btuh=sensible_load_btuh, top=8))
             if ranked_candidates:
-                selected_option_index = max(
-                    0, min(selected_option_index, len(ranked_candidates) - 1))
+                selected_option_index = resolve_option_index(
+                    ranked_candidates, selected_option_key,
+                    selected_option_index)
+                selected_option_key = option_key(
+                    ranked_candidates[selected_option_index])
                 self._populate_diffuser_candidate_choices(
                     ranked_candidates, selected_option_index)
             else:
@@ -3934,7 +3949,8 @@ class App(QMainWindow):
         }
         input_signature = selection_input_signature(
             cfm, sensible_load_btuh, geometry_signature, type_label,
-            app_key, max_nc, max_dp, selected_option_index)
+            app_key, max_nc, max_dp, selected_option_index,
+            selected_option_key)
         self.diff_apply_fallback_btn.setEnabled(False)
         cached_layout = None
         saved_diffusers = (cad_room.get("diffusers", []) or []
@@ -4007,7 +4023,8 @@ class App(QMainWindow):
                 geometry, cfm, application=app_key, catalog=catalog,
                 max_nc=max_nc, max_dp_inwg=max_dp,
                 sensible_load_btuh=sensible_load_btuh,
-                selected_option_index=selected_option_index)
+                selected_option_index=selected_option_index,
+                selected_option_key=selected_option_key)
             failure_kind = layout.failure_kind
             errors = list(layout.errors)
 
@@ -4086,6 +4103,7 @@ class App(QMainWindow):
                 "room_w_ft": w_ft, "room_l_ft": l_ft, "room_h_ft": h_ft,
                 "app_key": app_key, "type_label": type_label,
                 "selected_option_index": selected_option_index,
+                "selected_option_key": selected_option_key,
                 "max_nc": max_nc_val, "max_dp": max_dp,
                 "is_cad": cad_room is not None,
                 "fallback_available": fallback,
@@ -4202,6 +4220,7 @@ class App(QMainWindow):
             "delta_t_limit_f": delta_t_limit,
             "rationale": dict(sel.rationale),
             "selected_option_index": selected_option_index,
+            "selected_option_key": selected_option_key,
             "input_signature": input_signature,
             "positions": positions, "positions_m": layout.positions_m,
             "room_w_ft": w_ft, "room_l_ft": l_ft, "room_h_ft": h_ft,
@@ -4345,7 +4364,8 @@ class App(QMainWindow):
                 selection.get("type_label", ""), selection.get("app_key", "office_priv"),
                 (float(selection.get("max_nc") or 0) or None),
                 float(selection.get("max_dp", 0.20) or 0.20),
-                int(selection.get("selected_option_index", 0) or 0))
+                int(selection.get("selected_option_index", 0) or 0),
+                selection.get("selected_option_key"))
             if not selection_signatures_match(
                     selection.get("input_signature"), expected_signature):
                 reason = "Fallback inputs are stale; recalculate before accepting."

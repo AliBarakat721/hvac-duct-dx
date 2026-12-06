@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+- Diffuser Selection: an explicitly chosen Candidate (e.g. `4SCD-9 × 3`) is now honoured by `select_layout_for_geometry` instead of being replaced by the lowest-quantity, best-ranked option (which always produced `1 × 4SCD-15` and the "used 1 diffusers instead of the nominal N" warning).
+- The chosen Candidate is now stored by identity (`selected_option_key` = `model|size|qty`) rather than by list index, so it no longer points at a different option when inputs change and the ranking is reordered. `selected_option_index` is still accepted for legacy projects.
+
 ### Changed
 - Diffuser ranking now prefers, at equal quantity, a neck size whose velocity lies in the preferred 400–800 FPM band before the largest neck.
 - Return diffuser selection accepts `floor_area_ft2` and uses at least one return per `max_area_per_return_ft2` (default 400 ft²); the CLI, GUI and reports pass the room area.
