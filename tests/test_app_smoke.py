@@ -118,6 +118,45 @@ def test_hap_system_switch_replaces_zero_and_missing_fields(qapp, monkeypatch):
             window.heat.text()) == ("10000", "8000", "500", "4000")
 
 
+def test_hap_validation_metadata_survives_project_round_trip(qapp, tmp_path):
+    import main
+
+    invalid_path = tmp_path / "invalid-hap.ductdx"
+    saver = main.App()
+    saver._apply_result({
+        "total_btu": 10_000.0,
+        "sensible_btu": 12_000.0,
+        "cfm": 400.0,
+        "heating_btu": 0.0,
+        "esp": None,
+        "warnings": ["Sensible load requires review."],
+        "critical_errors": ["Sensible load exceeds total."],
+        "validation_status": "INVALID",
+        "validation_override_reason": None,
+    })
+    assert saver.save_project(str(invalid_path)) is not False
+
+    reopened = main.App()
+    assert reopened.open_project(str(invalid_path)) is not False
+    assert reopened._hap_validation_status == "INVALID"
+    assert reopened._hap_validation_issues == (
+        "Sensible load requires review.", "Sensible load exceeds total.")
+    assert reopened._hap_validation_override_reason is None
+
+    overridden_path = tmp_path / "overridden-hap.ductdx"
+    saver._hap_validation_status = "MANUALLY_OVERRIDDEN"
+    saver._hap_validation_override_reason = "Engineer reviewed source report."
+    assert saver.save_project(str(overridden_path)) is not False
+
+    reopened_override = main.App()
+    assert reopened_override.open_project(str(overridden_path)) is not False
+    assert reopened_override._hap_validation_status == "MANUALLY_OVERRIDDEN"
+    assert reopened_override._hap_validation_issues == (
+        "Sensible load requires review.", "Sensible load exceeds total.")
+    assert reopened_override._hap_validation_override_reason == (
+        "Engineer reviewed source report.")
+
+
 def test_catalog_status_is_persistent_tooltipped_and_read_only(qapp, monkeypatch):
     import main
     from catalog_verification import CatalogVerificationResult, VerificationStatus

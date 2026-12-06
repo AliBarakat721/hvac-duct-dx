@@ -384,6 +384,23 @@ def validate_project_document(document: Any) -> dict:
     if not isinstance(selection_inputs.get("ceiling_enforce"), bool):
         raise ProjectFileError(
             "selection_inputs.ceiling_enforce must be a boolean.")
+    validation_status = selection_inputs.get("validation_status", "VALID")
+    if validation_status not in {
+            "VALID", "VALID_WITH_WARNINGS", "INVALID",
+            "MANUALLY_OVERRIDDEN"}:
+        raise ProjectFileError(
+            "selection_inputs.validation_status is unsupported.")
+    for key in ("validation_warnings", "validation_critical_errors"):
+        issues = selection_inputs.get(key, [])
+        if (not isinstance(issues, list)
+                or any(not isinstance(issue, str) for issue in issues)):
+            raise ProjectFileError(
+                f"selection_inputs.{key} must be an array of strings.")
+    override_reason = selection_inputs.get("validation_override_reason")
+    if (override_reason is not None
+            and not isinstance(override_reason, str)):
+        raise ProjectFileError(
+            "selection_inputs.validation_override_reason must be a string or null.")
     for key in ("capacity_margin_percent", "airflow_margin_percent",
                 "sensible_margin_percent", "floor_area_ft2"):
         value = selection_inputs.get(key)
@@ -471,6 +488,10 @@ def create_project_document(
             "airflow_margin_percent": 10.0,
             "sensible_margin_percent": 10.0,
             "floor_area_ft2": 0.0,
+            "validation_status": "VALID",
+            "validation_warnings": [],
+            "validation_critical_errors": [],
+            "validation_override_reason": None,
         })),
         "cart": records,
     }

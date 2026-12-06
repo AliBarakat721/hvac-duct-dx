@@ -972,6 +972,14 @@ class App(QMainWindow):
             "airflow_margin_percent": float(self.afm.value()),
             "sensible_margin_percent": float(self.safm.value()),
             "floor_area_ft2": float(getattr(self, "_current_floor_area", 0.0)),
+            "validation_status": getattr(
+                self, "_hap_validation_status", "VALID"),
+            "validation_warnings": list(
+                getattr(self, "_hap_validation_warnings", ())),
+            "validation_critical_errors": list(
+                getattr(self, "_hap_validation_critical_errors", ())),
+            "validation_override_reason": getattr(
+                self, "_hap_validation_override_reason", None),
         }
 
     # ══════════════════════════════════════════════════════════════════
@@ -1658,6 +1666,25 @@ class App(QMainWindow):
             if not widget.minimum() <= inputs[key] <= widget.maximum():
                 raise ProjectFileError(
                     f"Project input {key} is outside the supported range.")
+
+        validation_status = inputs.get("validation_status", "VALID")
+        if validation_status not in {
+                "VALID", "VALID_WITH_WARNINGS", "INVALID",
+                "MANUALLY_OVERRIDDEN"}:
+            raise ProjectFileError(
+                f"Unsupported HAP validation status: {validation_status!r}.")
+        for key in ("validation_warnings", "validation_critical_errors"):
+            issues = inputs.get(key, [])
+            if (not isinstance(issues, list)
+                    or any(not isinstance(issue, str) for issue in issues)):
+                raise ProjectFileError(
+                    f"Project input {key} must be an array of strings.")
+        override_reason = inputs.get("validation_override_reason")
+        if (override_reason is not None
+                and not isinstance(override_reason, str)):
+            raise ProjectFileError(
+                "Project input validation_override_reason must be a string or null.")
+
     def _apply_project_selection_inputs(self, inputs):
         self._validate_project_selection_inputs(inputs)
         bindings = (
@@ -1695,6 +1722,16 @@ class App(QMainWindow):
         finally:
             self.ceiling_enforce.blockSignals(False)
         self._current_floor_area = inputs["floor_area_ft2"]
+        self._hap_validation_status = inputs.get("validation_status", "VALID")
+        self._hap_validation_warnings = tuple(
+            inputs.get("validation_warnings", []))
+        self._hap_validation_critical_errors = tuple(
+            inputs.get("validation_critical_errors", []))
+        self._hap_validation_issues = tuple(
+            list(self._hap_validation_warnings)
+            + list(self._hap_validation_critical_errors))
+        self._hap_validation_override_reason = inputs.get(
+            "validation_override_reason")
 
     # ── drag & drop: drop a HAP report or a saved project on the window ──
     HAP_DROP_EXTS = (
@@ -1928,6 +1965,10 @@ class App(QMainWindow):
                 list(result.get("critical_errors") or [])
             )
         )
+        self._hap_validation_warnings = tuple(
+            str(issue) for issue in (result.get("warnings") or []))
+        self._hap_validation_critical_errors = tuple(
+            str(issue) for issue in (result.get("critical_errors") or []))
         self._hap_validation_override_reason = result.get(
             "validation_override_reason")
         b = result.get("total_btu", 0)
@@ -3721,6 +3762,10 @@ class App(QMainWindow):
                 list(s.get("critical_errors") or [])
             )
         )
+        self._hap_validation_warnings = tuple(
+            str(issue) for issue in (s.get("warnings") or []))
+        self._hap_validation_critical_errors = tuple(
+            str(issue) for issue in (s.get("critical_errors") or []))
         self._hap_validation_override_reason = s.get(
             "validation_override_reason")
 
