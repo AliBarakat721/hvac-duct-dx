@@ -42,6 +42,7 @@ from .orchestrator import (
     EngineeringWorkflowError,
     to_primitive,
 )
+from .integration import NetworkTerminalInput, calculate_integrated_network
 from .reporting import export_engineering_report
 
 logger = logging.getLogger(__name__)
@@ -60,6 +61,7 @@ class DuctDesignTab(QWidget):
         self.setObjectName("page")
         self.engineering_controller = EngineeringWorkflowController()
         self._engineering_result: EngineeringCalculationResult | None = None
+        self._selection_cart: dict = {}
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 22)
         root.setSpacing(12)
@@ -78,9 +80,9 @@ class DuctDesignTab(QWidget):
         network_group = QGroupBox("Connected supply / return network")
         network_layout = QVBoxLayout(network_group)
         network_help = QLabel(
-            "Edit the typed project network JSON, then calculate. Airflow, sizing, "
-            "typed fitting loss, critical path and fan budget are coordinated from "
-            "the same network result. Unknown fan boundary velocities remain incomplete."
+            "Preferred path: load a selected system from the project Cart; this uses "
+            "the saved equipment and diffuser allocation. The JSON editor below is "
+            "an explicit manual-network path (its template is not project data)."
         )
         network_help.setWordWrap(True)
         network_layout.addWidget(network_help)
@@ -90,6 +92,18 @@ class DuctDesignTab(QWidget):
         self.engineering_input.setMinimumHeight(180)
         self.engineering_input.setPlainText(self._default_network_json())
         network_layout.addWidget(self.engineering_input)
+        integration_actions = QHBoxLayout()
+        integration_actions.addWidget(QLabel("Project system"))
+        self.integration_system_combo = QComboBox()
+        self.integration_system_combo.setObjectName("integrationSystemCombo")
+        integration_actions.addWidget(self.integration_system_combo, 1)
+        self.load_cart_network_button = QPushButton("Load from Selection Cart")
+        self.load_cart_network_button.setObjectName("secondary")
+        self.load_cart_network_button.clicked.connect(
+            lambda checked=False: self.calculate_cart_network()
+        )
+        integration_actions.addWidget(self.load_cart_network_button)
+        network_layout.addLayout(integration_actions)
         workflow_actions = QHBoxLayout()
         self.calculate_network_button = QPushButton("Calculate connected network")
         self.calculate_network_button.setObjectName("success")
@@ -346,6 +360,74 @@ class DuctDesignTab(QWidget):
     def _engineering_inputs_changed(self) -> None:
         self._clear_engineering_result()
         self.project_changed.emit()
+
+    def set_selection_cart(self, cart: dict | None) -> None:
+        """Expose persisted Cart records to the engineering integration UI."""
+        self._selection_cart = cart if isinstance(cart, dict) else {}
+        current = self.integration_system_combo.currentText()
+        self.integration_system_combo.blockSignals(True)
+        self.integration_system_combo.clear()
+        self.integration_system_combo.addItems(list(self._selection_cart))
+        if current in self._selection_cart:
+            self.integration_system_combo.setCurrentText(current)
+        self.integration_system_combo.blockSignals(False)
+        has_cart = bool(self._selection_cart)
+        self.integration_system_combo.setEnabled(has_cart)
+        self.load_cart_network_button.setEnabled(has_cart)
+
+    @staticmethod
+    def _cart_network_inputs(name: str, item: dict):
+        selection = item.get("diffuser_selection") or {}
+        length = item.get("duct_length_ft", item.get("network_terminal_length_ft"))
+        try:
+            length = float(length)
+        except (TypeError, ValueError):
+            length = None
+        if length is None or length <= 0:
+            raise ValueError(
+                f"System {name!r} has no positive duct_length_ft; enter the "
+                "branch length before calculating the integrated network."
+            )
+        equipment = {
+            "selected_equipment_id": item.get("indoor_model") or item.get("model") or name,
+            "rated_airflow_cfm": item.get("equipment_airflow_cfm", item.get("available_unit_cfm")),
+            "available_esp_inwg": item.get("airflow_esp_inwg", item.get("esp")),
+        }
+        terminal = NetworkTerminalInput(
+            terminal_id=f"{name}:DIFFUSER",
+            room_id=str(item.get("room_id") or item.get("system") or name),
+            length_ft=length,
+            diffuser_selection=selection,
+            width_in=item.get("duct_width_in"),
+            height_in=item.get("duct_height_in"),
+            fitting_k=float(item.get("duct_fitting_k", 0.0) or 0.0),
+        )
+        return equipment, (terminal,)
+
+    def calculate_cart_network(self, *, show_dialog: bool = True) -> bool:
+        """Calculate directly from one persisted equipment/diffuser Cart record."""
+        name = self.integration_system_combo.currentText()
+        item = self._selection_cart.get(name)
+        try:
+            if not item:
+                raise ValueError("Select a project system from the Selection Cart first.")
+            equipment, terminals = self._cart_network_inputs(name, item)
+            result = calculate_integrated_network(equipment, terminals, self._options())
+        except (ValueError, TypeError, KeyError) as exc:
+            self.engineering_status.setText(f"Cart integration not completed: {exc}")
+            if show_dialog:
+                QMessageBox.warning(self, "Cart network input error", str(exc))
+            return False
+        self.engineering_output.setPlainText(
+            json.dumps(to_primitive(result), indent=2, ensure_ascii=False))
+        verification = result.esp_verification
+        self.engineering_status.setText(
+            f"Integrated {name}: {result.allocated_airflow_cfm:g} CFM allocated; "
+            f"{result.airflow_reconciliation}; ESP {verification.status.value}."
+        )
+        self.export_engineering_button.setEnabled(False)
+        self.project_changed.emit()
+        return True
 
     def _clear_engineering_result(self) -> None:
         self._engineering_result = None

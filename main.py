@@ -2506,6 +2506,27 @@ class App(QMainWindow):
         self._auto_system_n += 1
         return f"System {self._auto_system_n:02d}"
 
+    def _replace_cart_record(self, name, replacement):
+        """Replace the equipment snapshot while preserving design state."""
+        previous = getattr(self, "cart", {}).get(name, {})
+        equipment_fields = {
+            "system", "model", "catalog", "table_prefix", "class_kbtu",
+            "rated_capacity", "indoor_model", "outdoor_model", "indoor_dims",
+            "outdoor_dims", "power_supply", "heating_btu", "sound_dba", "eer",
+            "total_btu", "sensible_btu", "cfm", "required_cfm", "design_cfm",
+            "room_required_airflow_cfm", "room_design_airflow_cfm",
+            "available_unit_cfm", "equipment_airflow_cfm", "diffuser_design_airflow_cfm",
+            "equipment_served_systems", "available_unit_cfm_status", "airflow_source",
+            "airflow_provenance", "airflow_esp_inwg", "requested_esp_inwg",
+            "fan_speed_resolved", "selected_units", "esp", "outdoor", "fan",
+            "status", "combined_sens", "combined_cfm", "units", "floor_area_ft2",
+        }
+        preserved = {key: value for key, value in previous.items()
+                     if key not in equipment_fields}
+        preserved.update(replacement)
+        self.cart[name] = preserved
+        return preserved
+
     def _add_to_selection(self):
         """Snapshot the currently selected row + current design conditions."""
         if self.selected_row < 0:
@@ -2606,7 +2627,7 @@ class App(QMainWindow):
 
         replaced = name in self.cart
 
-        self.cart[name] = {
+        self._replace_cart_record(name, {
             "system": name,
             "model": model_name,
             "catalog": catalog_label,
@@ -2655,7 +2676,7 @@ class App(QMainWindow):
                 if (self.systems and 0 <= self._current_system_idx < len(self.systems))
                 else getattr(self, "_current_floor_area", 0.0)
             ),
-        }
+        })
         self._mark_project_dirty()
 
         self._render_cart()
@@ -2773,7 +2794,7 @@ class App(QMainWindow):
         replaced = name in self.cart
         model_label = label("model")
         combined_airflow = combine_selected_unit_airflow(units)
-        self.cart[name] = {
+        self._replace_cart_record(name, {
             "system": name,
             "model": model_label,
             "catalog": " + ".join(uniq(u["catalog"] for u in units)),
@@ -2819,7 +2840,7 @@ class App(QMainWindow):
                 if (self.systems and 0 <= self._current_system_idx < len(self.systems))
                 else getattr(self, "_current_floor_area", 0.0)
             ),
-        }
+        })
         self._mark_project_dirty()
 
         self._render_cart()

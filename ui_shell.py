@@ -2565,6 +2565,8 @@ def refresh_shell(app):
 
     n = len(app.systems)
     cart_n = len(app.cart)
+    if hasattr(app, "duct_design_page"):
+        app.duct_design_page.set_selection_cart(app.cart)
     matched = sum(1 for s in app.systems if s.get("status") == "Added")
     hours, tariff, currency = app._energy_params()
 
