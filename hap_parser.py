@@ -212,9 +212,8 @@ def parse_hap_detailed(text: str) -> dict:
             sensible_value = total_final * shr
         else:
             critical_errors.append(
-                "Sensible load exceeded total and no valid SHR was available; sensible set to zero."
+                "Sensible load exceeds total and no valid SHR is available; the parsed sensible value is invalid and requires review."
             )
-            sensible_value = 0.0
 
     cfm, _ = _best(
         text,
@@ -305,6 +304,11 @@ def parse_hap_detailed(text: str) -> dict:
     ):
         if candidate and candidate["ocr_corrected"]:
             warnings.append(f"OCR digit correction applied to {name} candidate.")
+    validation_status = (
+        "INVALID" if critical_errors else
+        "VALID_WITH_WARNINGS" if warnings else
+        "VALID"
+    )
     result = {
         "total_btu": total_final * 1000.0,
         "sensible_btu": sensible_value * 1000.0,
@@ -314,6 +318,8 @@ def parse_hap_detailed(text: str) -> dict:
         "shr": shr,
         "warnings": warnings,
         "critical_errors": critical_errors,
+        "validation_status": validation_status,
+        "validation_override_reason": None,
         "candidates": {
             key: value
             for key, value in {
@@ -406,6 +412,8 @@ def parse_all_systems(text: str) -> list[dict]:
                 "floor_area_ft2": floor_area,
                 "warnings": result["warnings"],
                 "critical_errors": result["critical_errors"],
+                "validation_status": result["validation_status"],
+                "validation_override_reason": result["validation_override_reason"],
             }
         )
     return systems

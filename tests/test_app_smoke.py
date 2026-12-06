@@ -48,6 +48,31 @@ def test_g01_loads_and_search_does_not_raise(qapp):
     assert window.table.rowCount() > 0
 
 
+def test_invalid_hap_data_blocks_equipment_search_until_overridden(qapp):
+    import main
+
+    window = main.App()
+    window._apply_result({
+        "total_btu": 10_000.0,
+        "sensible_btu": 12_000.0,
+        "cfm": 400,
+        "heating_btu": 0.0,
+        "esp": None,
+        "warnings": [],
+        "critical_errors": ["Sensible load exceeds total."],
+        "validation_status": "INVALID",
+        "validation_override_reason": None,
+    })
+    window.search()
+    assert window.table.rowCount() == 0
+    assert window._last_search_blocked is True
+    assert "HAP import is INVALID" in window.status.text()
+
+    window._hap_validation_override_reason = "User confirmed review override"
+    window.search()
+    assert window._last_search_blocked is False
+
+
 def test_catalog_status_is_persistent_tooltipped_and_read_only(qapp, monkeypatch):
     import main
     from catalog_verification import CatalogVerificationResult, VerificationStatus

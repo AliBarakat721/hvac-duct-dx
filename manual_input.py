@@ -399,11 +399,22 @@ class ManualInputDialog(QDialog):
         ):
             return
 
+        validation_status = str(base.get("validation_status") or "VALID")
+        validation_override_reason = base.get("validation_override_reason")
+        if base.get("critical_errors"):
+            validation_status = "MANUALLY_OVERRIDDEN"
+            validation_override_reason = (
+                "User confirmed application of HAP data with critical validation "
+                "errors: " + "; ".join(str(error) for error in base["critical_errors"])
+            )
+
         # Overlay the shared project fields on either path.
         self.result_data = {
             **base,
             "floor_area": self.floor_area.value(),
             "project_name": self.project_name.text().strip(),
+            "validation_status": validation_status,
+            "validation_override_reason": validation_override_reason,
         }
         self.accept()
 

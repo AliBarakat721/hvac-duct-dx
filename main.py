@@ -40,7 +40,7 @@ from equipment_selection import (
     requirement_from_room_engineering,
 )
 
-from hap_parser import parse_all_systems, parse_hap, parse_hap_detailed
+from hap_parser import parse_all_systems, parse_hap_detailed
 
 try:
     from PySide6.QtCore import Qt, QThread, QTimer, Signal
@@ -1917,6 +1917,19 @@ class App(QMainWindow):
         self._current_floor_area = float(
             result.get("floor_area", 0) or result.get("floor_area_ft2", 0) or 0.0
         )
+        self._hap_validation_status = str(
+            result.get("validation_status") or
+            ("INVALID" if result.get("critical_errors") else
+             "VALID_WITH_WARNINGS" if result.get("warnings") else "VALID")
+        )
+        self._hap_validation_issues = tuple(
+            str(issue) for issue in (
+                list(result.get("warnings") or []) +
+                list(result.get("critical_errors") or [])
+            )
+        )
+        self._hap_validation_override_reason = result.get(
+            "validation_override_reason")
         b = result.get("total_btu", 0)
         s = result.get("sensible_btu", 0)
         c = result.get("cfm", 0)
@@ -2022,6 +2035,23 @@ class App(QMainWindow):
         except (TypeError, ValueError):
             self.status.setText("❌ Enter valid numeric values.")
             return
+
+        if (getattr(self, "_hap_validation_status", "VALID") == "INVALID"
+                and not getattr(self, "_hap_validation_override_reason", None)):
+            self._last_search_blocked = True
+            self._last_render = None
+            self._results_signature = None
+            self.table.clearContents()
+            self.table.setRowCount(0)
+            self.export.setEnabled(False)
+            detail = "; ".join(getattr(self, "_hap_validation_issues", ()))
+            self.status.setText(
+                "HAP import is INVALID; equipment selection is blocked until "
+                "the data is corrected or explicitly overridden. " + detail
+            )
+            self.status.setStyleSheet("color: #fca5a5;")
+            return
+        self._last_search_blocked = False
 
         if b <= 0 and c <= 0:
             self._last_render = None
@@ -3562,16 +3592,21 @@ class App(QMainWindow):
 
         if not self.systems:
             # No system headers — fall back to single-system mode
-            total, sens, cfm, heat, esp = parse_hap(text)
+            parsed = parse_hap_detailed(text)
             self._apply_result(
                 {
-                    "total_btu": total,
-                    "sensible_btu": sens,
-                    "cfm": cfm,
-                    "heating_btu": heat,
-                    "esp": esp,
+                    "total_btu": parsed["total_btu"],
+                    "sensible_btu": parsed["sensible_btu"],
+                    "cfm": parsed["cfm"],
+                    "heating_btu": parsed["heating_btu"],
+                    "esp": parsed["esp"],
                     "floor_area": 0,
                     "project_name": "",
+                    "warnings": parsed["warnings"],
+                    "critical_errors": parsed["critical_errors"],
+                    "validation_status": parsed["validation_status"],
+                    "validation_override_reason": parsed[
+                        "validation_override_reason"],
                 }
             )
             QMessageBox.information(
@@ -3679,6 +3714,15 @@ class App(QMainWindow):
             return
         s = self.systems[idx]
         self._current_system_idx = idx
+        self._hap_validation_status = str(s.get("validation_status") or "VALID")
+        self._hap_validation_issues = tuple(
+            str(issue) for issue in (
+                list(s.get("warnings") or []) +
+                list(s.get("critical_errors") or [])
+            )
+        )
+        self._hap_validation_override_reason = s.get(
+            "validation_override_reason")
 
         if s["total_btu"] > 0:
             self.btu.setText(f"{s['total_btu']:.0f}")
