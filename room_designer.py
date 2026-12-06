@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
     QDoubleSpinBox,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -1792,6 +1793,7 @@ class RoomDesignerDialog(QDialog):
         self.btn_auto_dist = QPushButton("🎯 Auto-Space (Balanced Distribution)")
         self.btn_fit = QPushButton("🔍 Fit View")
         self.btn_clear = QPushButton("🗑️ Clear")
+        self.btn_export_dxf = QPushButton("Export Room DXF")
 
         self.chk_osnap = QCheckBox("OSNAP")
         self.chk_osnap.setChecked(True)
@@ -1811,6 +1813,7 @@ class RoomDesignerDialog(QDialog):
         tb.addWidget(self.btn_auto_dist)
         tb.addWidget(self.btn_fit)
         tb.addWidget(self.btn_clear)
+        tb.addWidget(self.btn_export_dxf)
         tb.addSeparator()
         tb.addWidget(self.chk_osnap)
         tb.addWidget(self.chk_ortho)
@@ -1827,6 +1830,7 @@ class RoomDesignerDialog(QDialog):
         self.btn_auto_dist.clicked.connect(self.auto_distribute_diffusers)
         self.btn_fit.clicked.connect(lambda: self.plan.zoom_extents())
         self.btn_clear.clicked.connect(self.action_clear)
+        self.btn_export_dxf.clicked.connect(self.export_room_dxf)
         self.chk_osnap.toggled.connect(lambda v: setattr(self.plan, 'osnap_active', v))
         self.chk_ortho.toggled.connect(lambda v: setattr(self.plan, 'ortho_snap', v))
 
@@ -2137,6 +2141,34 @@ class RoomDesignerDialog(QDialog):
         self.room = Room(name=self.room.name, height=self.room.height, wall_thickness=self.room.wall_thickness)
         self.start_draw_mode()
         self.update_ui_from_room()
+
+    def export_room_dxf(self):
+        """Export the current room after an explicit overwrite confirmation."""
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export Room DXF", f"{self.room.name or 'room'}.dxf",
+            "AutoCAD DXF Files (*.dxf)")
+        if not path:
+            return None
+        destination = os.path.abspath(path)
+        overwrite = False
+        if os.path.exists(destination):
+            answer = QMessageBox.question(
+                self, "Overwrite DXF?",
+                f"The file already exists:\n{destination}\n\nOverwrite it?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if answer != QMessageBox.Yes:
+                return None
+            overwrite = True
+        try:
+            from symbols.room_export import export_room_dxf
+            result = export_room_dxf(
+                destination, self.room, face_half_extent_m=self.face_half_extent_m,
+                overwrite=overwrite)
+        except (OSError, TypeError, ValueError) as exc:
+            QMessageBox.critical(self, "DXF export failed", str(exc))
+            return None
+        QMessageBox.information(self, "DXF exported", f"Room DXF saved to:\n{result}")
+        return result
 
     def on_cursor_info_update(self, cur_len, cur_ang, total_pts):
         if self.plan.mode == "DRAW":

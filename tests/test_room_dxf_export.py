@@ -80,9 +80,9 @@ def test_room_dxf_exports_damper_and_indoor_unit_centered(tmp_path):
     doc = ezdxf.readfile(export_room_dxf(tmp_path / "components.dxf", room))
     inserts = list(doc.modelspace().query("INSERT"))
     assert {item.dxf.name for item in inserts} == {
-        "DAMPER_SCALE_1500", "INDOOR_UNIT"}
+        "DX_DAMPER_SCALE_1500", "DX_INDOOR_UNIT"}
     for item in inserts:
-        expected = (2.0, 2.0) if item.dxf.name.startswith("DAMPER") else (5.0, 3.0)
+        expected = (2.0, 2.0) if item.dxf.name.startswith("DX_DAMPER") else (5.0, 3.0)
         assert (item.dxf.insert.x, item.dxf.insert.y) == pytest.approx(
             expected, abs=1e-6)
         block = doc.blocks.get(item.dxf.name)
@@ -92,7 +92,7 @@ def test_room_dxf_exports_damper_and_indoor_unit_centered(tmp_path):
                   (bounds.extmin.y + bounds.extmax.y) / 2)
         assert center == pytest.approx((0, 0), abs=1e-6)
         assert item.dxf.rotation == pytest.approx(
-            90 if item.dxf.name.startswith("DAMPER") else 30)
+            90 if item.dxf.name.startswith("DX_DAMPER") else 30)
 
 
 def test_export_dxf_report_rebuilds_component_blocks(tmp_path):
@@ -109,7 +109,7 @@ def test_export_dxf_report_rebuilds_component_blocks(tmp_path):
     source_doc = ezdxf.readfile(source)
     damper_insert = next(
         item for item in source_doc.modelspace().query("INSERT")
-        if item.dxf.name == "DAMPER_SCALE_1200")
+        if item.dxf.name == "DX_DAMPER_SCALE_1200")
     damper_insert.dxf.xscale = 1.25
     damper_insert.dxf.yscale = 0.75
     damper_insert.dxf.zscale = 2.0
@@ -119,7 +119,7 @@ def test_export_dxf_report_rebuilds_component_blocks(tmp_path):
     doc = ezdxf.readfile(result.path)
     inserts = list(doc.modelspace().query("INSERT"))
     names = {item.dxf.name for item in inserts}
-    expected_names = {"DAMPER_SCALE_1200", "INDOOR_UNIT"}
+    expected_names = {"DX_DAMPER_SCALE_1200", "DX_INDOOR_UNIT"}
     assert names == expected_names
     for name in expected_names:
         entities = [entity for entity in doc.blocks.get(name)
@@ -130,13 +130,13 @@ def test_export_dxf_report_rebuilds_component_blocks(tmp_path):
     assert all(item.severity == "WARNING" for item in result.diagnostics
                if item.code == "symbol_block_recreated")
     rotations = {item.dxf.name: item.dxf.rotation for item in inserts}
-    assert rotations == {"DAMPER_SCALE_1200": 45, "INDOOR_UNIT": 30}
+    assert rotations == {"DX_DAMPER_SCALE_1200": 45, "DX_INDOOR_UNIT": 30}
     scales = {
         item.dxf.name: (item.dxf.xscale, item.dxf.yscale, item.dxf.zscale)
         for item in inserts
     }
-    assert scales["DAMPER_SCALE_1200"] == pytest.approx((1.25, 0.75, 2.0))
-    assert scales["INDOOR_UNIT"] == pytest.approx((1.0, 1.0, 1.0))
+    assert scales["DX_DAMPER_SCALE_1200"] == pytest.approx((1.25, 0.75, 2.0))
+    assert scales["DX_INDOOR_UNIT"] == pytest.approx((1.0, 1.0, 1.0))
 
 
 @pytest.mark.parametrize(("units", "unit_code", "metres_to_units"),

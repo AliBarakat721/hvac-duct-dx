@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from airflow_utils import normalize_airflow_fields
+from project_components import normalize_project_components
 
 PROJECT_FORMAT = "duct-dx-project"
 PROJECT_SCHEMA_VERSION = 7
@@ -349,6 +350,12 @@ def validate_project_document(document: Any) -> dict:
                 _require_object(snapshot, "engineering_data.duct_design.result_snapshot")
         if "cad" in engineering_data:
             _require_object(engineering_data["cad"], "engineering_data.cad")
+        if "project_components" in engineering_data:
+            try:
+                normalize_project_components(engineering_data["project_components"])
+            except (TypeError, ValueError, KeyError) as exc:
+                raise ProjectFileError(
+                    f"engineering_data.project_components is invalid: {exc}") from exc
         if "room_engineering" in engineering_data:
             room_engineering = _require_object(
                 engineering_data["room_engineering"],
@@ -501,6 +508,15 @@ def restore_selections(document: Mapping[str, Any]) -> list:
 def restore_room_engineering(document: Mapping[str, Any]) -> dict:
     """Return the persisted Phase 2 room contract, or an empty result for legacy files."""
     return deepcopy(restore_engineering_data(document).get("room_engineering") or {})
+
+
+def restore_project_components(document: Mapping[str, Any]) -> dict:
+    """Return validated project-level components; old projects return an empty set."""
+    raw = restore_engineering_data(document).get("project_components") or {}
+    try:
+        return normalize_project_components(raw)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise ProjectFileError(f"Invalid project components: {exc}") from exc
 
 
 def restore_project_state(
@@ -668,6 +684,7 @@ __all__ = [
     "load_project",
     "migrate_project_document",
     "restore_project_state",
+    "restore_project_components",
     "restore_engineering_data",
     "restore_room_engineering",
     "restore_selections",

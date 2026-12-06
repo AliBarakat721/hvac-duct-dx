@@ -89,6 +89,7 @@ from project_persistence import (
     ProjectFileError,
     create_project_document,
     restore_engineering_data,
+    restore_project_components,
     restore_project_state,
     restore_selections,
 )
@@ -889,6 +890,7 @@ class App(QMainWindow):
         self._loaded_path = None
         self._project_dirty = False
         self._project_loading = False
+        self.project_components = {"outdoor_units": []}
         # ── [NEW] Batch systems state ──
         self.systems = []  # list of dicts from parse_all_systems()
         # Additive Phase 2 contract; legacy system dictionaries remain the UI boundary.
@@ -1447,6 +1449,7 @@ class App(QMainWindow):
                     "cad": self.cad_page.to_project_data(),
                     **({"room_engineering": self.room_engineering_result}
                        if self.room_engineering_result is not None else {}),
+                    "project_components": self.project_components,
                 })
             write_project_file(target, document)
         except (ProjectFileError, OSError) as exc:
@@ -1474,6 +1477,7 @@ class App(QMainWindow):
                 restore_project_state(document))
             selections = restore_selections(document)
             engineering_data = restore_engineering_data(document)
+            project_components = restore_project_components(document)
         except (ProjectFileError, OSError) as exc:
             QMessageBox.critical(self, "Project Open Failed", str(exc))
             return False
@@ -1499,6 +1503,7 @@ class App(QMainWindow):
             "settings": self._project_settings(),
             "selection_inputs": self._project_selection_inputs(),
             "selections": dict(self._confirmed_selections),
+            "project_components": self.project_components,
             "engineering_data": {
                 "duct_design": self.duct_design_page.to_project_data(),
                 "cad": self.cad_page.to_project_data(),
@@ -1521,6 +1526,7 @@ class App(QMainWindow):
             self._apply_project_settings(settings)
             self._apply_project_selection_inputs(selection_inputs)
             self.room_engineering_result = engineering_data.get("room_engineering")
+            self.project_components = project_components
             self._project_dirty = False
             self._render_systems_table()
             self._render_cart()
@@ -1536,6 +1542,7 @@ class App(QMainWindow):
             self.cart = previous["cart"]
             self.systems = previous["systems"]
             self._confirmed_selections = dict(previous["selections"])
+            self.project_components = previous["project_components"]
             self.raw = previous["raw"]
             self._loaded_path = previous["loaded_path"]
             self._project_path = previous["path"]

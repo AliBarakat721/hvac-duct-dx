@@ -15,6 +15,8 @@ from . import damper, indoor_unit
 from .primitives import centered
 
 _METRES_TO_INCHES = 1.0 / 0.0254
+DX_DAMPER = "DX_DAMPER"
+DX_INDOOR_UNIT = "DX_INDOOR_UNIT"
 
 
 def _room_data(room):
@@ -144,13 +146,18 @@ def _component_insert(msp, name, primitives, x_m, y_m, rotation_deg):
     insert(msp, name, x_m, y_m, rotation_deg)
 
 
-def export_room_dxf(path: str | Path, room, *, face_half_extent_m: float | None = None) -> Path:
+def export_room_dxf(path: str | Path, room, *, face_half_extent_m: float | None = None,
+                    overwrite: bool = False) -> Path:
     """Export room walls, openings, and placed HVAC symbol blocks.
 
     Room geometry, placement coordinates and block shapes use metres. If no face
     extent is supplied, supply diffusers use the documented 0.30 m fallback.
     """
     destination = Path(path)
+    if destination.exists() and not overwrite:
+        raise FileExistsError(
+            f"Refusing to overwrite existing DXF file: {destination}. "
+            "Pass overwrite=True after confirming with the user.")
     destination.parent.mkdir(parents=True, exist_ok=True)
     data = _room_data(room)
     geometry = RoomGeometry.from_dict(dict(data))
@@ -196,7 +203,7 @@ def export_room_dxf(path: str | Path, room, *, face_half_extent_m: float | None 
         rotation = _finite(_value(item, "rotation_deg", 0.0),
                            "damper rotation")
         key = round(scale * 1000)
-        name = "DAMPER" if key == 1000 else f"DAMPER_SCALE_{key}"
+        name = DX_DAMPER if key == 1000 else f"DX_DAMPER_SCALE_{key}"
         primitives = damper.build(0.0025 * key / 1000.0)
         _component_insert(
             msp, name, primitives,
@@ -207,7 +214,7 @@ def export_room_dxf(path: str | Path, room, *, face_half_extent_m: float | None 
         rotation = _finite(_value(item, "rotation_deg", 0.0),
                            "indoor unit rotation")
         _component_insert(
-            msp, "INDOOR_UNIT", indoor_unit.build(),
+            msp, DX_INDOOR_UNIT, indoor_unit.build(),
             _finite(_value(item, "x_m"), "indoor unit x"),
             _finite(_value(item, "y_m"), "indoor unit y"), rotation)
 
