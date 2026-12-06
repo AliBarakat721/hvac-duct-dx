@@ -1,0 +1,105 @@
+"""DXF export and known-symbol block restoration tests."""
+import ezdxf
+import pytest
+from ezdxf import bbox as ezbbox
+
+from duct_design.cad import export_dxf_report, import_dxf
+from symbols.block_catalog import symbol_primitives_for_block_name
+from symbols.room_export import export_room_dxf
+
+
+def _room_dict():
+    return {
+        "name": "DXF Room",
+        "height": 2.8,
+        "walls": [
+            {"length": 4.0, "angle": 0.0},
+            {"length": 3.0, "angle": 90.0},
+            {"length": 4.0, "angle": 180.0},
+            {"length": 3.0, "angle": 270.0},
+        ],
+        "openings": [
+            {"kind": "DOOR", "wall_index": 0, "offset": 1.0,
+             "width": 0.9, "height": 2.1},
+        ],
+        "diffusers": [
+            {"tag": "D1", "x_m": 1.0, "y_m": 1.2,
+             "pattern": "4-way", "blank_side_deg": None},
+            {"tag": "D2", "x_m": 3.0, "y_m": 1.8,
+             "pattern": "3-way", "blank_side_deg": 180},
+        ],
+        "returns": [
+            {"tag": "R1", "x_m": 3.2, "y_m": 0.7, "size_in": 12},
+        ],
+    }
+
+
+def test_room_dxf_contains_walls_openings_and_symbol_inserts(tmp_path):
+    path = export_room_dxf(tmp_path / "room.dxf", _room_dict())
+    doc = ezdxf.readfile(path)
+    msp = doc.modelspace()
+
+    assert doc.header["$INSUNITS"] == 6
+    assert len(msp.query('LWPOLYLINE[layer=="ROOM_WALLS"]')) == 5
+    assert len(msp.query('LINE[layer=="ROOM_OPENINGS"]')) == 2
+    assert [text.plain_text() for text in msp.query('TEXT[layer=="ROOM_OPENINGS"]')] == ["DOOR"]
+    inserts = list(msp.query("INSERT"))
+    assert len(inserts) == 3
+    assert {insert.dxf.name for insert in inserts} == {
+        "SCD4_600", "SCD3_600_180", "RETURN4_305"}
+    assert all(len(list(doc.blocks.get(name))) > 0 for name in {
+        "SCD4_600", "SCD3_600_180", "RETURN4_305"})
+
+
+def test_room_dxf_accepts_room_object_and_reuses_size_specific_blocks(tmp_path):
+    from room_designer import DiffuserPlacement, Opening, ReturnPlacement, Room, Wall
+
+    room = Room(
+        name="Room object",
+        walls=[Wall(4, 0), Wall(3, 90), Wall(4, 180), Wall(3, 270)],
+        openings=[Opening("WINDOW", 1, 0.5, 1.0, 1.2, 0.8)],
+        diffusers=[DiffuserPlacement("D1", 1, 1), DiffuserPlacement("D2", 2, 2)],
+        returns=[ReturnPlacement("R1", 3, 2, 8)],
+    )
+    doc = ezdxf.readfile(export_room_dxf(tmp_path / "room_object.dxf", room))
+    inserts = list(doc.modelspace().query("INSERT"))
+    assert [item.dxf.name for item in inserts].count("SCD4_600") == 2
+    assert len(doc.blocks.get("SCD4_600")) > 0
+
+
+@pytest.mark.parametrize(("units", "unit_code", "metres_to_units"),
+                         [("meters", 6, 1.0), ("inches", 1, 1.0 / 0.0254)])
+def test_export_dxf_report_rebuilds_known_blocks_in_target_units(
+        tmp_path, units, unit_code, metres_to_units):
+    source = export_room_dxf(tmp_path / f"source_{units}.dxf", _room_dict())
+    cad = import_dxf(source, target_units=units)
+    result = export_dxf_report(tmp_path / f"roundtrip_{units}.dxf", cad)
+    doc = ezdxf.readfile(result.path)
+
+    assert doc.header["$INSUNITS"] == unit_code
+    for name in ("SCD4_600", "SCD3_600_180", "RETURN4_305"):
+        content = list(doc.blocks.get(name))
+        # write_block adds HATCH entities to fill primitive arrows.
+        assert sum(entity.dxftype() != "HATCH" for entity in content) == len(
+            symbol_primitives_for_block_name(name))
+        assert any(entity.dxftype() == "HATCH" for entity in content)
+    supply_outline = [entity for entity in doc.blocks.get("SCD4_600")
+                      if entity.dxftype() != "HATCH"]
+    bounds = ezbbox.extents(supply_outline)
+    assert bounds.extmax.x - bounds.extmin.x == pytest.approx(
+        1.7 * metres_to_units, abs=0.001)
+    assert sum(d.code == "symbol_block_recreated" for d in result.diagnostics) == 3
+    assert not any(d.code == "block_reference_only" for d in result.diagnostics)
+
+
+def test_known_symbol_name_catalog_is_constrained():
+    assert symbol_primitives_for_block_name("SCD4_600")
+    assert symbol_primitives_for_block_name("unknown_block") is None
+    assert symbol_primitives_for_block_name("SCD4_999999999") is None
+
+
+def test_room_export_rejects_invalid_opening(tmp_path):
+    room = _room_dict()
+    room["openings"][0]["offset"] = 3.5
+    with pytest.raises(ValueError, match="does not fit"):
+        export_room_dxf(tmp_path / "bad.dxf", room)
