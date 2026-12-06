@@ -1994,6 +1994,8 @@ def _build_diffuser_page(app):
     app.diff_quantity_label = _label("—", "hint")
     app.diff_qty_plus_btn = _btn("+", "secondary",
                                  lambda: app._adjust_diffuser_quantity(1))
+    app.diff_qty_minus_btn.setEnabled(False)
+    app.diff_qty_plus_btn.setEnabled(False)
     quantity_row.addWidget(app.diff_qty_minus_btn)
     quantity_row.addWidget(app.diff_quantity_label)
     quantity_row.addWidget(app.diff_qty_plus_btn)

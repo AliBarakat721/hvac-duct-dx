@@ -3319,6 +3319,7 @@ class App(QMainWindow):
         try:
             combo.clear()
             if not self._diffuser_candidate_options:
+                self._diffuser_quantity_option_keys = set()
                 combo.setEnabled(False)
                 if hasattr(self, "diff_quantity_label"):
                     self.diff_quantity_label.setText("Quantity: —")
@@ -3371,6 +3372,10 @@ class App(QMainWindow):
         saved["selected_option_key"] = next_key
         if hasattr(self, "diff_quantity_label"):
             self.diff_quantity_label.setText(f"Quantity: {quantity_text} (recalculating)")
+        for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
+            button = getattr(self, name, None)
+            if button is not None:
+                button.setEnabled(False)
         self._mark_project_dirty()
         self._calculate_current_diffuser()
 
@@ -3415,6 +3420,10 @@ class App(QMainWindow):
         # The key identifies the candidate itself, so it stays correct even if
         # the ranked list is reordered by later input changes.
         saved["selected_option_key"] = combo.currentData()
+        for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
+            button = getattr(self, name, None)
+            if button is not None:
+                button.setEnabled(False)
         self._mark_project_dirty()
         self._calculate_current_diffuser()
 
@@ -3755,6 +3764,11 @@ class App(QMainWindow):
             return self._calculate_current_diffuser_sync(
                 replace_invalid_saved_layout=replace_invalid_saved_layout)
         self._invalidate_diffuser_fallback()
+        self._diffuser_quantity_option_keys = set()
+        for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
+            button = getattr(self, name, None)
+            if button is not None:
+                button.setEnabled(False)
         sys_name = self.diff_sys_combo.currentText()
         if not sys_name or sys_name not in self.cart:
             self._diffuser_calculation_pending = False
@@ -3872,6 +3886,11 @@ class App(QMainWindow):
             return
         self._diffuser_calculation_pending = False
         self._diffuser_request_signature = None
+        self._diffuser_quantity_option_keys = set()
+        for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
+            button = getattr(self, name, None)
+            if button is not None:
+                button.setEnabled(False)
         if hasattr(self, "diff_apply_fallback_btn"):
             self.diff_apply_fallback_btn.setEnabled(False)
         if sys_name in self.cart:
