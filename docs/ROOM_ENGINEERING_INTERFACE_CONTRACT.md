@@ -25,3 +25,8 @@ Use `room_engineering.match_rooms(imported, application, confirmed=...)`. Matchi
 ## Persistence
 
 Persist `RoomEngineeringResult.to_dict()` under the existing project document's `engineering_data.room_engineering` key. Existing project files without this key remain valid and restore an empty room-engineering state.
+
+## HVAC drawing symbols
+
+Supply and return diffuser symbols are drawing-only representations. Their shape, arrows, and
+placement do not imply ADPI verification, airflow validation, or engineering approval.

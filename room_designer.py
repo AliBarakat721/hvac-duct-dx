@@ -77,6 +77,7 @@ from placement_engine import (
     validate_diffuser_layout,
 )
 from room_geometry import CLOSURE_TOLERANCE_M, RoomGeometry
+from symbols.qt_render import draw_return_symbol, draw_supply_symbol
 
 gl_format = QSurfaceFormat()
 gl_format.setRenderableType(QSurfaceFormat.OpenGL)
@@ -393,6 +394,7 @@ def default_cad_room():
 
 
 class PlanView(QWidget):
+    show_symbol_arrows = True
     polygon_drawn = Signal(object)
     cursor_info_changed = Signal(float, float, int)
     wall_selected = Signal(int)
@@ -1036,16 +1038,23 @@ class PlanView(QWidget):
             p.setBrush(QBrush(QColor(37, 99, 235, 30)))
             p.drawEllipse(pt, r_px, r_px)
 
-            p.setPen(QPen(QColor("#ffffff"), 1.5))
-            p.setBrush(QBrush(QColor("#f59e0b")))
-            p.drawRect(QRectF(pt.x() - 8, pt.y() - 8, 16, 16))
+            half_m = self.face_half_extent_m or 0.30
+            is_3way = d.pattern == "3-way" and d.blank_side_deg is not None
+            if not draw_supply_symbol(
+                    p, pt, self.zoom, half_m,
+                    d.blank_side_deg if is_3way else None,
+                    self.show_symbol_arrows):
+                p.setPen(QPen(QColor("#ffffff"), 1.5))
+                p.setBrush(QBrush(QColor("#f59e0b")))
+                p.drawRect(QRectF(pt.x() - 8, pt.y() - 8, 16, 16))
 
             label = d.tag
-            if d.pattern == "3-way" and d.blank_side_deg is not None:
+            if is_3way:
                 # Screen y grows downward, so world angles flip sign in y.
                 ux = math.cos(math.radians(d.blank_side_deg))
                 uy = -math.sin(math.radians(d.blank_side_deg))
-                cx, cy = pt.x() + ux * 9, pt.y() + uy * 9
+                edge = max(9.0, half_m * self.zoom)
+                cx, cy = pt.x() + ux * edge, pt.y() + uy * edge
                 p.setPen(QPen(QColor("#ef4444"), 4))
                 p.drawLine(QPointF(cx - uy * 9, cy + ux * 9),
                            QPointF(cx + uy * 9, cy - ux * 9))
@@ -1058,9 +1067,12 @@ class PlanView(QWidget):
     def _draw_returns(self, p):
         for ret in self.room.returns:
             pt = self.to_screen((ret.x_m, ret.y_m))
-            p.setPen(QPen(QColor("#ffffff"), 1.5))
-            p.setBrush(QBrush(QColor("#10b981")))
-            p.drawEllipse(pt, 8, 8)
+            ret_half_m = return_face_half_extent_m(ret.size_in) if ret.size_in > 0 else 0.30
+            if not draw_return_symbol(
+                    p, pt, self.zoom, ret_half_m, self.show_symbol_arrows):
+                p.setPen(QPen(QColor("#ffffff"), 1.5))
+                p.setBrush(QBrush(QColor("#10b981")))
+                p.drawEllipse(pt, 8, 8)
             p.setFont(QFont("Consolas", 8, QFont.Bold))
             p.setPen(QColor("#a7f3d0"))
             p.drawText(pt + QPointF(12, 4), ret.tag)
