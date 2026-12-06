@@ -182,7 +182,9 @@ class CadIntegrationPage(QWidget):
             self.unit_combo.addItem(unit, unit)
         layout.addWidget(self.unit_combo)
         self.import_button = QPushButton("Import DXF")
-        self.import_button.clicked.connect(self.import_file)
+        # ``clicked`` emits ``checked: bool``; discard it so it can never be
+        # mistaken for the optional ``path`` argument.
+        self.import_button.clicked.connect(lambda checked=False: self.import_file())
         layout.addWidget(self.import_button)
         self.status = QLabel("No DXF loaded")
         self.status.setWordWrap(True)
@@ -204,7 +206,9 @@ class CadIntegrationPage(QWidget):
         layout.addWidget(self.build_button)
         self.export_button = QPushButton("Export CAD-derived engineering report")
         self.export_button.setEnabled(False)
-        self.export_button.clicked.connect(self.export_report)
+        # ``clicked`` emits ``checked: bool``; discard it so it can never be
+        # mistaken for the optional ``path`` argument.
+        self.export_button.clicked.connect(lambda checked=False: self.export_report())
         layout.addWidget(self.export_button)
         self.results = QPlainTextEdit()
         self.results.setObjectName("cadEngineeringResults")

@@ -98,7 +98,11 @@ class DuctDesignTab(QWidget):
         self.export_engineering_button = QPushButton("Export authoritative report")
         self.export_engineering_button.setObjectName("secondary")
         self.export_engineering_button.setEnabled(False)
-        self.export_engineering_button.clicked.connect(self.export_engineering_report)
+        # ``clicked`` emits ``checked: bool``; discard it so it can never be
+        # mistaken for the optional ``path`` argument.
+        self.export_engineering_button.clicked.connect(
+            lambda checked=False: self.export_engineering_report()
+        )
         workflow_actions.addWidget(self.export_engineering_button)
         self.engineering_status = QLabel("Network not yet calculated.")
         self.engineering_status.setObjectName("hint")
