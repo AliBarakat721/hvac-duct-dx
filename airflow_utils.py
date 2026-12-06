@@ -19,6 +19,65 @@ def _finite_positive(value: Any) -> float | None:
     return result if math.isfinite(result) and result > 0 else None
 
 
+def validate_room_airflow_allocations(
+        item: Mapping[str, Any], *, absolute_tolerance_cfm: float = 1.0,
+        relative_tolerance: float = 0.01) -> dict[str, Any]:
+    """Validate an equipment-to-room airflow allocation contract.
+
+    A shared unit must have exactly one positive allocation for every served
+    room. Allocated airflow may be lower than the unit's rated airflow (the
+    remainder is reported as unallocated), but it may not exceed the available
+    unit airflow.
+    """
+    served_raw = item.get("equipment_served_systems", ())
+    served = tuple(str(value).strip() for value in served_raw if str(value).strip()) \
+        if isinstance(served_raw, (list, tuple, set)) else ()
+    allocations_raw = item.get("room_airflow_allocations")
+    allocations = dict(allocations_raw) if isinstance(allocations_raw, Mapping) else {}
+    normalized: dict[str, float] = {}
+    issues: list[str] = []
+    if len(set(served)) != len(served):
+        issues.append("equipment_served_systems contains duplicate room IDs")
+    if not served:
+        issues.append("shared equipment has no served room IDs")
+    missing = [room_id for room_id in served if room_id not in allocations]
+    extra = [str(room_id) for room_id in allocations if str(room_id) not in served]
+    if missing:
+        issues.append("missing airflow allocation for: " + ", ".join(missing))
+    if extra:
+        issues.append("airflow allocation contains unknown room(s): " + ", ".join(extra))
+    for room_id in served:
+        if room_id not in allocations:
+            continue
+        value = _finite_positive(allocations[room_id])
+        if value is None:
+            issues.append(f"airflow allocation for {room_id} must be positive and finite")
+        else:
+            normalized[room_id] = value
+
+    equipment = _finite_positive(item.get("equipment_airflow_cfm"))
+    if equipment is None:
+        equipment = _finite_positive(item.get("available_unit_cfm"))
+    total = math.fsum(normalized.values())
+    tolerance = max(float(absolute_tolerance_cfm),
+                    abs(equipment or 0.0) * float(relative_tolerance))
+    if equipment is None:
+        issues.append("equipment airflow is unavailable")
+    elif total > equipment + tolerance:
+        issues.append(
+            f"allocated airflow {total:g} CFM exceeds equipment airflow {equipment:g} CFM")
+    return {
+        "valid": not issues,
+        "issues": tuple(issues),
+        "served_systems": served,
+        "allocations": normalized,
+        "equipment_airflow_cfm": equipment,
+        "allocated_airflow_cfm": total,
+        "unallocated_airflow_cfm": max((equipment or 0.0) - total, 0.0),
+        "tolerance_cfm": tolerance,
+    }
+
+
 def resolve_diffuser_airflow(item: Mapping[str, Any]) -> dict[str, Any]:
     """Resolve the airflow that is allowed to reach diffuser selection.
 
@@ -44,18 +103,23 @@ def resolve_diffuser_airflow(item: Mapping[str, Any]) -> dict[str, Any]:
 
     served_systems = item.get("equipment_served_systems")
     if isinstance(served_systems, (list, tuple, set)) and len(served_systems) > 1:
+        allocation_check = validate_room_airflow_allocations(item)
         allocation = _finite_positive(item.get("room_airflow_allocation_cfm"))
         allocations = item.get("room_airflow_allocations")
         if allocation is None and isinstance(allocations, Mapping):
             allocation = _finite_positive(allocations.get(item.get("system")))
-        if allocation is None:
+        if allocation is None or not allocation_check["valid"]:
+            error = ("; ".join(allocation_check["issues"])
+                     if allocation_check["issues"] else
+                     "Equipment serves multiple rooms but no room airflow allocation is recorded.")
             return {
                 "equipment_airflow_cfm": equipment,
                 "room_required_airflow_cfm": required,
                 "room_design_airflow_cfm": room_design,
                 "diffuser_design_airflow_cfm": None,
                 "airflow_provenance": "invalid_shared_equipment_allocation",
-                "error": "Equipment serves multiple rooms but no room airflow allocation is recorded.",
+                "allocation_check": allocation_check,
+                "error": error,
             }
         diffuser = allocation
         provenance = "selected_equipment_room_allocation"
@@ -73,6 +137,8 @@ def resolve_diffuser_airflow(item: Mapping[str, Any]) -> dict[str, Any]:
         "diffuser_design_airflow_cfm": diffuser,
         "airflow_provenance": provenance,
     }
+    if isinstance(served_systems, (list, tuple, set)) and len(served_systems) > 1:
+        result["allocation_check"] = allocation_check
     if diffuser is None:
         result["error"] = "Selected equipment supply airflow is unavailable; diffuser airflow cannot be inferred from room load."
     return result

@@ -293,6 +293,25 @@ def validate_project_document(document: Any) -> dict:
             if key in equipment and not isinstance(equipment[key], str):
                 raise ProjectFileError(
                     f"cart[{index}].equipment.{key} must be a string.")
+        served_systems = equipment.get("equipment_served_systems")
+        if served_systems is not None:
+            if (not isinstance(served_systems, list)
+                    or any(not isinstance(room_id, str) or not room_id.strip()
+                           for room_id in served_systems)):
+                raise ProjectFileError(
+                    f"cart[{index}].equipment.equipment_served_systems must be a list of non-empty strings.")
+        allocations = equipment.get("room_airflow_allocations")
+        if allocations is not None:
+            if not isinstance(allocations, dict):
+                raise ProjectFileError(
+                    f"cart[{index}].equipment.room_airflow_allocations must be an object.")
+            for room_id, value in allocations.items():
+                if (not isinstance(room_id, str) or not room_id.strip()
+                        or not isinstance(value, (int, float))
+                        or isinstance(value, bool) or not math.isfinite(float(value))
+                        or float(value) <= 0):
+                    raise ProjectFileError(
+                        f"cart[{index}].equipment.room_airflow_allocations contains an invalid entry.")
         if "room" not in record or "diffuser_selection_snapshot" not in record:
             raise ProjectFileError(
                 f"cart[{index}] requires room and diffuser_selection_snapshot fields.")
