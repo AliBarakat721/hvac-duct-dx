@@ -94,6 +94,7 @@ def test_built_distributions_include_all_packages_and_runtime_data(tmp_path):
     with zipfile.ZipFile(wheels[0]) as wheel:
         names = set(wheel.namelist())
         assert expected <= names
+        assert "project_reporting.py" in names
         resource = "hap/resources/hvac_equipment.sqlite"
         assert wheel.getinfo(resource).file_size > 0
 
@@ -101,6 +102,7 @@ def test_built_distributions_include_all_packages_and_runtime_data(tmp_path):
         prefix = f"{sdists[0].name.removesuffix('.tar.gz')}/"
         names = {name.removeprefix(prefix) for name in sdist.getnames()}
         assert expected <= names
+        assert "project_reporting.py" in names
         assert "pyproject.toml" in names
 
 

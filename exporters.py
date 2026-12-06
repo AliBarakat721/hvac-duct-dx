@@ -7,6 +7,8 @@ Pure functions — no GUI dependencies.
 import csv
 import datetime
 
+TITLE = "Duct DX Equipment Selection Report"
+
 
 def export_csv(path, headers, rows):
     """Simple CSV with UTF-8 BOM (Excel-friendly)."""
@@ -38,7 +40,8 @@ def _status_color(val):
     return None
 
 
-def export_excel(path, headers, rows, summary_text="", extra_sheet_builder=None):
+def export_excel(path, headers, rows, summary_text="", extra_sheet_builder=None,
+                 title=TITLE):
     """Styled Excel with title, colors, freeze panes, auto-fit."""
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -48,7 +51,7 @@ def export_excel(path, headers, rows, summary_text="", extra_sheet_builder=None)
     ws.title = "Selection"
 
     # Title block
-    ws["A1"] = "Duct DX Equipment Selection Report"
+    ws["A1"] = title
     ws["A1"].font = Font(bold=True, size=14, color="2563EB")
     ws["A2"] = summary_text
     ws["A2"].font = Font(italic=True, size=10, color="6B7280")
@@ -90,7 +93,7 @@ def export_excel(path, headers, rows, summary_text="", extra_sheet_builder=None)
     wb.save(path)
 
 
-def export_word(path, headers, rows, summary_text=""):
+def export_word(path, headers, rows, summary_text="", title=TITLE):
     """Word document with title, styled table, and auto-landscape for wide tables."""
     from docx import Document
     from docx.enum.section import WD_ORIENTATION
@@ -106,7 +109,7 @@ def export_word(path, headers, rows, summary_text=""):
         section.page_width, section.page_height = Inches(11.0), Inches(8.5)
 
     # Title
-    h = doc.add_heading("Duct DX Equipment Selection Report", level=0)
+    h = doc.add_heading(title, level=0)
     h.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
     # Summary
@@ -301,9 +304,6 @@ FORMATS = {
     "AutoCAD DXF (.dxf)":    ("dxf",  "AutoCAD DXF Files (*.dxf)"),
 }
 
-TITLE = "Duct DX Equipment Selection Report"
-
-
 def _esc(v):
     return (str(v).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
 
@@ -333,12 +333,12 @@ def build_html(headers, rows, summary_text="", title=TITLE, font_pt=8):
         f"<tr>{th}</tr>{''.join(body)}</table></body></html>")
 
 
-def export_html(path, headers, rows, summary_text=""):
+def export_html(path, headers, rows, summary_text="", title=TITLE):
     with open(path, "w", encoding="utf-8") as f:
-        f.write(build_html(headers, rows, summary_text, font_pt=10))
+        f.write(build_html(headers, rows, summary_text, title=title, font_pt=10))
 
 
-def export_pdf(path, headers, rows, summary_text=""):
+def export_pdf(path, headers, rows, summary_text="", title=TITLE):
     """PDF via Qt (QTextDocument -> QPdfWriter). A4 landscape."""
     from PySide6.QtCore import QCoreApplication, QMarginsF
     from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter, QTextDocument
@@ -352,17 +352,17 @@ def export_pdf(path, headers, rows, summary_text=""):
     writer.setPageSize(QPageSize(page_size))
     writer.setPageOrientation(orientation)
     writer.setPageMargins(QMarginsF(10, 10, 10, 10), unit)
-    writer.setTitle(TITLE)
+    writer.setTitle(title)
     doc = QTextDocument()
     font_pt = 6 if len(headers) > 12 else 8
-    doc.setHtml(build_html(headers, rows, summary_text, font_pt=font_pt))
+    doc.setHtml(build_html(headers, rows, summary_text, title=title, font_pt=font_pt))
     doc.print_(writer)
 
 
-def export_json(path, headers, rows, summary_text=""):
+def export_json(path, headers, rows, summary_text="", title=TITLE):
     import json
     data = {
-        "title": TITLE,
+        "title": title,
         "summary": summary_text,
         "generated": datetime.datetime.now().astimezone().isoformat(
             timespec="seconds"),
@@ -372,10 +372,10 @@ def export_json(path, headers, rows, summary_text=""):
         json.dump(data, f, ensure_ascii=False, indent=2)
 
 
-def export_markdown(path, headers, rows, summary_text=""):
+def export_markdown(path, headers, rows, summary_text="", title=TITLE):
     def cell(v):
         return str(v).replace("|", chr(92) + "|").replace(chr(10), " ")
-    lines = [f"# {TITLE}", ""]
+    lines = [f"# {title}", ""]
     if summary_text:
         lines += [summary_text, ""]
     lines.append("| " + " | ".join(cell(h) for h in headers) + " |")
@@ -386,15 +386,15 @@ def export_markdown(path, headers, rows, summary_text=""):
         f.write(chr(10).join(lines) + chr(10))
 
 
-def export_table(path, ext, headers, rows, summary_text=""):
+def export_table(path, ext, headers, rows, summary_text="", title=TITLE):
     """Dispatch a tabular export by file extension."""
     dispatch = {
         "csv": lambda: export_csv(path, headers, rows),
-        "xlsx": lambda: export_excel(path, headers, rows, summary_text),
-        "pdf": lambda: export_pdf(path, headers, rows, summary_text),
-        "html": lambda: export_html(path, headers, rows, summary_text),
-        "json": lambda: export_json(path, headers, rows, summary_text),
-        "md": lambda: export_markdown(path, headers, rows, summary_text),
+        "xlsx": lambda: export_excel(path, headers, rows, summary_text, title=title),
+        "pdf": lambda: export_pdf(path, headers, rows, summary_text, title=title),
+        "html": lambda: export_html(path, headers, rows, summary_text, title=title),
+        "json": lambda: export_json(path, headers, rows, summary_text, title=title),
+        "md": lambda: export_markdown(path, headers, rows, summary_text, title=title),
         "dxf": lambda: export_dxf(path, headers, rows, summary_text),
     }
     if ext not in dispatch:

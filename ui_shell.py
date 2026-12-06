@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
     QFrame,
+    QFileDialog,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -2416,9 +2417,15 @@ def _build_reports_page(app):
     g2.addStretch()
     v.addWidget(grp2)
 
+    v.addWidget(_label(
+        "Unified report reads the validated saved project and does not recalculate results.",
+        "hint", wrap=True))
     app.rep_status = _label("", "hint", wrap=True)
     v.addWidget(app.rep_status)
     v.addWidget(_btn("Generate Report   (Ctrl+E)", "success", lambda: _generate_report(app)), 0, Qt.AlignLeft)
+    v.addWidget(_btn(
+        "Generate Unified Project Report", "secondary",
+        lambda: _generate_project_report(app)), 0, Qt.AlignLeft)
     v.addStretch()
     return page
 
@@ -2435,6 +2442,61 @@ def _generate_report(app):
                                     "The Selection Cart is empty. Add at least one model first.")
             return
         app._export_cart()
+
+
+def _generate_project_report(app):
+    """Export a report from the validated project file, not the active widgets."""
+    project_path = getattr(app, "_project_path", None)
+    if not project_path or not Path(project_path).is_file():
+        QMessageBox.information(
+            app, "Save Project First",
+            "Save the current project before generating a unified project report.",
+        )
+        return
+    if getattr(app, "_project_dirty", False):
+        answer = QMessageBox.question(
+            app, "Save Project Changes?",
+            "The project has unsaved changes. Save them before building the report?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes or not app.save_project():
+            return
+        project_path = getattr(app, "_project_path", project_path)
+
+    from exporters import FORMATS
+
+    label = app.export_format.currentText()
+    export_format = FORMATS.get(label)
+    if export_format is None:
+        QMessageBox.warning(app, "Unsupported Format", "Choose a supported report format.")
+        return
+    extension, file_filter = export_format
+    if extension == "dxf":
+        QMessageBox.information(
+            app, "Unsupported Format",
+            "DXF is a drawing export, not a unified project report format.",
+        )
+        return
+
+    default_path = Path(project_path).with_name(
+        f"{Path(project_path).stem}_engineering_report.{extension}")
+    target, _ = QFileDialog.getSaveFileName(
+        app, "Save Unified Engineering Project Report", str(default_path), file_filter)
+    if not target:
+        return
+    if not Path(target).suffix:
+        target = f"{target}.{extension}"
+
+    try:
+        from project_persistence import load_project
+        from project_reporting import export_project_report
+
+        project_document = load_project(project_path)
+        export_project_report(project_document, target)
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+        QMessageBox.critical(app, "Project Report Failed", str(exc))
+        return
+    app.rep_status.setText(f"Unified project report exported: {target}")
 
 
 # ═══════════════════════════════════════════════════════════════

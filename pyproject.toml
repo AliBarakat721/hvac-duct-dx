@@ -48,7 +48,7 @@ py-modules = [
   "airflow_utils", "app_meta", "build_db", "catalog_data", "catalog_import_history", "catalog_provenance", "catalog_verification", "diffuser_catalog_records", "diffuser_calculator",
   "diffuser_cli", "diffuser_report", "exporters", "extractors", "hap_parser",
   "main", "manual_input", "miraco_loader", "placement_engine",
-  "placement_engine_adapter", "project_persistence", "report_builder",
+  "placement_engine_adapter", "project_persistence", "project_reporting", "report_builder",
   "rooftop_loader", "room_designer", "room_geometry", "ui_shell",
 ]
 package-data = {hap = ["resources/hvac_equipment.sqlite"]}
