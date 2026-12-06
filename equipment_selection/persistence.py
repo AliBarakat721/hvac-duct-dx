@@ -1,0 +1,262 @@
+"""Persisted, confirmed equipment selections.
+
+A confirmed selection is the user's decision, not a transient search result. It
+records the catalog identity and version it was made against, the requirement it
+satisfied, the policy version in force, the engineering comparison, the
+provenance of the catalog row, and the confirmation state. That is enough to
+reopen a project, show exactly what was chosen and why, and detect when a later
+catalog update or room change means the decision should be revalidated.
+
+A confirmed selection is never silently replaced. Staleness is reported; the
+user decides.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from enum import StrEnum
+from typing import Any, Mapping
+
+SELECTION_SCHEMA_VERSION = 1
+
+
+class SelectionStaleness(StrEnum):
+    """Why a saved selection may need attention."""
+
+    CURRENT = "current"
+    CATALOG_MISSING = "catalog_missing"
+    CATALOG_VERSION_CHANGED = "catalog_version_changed"
+    RECORD_MISSING = "record_missing"
+    REQUIREMENT_CHANGED = "requirement_changed"
+    NO_LONGER_COMPATIBLE = "no_longer_compatible"
+    NEEDS_REVALIDATION = "needs_revalidation"
+
+
+@dataclass(frozen=True)
+class ConfirmedSelection:
+    """One user-confirmed equipment assignment for a room or system."""
+
+    selection_id: str
+    room_id: str
+    room_name: str
+    system_id: str
+    quantity: int
+    catalog_id: str
+    catalog_version: str
+    catalog_name: str
+    catalog_sha256: str
+    manufacturer: str | None
+    model: str
+    equipment_id: str
+    category: str | None
+    required_total_capacity_btuh: float
+    required_sensible_capacity_btuh: float | None
+    required_heating_capacity_btuh: float | None
+    required_airflow_cfm: float | None
+    catalog_total_capacity_btuh: float | None
+    catalog_sensible_capacity_btuh: float | None
+    catalog_airflow_cfm: float | None
+    catalog_max_esp_inwg: float | None
+    available_esp_inwg: float | None
+    status: str
+    warnings: tuple[str, ...]
+    ranking_explanation: str
+    policy_version: str
+    confirmed_at_utc: str
+    confirmed_by: str
+    design_conditions: Mapping[str, Any] = field(default_factory=dict)
+    configuration: Mapping[str, Any] = field(default_factory=dict)
+    provenance: Mapping[str, Any] = field(default_factory=dict)
+    requirement_snapshot: Mapping[str, Any] = field(default_factory=dict)
+    catalog_record: Mapping[str, Any] = field(default_factory=dict)
+    schema_version: int = SELECTION_SCHEMA_VERSION
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return (self.system_id, self.room_id)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "selection_id": self.selection_id,
+            "room_id": self.room_id,
+            "room_name": self.room_name,
+            "system_id": self.system_id,
+            "quantity": self.quantity,
+            "catalog_id": self.catalog_id,
+            "catalog_version": self.catalog_version,
+            "catalog_name": self.catalog_name,
+            "catalog_sha256": self.catalog_sha256,
+            "manufacturer": self.manufacturer,
+            "model": self.model,
+            "equipment_id": self.equipment_id,
+            "category": self.category,
+            "required_total_capacity_btuh": self.required_total_capacity_btuh,
+            "required_sensible_capacity_btuh": self.required_sensible_capacity_btuh,
+            "required_heating_capacity_btuh": self.required_heating_capacity_btuh,
+            "required_airflow_cfm": self.required_airflow_cfm,
+            "catalog_total_capacity_btuh": self.catalog_total_capacity_btuh,
+            "catalog_sensible_capacity_btuh": self.catalog_sensible_capacity_btuh,
+            "catalog_airflow_cfm": self.catalog_airflow_cfm,
+            "catalog_max_esp_inwg": self.catalog_max_esp_inwg,
+            "available_esp_inwg": self.available_esp_inwg,
+            "status": self.status,
+            "warnings": list(self.warnings),
+            "ranking_explanation": self.ranking_explanation,
+            "policy_version": self.policy_version,
+            "confirmed_at_utc": self.confirmed_at_utc,
+            "confirmed_by": self.confirmed_by,
+            "design_conditions": dict(self.design_conditions),
+            "configuration": dict(self.configuration),
+            "provenance": dict(self.provenance),
+            "requirement_snapshot": dict(self.requirement_snapshot),
+            "catalog_record": dict(self.catalog_record),
+        }
+
+    def downstream_contract(self) -> dict[str, Any]:
+        """The stable hand-off to later phases (duct design, CAD, reports).
+
+        Rated airflow is an explicit input here. Downstream code must use
+        ``rated_airflow_cfm`` and must never substitute the room load or an
+        airflow estimate for it.
+        """
+        record = dict(self.catalog_record or {})
+        connections = {
+            "refrigerant_liquid_line_in": record.get("liquid_line_in"),
+            "refrigerant_gas_line_in": record.get("gas_line_in"),
+            "duct_supply": record.get("supply_connection"),
+            "duct_return": record.get("return_connection"),
+        }
+        return {
+            "selection_id": self.selection_id,
+            "room_id": self.room_id,
+            "system_id": self.system_id,
+            "quantity": self.quantity,
+            "selected_equipment_id": self.equipment_id,
+            "model": self.model,
+            "manufacturer": self.manufacturer,
+            "category": self.category,
+            "rated_airflow_cfm": self.catalog_airflow_cfm,
+            "available_esp_inwg": (
+                self.available_esp_inwg
+                if self.available_esp_inwg is not None
+                else self.catalog_max_esp_inwg
+            ),
+            "supply_connection": {
+                "duct": connections["duct_supply"],
+                "catalogued": connections["duct_supply"] is not None,
+            },
+            "return_connection": {
+                "duct": connections["duct_return"],
+                "catalogued": connections["duct_return"] is not None,
+            },
+            "refrigerant_connections": {
+                "liquid_line_in": connections["refrigerant_liquid_line_in"],
+                "gas_line_in": connections["refrigerant_gas_line_in"],
+            },
+            "configuration": dict(self.configuration),
+            "warnings": list(self.warnings),
+            "design_operating_point": dict(self.design_conditions),
+            "catalog": {
+                "catalog_id": self.catalog_id,
+                "catalog_version": self.catalog_version,
+                "catalog_sha256": self.catalog_sha256,
+            },
+            "policy_version": self.policy_version,
+            "confirmed": True,
+        }
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _as_float(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def selection_from_dict(payload: Mapping[str, Any]) -> ConfirmedSelection:
+    """Rebuild a confirmed selection from persisted JSON.
+
+    Unknown fields are ignored; a missing optional numeric field stays ``None``
+    rather than becoming zero.
+    """
+    if not isinstance(payload, Mapping):
+        raise ValueError("selection must be an object")
+    for key in ("selection_id", "room_id", "system_id", "model", "catalog_id"):
+        if not isinstance(payload.get(key), str) or not payload[key].strip():
+            raise ValueError(f"selection.{key} must be a non-empty string")
+    warnings = payload.get("warnings") or []
+    if not isinstance(warnings, list) or any(not isinstance(w, str) for w in warnings):
+        raise ValueError("selection.warnings must be an array of strings")
+    quantity = payload.get("quantity", 1)
+    if not isinstance(quantity, int) or isinstance(quantity, bool) or quantity < 1:
+        raise ValueError("selection.quantity must be a positive integer")
+    return ConfirmedSelection(
+        selection_id=str(payload["selection_id"]),
+        room_id=str(payload["room_id"]),
+        room_name=str(payload.get("room_name") or payload["room_id"]),
+        system_id=str(payload["system_id"]),
+        quantity=quantity,
+        catalog_id=str(payload["catalog_id"]),
+        catalog_version=str(payload.get("catalog_version") or ""),
+        catalog_name=str(payload.get("catalog_name") or ""),
+        catalog_sha256=str(payload.get("catalog_sha256") or ""),
+        manufacturer=(str(payload["manufacturer"]) if payload.get("manufacturer") else None),
+        model=str(payload["model"]),
+        equipment_id=str(payload.get("equipment_id") or ""),
+        category=(str(payload["category"]) if payload.get("category") else None),
+        required_total_capacity_btuh=_as_float(payload.get("required_total_capacity_btuh")) or 0.0,
+        required_sensible_capacity_btuh=_as_float(payload.get("required_sensible_capacity_btuh")),
+        required_heating_capacity_btuh=_as_float(payload.get("required_heating_capacity_btuh")),
+        required_airflow_cfm=_as_float(payload.get("required_airflow_cfm")),
+        catalog_total_capacity_btuh=_as_float(payload.get("catalog_total_capacity_btuh")),
+        catalog_sensible_capacity_btuh=_as_float(payload.get("catalog_sensible_capacity_btuh")),
+        catalog_airflow_cfm=_as_float(payload.get("catalog_airflow_cfm")),
+        catalog_max_esp_inwg=_as_float(payload.get("catalog_max_esp_inwg")),
+        available_esp_inwg=_as_float(payload.get("available_esp_inwg")),
+        status=str(payload.get("status") or ""),
+        warnings=tuple(warnings),
+        ranking_explanation=str(payload.get("ranking_explanation") or ""),
+        policy_version=str(payload.get("policy_version") or ""),
+        confirmed_at_utc=str(payload.get("confirmed_at_utc") or ""),
+        confirmed_by=str(payload.get("confirmed_by") or ""),
+        design_conditions=dict(payload.get("design_conditions") or {}),
+        configuration=dict(payload.get("configuration") or {}),
+        provenance=dict(payload.get("provenance") or {}),
+        requirement_snapshot=dict(payload.get("requirement_snapshot") or {}),
+        catalog_record=dict(payload.get("catalog_record") or {}),
+        schema_version=int(payload.get("schema_version") or SELECTION_SCHEMA_VERSION),
+    )
+
+
+@dataclass(frozen=True)
+class SelectionRevalidation:
+    """Result of checking a saved selection against current catalogs/requirements."""
+
+    selection_id: str
+    status: SelectionStaleness
+    reasons: tuple[str, ...] = ()
+    current_status: str | None = None
+    current_candidate: Mapping[str, Any] | None = None
+
+    @property
+    def needs_attention(self) -> bool:
+        return self.status is not SelectionStaleness.CURRENT
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "selection_id": self.selection_id,
+            "status": str(self.status),
+            "needs_attention": self.needs_attention,
+            "reasons": list(self.reasons),
+            "current_status": self.current_status,
+            "current_candidate": (
+                dict(self.current_candidate) if self.current_candidate else None
+            ),
+        }

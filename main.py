@@ -33,6 +33,11 @@ from equipment_selection import (
     EquipmentRepository,
     EquipmentSelectionEngine,
     EquipmentSelectionRequest,
+    EquipmentSelectionService,
+    RequirementStatus,
+    load_room_engineering_result,
+    requirement_from_room,
+    requirement_from_room_engineering,
 )
 
 from hap_parser import parse_all_systems, parse_hap, parse_hap_detailed
@@ -85,6 +90,7 @@ from project_persistence import (
     create_project_document,
     restore_engineering_data,
     restore_project_state,
+    restore_selections,
 )
 from project_persistence import (
     load_project as read_project_file,
@@ -867,6 +873,14 @@ class App(QMainWindow):
         self.selected_row = -1
         # Fan-speed caching now lives in EquipmentRepository (Phase 1a).
         self.selection_engine = EquipmentSelectionEngine(EquipmentRepository(self.conn))
+        # Phase 3: engineering selection controller (Qt-free). It consumes the
+        # validated room engineering results and the Phase 1 catalog registry.
+        self.selection_service = EquipmentSelectionService(self.conn)
+        self._confirmed_selections = {}  # (system_id, room_id) -> ConfirmedSelection
+        self._p3_requirement = None
+        self._p3_outcome = None
+        self._p3_rows = []
+        self._p3_revalidations = {}
         # ── [NEW] Selection Cart ──
         self.cart = {}  # {system_label: {model, catalog, loads...}}
         self._auto_system_n = 0
@@ -958,6 +972,390 @@ class App(QMainWindow):
             "floor_area_ft2": float(getattr(self, "_current_floor_area", 0.0)),
         }
 
+    # ══════════════════════════════════════════════════════════════════
+    #  Phase 3 — engineering selection integration
+    # ══════════════════════════════════════════════════════════════════
+    P3_CANDIDATE_COLUMNS = [
+        "Status", "Model", "Manufacturer", "Catalog",
+        "Req cap (Btu/h)", "Rated cap", "Δ cap",
+        "Req CFM", "Rated CFM", "Δ CFM", "Warnings / rejection",
+    ]
+    P3_SAVED_COLUMNS = [
+        "Room / system", "Model", "Manufacturer", "Catalog",
+        "Confirmed status", "Staleness",
+    ]
+
+    def _p3_phase2_rooms(self):
+        """Official Phase 2 rooms, when the project carries a room result.
+
+        The persisted ``engineering_data.room_engineering`` payload is rebuilt
+        through the official ``RoomEngineeringResult`` model, so Phase 3 never
+        invents a second room representation.
+        """
+        payload = getattr(self, "room_engineering_result", None)
+        if not payload:
+            return ()
+        try:
+            return tuple(load_room_engineering_result(payload).rooms)
+        except (TypeError, ValueError) as exc:
+            logging.warning("Phase 2 room engineering payload unusable: %s", exc)
+            return ()
+
+    def _p3_room_records(self):
+        """Explicit room/system records from the validated HAP results.
+
+        Each record carries stable identifiers, so a confirmed selection is
+        always tied to a room/system by ID rather than by table position. When
+        the project carries the official Phase 2 room contract those rooms are
+        used directly; otherwise the legacy system dictionaries are adapted for
+        backward compatibility with projects and imports created before Phase 2.
+        """
+        records = []
+        for room in self._p3_phase2_rooms():
+            records.append({
+                "room_id": str(room.room_id or "").strip(),
+                "room_name": str(room.room_name or "").strip(),
+                "system_id": str(room.system_id or "").strip(),
+                "application": "duct_split",
+                "source": "phase2_room_engineering",
+                "phase2_room": room,
+            })
+        if records:
+            return [record for record in records if record["room_id"]]
+        for system in self.systems:
+            name = str(system.get("name") or "").strip()
+            if not name:
+                continue
+            records.append({
+                "room_id": name,
+                "room_name": name,
+                "system_id": name,
+                "total_btuh": float(system.get("total_btu") or 0.0),
+                "sensible_btuh": float(system.get("sensible_btu") or 0.0),
+                "heating_btuh": float(system.get("heating_btu") or 0.0),
+                "airflow_cfm": float(system.get("cfm") or 0.0),
+                "application": "duct_split",
+                "source": "hap_room_engineering",
+                "phase2_room": None,
+            })
+        return records
+
+    def _p3_refresh_systems(self):
+        if not hasattr(self, "p3_system_combo"):
+            return
+        previous = self.p3_system_combo.currentData()
+        self.p3_system_combo.blockSignals(True)
+        try:
+            self.p3_system_combo.clear()
+            for record in self._p3_room_records():
+                self.p3_system_combo.addItem(record["room_name"], record["room_id"])
+            if previous is not None:
+                index = self.p3_system_combo.findData(previous)
+                if index >= 0:
+                    self.p3_system_combo.setCurrentIndex(index)
+        finally:
+            self.p3_system_combo.blockSignals(False)
+
+    def _p3_after_project_load(self):
+        self._p3_refresh_systems()
+        self._p3_requirement = None
+        self._p3_outcome = None
+        self._p3_rows = []
+        self._p3_revalidations = {}
+        if hasattr(self, "p3_table"):
+            self.p3_table.setRowCount(0)
+            self.p3_table.setColumnCount(0)
+        if hasattr(self, "p3_detail"):
+            self.p3_detail.setText("")
+        if hasattr(self, "p3_confirm_btn"):
+            self.p3_confirm_btn.setEnabled(False)
+        self._p3_render_saved()
+        if self._confirmed_selections:
+            self._p3_revalidate_all()
+
+    def _p3_selected_room(self):
+        if not hasattr(self, "p3_system_combo"):
+            return None
+        room_id = self.p3_system_combo.currentData()
+        for record in self._p3_room_records():
+            if record["room_id"] == room_id:
+                return record
+        return None
+
+    def _p3_requirement_for_room(self, room):
+        try:
+            esp = float((self.esp.text() or "").replace(",", "").strip() or 0)
+        except (TypeError, ValueError):
+            esp = 0.0
+        try:
+            max_sound = float(
+                (self.max_sound.text() or "").replace(",", "").strip() or 0)
+        except (TypeError, ValueError):
+            max_sound = 0.0
+        application = (
+            self.p3_application.currentText()
+            if hasattr(self, "p3_application") else "duct_split")
+        phase2_room = room.get("phase2_room")
+        if phase2_room is not None:
+            return requirement_from_room_engineering(
+                phase2_room,
+                application=application,
+                required_esp_inwg=esp if esp > 0 else None,
+                max_sound_dba=max_sound if max_sound > 0 else None,
+                phase=self.phase.currentText(),
+            )
+        return requirement_from_room(
+            room,
+            application=application,
+            required_esp_inwg=esp if esp > 0 else None,
+            max_sound_dba=max_sound if max_sound > 0 else None,
+            phase=self.phase.currentText(),
+        )
+
+    def _p3_build_requirement(self):
+        room = self._p3_selected_room()
+        if room is None:
+            return None
+        return self._p3_requirement_for_room(room)
+
+    def _p3_load_requirement(self):
+        requirement = self._p3_build_requirement()
+        self._p3_requirement = requirement
+        self._p3_outcome = None
+        self._p3_rows = []
+        if requirement is None:
+            if hasattr(self, "p3_requirement"):
+                self.p3_requirement.setText(
+                    "No room/system is loaded. Import a HAP report first.")
+            if hasattr(self, "p3_search_btn"):
+                self.p3_search_btn.setEnabled(False)
+            return
+        self._p3_render_requirement()
+        if hasattr(self, "p3_search_btn"):
+            self.p3_search_btn.setEnabled(
+                requirement.status is not RequirementStatus.INVALID)
+        if hasattr(self, "p3_table"):
+            self.p3_table.setRowCount(0)
+            self.p3_table.setColumnCount(0)
+        if hasattr(self, "p3_confirm_btn"):
+            self.p3_confirm_btn.setEnabled(False)
+
+    def _p3_render_requirement(self):
+        requirement = self._p3_requirement
+        if requirement is None or not hasattr(self, "p3_requirement"):
+            return
+
+        def fmt(value, unit=""):
+            return "—" if value is None else f"{value:,.0f}{unit}"
+
+        lines = [
+            f"<b>{requirement.room_name}</b> · system {requirement.system_id}"
+            f" · application {requirement.application}",
+            f"Total {fmt(requirement.required_total_capacity_btuh, ' Btu/h')}"
+            f" · Sensible {fmt(requirement.required_sensible_capacity_btuh, ' Btu/h')}"
+            f" · Heating {fmt(requirement.required_heating_capacity_btuh, ' Btu/h')}"
+            f" · Airflow {fmt(requirement.required_airflow_cfm, ' CFM')}",
+            f"ESP {fmt(requirement.required_esp_inwg, ' in.wg')}"
+            f" · Max sound {fmt(requirement.max_sound_dba, ' dB(A)')}"
+            f" · Phase {requirement.phase}",
+            f"Status: <b>{requirement.status}</b>"
+            f" · policy {requirement.policy_version}",
+        ]
+        if requirement.issues:
+            lines.append("Issues: " + "; ".join(
+                f"{issue.field}: {issue.message}" for issue in requirement.issues))
+        self.p3_requirement.setText("<br>".join(lines))
+
+    def _p3_search_candidates(self):
+        requirement = self._p3_requirement
+        if requirement is None:
+            self._p3_load_requirement()
+            requirement = self._p3_requirement
+        if requirement is None:
+            return
+        if requirement.status is RequirementStatus.INVALID:
+            self.p3_status.setText(
+                "The requirement is invalid; fix the room engineering inputs first.")
+            return
+        try:
+            outcome = self.selection_service.candidates_for(requirement)
+        except Exception as exc:  # noqa: BLE001 - surface catalog failures to the user
+            logging.getLogger(__name__).exception(
+                "Phase 3 candidate search failed")
+            self.p3_status.setText(
+                f"Candidate search failed: {type(exc).__name__}: {exc}")
+            return
+        self._p3_outcome = outcome
+        self._p3_render_candidates()
+
+    def _p3_render_candidates(self):
+        outcome = self._p3_outcome
+        if outcome is None or not hasattr(self, "p3_table"):
+            return
+        evaluations = list(outcome.acceptable) + list(outcome.rejected)
+        self._p3_rows = evaluations
+        table = self.p3_table
+        table.setColumnCount(len(self.P3_CANDIDATE_COLUMNS))
+        table.setHorizontalHeaderLabels(self.P3_CANDIDATE_COLUMNS)
+        table.setRowCount(len(evaluations))
+        for row, evaluation in enumerate(evaluations):
+            note = "; ".join(evaluation.warnings)
+            if not note:
+                note = "; ".join(evaluation.rejection_reasons)
+            if not note:
+                note = "; ".join(evaluation.missing_fields)
+            values = [
+                str(evaluation.status),
+                evaluation.model,
+                evaluation.manufacturer or "—",
+                evaluation.catalog_id,
+                f"{evaluation.required_total_capacity_btuh:,.0f}",
+                "—" if evaluation.catalog_total_capacity_btuh is None
+                else f"{evaluation.catalog_total_capacity_btuh:,.0f}",
+                "—" if evaluation.total_capacity_difference_btuh is None
+                else f"{evaluation.total_capacity_difference_btuh:+,.0f}",
+                "—" if evaluation.required_airflow_cfm is None
+                else f"{evaluation.required_airflow_cfm:,.0f}",
+                "—" if evaluation.catalog_airflow_cfm is None
+                else f"{evaluation.catalog_airflow_cfm:,.0f}",
+                "—" if evaluation.airflow_difference_cfm is None
+                else f"{evaluation.airflow_difference_cfm:+,.0f}",
+                note or "—",
+            ]
+            colour = QColor("#34d399" if evaluation.is_acceptable else "#f87171")
+            for column, text in enumerate(values):
+                cell = QTableWidgetItem(str(text))
+                cell.setForeground(QBrush(colour))
+                table.setItem(row, column, cell)
+        table.resizeColumnsToContents()
+        self.p3_confirm_btn.setEnabled(False)
+        if evaluations:
+            table.selectRow(0)
+            self._p3_on_candidate_selected()
+        catalogs = ", ".join(outcome.catalogs_considered) or "none"
+        if outcome.acceptable:
+            self.p3_status.setText(
+                f"{len(outcome.acceptable)} compatible candidate(s), "
+                f"{len(outcome.rejected)} rejected. Catalogs considered: {catalogs}.")
+        else:
+            self.p3_status.setText(
+                "No compatible candidate. Review the rejection reasons below. "
+                f"Catalogs considered: {catalogs}.")
+
+    def _p3_on_candidate_selected(self):
+        row = self.p3_table.currentRow() if hasattr(self, "p3_table") else -1
+        rows = self._p3_rows
+        if not (0 <= row < len(rows)):
+            if hasattr(self, "p3_confirm_btn"):
+                self.p3_confirm_btn.setEnabled(False)
+            return
+        evaluation = rows[row]
+        parts = [
+            f"<b>{evaluation.model}</b> — {evaluation.status}",
+            f"Ranking score {evaluation.ranking_score:.2f}: "
+            f"{evaluation.ranking_explanation}",
+        ]
+        if evaluation.warnings:
+            parts.append("Warnings: " + "; ".join(evaluation.warnings))
+        if evaluation.rejection_reasons:
+            parts.append("Rejected: " + "; ".join(evaluation.rejection_reasons))
+        if evaluation.missing_fields:
+            parts.append("Missing catalog data: " + ", ".join(evaluation.missing_fields))
+        parts.append(
+            f"Provenance: catalog {evaluation.catalog_id} "
+            f"v{evaluation.catalog_version}")
+        self.p3_detail.setText("<br>".join(parts))
+        self.p3_confirm_btn.setEnabled(evaluation.is_acceptable)
+
+    def _p3_confirm(self):
+        row = self.p3_table.currentRow() if hasattr(self, "p3_table") else -1
+        rows = self._p3_rows
+        requirement = self._p3_requirement
+        if requirement is None or not (0 <= row < len(rows)):
+            return
+        evaluation = rows[row]
+        if not evaluation.is_acceptable:
+            QMessageBox.information(
+                self, "Not Compatible",
+                "Only a compatible candidate can be confirmed.")
+            return
+        try:
+            selection = self.selection_service.confirm(
+                requirement, evaluation, confirmed_by="user")
+        except (TypeError, ValueError) as exc:
+            QMessageBox.critical(self, "Confirmation Failed", str(exc))
+            return
+        self._confirmed_selections[selection.key] = selection
+        self._p3_revalidations.pop(selection.selection_id, None)
+        self._mark_project_dirty()
+        self._p3_render_saved()
+        self.p3_status.setText(
+            f"Confirmed {selection.model} for {selection.room_name} "
+            f"({selection.catalog_id}).")
+
+    def _p3_revalidate_all(self):
+        if not self._confirmed_selections:
+            if hasattr(self, "p3_status"):
+                self.p3_status.setText("No confirmed selections to revalidate.")
+            return
+        rooms = {record["room_id"]: record for record in self._p3_room_records()}
+        revalidations = {}
+        for selection in self._confirmed_selections.values():
+            room = rooms.get(selection.room_id)
+            requirement = (
+                self._p3_requirement_for_room(room) if room is not None else None)
+            try:
+                revalidations[selection.selection_id] = (
+                    self.selection_service.revalidate(selection, requirement))
+            except Exception as exc:  # noqa: BLE001 - keep saved state visible
+                logging.getLogger(__name__).exception(
+                    "Phase 3 revalidation failed")
+                revalidations[selection.selection_id] = None
+                self.p3_status.setText(
+                    f"Revalidation error: {type(exc).__name__}: {exc}")
+        self._p3_revalidations = revalidations
+        self._p3_render_saved()
+        attention = sum(
+            1 for result in revalidations.values()
+            if result is not None and result.needs_attention)
+        self.p3_status.setText(
+            f"Revalidated {len(revalidations)} saved selection(s); "
+            f"{attention} need attention.")
+
+    def _p3_render_saved(self):
+        if not hasattr(self, "p3_saved_table"):
+            return
+        selections = list(self._confirmed_selections.values())
+        table = self.p3_saved_table
+        table.setColumnCount(len(self.P3_SAVED_COLUMNS))
+        table.setHorizontalHeaderLabels(self.P3_SAVED_COLUMNS)
+        table.setRowCount(len(selections))
+        for row, selection in enumerate(selections):
+            result = self._p3_revalidations.get(selection.selection_id)
+            staleness = str(result.status) if result is not None else "not checked"
+            values = [
+                f"{selection.room_name} ({selection.system_id})",
+                selection.model,
+                selection.manufacturer or "—",
+                selection.catalog_id,
+                selection.status,
+                staleness,
+            ]
+            colour = QColor(
+                "#34d399" if result is None or not result.needs_attention
+                else "#fbbf24")
+            for column, text in enumerate(values):
+                cell = QTableWidgetItem(str(text))
+                cell.setForeground(QBrush(colour))
+                table.setItem(row, column, cell)
+        table.resizeColumnsToContents()
+
+    def _project_selections(self):
+        return [
+            selection.to_dict()
+            for selection in self._confirmed_selections.values()
+        ]
+
     def _mark_project_dirty(self):
         if self._project_loading:
             return
@@ -1043,6 +1441,7 @@ class App(QMainWindow):
                 self.cart, self._project_settings(), self.systems,
                 project_name=target.stem,
                 selection_inputs=self._project_selection_inputs(),
+                selections=self._project_selections(),
                 engineering_data={
                     "duct_design": self.duct_design_page.to_project_data(),
                     "cad": self.cad_page.to_project_data(),
@@ -1073,6 +1472,7 @@ class App(QMainWindow):
             document = read_project_file(source)
             cart, systems, settings, selection_inputs = (
                 restore_project_state(document))
+            selections = restore_selections(document)
             engineering_data = restore_engineering_data(document)
         except (ProjectFileError, OSError) as exc:
             QMessageBox.critical(self, "Project Open Failed", str(exc))
@@ -1098,6 +1498,7 @@ class App(QMainWindow):
             "floor_area_ft2": getattr(self, "_current_floor_area", 0.0),
             "settings": self._project_settings(),
             "selection_inputs": self._project_selection_inputs(),
+            "selections": dict(self._confirmed_selections),
             "engineering_data": {
                 "duct_design": self.duct_design_page.to_project_data(),
                 "cad": self.cad_page.to_project_data(),
@@ -1110,6 +1511,8 @@ class App(QMainWindow):
         try:
             self.cart = cart
             self.systems = systems
+            self._confirmed_selections = {
+                selection.key: selection for selection in selections}
             self.raw = ""
             self._loaded_path = None
             self._project_path = str(source)
@@ -1123,6 +1526,7 @@ class App(QMainWindow):
             self._render_cart()
             self._render_diffusers_summary_table()
             self._refresh_shell()
+            self._p3_after_project_load()
             self.duct_design_page.restore_project_data(
                 engineering_data.get("duct_design"))
             self.cad_page.restore_project_data(engineering_data.get("cad", {}))
@@ -1131,6 +1535,7 @@ class App(QMainWindow):
             apply_error = exc
             self.cart = previous["cart"]
             self.systems = previous["systems"]
+            self._confirmed_selections = dict(previous["selections"])
             self.raw = previous["raw"]
             self._loaded_path = previous["loaded_path"]
             self._project_path = previous["path"]
@@ -1147,6 +1552,7 @@ class App(QMainWindow):
                 self._render_cart()
                 self._render_diffusers_summary_table()
                 self._refresh_shell()
+                self._p3_after_project_load()
                 self.duct_design_page.restore_project_data(
                     previous["engineering_data"].get("duct_design"))
                 self.cad_page.restore_project_data(
@@ -3147,10 +3553,12 @@ class App(QMainWindow):
                 "in this report.\n\n"
                 "The file was loaded as a single system instead.",
             )
+            self._p3_refresh_systems()
             return
 
         self._current_system_idx = -1
         self._render_systems_table()
+        self._p3_refresh_systems()
         self.systems_grp.setVisible(True)
         self.systems_grp.setTitle(
             f"📚 HAP Systems (Batch) — {len(self.systems)} loaded"

@@ -1552,11 +1552,16 @@ def _build_equipment_page(app):
     lv.addStretch()
     split.addWidget(_scroll(left))
 
-    # ----- right: best match + results
+    # ----- right: best match + results, plus the Phase 3 engineering flow
     right = QWidget()
     right.setObjectName("plain")
     rv = QVBoxLayout(right)
     rv.setContentsMargins(8, 0, 0, 0)
+
+    right_tabs = QTabWidget()
+    search_tab = QWidget()
+    sv = QVBoxLayout(search_tab)
+    sv.setContentsMargins(0, 0, 0, 0)
 
     app.stale_banner = QFrame()
     app.stale_banner.setObjectName("staleBanner")
@@ -1565,17 +1570,17 @@ def _build_equipment_page(app):
     _sb.addWidget(QLabel("⚠  Inputs changed — the results below are out of date."), 1)
     _sb.addWidget(_btn("Search again (F5)", None, lambda: _search_now(app)))
     app.stale_banner.setVisible(False)
-    rv.addWidget(app.stale_banner)
+    sv.addWidget(app.stale_banner)
 
     app.best_card = BestMatchCard(app._add_best_match)
-    rv.addWidget(app.best_card)
+    sv.addWidget(app.best_card)
 
     app.summary = QLabel("")
     app.summary.setWordWrap(True)
     app.summary.setStyleSheet(f"color:{C_OK};font-weight:600;background:transparent;")
-    rv.addWidget(app.summary)
+    sv.addWidget(app.summary)
 
-    rv.addWidget(_label("OTHER SUITABLE UNITS", "section"))
+    sv.addWidget(_label("OTHER SUITABLE UNITS", "section"))
     app.table = _configure_table(QTableWidget())
     app.table.setWordWrap(False)
     app.table.itemSelectionChanged.connect(app._on_row_selected)
@@ -1587,12 +1592,12 @@ def _build_equipment_page(app):
         "Click a column header to sort · click again to reverse · "
         "a third click restores the best-match order")
     _hh.sectionClicked.connect(app._on_result_header_clicked)
-    rv.addWidget(app.table, 1)
+    sv.addWidget(app.table, 1)
 
     app.selected_label = QLabel("Click a row to select a model — Ctrl+click several rows to combine units — double-click for details")
     app.selected_label.setStyleSheet(f"color:{C_MUTED};font-style:italic;background:transparent;")
     app.selected_label.setWordWrap(True)
-    rv.addWidget(app.selected_label)
+    sv.addWidget(app.selected_label)
 
     bar = QHBoxLayout()
     app.add_to_cart_btn = _btn("＋ Add Selected Row", "success", app._add_to_selection,
@@ -1613,12 +1618,93 @@ def _build_equipment_page(app):
     bar.addWidget(app.export)
     rv.addLayout(bar)
 
+    right_tabs.addTab(search_tab, "Catalog Search")
+    right_tabs.addTab(_build_engineering_selection_panel(app),
+                      "Engineering Selection (Phase 3)")
+    rv.addWidget(right_tabs, 1)
+
     split.addWidget(right)
     split.setStretchFactor(0, 0)
     split.setStretchFactor(1, 1)
     split.setSizes([430, 1000])
     v.addWidget(split, 1)
     return page
+
+
+def _build_engineering_selection_panel(app):
+    """Phase 3 panel: room requirement -> candidates -> confirm -> saved.
+
+    All engineering work happens in ``EquipmentSelectionService``; this panel
+    only displays results and forwards the user's explicit choices.
+    """
+    panel = QWidget()
+    v = QVBoxLayout(panel)
+    v.setContentsMargins(0, 0, 0, 0)
+
+    v.addWidget(_label("ROOM / SYSTEM REQUIREMENT", "section"))
+    picker = QHBoxLayout()
+    app.p3_system_combo = QComboBox()
+    app.p3_system_combo.setMinimumWidth(240)
+    app.p3_load_btn = _btn("Load Requirements", "secondary",
+                           app._p3_load_requirement,
+                           "Read the selected room/system engineering result.")
+    app.p3_search_btn = _btn("Request Candidates", None,
+                             app._p3_search_candidates,
+                             "Evaluate catalog units against the loaded requirement.")
+    app.p3_search_btn.setEnabled(False)
+    picker.addWidget(QLabel("Room / system:"))
+    picker.addWidget(app.p3_system_combo, 1)
+    picker.addWidget(QLabel("Application:"))
+    app.p3_application = QComboBox()
+    app.p3_application.addItems(["duct_split", "rooftop"])
+    picker.addWidget(app.p3_application)
+    picker.addWidget(app.p3_load_btn)
+    picker.addWidget(app.p3_search_btn)
+    v.addLayout(picker)
+
+    app.p3_requirement = QLabel(
+        "Select a room or system, then load its engineering requirement.")
+    app.p3_requirement.setWordWrap(True)
+    app.p3_requirement.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    app.p3_requirement.setStyleSheet(
+        f"color:{C_MUTED};background:transparent;padding:4px;")
+    v.addWidget(app.p3_requirement)
+
+    v.addWidget(_label("CANDIDATE COMPARISON", "section"))
+    app.p3_table = _configure_table(QTableWidget())
+    app.p3_table.setSelectionBehavior(QTableWidget.SelectRows)
+    app.p3_table.setSelectionMode(QTableWidget.SingleSelection)
+    app.p3_table.itemSelectionChanged.connect(app._p3_on_candidate_selected)
+    v.addWidget(app.p3_table, 1)
+
+    app.p3_detail = QLabel("")
+    app.p3_detail.setWordWrap(True)
+    app.p3_detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    app.p3_detail.setStyleSheet(f"color:{C_MUTED};background:transparent;")
+    v.addWidget(app.p3_detail)
+
+    actions = QHBoxLayout()
+    app.p3_confirm_btn = _btn("Confirm Selection", "success", app._p3_confirm,
+                              "Save the highlighted compatible unit for this room/system.")
+    app.p3_confirm_btn.setEnabled(False)
+    app.p3_revalidate_btn = _btn("Revalidate Saved Selections", "secondary",
+                                 app._p3_revalidate_all,
+                                 "Check saved selections against current catalogs and requirements.")
+    actions.addWidget(app.p3_confirm_btn)
+    actions.addStretch()
+    actions.addWidget(app.p3_revalidate_btn)
+    v.addLayout(actions)
+
+    v.addWidget(_label("CONFIRMED SELECTIONS", "section"))
+    app.p3_saved_table = _configure_table(QTableWidget())
+    app.p3_saved_table.setWordWrap(False)
+    v.addWidget(app.p3_saved_table, 1)
+
+    app.p3_status = QLabel("")
+    app.p3_status.setWordWrap(True)
+    app.p3_status.setStyleSheet(f"color:{C_MUTED};background:transparent;")
+    v.addWidget(app.p3_status)
+    return panel
 
 
 def _show_details(app):
