@@ -77,7 +77,10 @@ from placement_engine import (
     validate_diffuser_layout,
 )
 from room_geometry import CLOSURE_TOLERANCE_M, RoomGeometry
-from symbols.qt_render import draw_return_symbol, draw_supply_symbol
+from symbols.qt_render import (
+    draw_damper_symbol, draw_indoor_unit_symbol, draw_return_symbol,
+    draw_supply_symbol,
+)
 
 gl_format = QSurfaceFormat()
 gl_format.setRenderableType(QSurfaceFormat.OpenGL)
@@ -173,6 +176,21 @@ class ReturnPlacement:
 
 
 @dataclass
+class DamperPlacement:
+    x_m: float
+    y_m: float
+    rotation_deg: float = 0.0
+    scale: float = 1.0
+
+
+@dataclass
+class IndoorUnitPlacement:
+    x_m: float
+    y_m: float
+    rotation_deg: float = 0.0
+
+
+@dataclass
 class Room:
     name: str = "Room 1"
     height: float = 2.80
@@ -185,6 +203,8 @@ class Room:
     next_diffuser_tag_number: int = 1
     layout_stale: bool = False
     layout_validation_errors: list[str] = field(default_factory=list)
+    dampers: list = field(default_factory=list)
+    indoor_units: list = field(default_factory=list)
     _geometry_cache: RoomGeometry | None = field(
         default=None, init=False, repr=False, compare=False)
     _geometry_source_signature: tuple = field(
@@ -313,6 +333,16 @@ class Room:
                  "size_in": r.size_in}
                 for r in self.returns
             ],
+            "dampers": [
+                {"x_m": item.x_m, "y_m": item.y_m,
+                 "rotation_deg": item.rotation_deg, "scale": item.scale}
+                for item in self.dampers
+            ],
+            "indoor_units": [
+                {"x_m": item.x_m, "y_m": item.y_m,
+                 "rotation_deg": item.rotation_deg}
+                for item in self.indoor_units
+            ],
             "layout_stale": self.layout_stale,
             "layout_validation_errors": list(self.layout_validation_errors),
         }
@@ -364,6 +394,21 @@ class Room:
                 id=str(rf.get("id") or uuid.uuid4().hex),
             )
             for index, rf in enumerate(d.get("returns", []))
+        ]
+        r.dampers = [
+            DamperPlacement(
+                x_m=float(item["x_m"]), y_m=float(item["y_m"]),
+                rotation_deg=float(item.get("rotation_deg", 0.0)),
+                scale=float(item.get("scale", 1.0)),
+            )
+            for item in d.get("dampers", [])
+        ]
+        r.indoor_units = [
+            IndoorUnitPlacement(
+                x_m=float(item["x_m"]), y_m=float(item["y_m"]),
+                rotation_deg=float(item.get("rotation_deg", 0.0)),
+            )
+            for item in d.get("indoor_units", [])
         ]
         existing_tag_numbers = [
             int(match.group(1))
@@ -677,6 +722,16 @@ class PlanView(QWidget):
             self.room.diffusers[index].y_m = y_m
         return result
 
+    def add_damper_at(self, x_m: float, y_m: float):
+        placement = DamperPlacement(round(x_m, 3), round(y_m, 3))
+        self.room.dampers.append(placement)
+        return placement
+
+    def add_indoor_unit_at(self, x_m: float, y_m: float):
+        placement = IndoorUnitPlacement(round(x_m, 3), round(y_m, 3))
+        self.room.indoor_units.append(placement)
+        return placement
+
     def mouseDoubleClickEvent(self, event):
         pos = event.position()
         wx, wy = self.to_world(pos)
@@ -735,6 +790,17 @@ class PlanView(QWidget):
             if self.mode == "DRAW":
                 self.typed_buffer = ""
                 self.drawing_points.append((wx, wy))
+                self.update()
+                return
+
+            if self.mode in ("ADD_DAMPER", "ADD_INDOOR_UNIT"):
+                if self.mode == "ADD_DAMPER":
+                    self.add_damper_at(wx, wy)
+                else:
+                    self.add_indoor_unit_at(wx, wy)
+                self.mode = "SELECT"
+                if self.on_change:
+                    self.on_change()
                 self.update()
                 return
 
@@ -954,6 +1020,7 @@ class PlanView(QWidget):
         self._draw_room(p)
         self._draw_diffusers(p)
         self._draw_returns(p)
+        self._draw_dampers_and_indoor_units(p)
         self._draw_drawing_overlay(p)
         self._draw_openings(p)
         self._draw_dimensions(p)
@@ -1076,6 +1143,18 @@ class PlanView(QWidget):
             p.setFont(QFont("Consolas", 8, QFont.Bold))
             p.setPen(QColor("#a7f3d0"))
             p.drawText(pt + QPointF(12, 4), ret.tag)
+
+    def _draw_dampers_and_indoor_units(self, p):
+        for damper_item in self.room.dampers:
+            origin = self.to_screen((damper_item.x_m, damper_item.y_m))
+            draw_damper_symbol(
+                p, origin, self.zoom, damper_item.scale,
+                damper_item.rotation_deg)
+        for unit in self.room.indoor_units:
+            origin = self.to_screen((unit.x_m, unit.y_m))
+            # Reference drawing size for now; equipment selection will set this later.
+            draw_indoor_unit_symbol(
+                p, origin, self.zoom, unit.rotation_deg)
 
     def _draw_drawing_overlay(self, p):
         if self.mode not in ("DRAW", "PICK_CLOSE"):
@@ -1481,6 +1560,8 @@ class RoomDesignerDialog(QDialog):
         self.btn_del_wall = QPushButton("🗑️ Delete Wall (Del)")
         self.btn_door = QPushButton("🚪 Place Door")
         self.btn_window = QPushButton("🪟 Place Window")
+        self.btn_damper = QPushButton("Place Damper")
+        self.btn_indoor_unit = QPushButton("Place Indoor Unit")
         self.btn_auto_dist = QPushButton("🎯 Auto-Space (Balanced Distribution)")
         self.btn_fit = QPushButton("🔍 Fit View")
         self.btn_clear = QPushButton("🗑️ Clear")
@@ -1497,6 +1578,8 @@ class RoomDesignerDialog(QDialog):
         tb.addSeparator()
         tb.addWidget(self.btn_door)
         tb.addWidget(self.btn_window)
+        tb.addWidget(self.btn_damper)
+        tb.addWidget(self.btn_indoor_unit)
         tb.addSeparator()
         tb.addWidget(self.btn_auto_dist)
         tb.addWidget(self.btn_fit)
@@ -1512,6 +1595,8 @@ class RoomDesignerDialog(QDialog):
         self.btn_del_wall.clicked.connect(self.action_delete_selected_wall)
         self.btn_door.clicked.connect(self.set_door_mode)
         self.btn_window.clicked.connect(self.set_window_mode)
+        self.btn_damper.clicked.connect(self.set_damper_mode)
+        self.btn_indoor_unit.clicked.connect(self.set_indoor_unit_mode)
         self.btn_auto_dist.clicked.connect(self.auto_distribute_diffusers)
         self.btn_fit.clicked.connect(lambda: self.plan.zoom_extents())
         self.btn_clear.clicked.connect(self.action_clear)
@@ -1774,8 +1859,20 @@ class RoomDesignerDialog(QDialog):
         self._highlight_btn(self.btn_window)
         self.plan.setFocus()
 
+    def set_damper_mode(self):
+        self.plan.mode = "ADD_DAMPER"
+        self._highlight_btn(self.btn_damper)
+        self.plan.setFocus()
+
+    def set_indoor_unit_mode(self):
+        self.plan.mode = "ADD_INDOOR_UNIT"
+        self._highlight_btn(self.btn_indoor_unit)
+        self.plan.setFocus()
+
     def _highlight_btn(self, target):
-        for b in (self.btn_draw, self.btn_select, self.btn_pick_close, self.btn_door, self.btn_window):
+        for b in (self.btn_draw, self.btn_select, self.btn_pick_close,
+                  self.btn_door, self.btn_window, self.btn_damper,
+                  self.btn_indoor_unit):
             if b == target:
                 b.setStyleSheet("background-color: #0984e3; color: white; font-weight: bold;")
             else:

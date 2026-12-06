@@ -6,7 +6,7 @@ from functools import lru_cache
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
 
-from . import return_4way, supply_4way
+from . import damper, indoor_unit, return_4way, supply_4way
 from .primitives import LAYER_COLORS
 
 MIN_SYMBOL_PX = 14.0     # outer square smaller than this -> caller draws simple marker
@@ -39,6 +39,16 @@ def _supply_paths(half_key, blank, arrows):
 @lru_cache(maxsize=256)
 def _return_paths(half_key, arrows):
     return _build_paths(return_4way.build(half_key / 10000.0, arrows))
+
+
+@lru_cache(maxsize=64)
+def _damper_paths(scale_key):
+    return _build_paths(damper.build(scale_key / 10000.0))
+
+
+@lru_cache(maxsize=64)
+def _indoor_unit_paths(scale_key):
+    return _build_paths(indoor_unit.build(scale_key / 10000.0))
 
 
 def draw_paths(painter, paths, center, px_per_m, rotation_deg=0.0):
@@ -85,4 +95,22 @@ def draw_return_symbol(painter, center, px_per_m, half_m, show_arrows=True) -> b
         return False
     paths = _return_paths(round(half_m * 10000), _arrows_ok(show_arrows, outer_px))
     draw_paths(painter, paths, center, px_per_m)
+    return True
+
+
+def draw_damper_symbol(painter, origin, px_per_m, scale=1.0,
+                       rotation_deg=0.0) -> bool:
+    """Draw a damper at its reference origin; scale is relative to its CAD size."""
+    if scale <= 0:
+        return False
+    paths = _damper_paths(round(0.0025 * scale * 10000))
+    draw_paths(painter, paths, origin, px_per_m, rotation_deg)
+    return True
+
+
+def draw_indoor_unit_symbol(painter, origin, px_per_m,
+                            rotation_deg=0.0) -> bool:
+    """Draw indoor unit at reference size; equipment selection can set size later."""
+    paths = _indoor_unit_paths(round(0.005 * 10000))
+    draw_paths(painter, paths, origin, px_per_m, rotation_deg)
     return True
