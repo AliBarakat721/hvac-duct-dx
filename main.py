@@ -3432,6 +3432,45 @@ class App(QMainWindow):
         self._mark_project_dirty()
         self._calculate_current_diffuser()
 
+    def _diffuser_canvas_face_half_extent_m(self):
+        """Return the selected catalog face extent for CAD symbol drawing."""
+        system_name = self.diff_sys_combo.currentText()
+        item = self.cart.get(system_name, {})
+        selection = item.get("diffuser_selection") or {}
+        type_label = selection.get("type_label")
+        model = selection.get("model")
+        size_label = selection.get("size")
+        selected_key = selection.get("selected_option_key")
+        if selected_key and (not model or not size_label):
+            parts = str(selected_key).rsplit("|", 2)
+            if len(parts) == 3:
+                model = model or parts[0]
+                size_label = size_label or parts[1]
+        if not type_label or not model or not size_label:
+            return None
+        try:
+            from diffuser_calculator import diffuser_face_half_extent_m, get_catalog
+            spec = next((candidate for candidate in get_catalog(type_label)
+                         if candidate.model == model
+                         and candidate.size_label == size_label), None)
+            return diffuser_face_half_extent_m(spec) if spec is not None else None
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    def _set_diffuser_canvas_data(self, width_ft, length_ft, positions,
+                                  throw_t50, model_label="CCD", *,
+                                  cad_room=None, geometry=None):
+        """Set the canvas while keeping CAD-only symbol inputs optional."""
+        optional = {}
+        if cad_room is not None:
+            optional = {
+                "face_half_extent_m": self._diffuser_canvas_face_half_extent_m(),
+                "returns": cad_room.get("returns", []),
+            }
+        self.diff_canvas.set_data(
+            width_ft, length_ft, positions, throw_t50, model_label,
+            cad_room=cad_room, geometry=geometry, **optional)
+
     def _on_diffuser_sys_changed(self, *, recalculate=True):
         """Loads room and airflow parameters when selecting a system
         in the Diffusers page. Blocks every input widget while the
@@ -3475,7 +3514,7 @@ class App(QMainWindow):
                             continue
                         if all(math.isfinite(value) for value in point):
                             positions.append(point)
-            self.diff_canvas.set_data(
+            self._set_diffuser_canvas_data(
                 width_ft, length_ft, positions,
                 ds.get("t50_ft", 0.0),
                 ds.get("model", ds.get("type_label", "CCD")),
@@ -4161,7 +4200,7 @@ class App(QMainWindow):
                 if hasattr(self, "diff_recalc_btn"):
                     self.diff_recalc_btn.setText("Re-place diffusers")
                     self.diff_recalc_btn.setEnabled(geometry.is_valid)
-                self.diff_canvas.set_data(
+                self._set_diffuser_canvas_data(
                     max(w_ft, 1.0), max(l_ft, 1.0), retained_positions,
                     0.0, "", cad_room=cad_room,
                     geometry=geometry if geometry.is_valid else None)
@@ -4425,7 +4464,7 @@ class App(QMainWindow):
                 throw_t50_ft = 0
                 canvas_positions = []
                 canvas_model = ""
-            self.diff_canvas.set_data(
+            self._set_diffuser_canvas_data(
                 max(w_ft, 1.0), max(l_ft, 1.0), canvas_positions,
                 throw_t50_ft, canvas_model,
                 cad_room=cad_room if geometry.is_valid else None,
@@ -4543,7 +4582,7 @@ class App(QMainWindow):
             f"{ui_shell.diffuser_orientation_summary(orientation_records)}<br>"
             f"{ui_shell.format_t50_screening(adpi_pass, adpi_val_min, adpi_val, adpi_lo, adpi_hi)}"
             + warn_html)
-        self.diff_canvas.set_data(
+        self._set_diffuser_canvas_data(
             max(w_ft, 1.0), max(l_ft, 1.0), positions,
             sel.throw_t50_ft, sel.model, cad_room=cad_room,
             geometry=geometry)
@@ -4689,7 +4728,7 @@ class App(QMainWindow):
             f"Fallback Accepted: {selection['qty']} × "
             f"{selection['size']} ({selection['model']})")
         self.diff_metrics_lbl.setText(ui_shell.format_fallback_status(selection))
-        self.diff_canvas.set_data(
+        self._set_diffuser_canvas_data(
             max(float(selection.get("room_w_ft", 1) or 1), 1),
             max(float(selection.get("room_l_ft", 1) or 1), 1), points_ft,
             float(selection.get("t50_ft", 0) or 0), selection.get("model", ""),

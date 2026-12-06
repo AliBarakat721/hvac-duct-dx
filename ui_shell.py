@@ -21,6 +21,7 @@ from html import escape
 from pathlib import Path
 
 from app_meta import version_label
+from symbols.qt_render import draw_return_symbol, draw_supply_symbol
 from duct_design.cad.qt_page import CadIntegrationPage
 from duct_design.qt_page import build_duct_design_page
 
@@ -1737,9 +1738,13 @@ class DiffuserCanvas(QWidget):
         self.model_label = "CCD"
         self.cad_room = None
         self.geometry = None
+        self.face_half_extent_m = None
+        self.returns = []
+        self.show_symbol_arrows = True
 
     def set_data(self, width_ft, length_ft, positions,
-                 throw_t50, model_label="CCD", cad_room=None, geometry=None):
+                 throw_t50, model_label="CCD", cad_room=None, geometry=None,
+                 *, face_half_extent_m=None, returns=None):
         self.room_w = max(1.0, float(width_ft or 0))
         self.room_l = max(1.0, float(length_ft or 0))
         self.positions = list(positions or [])
@@ -1747,6 +1752,9 @@ class DiffuserCanvas(QWidget):
         self.model_label = str(model_label or "CCD")
         self.cad_room = cad_room
         self.geometry = geometry
+        self.face_half_extent_m = face_half_extent_m
+        self.returns = list(
+            (returns if returns is not None else (cad_room or {}).get("returns")) or [])
         self.update()
 
     def _display_tags(self):
@@ -1798,8 +1806,20 @@ class DiffuserCanvas(QWidget):
             # Include diffuser centers AND their T50 throw radius so
             # the framing never clips a throw circle at the edges.
             _t50 = float(getattr(self, "throw_t50", 0.0) or 0.0)
-            all_xs = [pt[0] for pt in pts_ft] + [pos[0] for pos in self.positions]
-            all_ys = [pt[1] for pt in pts_ft] + [pos[1] for pos in self.positions]
+            from diffuser_calculator import m_to_ft
+            return_records = []
+            for ret in self.returns if cad_room is not None else []:
+                try:
+                    position = (m_to_ft(float(ret["x_m"])),
+                                m_to_ft(float(ret["y_m"])))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                return_records.append((ret, position))
+            return_positions = [position for _ret, position in return_records]
+            all_xs = ([pt[0] for pt in pts_ft] + [pos[0] for pos in self.positions]
+                      + [pos[0] for pos in return_positions])
+            all_ys = ([pt[1] for pt in pts_ft] + [pos[1] for pos in self.positions]
+                      + [pos[1] for pos in return_positions])
             min_x, max_x = min(all_xs) - _t50, max(all_xs) + _t50
             min_y, max_y = min(all_ys) - _t50, max(all_ys) + _t50
             rw = max(1.0, max_x - min_x)
@@ -1815,8 +1835,10 @@ class DiffuserCanvas(QWidget):
             p.drawPolygon(qpoly)
 
             # Draw the calculated diffusers.
-            for tag, (px, py) in zip(
-                    self._display_tags(), self.positions, strict=True):
+            diffuser_records = (cad_room or {}).get("diffusers", [])
+            symbol_half_m = self.face_half_extent_m or 0.30
+            for index, (tag, (px, py)) in enumerate(zip(
+                    self._display_tags(), self.positions, strict=True)):
                 # Convert diffuser coordinates.
                 cx = ox + (px - min_x) * scale if rw > 0 else ox
                 cy = oy + (max_y - py) * scale if rl > 0 else oy
@@ -1827,13 +1849,45 @@ class DiffuserCanvas(QWidget):
                 p.setBrush(QBrush(QColor(37, 99, 235, 35)))
                 p.drawEllipse(QPointF(cx, cy), r, r)
 
-                # Draw the diffuser marker.
-                p.setPen(QPen(QColor("#FFFFFF"), 1.5))
-                p.setBrush(QBrush(QColor("#F59E0B")))
-                p.drawRect(QRectF(cx - 5, cy - 5, 10, 10))
+                # Symbol graphics are available only for a CAD room. Keep the
+                # historical square marker on the ordinary rectangular page.
+                record = diffuser_records[index] if index < len(diffuser_records) else {}
+                is_3way = (cad_room is not None and record.get("pattern") == "3-way"
+                           and record.get("blank_side_deg") is not None)
+                drawn = False
+                if cad_room is not None:
+                    drawn = draw_supply_symbol(
+                        p, QPointF(cx, cy), scale * 3.28084, symbol_half_m,
+                        record.get("blank_side_deg") if is_3way else None,
+                        self.show_symbol_arrows)
+                if not drawn:
+                    p.setPen(QPen(QColor("#FFFFFF"), 1.5))
+                    p.setBrush(QBrush(QColor("#F59E0B")))
+                    p.drawRect(QRectF(cx - 5, cy - 5, 10, 10))
                 p.setFont(QFont("Inter", 8, QFont.Bold))
                 p.setPen(QColor("#FFFFFF"))
-                p.drawText(QPointF(cx + 8, cy - 4), tag)
+                p.drawText(QPointF(cx + 8, cy - 4), tag + (" 3W" if is_3way else ""))
+
+            if cad_room is not None:
+                from diffuser_calculator import return_face_half_extent_m
+                for ret, (px, py) in return_records:
+                    cx = ox + (px - min_x) * scale if rw > 0 else ox
+                    cy = oy + (max_y - py) * scale if rl > 0 else oy
+                    try:
+                        half_m = (return_face_half_extent_m(float(ret.get("size_in", 0)))
+                                  if float(ret.get("size_in", 0)) > 0 else 0.30)
+                    except (TypeError, ValueError):
+                        half_m = 0.30
+                    drawn = draw_return_symbol(
+                        p, QPointF(cx, cy), scale * 3.28084, half_m,
+                        self.show_symbol_arrows)
+                    if not drawn:
+                        p.setPen(QPen(QColor("#FFFFFF"), 1.5))
+                        p.setBrush(QBrush(QColor("#10B981")))
+                        p.drawEllipse(QPointF(cx, cy), 4.0, 4.0)
+                    p.setFont(QFont("Inter", 8, QFont.Bold))
+                    p.setPen(QColor("#A7F3D0"))
+                    p.drawText(QPointF(cx + 8, cy + 10), str(ret.get("tag") or "R"))
 
             if not self.positions:
                 p.setPen(QColor(C_MUTED))
