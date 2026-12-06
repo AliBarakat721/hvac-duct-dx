@@ -32,6 +32,10 @@ require separate engineering design and review. See
 [`docs/DUCT_DESIGN_ENGINE.md`](docs/DUCT_DESIGN_ENGINE.md) for equations,
 assumptions and limitations.
 
+Room Designer, Duct Design CAD, 2D/3D synchronization, project-level outdoor
+units, and DXF compatibility are documented in
+[`docs/INTEGRATION_ARCHITECTURE.md`](docs/INTEGRATION_ARCHITECTURE.md).
+
 ## Installation
 
 Python 3.11 and 3.12 are supported; Python 3.12 is recommended. A virtual
@@ -131,6 +135,10 @@ format coverage. VAV min/max flow, overhead heating, close-outlet NC
 accumulation, and physically validated jet collision remain documented
 post-v1 work. See `docs/HAP_ARCHITECTURE_GAP_ANALYSIS.md` and
 `docs/ASHRAE_ENGINEERING_BASIS.md`.
+
+Detailed 3D equipment geometry and a dedicated draggable project outdoor-unit
+canvas remain future UI work; outdoor-unit state and project-coordinate DXF
+export are implemented without inferring unsupported engineering connections.
 
 See `CONTRIBUTING.md` for development rules and data-handling requirements.
 See [`docs/PACKAGING_AND_CI.md`](docs/PACKAGING_AND_CI.md) for isolated

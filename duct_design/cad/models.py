@@ -52,6 +52,10 @@ class CadEntity:
     source_units: str = "unitless"
     bulges: tuple[float, ...] = ()
     closed: bool = False
+    rotation_deg: float = 0.0
+    xscale: float = 1.0
+    yscale: float = 1.0
+    zscale: float = 1.0
 
 
 @dataclass(frozen=True)

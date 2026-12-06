@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from pathlib import Path
 from typing import Iterable
 
@@ -47,6 +48,14 @@ def _entity(entity, scale: float, units: str) -> CadEntity:
         geometry = (_point(entity.dxf.center, scale) + (float(entity.dxf.radius) * scale,),)
     elif kind == "INSERT":
         geometry = (_point(entity.dxf.insert, scale),)
+        return CadEntity(
+            handle, CadEntityKind(kind), layer, geometry, None,
+            str(entity.dxf.name), units,
+            rotation_deg=float(entity.dxf.rotation),
+            xscale=float(entity.dxf.xscale),
+            yscale=float(entity.dxf.yscale),
+            zscale=float(entity.dxf.zscale),
+        )
     elif kind in {"TEXT", "MTEXT"}:
         location = entity.dxf.insert
         text = entity.dxf.text if kind == "TEXT" else entity.text
@@ -195,10 +204,46 @@ def export_dxf_report(path: str | Path, cad: CadImport, *, layer_mapping: LayerM
         elif entity.kind in {CadEntityKind.TEXT, CadEntityKind.MTEXT}:
             msp.add_mtext(entity.text or "", dxfattribs={**attrs, "insert": entity.geometry[0]})
         elif entity.kind is CadEntityKind.INSERT:
-            if entity.block_name not in doc.blocks:
-                doc.blocks.new(entity.block_name or f"BLOCK_{entity.handle}")
-            msp.add_blockref(entity.block_name or f"BLOCK_{entity.handle}", entity.geometry[0], dxfattribs=attrs)
-            diagnostics.append(CadDiagnostic("INFO", "block_reference_only", "INSERT block reference exported; original block contents are not reproduced.", entity.handle))
+            block_name = entity.block_name or f"BLOCK_{entity.handle}"
+            primitives = None
+            try:
+                from symbols.block_catalog import symbol_primitives_for_block_name
+                primitives = symbol_primitives_for_block_name(block_name)
+            except (OverflowError, ValueError):
+                primitives = None
+            if primitives is not None:
+                from symbols.dxf_render import write_block
+                metres_to_target = (1.0 / 0.0254) / _UNIT_TO_IN[cad.target_units]
+                target_primitives = [
+                    replace(
+                        primitive,
+                        pts=tuple((point[0] * metres_to_target,
+                                   point[1] * metres_to_target)
+                                  for point in primitive.pts),
+                        radius=primitive.radius * metres_to_target,
+                    )
+                    for primitive in primitives
+                ]
+                write_block(doc, block_name, target_primitives)
+                diagnostics.append(CadDiagnostic(
+                    "WARNING", "symbol_block_recreated",
+                    f"Known HVAC symbol block {block_name} was replaced with shared symbol geometry; original block contents may differ.",
+                    entity.handle))
+            elif block_name not in doc.blocks:
+                doc.blocks.new(block_name)
+                diagnostics.append(CadDiagnostic(
+                    "INFO", "block_reference_only",
+                    "INSERT block reference exported; original block contents are not reproduced.",
+                    entity.handle))
+            msp.add_blockref(
+                block_name, entity.geometry[0],
+                dxfattribs={
+                    **attrs,
+                    "rotation": entity.rotation_deg,
+                    "xscale": entity.xscale,
+                    "yscale": entity.yscale,
+                    "zscale": entity.zscale,
+                })
         else:
             diagnostics.append(CadDiagnostic("WARNING", "entity_omitted", f"Unsupported entity {entity.kind} was omitted from export.", entity.handle))
     doc.saveas(destination)
