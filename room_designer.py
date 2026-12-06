@@ -52,6 +52,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QTabWidget,
     QToolBar,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -77,6 +78,10 @@ from placement_engine import (
     validate_diffuser_layout,
 )
 from room_geometry import CLOSURE_TOLERANCE_M, RoomGeometry
+from symbols.qt_render import (
+    component_local_bounds, draw_damper_symbol, draw_indoor_unit_symbol,
+    draw_return_symbol, draw_supply_symbol, legacy_origin_offset,
+)
 
 gl_format = QSurfaceFormat()
 gl_format.setRenderableType(QSurfaceFormat.OpenGL)
@@ -172,6 +177,33 @@ class ReturnPlacement:
 
 
 @dataclass
+class DamperPlacement:
+    x_m: float
+    y_m: float
+    rotation_deg: float = 0.0
+    scale: float = 1.0
+
+
+@dataclass
+class IndoorUnitPlacement:
+    x_m: float
+    y_m: float
+    rotation_deg: float = 0.0
+
+
+def _center_saved_component(item, kind):
+    x_m, y_m = float(item["x_m"]), float(item["y_m"])
+    rotation = float(item.get("rotation_deg", 0.0))
+    scale = float(item.get("scale", 1.0)) if kind == "damper" else 1.0
+    if item.get("anchor") != "center":
+        offset_x, offset_y = legacy_origin_offset(kind, scale)
+        radians = math.radians(rotation)
+        x_m += offset_x * math.cos(radians) - offset_y * math.sin(radians)
+        y_m += offset_x * math.sin(radians) + offset_y * math.cos(radians)
+    return x_m, y_m
+
+
+@dataclass
 class Room:
     name: str = "Room 1"
     height: float = 2.80
@@ -184,6 +216,8 @@ class Room:
     next_diffuser_tag_number: int = 1
     layout_stale: bool = False
     layout_validation_errors: list[str] = field(default_factory=list)
+    dampers: list = field(default_factory=list)
+    indoor_units: list = field(default_factory=list)
     _geometry_cache: RoomGeometry | None = field(
         default=None, init=False, repr=False, compare=False)
     _geometry_source_signature: tuple = field(
@@ -312,6 +346,17 @@ class Room:
                  "size_in": r.size_in}
                 for r in self.returns
             ],
+            "dampers": [
+                {"x_m": item.x_m, "y_m": item.y_m,
+                 "rotation_deg": item.rotation_deg, "scale": item.scale,
+                 "anchor": "center"}
+                for item in self.dampers
+            ],
+            "indoor_units": [
+                {"x_m": item.x_m, "y_m": item.y_m,
+                 "rotation_deg": item.rotation_deg, "anchor": "center"}
+                for item in self.indoor_units
+            ],
             "layout_stale": self.layout_stale,
             "layout_validation_errors": list(self.layout_validation_errors),
         }
@@ -364,6 +409,23 @@ class Room:
             )
             for index, rf in enumerate(d.get("returns", []))
         ]
+        r.dampers = [
+            DamperPlacement(
+                x_m=_center_saved_component(item, "damper")[0],
+                y_m=_center_saved_component(item, "damper")[1],
+                rotation_deg=float(item.get("rotation_deg", 0.0)),
+                scale=float(item.get("scale", 1.0)),
+            )
+            for item in d.get("dampers", [])
+        ]
+        r.indoor_units = [
+            IndoorUnitPlacement(
+                x_m=_center_saved_component(item, "indoor_unit")[0],
+                y_m=_center_saved_component(item, "indoor_unit")[1],
+                rotation_deg=float(item.get("rotation_deg", 0.0)),
+            )
+            for item in d.get("indoor_units", [])
+        ]
         existing_tag_numbers = [
             int(match.group(1))
             for diffuser in r.diffusers
@@ -393,6 +455,7 @@ def default_cad_room():
 
 
 class PlanView(QWidget):
+    show_symbol_arrows = True
     polygon_drawn = Signal(object)
     cursor_info_changed = Signal(float, float, int)
     wall_selected = Signal(int)
@@ -425,6 +488,11 @@ class PlanView(QWidget):
         self._drag_diffuser_changed = False
         self._drag_invalid_reason = None
         self._drag_diffuser_original_position = None
+        self.selected_component = None
+        self._drag_component = None
+        self._drag_component_changed = False
+        self._drag_component_error = None
+        self.last_component_placement_error = ""
         self.active_throw_m = 2.4
         self.face_half_extent_m = None
         self.min_spacing_m = DEFAULT_MIN_SPACING_M
@@ -516,6 +584,13 @@ class PlanView(QWidget):
         key = event.key()
         text = event.text()
 
+        if key in (Qt.Key_Delete, Qt.Key_Backspace) and self.selected_component:
+            self.delete_selected_component()
+            return
+        if key == Qt.Key_R and self.selected_component:
+            self.rotate_selected_component()
+            return
+
         if key in (Qt.Key_Delete, Qt.Key_Backspace) and self.selected_wall_idx >= 0:
             self.delete_selected_wall()
             return
@@ -530,6 +605,9 @@ class PlanView(QWidget):
             self._drag_diffuser_changed = False
             self._drag_invalid_reason = None
             self._drag_diffuser_original_position = None
+            self._drag_component = None
+            self._drag_component_changed = False
+            self._drag_component_error = None
             self.selected_diffuser_idx = -1
             self.selected_wall_idx = -1
             self.mode = "SELECT"
@@ -675,6 +753,143 @@ class PlanView(QWidget):
             self.room.diffusers[index].y_m = y_m
         return result
 
+    def _component_list(self, kind):
+        return self.room.dampers if kind == "damper" else self.room.indoor_units
+
+    def _component_corners(self, kind, item, x_m=None, y_m=None,
+                           rotation_deg=None):
+        scale = item.scale if kind == "damper" else 1.0
+        x_m = item.x_m if x_m is None else x_m
+        y_m = item.y_m if y_m is None else y_m
+        angle = math.radians(
+            item.rotation_deg if rotation_deg is None else rotation_deg)
+        c, s = math.cos(angle), math.sin(angle)
+        min_x, min_y, max_x, max_y = component_local_bounds(kind, scale)
+        return [
+            (x_m + x * c - y * s, y_m + x * s + y * c)
+            for x, y in ((min_x, min_y), (max_x, min_y),
+                         (max_x, max_y), (min_x, max_y))
+        ]
+
+    @staticmethod
+    def _aabb(points):
+        xs, ys = zip(*points, strict=True)
+        return min(xs), min(ys), max(xs), max(ys)
+
+    @staticmethod
+    def _aabbs_overlap(a, b):
+        return (min(a[2], b[2]) > max(a[0], b[0]) + 1e-6
+                and min(a[3], b[3]) > max(a[1], b[1]) + 1e-6)
+
+    def _validate_component(self, kind, item, x_m, y_m, rotation_deg,
+                            ignore_index=None):
+        if not self.room.geometry.is_valid:
+            return False, "Draw and close the room before placing equipment."
+        corners = self._component_corners(
+            kind, item, x_m, y_m, rotation_deg)
+        # Sample the full footprint boundary so concave room edges are respected.
+        samples = []
+        for start, end in zip(corners, corners[1:] + corners[:1], strict=True):
+            length = math.dist(start, end)
+            steps = max(1, math.ceil(length / 0.08))
+            samples.extend((
+                start[0] + (end[0] - start[0]) * step / steps,
+                start[1] + (end[1] - start[1]) * step / steps,
+            ) for step in range(steps + 1))
+        samples.append((x_m, y_m))
+        if not all(self.room.geometry.contains_point(*point) for point in samples):
+            return False, "The equipment footprint must remain inside the room."
+
+        candidate_box = self._aabb(corners)
+        for other_kind in ("damper", "indoor_unit"):
+            for index, other in enumerate(self._component_list(other_kind)):
+                if other_kind == kind and index == ignore_index:
+                    continue
+                other_box = self._aabb(self._component_corners(other_kind, other))
+                if self._aabbs_overlap(candidate_box, other_box):
+                    return False, "Equipment footprints cannot overlap."
+
+        # Treat diffuser faces and return grilles as square footprints for collision checks.
+        fixtures = [(d.x_m, d.y_m, self.face_half_extent_m or 0.30)
+                    for d in self.room.diffusers]
+        fixtures.extend(
+            (r.x_m, r.y_m,
+             return_face_half_extent_m(r.size_in) if r.size_in > 0 else 0.30)
+            for r in self.room.returns)
+        for cx, cy, half in fixtures:
+            if self._aabbs_overlap(candidate_box,
+                                   (cx - half, cy - half, cx + half, cy + half)):
+                return False, "Equipment footprint overlaps a diffuser or return."
+        return True, ""
+
+    def add_damper_at(self, x_m: float, y_m):
+        placement = DamperPlacement(round(x_m, 3), round(y_m, 3))
+        valid, self.last_component_placement_error = self._validate_component(
+            "damper", placement, placement.x_m, placement.y_m,
+            placement.rotation_deg)
+        if not valid:
+            return False
+        self.room.dampers.append(placement)
+        self.selected_component = ("damper", len(self.room.dampers) - 1)
+        return True
+
+    def add_indoor_unit_at(self, x_m: float, y_m: float):
+        placement = IndoorUnitPlacement(round(x_m, 3), round(y_m, 3))
+        valid, self.last_component_placement_error = self._validate_component(
+            "indoor_unit", placement, placement.x_m, placement.y_m,
+            placement.rotation_deg)
+        if not valid:
+            return False
+        self.room.indoor_units.append(placement)
+        self.selected_component = ("indoor_unit", len(self.room.indoor_units) - 1)
+        return True
+
+    def _component_at_screen(self, pos):
+        for kind in ("indoor_unit", "damper"):
+            items = self._component_list(kind)
+            for index in range(len(items) - 1, -1, -1):
+                points = [self.to_screen(point) for point in
+                          self._component_corners(kind, items[index])]
+                box = self._aabb([(point.x(), point.y()) for point in points])
+                if box[0] - 6 <= pos.x() <= box[2] + 6 and \
+                        box[1] - 6 <= pos.y() <= box[3] + 6:
+                    return kind, index
+        return None
+
+    def delete_selected_component(self):
+        if not self.selected_component:
+            return False
+        kind, index = self.selected_component
+        items = self._component_list(kind)
+        if not 0 <= index < len(items):
+            self.selected_component = None
+            return False
+        del items[index]
+        self.selected_component = None
+        if self.on_change:
+            self.on_change()
+        self.update()
+        return True
+
+    def rotate_selected_component(self):
+        if not self.selected_component:
+            return False
+        kind, index = self.selected_component
+        items = self._component_list(kind)
+        if not 0 <= index < len(items):
+            return False
+        item = items[index]
+        rotation = (item.rotation_deg + 90.0) % 360
+        valid, self.last_component_placement_error = self._validate_component(
+            kind, item, item.x_m, item.y_m, rotation, ignore_index=index)
+        if not valid:
+            return False
+        item.rotation_deg = rotation
+        if self.on_change:
+            self.on_change()
+        self.update()
+        return True
+
     def mouseDoubleClickEvent(self, event):
         pos = event.position()
         wx, wy = self.to_world(pos)
@@ -707,6 +922,11 @@ class PlanView(QWidget):
         pos = event.position()
         if event.button() in (Qt.RightButton, Qt.MiddleButton):
             if event.button() == Qt.RightButton and self.mode == "SELECT":
+                component = self._component_at_screen(pos)
+                if component is not None:
+                    self.selected_component = component
+                    self.delete_selected_component()
+                    return
                 for i, d in enumerate(self.room.diffusers):
                     sd = self.to_screen((d.x_m, d.y_m))
                     if math.hypot(pos.x() - sd.x(), pos.y() - sd.y()) < 16:
@@ -736,6 +956,25 @@ class PlanView(QWidget):
                 self.update()
                 return
 
+            if self.mode in ("ADD_DAMPER", "ADD_INDOOR_UNIT"):
+                raw_wx, raw_wy = self.to_world(pos)
+                self.cursor_world = self.apply_snapping(
+                    raw_wx, raw_wy, use_osnap=True)
+                wx, wy = self.cursor_world
+                placed = (self.add_damper_at(wx, wy)
+                          if self.mode == "ADD_DAMPER"
+                          else self.add_indoor_unit_at(wx, wy))
+                if placed:
+                    self.mode = "SELECT"
+                    if self.on_change:
+                        self.on_change()
+                elif self.last_component_placement_error:
+                    QToolTip.showText(
+                        event.globalPosition().toPoint(),
+                        self.last_component_placement_error, self)
+                self.update()
+                return
+
             if self.mode == "SELECT":
                 # 1) Check diffusers first so dragging takes priority.
                 for i, d in enumerate(self.room.diffusers):
@@ -749,6 +988,18 @@ class PlanView(QWidget):
                         self.setCursor(Qt.ClosedHandCursor)
                         self.update()
                         return
+
+                # HVAC components are selectable and draggable by their footprint.
+                component = self._component_at_screen(pos)
+                if component is not None:
+                    self.selected_component = component
+                    self._drag_component = component
+                    self._drag_component_changed = False
+                    self._drag_component_error = None
+                    self.setCursor(Qt.ClosedHandCursor)
+                    self.update()
+                    return
+                self.selected_component = None
 
                 # 2) Then check polygon vertices.
                 pts = self.room.points()
@@ -854,7 +1105,8 @@ class PlanView(QWidget):
 
         self.cursor_world = self.apply_snapping(
             raw_wx, raw_wy, ref,
-            use_osnap=self._drag_diffuser_idx is None)
+            use_osnap=(self._drag_diffuser_idx is None
+                       and self._drag_component is None))
 
         cur_len, cur_ang = 0.0, 0.0
         if self.mode == "DRAW" and self.drawing_points:
@@ -866,6 +1118,22 @@ class PlanView(QWidget):
         self.cursor_info_changed.emit(cur_len, cur_ang, len(self.drawing_points))
 
         # 2. Drag the diffuser smoothly while keeping it inside the room.
+        if self._drag_component is not None and event.buttons() & Qt.LeftButton:
+            kind, index = self._drag_component
+            items = self._component_list(kind)
+            if 0 <= index < len(items):
+                item = items[index]
+                nx, ny = self.cursor_world
+                valid, self._drag_component_error = self._validate_component(
+                    kind, item, nx, ny, item.rotation_deg,
+                    ignore_index=index)
+                if valid:
+                    changed = (item.x_m, item.y_m) != (nx, ny)
+                    item.x_m, item.y_m = nx, ny
+                    self._drag_component_changed |= changed
+                self.update()
+            return
+
         if self._drag_diffuser_idx is not None and (event.buttons() & Qt.LeftButton):
             idx = self._drag_diffuser_idx
             if 0 <= idx < len(self.room.diffusers):
@@ -929,17 +1197,26 @@ class PlanView(QWidget):
         if self._drag_vertex_idx is not None:
             self._drag_vertex_idx = None
         was_dragging_diffuser = self._drag_diffuser_idx is not None
+        was_dragging_component = self._drag_component is not None
+        component_changed = self._drag_component_changed
         invalid_reason = self._drag_invalid_reason
         diffuser_changed = self._drag_diffuser_changed
         self._drag_diffuser_idx = None
         self._drag_diffuser_changed = False
         self._drag_invalid_reason = None
         self._drag_diffuser_original_position = None
+        self._drag_component = None
+        self._drag_component_changed = False
+        self._drag_component_error = None
         self.setCursor(Qt.ArrowCursor)
         self.selected_diffuser_idx = -1
         if was_dragging_diffuser and invalid_reason:
             QMessageBox.warning(self, "Diffuser placement", invalid_reason)
-        if self.on_change and (not was_dragging_diffuser or diffuser_changed):
+        should_notify = (
+            was_dragging_component and component_changed
+            or not was_dragging_component
+            and (not was_dragging_diffuser or diffuser_changed))
+        if self.on_change and should_notify:
             self.on_change()
         self.update()
 
@@ -952,6 +1229,7 @@ class PlanView(QWidget):
         self._draw_room(p)
         self._draw_diffusers(p)
         self._draw_returns(p)
+        self._draw_dampers_and_indoor_units(p)
         self._draw_drawing_overlay(p)
         self._draw_openings(p)
         self._draw_dimensions(p)
@@ -1036,19 +1314,27 @@ class PlanView(QWidget):
             p.setBrush(QBrush(QColor(37, 99, 235, 30)))
             p.drawEllipse(pt, r_px, r_px)
 
-            p.setPen(QPen(QColor("#ffffff"), 1.5))
-            p.setBrush(QBrush(QColor("#f59e0b")))
-            p.drawRect(QRectF(pt.x() - 8, pt.y() - 8, 16, 16))
+            half_m = self.face_half_extent_m or 0.30
+            is_3way = d.pattern == "3-way" and d.blank_side_deg is not None
+            if not draw_supply_symbol(
+                    p, pt, self.zoom, half_m,
+                    d.blank_side_deg if is_3way else None,
+                    self.show_symbol_arrows):
+                p.setPen(QPen(QColor("#ffffff"), 1.5))
+                p.setBrush(QBrush(QColor("#f59e0b")))
+                p.drawRect(QRectF(pt.x() - 8, pt.y() - 8, 16, 16))
 
             label = d.tag
-            if d.pattern == "3-way" and d.blank_side_deg is not None:
+            if is_3way:
                 # Screen y grows downward, so world angles flip sign in y.
                 ux = math.cos(math.radians(d.blank_side_deg))
                 uy = -math.sin(math.radians(d.blank_side_deg))
-                cx, cy = pt.x() + ux * 9, pt.y() + uy * 9
+                edge = max(4.0, half_m * self.zoom * 0.92)
+                cx, cy = pt.x() + ux * edge, pt.y() + uy * edge
                 p.setPen(QPen(QColor("#ef4444"), 4))
-                p.drawLine(QPointF(cx - uy * 9, cy + ux * 9),
-                           QPointF(cx + uy * 9, cy - ux * 9))
+                bar_half = max(3.0, half_m * self.zoom * 0.18)
+                p.drawLine(QPointF(cx - uy * bar_half, cy + ux * bar_half),
+                           QPointF(cx + uy * bar_half, cy - ux * bar_half))
                 label += " 3W"
 
             p.setFont(QFont("Consolas", 8, QFont.Bold))
@@ -1058,12 +1344,39 @@ class PlanView(QWidget):
     def _draw_returns(self, p):
         for ret in self.room.returns:
             pt = self.to_screen((ret.x_m, ret.y_m))
-            p.setPen(QPen(QColor("#ffffff"), 1.5))
-            p.setBrush(QBrush(QColor("#10b981")))
-            p.drawEllipse(pt, 8, 8)
+            ret_half_m = return_face_half_extent_m(ret.size_in) if ret.size_in > 0 else 0.30
+            if not draw_return_symbol(
+                    p, pt, self.zoom, ret_half_m, self.show_symbol_arrows):
+                p.setPen(QPen(QColor("#ffffff"), 1.5))
+                p.setBrush(QBrush(QColor("#10b981")))
+                p.drawEllipse(pt, 8, 8)
             p.setFont(QFont("Consolas", 8, QFont.Bold))
             p.setPen(QColor("#a7f3d0"))
             p.drawText(pt + QPointF(12, 4), ret.tag)
+
+    def _draw_dampers_and_indoor_units(self, p):
+        for index, damper_item in enumerate(self.room.dampers):
+            origin = self.to_screen((damper_item.x_m, damper_item.y_m))
+            draw_damper_symbol(
+                p, origin, self.zoom, damper_item.scale,
+                damper_item.rotation_deg)
+            if self.selected_component == ("damper", index):
+                corners = [self.to_screen(point) for point in
+                           self._component_corners("damper", damper_item)]
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(QColor("#fbbf24"), 1.5, Qt.DashLine))
+                p.drawPolygon(QPolygonF(corners))
+        for index, unit in enumerate(self.room.indoor_units):
+            origin = self.to_screen((unit.x_m, unit.y_m))
+            # Reference drawing size for now; equipment selection will set this later.
+            draw_indoor_unit_symbol(
+                p, origin, self.zoom, unit.rotation_deg)
+            if self.selected_component == ("indoor_unit", index):
+                corners = [self.to_screen(point) for point in
+                           self._component_corners("indoor_unit", unit)]
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(QColor("#fbbf24"), 1.5, Qt.DashLine))
+                p.drawPolygon(QPolygonF(corners))
 
     def _draw_drawing_overlay(self, p):
         if self.mode not in ("DRAW", "PICK_CLOSE"):
@@ -1469,6 +1782,13 @@ class RoomDesignerDialog(QDialog):
         self.btn_del_wall = QPushButton("🗑️ Delete Wall (Del)")
         self.btn_door = QPushButton("🚪 Place Door")
         self.btn_window = QPushButton("🪟 Place Window")
+        self.btn_damper = QPushButton("Place Damper")
+        self.btn_indoor_unit = QPushButton("Place Indoor Unit")
+        component_help = (
+            "Click to place the component center; select and drag to move, "
+            "press R to rotate 90°, Delete or right-click to remove.")
+        self.btn_damper.setToolTip(component_help)
+        self.btn_indoor_unit.setToolTip(component_help)
         self.btn_auto_dist = QPushButton("🎯 Auto-Space (Balanced Distribution)")
         self.btn_fit = QPushButton("🔍 Fit View")
         self.btn_clear = QPushButton("🗑️ Clear")
@@ -1485,6 +1805,8 @@ class RoomDesignerDialog(QDialog):
         tb.addSeparator()
         tb.addWidget(self.btn_door)
         tb.addWidget(self.btn_window)
+        tb.addWidget(self.btn_damper)
+        tb.addWidget(self.btn_indoor_unit)
         tb.addSeparator()
         tb.addWidget(self.btn_auto_dist)
         tb.addWidget(self.btn_fit)
@@ -1500,6 +1822,8 @@ class RoomDesignerDialog(QDialog):
         self.btn_del_wall.clicked.connect(self.action_delete_selected_wall)
         self.btn_door.clicked.connect(self.set_door_mode)
         self.btn_window.clicked.connect(self.set_window_mode)
+        self.btn_damper.clicked.connect(self.set_damper_mode)
+        self.btn_indoor_unit.clicked.connect(self.set_indoor_unit_mode)
         self.btn_auto_dist.clicked.connect(self.auto_distribute_diffusers)
         self.btn_fit.clicked.connect(lambda: self.plan.zoom_extents())
         self.btn_clear.clicked.connect(self.action_clear)
@@ -1762,8 +2086,20 @@ class RoomDesignerDialog(QDialog):
         self._highlight_btn(self.btn_window)
         self.plan.setFocus()
 
+    def set_damper_mode(self):
+        self.plan.mode = "ADD_DAMPER"
+        self._highlight_btn(self.btn_damper)
+        self.plan.setFocus()
+
+    def set_indoor_unit_mode(self):
+        self.plan.mode = "ADD_INDOOR_UNIT"
+        self._highlight_btn(self.btn_indoor_unit)
+        self.plan.setFocus()
+
     def _highlight_btn(self, target):
-        for b in (self.btn_draw, self.btn_select, self.btn_pick_close, self.btn_door, self.btn_window):
+        for b in (self.btn_draw, self.btn_select, self.btn_pick_close,
+                  self.btn_door, self.btn_window, self.btn_damper,
+                  self.btn_indoor_unit):
             if b == target:
                 b.setStyleSheet("background-color: #0984e3; color: white; font-weight: bold;")
             else:
