@@ -3,6 +3,7 @@ import pytest
 
 from diffuser_calculator import (
     ANDALOSIA_SUPPLY_4SCD,
+    adjust_option_key,
     option_key,
     rank_options,
     resolve_option_index,
@@ -93,3 +94,31 @@ def test_signature_changes_with_selected_key():
     b = selection_input_signature(*args, selected_option_key="B|1|3")
     assert a != b
     assert "selected_option_index" not in a
+
+
+
+def test_explicit_candidate_outside_default_top_24_is_honoured(geometry):
+    expanded = rank_options(
+        CFM, application="office_priv", catalog=ANDALOSIA_SUPPLY_4SCD,
+        max_dp_inwg=0.20, room=room_layout_from_geometry(geometry),
+        sensible_load_btuh=SENSIBLE, top=1000)
+    if len(expanded) <= 24:
+        pytest.skip("This catalog/geometry does not produce more than 24 candidates.")
+    target = expanded[24]
+    layout = _layout(geometry, selected_option_key=option_key(target))
+    assert layout.selected_model is not None
+    assert option_key(layout.selected_model) == option_key(target)
+
+
+@pytest.mark.parametrize(
+    ("key", "delta", "expected"),
+    [
+        ("4SCD-9|9x9|3", -1, "4SCD-9|9x9|2"),
+        ("4SCD-9|9x9|3", 1, "4SCD-9|9x9|4"),
+        ("4SCD-9|9x9|1", -1, None),
+        ("4SCD-9|9x9|24", 1, None),
+        ("invalid", 1, None),
+    ],
+)
+def test_adjust_option_key_changes_only_quantity(key, delta, expected):
+    assert adjust_option_key(key, delta) == expected

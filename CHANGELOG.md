@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- Diffuser Selection: Quantity − / + controls keep the selected model and size fixed while requesting a different diffuser count; the requested count is re-ranked and re-checked against geometry and engineering constraints.
+- Diffuser Selection: Compare Candidates dialog shows side-by-side airflow, neck velocity, pressure drop, NC, T50/L, Table 4, and screening reasons for the ranked shortlist.
+
+### Changed
+- Diffuser Selection now displays the full 24-candidate ranked shortlist instead of truncating the combo box at eight entries.
+
 ### Fixed
 - Diffuser Selection: an explicitly chosen Candidate (e.g. `4SCD-9 × 3`) is now honoured by `select_layout_for_geometry` instead of being replaced by the lowest-quantity, best-ranked option (which always produced `1 × 4SCD-15` and the "used 1 diffusers instead of the nominal N" warning).
 - The chosen Candidate is now stored by identity (`selected_option_key` = `model|size|qty`) rather than by list index, so it no longer points at a different option when inputs change and the ranking is reordered. `selected_option_index` is still accepted for legacy projects.

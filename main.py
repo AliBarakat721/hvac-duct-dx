@@ -58,6 +58,7 @@ try:
         QMessageBox,
         QPushButton,
         QSpinBox,
+        QTableWidget,
         QTableWidgetItem,
         QTabWidget,
         QTextEdit,
@@ -593,7 +594,7 @@ class DiffuserLayoutWorker(QThread):
             ranked = rank_options(
                 s["cfm"], application=s["app_key"], catalog=catalog,
                 max_nc=s["max_nc"], max_dp_inwg=s["max_dp"], room=room,
-                sensible_load_btuh=s["sensible_load_btuh"], top=8)
+                sensible_load_btuh=s["sensible_load_btuh"], top=24)
             if self.isInterruptionRequested():
                 return
             layout = select_layout_for_geometry(
@@ -603,8 +604,45 @@ class DiffuserLayoutWorker(QThread):
                 selected_option_index=s["selected_option_index"],
                 selected_option_key=s.get("selected_option_key"))
             self.progress.emit(100)
+            selected_candidate = (
+                getattr(layout, "selected_model", None)
+                or getattr(layout, "performance", None))
+            selected_key = s.get("selected_option_key")
+            quantity_model = None
+            if selected_key:
+                try:
+                    model_name, size_label, _ = selected_key.rsplit("|", 2)
+                    quantity_model = next(
+                        (model for model in catalog
+                         if model.model == model_name
+                         and model.size_label == size_label),
+                        None)
+                except ValueError:
+                    quantity_model = None
+            if quantity_model is None and selected_candidate is not None:
+                quantity_model = next(
+                    (model for model in catalog
+                     if model.model == selected_candidate.model
+                     and model.size_label == selected_candidate.size_label),
+                    None)
+            quantity_option_keys = []
+            if quantity_model is not None:
+                from diffuser_calculator import option_key
+                quantity_options = rank_options(
+                    s["cfm"], application=s["app_key"], catalog=[quantity_model],
+                    max_nc=s["max_nc"], max_dp_inwg=s["max_dp"], room=room,
+                    sensible_load_btuh=s["sensible_load_btuh"], top=24)
+                quantity_option_keys = [
+                    option_key(option) for option in quantity_options]
+                if selected_key:
+                    selected_candidate = next(
+                        (option for option in quantity_options
+                         if option_key(option) == selected_key),
+                        selected_candidate)
             self.result_ready.emit({
                 "ranked_candidates": ranked,
+                "selected_candidate": selected_candidate,
+                "quantity_option_keys": quantity_option_keys,
                 "layout": layout,
                 # The GUI must verify this before applying the result.  Keeping
                 # the signature with the result prevents a fast replacement
@@ -614,6 +652,110 @@ class DiffuserLayoutWorker(QThread):
         except Exception as exc:
             logging.getLogger(__name__).exception("Diffuser calculation failed")
             self.error.emit(str(exc))
+
+
+class DiffuserCandidateComparisonDialog(QDialog):
+    """Compare ranked diffuser candidates without hiding failed screening criteria."""
+
+    HEADERS = (
+        "Model", "Size", "Qty", "CFM / ea", "Neck FPM", "ΔP",
+        "NC", "T50/L", "Table 4", "Screening", "Reason",
+    )
+
+    def __init__(self, candidates, selected_key=None, parent=None):
+        super().__init__(parent)
+        from diffuser_calculator import option_key
+
+        self.candidates = list(candidates or [])
+        self.selected_option_key = None
+        self.setWindowTitle("Compare Diffuser Candidates")
+        self.resize(1180, 560)
+        root = QVBoxLayout(self)
+        hint = QLabel(
+            "Compare catalog and room-screening results. Review candidates marked "
+            "Review before accepting a fallback layout.")
+        hint.setWordWrap(True)
+        root.addWidget(hint)
+
+        self.table = QTableWidget(len(self.candidates), len(self.HEADERS), self)
+        self.table.setHorizontalHeaderLabels(self.HEADERS)
+        self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SingleSelection)
+        self.table.setWordWrap(True)
+        self.table.setSortingEnabled(False)
+        for row, candidate in enumerate(self.candidates):
+            warnings = list(getattr(candidate, "warnings", []) or [])
+            rationale = getattr(candidate, "rationale", {}) or {}
+            nc_limit = getattr(candidate, "max_nc_limit", None)
+            if nc_limit is None:
+                nc_limit = rationale.get("room_nc_limit")
+            nc_ok = (
+                nc_limit is None
+                or candidate.nc_estimated <= float(nc_limit) + 1e-9)
+            table4_warnings = [
+                warning for warning in warnings
+                if "Table 4" in warning or warning.startswith("Supply ΔT ")
+            ]
+            neck_warnings = [
+                warning for warning in warnings
+                if warning.startswith("Neck velocity ")
+            ]
+            table4_status = (
+                "Review" if table4_warnings else
+                ("ΔT n/a" if candidate.delta_t_f is None else "Pass"))
+            checks_ok = (
+                candidate.adpi_ok and candidate.pressure_ok and nc_ok
+                and not table4_warnings and not neck_warnings
+                and not rationale.get("violated_rules"))
+            band = rationale.get("tl_band") or (0.7, 1.2)
+            reason = "; ".join(warnings) if warnings else "No screening warnings."
+            values = (
+                candidate.model,
+                candidate.size_label,
+                str(candidate.qty),
+                f"{candidate.cfm_per_unit:,.0f}",
+                f"{candidate.neck_velocity_fpm:,.0f}",
+                f"{candidate.pressure_drop_inwg:.3f} ({'Pass' if candidate.pressure_ok else 'Review'})",
+                f"{candidate.nc_estimated:.0f} ({'Pass' if nc_ok else 'Review'})",
+                (f"{candidate.adpi_ratio_min:.2f}–{candidate.adpi_ratio:.2f} "
+                 f"({'Pass' if candidate.adpi_ok else 'Review'}; band {band[0]}–{band[1]})"),
+                table4_status,
+                "Compliant" if checks_ok else "Review",
+                reason,
+            )
+            for column, value in enumerate(values):
+                cell = QTableWidgetItem(str(value))
+                cell.setToolTip(str(value))
+                self.table.setItem(row, column, cell)
+        self.table.resizeColumnsToContents()
+        self.table.horizontalHeader().setStretchLastSection(True)
+        root.addWidget(self.table, 1)
+
+        buttons = QHBoxLayout()
+        self.use_button = QPushButton("Use Selected Candidate")
+        self.use_button.setEnabled(bool(self.candidates))
+        self.use_button.clicked.connect(self._use_selected)
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(self.reject)
+        buttons.addStretch()
+        buttons.addWidget(self.use_button)
+        buttons.addWidget(close_button)
+        root.addLayout(buttons)
+
+        if self.candidates:
+            selected_row = next(
+                (i for i, candidate in enumerate(self.candidates)
+                 if option_key(candidate) == selected_key),
+                0)
+            self.table.selectRow(selected_row)
+
+    def _use_selected(self):
+        row = self.table.currentRow()
+        if not 0 <= row < len(self.candidates):
+            return
+        from diffuser_calculator import option_key
+        self.selected_option_key = option_key(self.candidates[row])
+        self.accept()
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -3167,18 +3309,24 @@ class App(QMainWindow):
     # ═══════════════════════════════════════════════════════════
 
     def _populate_diffuser_candidate_choices(self, options, selected_index=0):
-        """Display the ranked candidate list and keep the explicit selection in sync."""
+        """Display every ranked candidate and keep the explicit selection in sync."""
         combo = getattr(self, "diff_candidate_combo", None)
         if combo is None:
             return
-        from diffuser_calculator import option_key
+        from diffuser_calculator import option_key, adjust_option_key
+        self._diffuser_candidate_options = list(options or [])
         combo.blockSignals(True)
         try:
             combo.clear()
-            if not options:
+            if not self._diffuser_candidate_options:
                 combo.setEnabled(False)
+                if hasattr(self, "diff_quantity_label"):
+                    self.diff_quantity_label.setText("Quantity: —")
+                if hasattr(self, "diff_qty_minus_btn"):
+                    self.diff_qty_minus_btn.setEnabled(False)
+                    self.diff_qty_plus_btn.setEnabled(False)
                 return
-            for idx, option in enumerate(options[:8]):
+            for idx, option in enumerate(self._diffuser_candidate_options):
                 combo.addItem(
                     f"{idx + 1}. {option.model} {option.size_label} - "
                     f"{option.qty} × {option.cfm_per_unit:,.0f} CFM",
@@ -3187,8 +3335,70 @@ class App(QMainWindow):
             safe_index = max(0, min(int(selected_index or 0), combo.count() - 1))
             combo.setEnabled(combo.count() > 1)
             combo.setCurrentIndex(safe_index)
+            selected = self._diffuser_candidate_options[safe_index]
+            if hasattr(self, "diff_quantity_label"):
+                self.diff_quantity_label.setText(f"Quantity: {selected.qty}")
+            quantity_keys = getattr(self, "_diffuser_quantity_option_keys", set())
+            if hasattr(self, "diff_qty_minus_btn"):
+                self.diff_qty_minus_btn.setEnabled(
+                    adjust_option_key(option_key(selected), -1) in quantity_keys)
+                self.diff_qty_plus_btn.setEnabled(
+                    adjust_option_key(option_key(selected), 1) in quantity_keys)
         finally:
             combo.blockSignals(False)
+
+    def _adjust_diffuser_quantity(self, delta):
+        """Change only the selected model/size quantity and re-run engineering checks."""
+        sys_name = self.diff_sys_combo.currentText()
+        combo = getattr(self, "diff_candidate_combo", None)
+        if not sys_name or sys_name not in self.cart or combo is None:
+            return
+        from diffuser_calculator import adjust_option_key
+        current_key = combo.currentData()
+        next_key = adjust_option_key(current_key, delta)
+        if next_key is None:
+            self.status.setText(
+                "Quantity must remain between 1 and 24 diffusers.")
+            return
+        if next_key not in getattr(self, "_diffuser_quantity_option_keys", set()):
+            self.status.setText(
+                "This diffuser model/size has no catalog-supported candidate "
+                "at the requested quantity.")
+            return
+        _, _, quantity_text = next_key.rsplit("|", 2)
+        saved = self.cart[sys_name].setdefault("diffuser_selection", {})
+        saved["selected_option_index"] = combo.currentIndex()
+        saved["selected_option_key"] = next_key
+        if hasattr(self, "diff_quantity_label"):
+            self.diff_quantity_label.setText(f"Quantity: {quantity_text} (recalculating)")
+        self._mark_project_dirty()
+        self._calculate_current_diffuser()
+
+    def _compare_diffuser_candidates(self):
+        """Open a side-by-side engineering screening comparison for this system."""
+        candidates = list(getattr(self, "_diffuser_candidate_options", []) or [])
+        if not candidates:
+            QMessageBox.information(
+                self, "No Candidates", "Recalculate this system before comparing candidates.")
+            return
+        current_key = (
+            self.diff_candidate_combo.currentData()
+            if hasattr(self, "diff_candidate_combo") else None)
+        dialog = DiffuserCandidateComparisonDialog(
+            candidates, selected_key=current_key, parent=self)
+        if dialog.exec() != QDialog.Accepted or not dialog.selected_option_key:
+            return
+        combo = getattr(self, "diff_candidate_combo", None)
+        index = combo.findData(dialog.selected_option_key) if combo is not None else -1
+        if index >= 0:
+            combo.setCurrentIndex(index)
+        else:
+            sys_name = self.diff_sys_combo.currentText()
+            if sys_name in self.cart:
+                saved = self.cart[sys_name].setdefault("diffuser_selection", {})
+                saved["selected_option_key"] = dialog.selected_option_key
+                self._mark_project_dirty()
+                self._calculate_current_diffuser()
 
     def _on_diffuser_candidate_changed(self):
         """Persist an explicitly selected candidate and re-run diffuser selection."""
@@ -3814,6 +4024,17 @@ class App(QMainWindow):
                     max_nc=max_nc, max_dp_inwg=max_dp,
                     room=room_layout_from_geometry(geometry),
                     sensible_load_btuh=sensible_load_btuh, top=8))
+            if precomputed is not None:
+                self._diffuser_quantity_option_keys = set(
+                    precomputed.get("quantity_option_keys", []))
+            selected_candidate = (
+                precomputed.get("selected_candidate")
+                if precomputed is not None else None)
+            if selected_candidate is not None:
+                selected_key = option_key(selected_candidate)
+                if all(option_key(option) != selected_key
+                       for option in ranked_candidates):
+                    ranked_candidates.append(selected_candidate)
             if ranked_candidates:
                 selected_option_index = resolve_option_index(
                     ranked_candidates, selected_option_key,
