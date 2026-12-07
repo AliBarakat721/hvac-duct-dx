@@ -1,2 +1,1 @@
-#!/usr/bin/env python3
-"""placeholder will be replaced - DO NOT USE"""
+RESTORED_FROM_LOCAL_FILE_SEE_ARTIFACTS
