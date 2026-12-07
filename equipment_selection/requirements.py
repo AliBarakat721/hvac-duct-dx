@@ -28,6 +28,8 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
+from calculation_context import CalculationContext
+
 #: Canonical application labels. A requirement's application decides which
 #: catalog categories are eligible; it is never inferred from a model name.
 APPLICATION_DUCT_SPLIT = "duct_split"
@@ -330,6 +332,33 @@ def _optional_number(source: Mapping[str, Any], *keys: str) -> float | None:
     return value if value else None
 
 
+def _require_room_ready_for_calculation(
+    room_id: str,
+    system_id: str,
+    *,
+    room_registry: Any | None,
+    project_key: str | None,
+    calculation_context: CalculationContext | None,
+) -> None:
+    """Enforce readiness using explicit canonical or legacy authorization."""
+    if calculation_context is not None:
+        if room_registry is not None or project_key is not None:
+            raise ValueError("Use calculation_context instead of separate registry arguments.")
+        calculation_context.require_ready(room_id, expected_system_id=system_id or None)
+        return
+    if room_registry is None or not getattr(room_registry, "has_rooms", False):
+        return
+    if not room_id:
+        raise ValueError(
+            "Canonical room approval is required before calculation; room identifier is missing."
+        )
+    room_registry.require_ready_for_calculation(
+        room_id,
+        expected_system_id=system_id or None,
+        expected_project_key=project_key,
+    )
+
+
 def requirement_from_room(
     room: RoomEngineeringResult | Mapping[str, Any],
     *,
@@ -343,6 +372,9 @@ def requirement_from_room(
     quantity: int = 1,
     policy: SelectionPolicy | None = None,
     provenance: Mapping[str, Any] | None = None,
+    room_registry: Any | None = None,
+    project_key: str | None = None,
+    calculation_context: CalculationContext | None = None,
 ) -> EquipmentRequirement:
     """Build and validate a requirement from a room engineering result.
 
@@ -371,12 +403,18 @@ def requirement_from_room(
             source=str(getattr(room, "source", "room_engineering")),
         )
 
+    resolved_system = (system_id or source.system_id or "").strip()
+    _require_room_ready_for_calculation(
+        source.room_id.strip(), resolved_system,
+        room_registry=room_registry, project_key=project_key,
+        calculation_context=calculation_context,
+    )
+
     issues: list[RequirementIssue] = []
     if not source.room_id:
         issues.append(RequirementIssue("room_id", "room identifier is missing"))
     if not source.room_name:
         issues.append(RequirementIssue("room_name", "room name is missing"))
-    resolved_system = (system_id or source.system_id or "").strip()
     if not resolved_system:
         issues.append(RequirementIssue("system_id", "system identifier is missing"))
 
@@ -459,6 +497,8 @@ def aggregate_system_requirement(
     *,
     system_id: str,
     policy: SelectionPolicy | None = None,
+    room_registry=None,
+    project_key: str | None = None,
 ) -> EquipmentRequirement:
     """Combine several rooms into one system requirement, without double-counting.
 
@@ -472,6 +512,12 @@ def aggregate_system_requirement(
     served = [item.room_id for item in requirements]
     if len(set(served)) != len(served):
         raise ValueError("duplicate room requirements would double-count the load")
+    if room_registry is not None and room_registry.has_rooms:
+        if any(item.system_id != system_id for item in requirements):
+            raise ValueError("room requirements must belong to the selected system")
+        room_registry.require_rooms_ready_for_calculation(
+            served, expected_system_id=system_id,
+            expected_project_key=project_key)
     total = sum(item.required_total_capacity_btuh for item in requirements)
     sensible = sum(item.required_sensible_capacity_btuh or 0.0 for item in requirements)
     heating = sum(item.required_heating_capacity_btuh or 0.0 for item in requirements)

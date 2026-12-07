@@ -48,7 +48,8 @@ def _room_from_space(space, system: AirSystem, report_id: str | None) -> RoomEng
         zone_id=space.zone_id, area_m2=area,
         loads=RoomLoads(sensible_cooling_w=sensible, latent_cooling_w=latent, total_cooling_w=total, heating_w=heating),
         airflow=RoomAirflow(supply_m3_s=supply, outdoor_m3_s=outdoor), source_report=report_id,
-        source_sections=sections, extraction_metadata={"hap_space_id": space.space_id, "hap_zone_id": space.zone_id},
+        source_sections=sections, extraction_metadata={"hap_space_id": space.space_id, "hap_zone_id": space.zone_id,
+            "original_room_name": space.space_name},
     )
 
 
@@ -62,7 +63,8 @@ def _room_from_zone(zone, system: AirSystem, report_id: str | None) -> RoomEngin
         loads=RoomLoads(total_cooling_w=total, heating_w=heating),
         airflow=RoomAirflow(supply_m3_s=supply), source_report=report_id,
         source_sections=tuple(filter(None, (getattr(zone.area, "source_section", None), getattr(zone.cooling_load.total, "source_section", None)))),
-        extraction_metadata={"hap_zone_id": zone.zone_id})
+        extraction_metadata={"hap_zone_id": zone.zone_id,
+            "original_room_name": zone.zone_name})
 
 
 def report_identity(path: str | Path) -> str:

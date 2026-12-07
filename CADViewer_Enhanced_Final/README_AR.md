@@ -1,24 +1,24 @@
-# CADViewer Enhanced — عارض المخططات مع اكتشاف وتحرير الغرف
+# CADViewer Enhanced — Drawing Viewer with Room Detection and Editing
 
-تطبيق سطح مكتب مبني على PySide6 لقراءة مخططات CAD (DXF أصلاً، وDWG عبر محوّل
-خارجي)، مع اكتشاف تلقائي للغرف، ورسم يدوي، وMagic Fill، وتحرير كامل للغرف،
-وتراجع/إعادة، ومحرّك هندسي واحد مشترك بين كل الأدوات.
+A PySide6 desktop application for reading CAD drawings (DXF natively, and DWG through an
+external converter), with automatic room detection, manual drawing, Magic Fill, full room
+editing, undo/redo, and a single shared geometry engine used by all tools.
 
 ---
 
-## 1. المتطلبات
+## 1. Requirements
 
-| العنصر | الإصدار |
+| Item | Version |
 |--------|---------|
-| Python | **3.9 – 3.12** (المُختبَر: 3.11) |
-| نظام التشغيل | Windows 10/11، Linux، macOS |
-| الذاكرة | 4 GB كحد أدنى، 8 GB للمخططات الكبيرة |
+| Python | **3.9 – 3.12** (tested: 3.11) |
+| Operating system | Windows 10/11, Linux, macOS |
+| Memory | 4 GB minimum, 8 GB for large drawings |
 
 ---
 
-## 2. التثبيت
+## 2. Installation
 
-### 2.1 إنشاء بيئة افتراضية
+### 2.1 Create a virtual environment
 
 Linux / macOS:
 
@@ -40,25 +40,26 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-إذا رفض PowerShell تشغيل سكربت التنشيط:
+If PowerShell refuses to run the activation script:
 
 ```powershell
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
-### 2.2 مكوّنات الذكاء الاصطناعي (اختيارية)
+### 2.2 AI components (optional)
 
-طبقة الاكتشاف الثالثة تستخدم Ultralytics YOLOv8-seg، وهي **اختيارية** تمامًا.
-بدونها يعمل البرنامج ويكتشف الغرف من الهندسة المتجهية والرسم البياني والراستر.
+The third detection layer uses Ultralytics YOLOv8-seg and is entirely **optional**.
+Without it, the program still runs and detects rooms using vector geometry, graph-based
+methods, and raster processing.
 
 ```bash
 pip install -r requirements-ai.txt
 ```
 
-عند غياب `ultralytics` أو `torch` يتم تخطي طبقة AI بهدوء ويظهر ذلك في تقرير
-الاكتشاف، دون أي انهيار.
+If `ultralytics` or `torch` is missing, the AI layer is quietly skipped and this is noted in
+the detection report; the application does not crash.
 
-### 2.3 أدوات التطوير والاختبار (اختيارية)
+### 2.3 Development and testing tools (optional)
 
 ```bash
 pip install -r requirements-dev.txt
@@ -66,7 +67,7 @@ pip install -r requirements-dev.txt
 
 ---
 
-## 3. التشغيل
+## 3. Running
 
 Linux / macOS:
 
@@ -80,120 +81,121 @@ Windows:
 run.bat
 ```
 
-أو مباشرة:
+Or directly:
 
 ```bash
 python main.py
 ```
 
-أمر التشغيل المعتمد والمُتحقَّق منه هو `python main.py` من مجلد المشروع
-(المجلد الذي يحتوي `main.py`).
+The supported and verified launch command is `python main.py` from the project directory
+(the directory containing `main.py`).
 
 ---
 
-## 4. الصيغ المدعومة
+## 4. Supported formats
 
-| الصيغة | الدعم | ملاحظات |
+| Format | Support | Notes |
 |--------|-------|---------|
-| `.dxf` | أصلي | قراءة عبر `ezdxf`: LINE، LWPOLYLINE، POLYLINE، ARC، CIRCLE، HATCH، TEXT/MTEXT، INSERT. |
-| `.dwg` | خارجي | يحتاج محوّلًا على `PATH`: ODA File Converter أو `dwg2dxf` من LibreDWG. يحوّل البرنامج DWG إلى DXF مؤقتًا ثم يقرأه. بدون محوّل تظهر رسالة واضحة لا انهيار. |
+| `.dxf` | Native | Read via `ezdxf`: LINE, LWPOLYLINE, POLYLINE, ARC, CIRCLE, HATCH, TEXT/MTEXT, INSERT. |
+| `.dwg` | External | Requires a converter on `PATH`: ODA File Converter or `dwg2dxf` from LibreDWG. The program converts DWG to a temporary DXF and then reads it. Without a converter, a clear message appears instead of a crash. |
 
-الوحدات تُقرأ من ترويسة DXF `$INSUNITS` عند توفرها، ويمكن تجاوزها من قائمة
-**Units** في شريط الأدوات (mm، cm، inch، ft، m). كل المساحات تُعرض بالمتر
-المربع والمحيطات بالمتر.
+Units are read from the DXF `$INSUNITS` header when available and can be overridden from
+the **Units** menu in the toolbar (mm, cm, inch, ft, m). All areas are displayed in square
+meters and perimeters in meters.
 
 ---
 
-## 5. الميزات
+## 5. Features
 
-### 5.1 اكتشاف الغرف
+### 5.1 Room detection
 
-- **Detect Rooms** (`Ctrl+R`) يشغّل المحرّك المجمّع: حدود صريحة (HATCH/
-  polylines مغلقة)، ثم polygonize لشبكة الجدران مع جسر فتحات الأبواب تدريجيًا،
-  ثم دورات الرسم البياني، ثم طبقات الراستر/AI الاختيارية.
-- دمج المرشّحات هندسيًا: IoU ≥ 0.70 مع احتواء ≥ 0.98 يعني نفس الغرفة، فلا
-  تتكرر الغرفة مرتين.
-- كل غرفة تحمل معرّفًا ثابتًا، ومصدرًا، ودرجة ثقة (فقط عندما يمكن حسابها)،
-  وحالة تحقق، وتحذيرات.
-- الاكتشاف يعمل في خيط خلفي، فلا تتجمد الواجهة.
-- **نافذة معاينة** تعرض المرشّحات بالمساحة والمحيط والثقة والحالة، وتقبل ما
-  تريده فقط، مع الحفاظ على الغرف اليدوية الحالية.
+- **Detect Rooms** (`Ctrl+R`) runs the combined engine: explicit boundaries (HATCH/
+  closed polylines), then polygonization of the wall network with gradual door-opening
+  bridging, then graph cycles, then optional raster/AI layers.
+- Geometric deduplication of candidates: IoU ≥ 0.70 with containment ≥ 0.98 means they
+  represent the same room, so the room is not duplicated.
+- Each room has a stable ID, source, confidence score (only when calculable), validation
+  status, and warnings.
+- Detection runs in a background thread, so the interface does not freeze.
+- **Preview window** displays candidates with area, perimeter, confidence, and status; accept
+  only the candidates you want, while preserving existing manually created rooms.
 
 ### 5.2 Magic Fill
 
-انقر داخل منطقة مغلقة ليُستخرج الحد من هندسة الجدران الفعلية. يضبط
-**Magic gap (m)** أقصى عرض فتحة يمكن جسرها (0 – 2 م، ولا يتجاوز 2 م تلقائيًا).
-يُرسم المرشّح كحد متقطع مع علامة نقطة البداية قبل القبول. تُرفض الهندسة غير
-الصالحة مع ذكر السبب، والغرف المتداخلة تتطلب تأكيدًا صريحًا.
+Click inside a closed area to extract its boundary from the actual wall geometry. **Magic gap (m)**
+sets the maximum opening width that can be bridged (0 – 2 m, and it never exceeds 2 m
+automatically). The candidate is drawn as a dashed boundary with a start-point marker before
+acceptance. Invalid geometry is rejected with the reason given, and overlapping rooms require
+explicit confirmation.
 
 ### 5.3 Draw Room
 
-- التقاط ذكي لنقاط النهاية، منتصفات الأضلاع، التقاطعات الحقيقية، رؤوس الغرف
-  القائمة، وزوايا الجدران، بمسافة سماحية قابلة للضبط.
-- **Snap** (`F9`) و**Orthogonal** (`F8`) لرسم أضلاع بزاوية 90°.
-- مساحة ومحيط مباشران أثناء الرسم بنفس المحرّك الهندسي المستخدم في التحقق.
-- تراجع عن آخر رأس، إنهاء، إلغاء، وإظهار نقطة الالتقاط ونوعها على اللوحة.
+- Smart snapping to endpoints, edge midpoints, actual intersections, existing room vertices,
+  and wall corners, with an adjustable tolerance distance.
+- **Snap** (`F9`) and **Orthogonal** (`F8`) for drawing edges at 90° angles.
+- Live area and perimeter during drawing, using the same geometry engine used for validation.
+- Undo the last vertex, finish, cancel, and show the snap point and its type on the canvas.
 
-### 5.4 تحرير الغرف
+### 5.4 Room editing
 
-انقر بالزر الأيمن على غرفة للحصول على: إعادة تسمية، تغيير اللون، إعادة اللون،
-تحرير المضلع، دمج، تقسيم، عزل، حذف. الدمج والتقسيم **آمنان**: عند تعذّر العملية
-هندسيًا تبقى الغرفة الأصلية كما هي مع ذكر السبب. الحذف يطلب تأكيدًا.
+Right-click a room to access: rename, change color, reset color, edit polygon, merge, split,
+isolate, and delete. Merge and split are **safe**: if the geometry operation cannot be
+performed, the original room remains unchanged and the reason is provided. Deletion requires
+confirmation.
 
-- **تحرير المضلع** — اسحب الرؤوس، انقر مزدوجًا على ضلع لإضافة رأس، انقر بالزر
-  الأيمن على رأس لحذفه، `Enter` للتأكيد، `Esc` للإلغاء.
-- **تراجع/إعادة** (`Ctrl+Z` / `Ctrl+Shift+Z`) يغطي الإنشاء والحذف وإعادة
-  التسمية واللون وتحرير المضلع والدمج والتقسيم والإصلاح اليدوي.
-- التحديد متزامن بين اللوحة والجدول والحالة الداخلية.
+- **Edit polygon** — drag vertices, double-click an edge to add a vertex, right-click a vertex
+  to delete it, `Enter` to confirm, `Esc` to cancel.
+- **Undo/redo** (`Ctrl+Z` / `Ctrl+Shift+Z`) covers creation, deletion, renaming, color changes,
+  polygon editing, merge, split, and manual repair.
+- Selection is synchronized between the canvas, table, and internal state.
 
-### 5.5 العرض
+### 5.5 Display
 
-- **Labels** — اسم الغرفة والمساحة والمحيط على المخطط.
-- **Focus Room** — تعتيم كل شيء عدا الغرفة المحددة، وعند الإيقاف تُستعاد الأنماط
-  الأصلية بالضبط.
-- **Color by Area** — تدرّج أحمر → أصفر → أخضر حتمي، مع لوحة مفتاح (legend)
-  تعرض أصغر وأكبر مساحة. ألوان الغرف الأصلية لا تُمسّ.
-- **Validation Report** — أعداد الغرف الصالحة/التحذيرية/غير الصالحة، وقائمة
-  بالتداخلات والتكرارات والحدود المفتوحة والتقاطعات الذاتية والمساحات الصفرية
-  والغرف المشبوهة الحجم.
-- **Find Gaps / Repair...** — يسرد فتحات الجدران الصغيرة بالمتر ويعاين إصلاحًا
-  غير مُدمِّر بسماحية مختارة. الرسم الأصلي لا يُعدَّل إطلاقًا.
+- **Labels** — room name, area, and perimeter on the drawing.
+- **Focus Room** — dims everything except the selected room; when disabled, the exact original
+  styles are restored.
+- **Color by Area** — deterministic red → yellow → green gradient, with a legend showing the
+  smallest and largest areas. Original room colors are not changed.
+- **Validation Report** — counts of valid/warning/invalid rooms, and a list of overlaps,
+  duplicates, open boundaries, self-intersections, zero-area shapes, and suspiciously sized rooms.
+- **Find Gaps / Repair...** — lists small wall gaps in meters and previews a non-destructive
+  repair using a selected tolerance. The original drawing is never modified.
 
 ---
 
-## 6. تشغيل الاختبارات
+## 6. Running tests
 
 ```bash
 QT_QPA_PLATFORM=offscreen python -m pytest -q
 ```
 
-على Windows PowerShell:
+On Windows PowerShell:
 
 ```powershell
 $env:QT_QPA_PLATFORM="offscreen"; python -m pytest -q
 ```
 
-`QT_QPA_PLATFORM=offscreen` مطلوب على الأجهزة بلا شاشة، لأن الاختبارات تشغّل
-ودجات Qt حقيقية وتحاكي أحداث الفأرة ولوحة المفاتيح. الاختبارات حتمية وتستخدم
-رسومات اصطناعية في الذاكرة، ولا تحتاج ملف CAD حقيقيًا ولا إنترنت ولا نماذج AI.
+`QT_QPA_PLATFORM=offscreen` is required on machines without a display because the tests run
+real Qt widgets and simulate mouse and keyboard events. The tests are deterministic and use
+synthetic in-memory drawings; they do not require a real CAD file, internet access, or AI models.
 
 ---
 
-## 7. هيكل المشروع
+## 7. Project structure
 
 ```
 CADViewer_Enhanced_Final/
-├── main.py                  # تطبيق Qt والأدوات والتراجع/الإعادة والنوافذ
-├── core.py                  # نموذجا Room وDrawing
-├── geometry_engine.py       # المصدر الوحيد لكل الحسابات الهندسية
-├── rooms.py                 # خط الاكتشاف وأدوات الفجوات والإصلاح
-├── ensemble_detector.py     # دمج نتائج عدة طرق اكتشاف
-├── graph_room_detector.py   # الاكتشاف عبر دورات الرسم البياني
-├── auto_room_detector.py    # الاختيار التلقائي للطبقات
-├── fallback_room_detector.py# اكتشاف راستر/استدلالي احتياطي
-├── room_detection/          # حزمة اكتشاف AI الاختيارية
-├── readers/                 # قارئات DXF / DWG
-├── tests/                   # حزمة pytest
+├── main.py                  # Qt application, tools, undo/redo, and windows
+├── core.py                  # Room and Drawing models
+├── geometry_engine.py       # The single source for all geometry calculations
+├── rooms.py                 # Detection pipeline, gap tools, and repair
+├── ensemble_detector.py     # Combines results from multiple detection methods
+├── graph_room_detector.py   # Detection through graph cycles
+├── auto_room_detector.py    # Automatic layer selection
+├── fallback_room_detector.py# Raster/heuristic fallback detection
+├── room_detection/          # Optional AI detection package
+├── readers/                 # DXF / DWG readers
+├── tests/                   # pytest suite
 ├── requirements.txt
 ├── requirements-ai.txt
 ├── requirements-dev.txt
@@ -206,36 +208,35 @@ CADViewer_Enhanced_Final/
 
 ---
 
-## 8. استكشاف الأخطاء
+## 8. Troubleshooting
 
 **`qt.qpa.plugin: Could not load the Qt platform plugin "xcb"`**
-ثبّت مكتبات X: `sudo apt install libxcb-cursor0 libxkbcommon-x11-0`.
+Install the X libraries: `sudo apt install libxcb-cursor0 libxkbcommon-x11-0`.
 
 **`ModuleNotFoundError: No module named 'shapely'`**
-غالبًا لم تُنشّط البيئة الافتراضية. نشّطها ثم أعد تثبيت `requirements.txt`.
+The virtual environment was probably not activated. Activate it, then reinstall `requirements.txt`.
 
-**ملف DWG يعطي خطأ**
-ثبّت ODA File Converter أو LibreDWG وتأكد أن `dwg2dxf` على `PATH`، أو صدّر
-المخطط إلى DXF من برنامج CAD.
+**DWG file produces an error**
+Install ODA File Converter or LibreDWG and ensure `dwg2dxf` is on `PATH`, or export the
+drawing to DXF from a CAD application.
 
-**المساحات أكبر 1000 مرة**
-وحدة الرسم خاطئة. غيّر **Units** من شريط الأدوات.
+**Areas are 1000 times larger**
+The drawing units are incorrect. Change **Units** in the toolbar.
 
-**لا يُكتشف أي شيء**
-تأكد أن طبقات الجدران مفعّلة في لوحة Layers وأن الجدران تشكّل حلقات مغلقة.
-استخدم **Find Gaps / Repair...** لمعرفة مكان الفتح، أو ارفع **Magic gap (m)**
-قليلًا.
+**Nothing is detected**
+Make sure the wall layers are enabled in the Layers panel and that the walls form closed loops.
+Use **Find Gaps / Repair...** to locate the opening, or increase **Magic gap (m)** slightly.
 
-**اكتشاف AI متخطّى**
-`ultralytics` غير مثبّت. هذا متوقع وغير ضار.
+**AI detection skipped**
+`ultralytics` is not installed. This is expected and harmless.
 
 ---
 
-## 9. حدود معروفة
+## 9. Known limitations
 
-- دعم DWG يعتمد كليًا على محوّل خارجي.
-- اكتشاف AI يحتاج حزمة `ultralytics`/`torch` الاختيارية وملف نموذج، وهو أدنى
-  طبقات الاكتشاف ولا يتجاوز الهندسة المتجهية منفردًا.
-- الاكتشاف يعمل على هندسة المخطط ثنائية الأبعاد؛ المجسمات ثلاثية الأبعاد تُهمَل.
-- المخططات الضخمة (> 100 ألف عنصر) قد تستغرق ثوانٍ للاكتشاف، لكن الواجهة تبقى
-  مستجيبة لأن الاكتشاف خارج خيط الواجهة.
+- DWG support depends entirely on an external converter.
+- AI detection requires the optional `ultralytics`/`torch` package and a model file. It is the
+  lowest-priority detection layer and does not independently supersede vector geometry.
+- Detection operates on 2D drawing geometry; 3D solids are ignored.
+- Very large drawings (> 100 thousand entities) may take seconds to detect, but the interface
+  remains responsive because detection runs outside the UI thread.

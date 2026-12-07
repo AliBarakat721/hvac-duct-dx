@@ -50,10 +50,10 @@ def test_project_room_session_tracks_saved_path_and_isolates_other_projects(
         assert not window.open_project(str(invalid_project))
         assert window.project_room_service.list_rooms("SYS-1") == (accepted,)
 
-        # A successfully opened different project cannot see the prior session.
+        # A copied project carries its own persisted room records and identity.
         shutil.copyfile(project_b, project_c)
         assert window.open_project(str(project_c))
-        assert window.project_room_service.list_rooms("SYS-1") == ()
+        assert window.project_room_service.list_rooms("SYS-1") == (accepted,)
     finally:
         window._shutdown_accepted = True
         window.close()

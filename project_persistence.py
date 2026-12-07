@@ -1,6 +1,6 @@
 """Versioned, JSON-based persistence for Duct DX engineering projects.
 
-Schema ``duct-dx-project`` versions 1-7 store equipment cart inputs, source
+Schema ``duct-dx-project`` versions 1-8 store equipment cart inputs, source
 system records, UI calculation settings, and room/layout state. Cached
 diffuser selections are explicitly stored as calculation snapshots; room
 coordinates remain the authoritative editable layout. Unknown fields are
@@ -25,7 +25,7 @@ from airflow_utils import normalize_airflow_fields
 from project_components import normalize_project_components
 
 PROJECT_FORMAT = "duct-dx-project"
-PROJECT_SCHEMA_VERSION = 7
+PROJECT_SCHEMA_VERSION = 8
 NONFINITE_TAG = "$ductdx_nonfinite_float"
 PROJECT_UNITS = {
     "room_geometry": "m",
@@ -369,6 +369,31 @@ def validate_project_document(document: Any) -> dict:
             if not isinstance(room_engineering.get("validation_messages", []), list):
                 raise ProjectFileError(
                     "engineering_data.room_engineering.validation_messages must be an array.")
+        registry = engineering_data.get("unified_room_registry")
+        if registry is not None:
+            registry = _require_object(registry, "engineering_data.unified_room_registry")
+            if registry.get("contract") != "project-room-registry/v1":
+                raise ProjectFileError("engineering_data.unified_room_registry.contract is unsupported.")
+            rooms = registry.get("rooms")
+            if not isinstance(rooms, list):
+                raise ProjectFileError("engineering_data.unified_room_registry.rooms must be an array.")
+            seen_room_ids = set()
+            from room_engineering.matching import is_valid_english_name
+            for index, room in enumerate(rooms):
+                room = _require_object(room, f"unified_room_registry.rooms[{index}]")
+                room_id = room.get("project_room_id")
+                system_id = room.get("system_id")
+                name = room.get("name")
+                if not isinstance(room_id, str) or not room_id.strip() or room_id in seen_room_ids:
+                    raise ProjectFileError("unified room registry IDs must be unique non-empty strings.")
+                seen_room_ids.add(room_id)
+                if not isinstance(system_id, str) or not system_id.strip():
+                    raise ProjectFileError(f"unified_room_registry.rooms[{index}].system_id is required.")
+                if not isinstance(name, str) or not is_valid_english_name(name):
+                    raise ProjectFileError(f"unified_room_registry.rooms[{index}] has INVALID_NAME; an English room name is required.")
+                relationship = room.get("relationship", {})
+                if not isinstance(relationship, dict):
+                    raise ProjectFileError(f"unified_room_registry.rooms[{index}].relationship must be an object.")
     selection_inputs = _require_object(
         document.get("selection_inputs"), "selection_inputs")
     text_inputs = (
@@ -496,7 +521,10 @@ def create_project_document(
         "cart": records,
     }
     if engineering_data is not None:
-        document["engineering_data"] = deepcopy(dict(engineering_data))
+        data = deepcopy(dict(engineering_data))
+        data.setdefault("unified_room_registry", {
+            "contract": "project-room-registry/v1", "rooms": []})
+        document["engineering_data"] = data
     if selections is not None:
         document["selections"] = [
             selection.to_dict() if hasattr(selection, "to_dict") else deepcopy(selection)
@@ -529,6 +557,12 @@ def restore_selections(document: Mapping[str, Any]) -> list:
 def restore_room_engineering(document: Mapping[str, Any]) -> dict:
     """Return the persisted Phase 2 room contract, or an empty result for legacy files."""
     return deepcopy(restore_engineering_data(document).get("room_engineering") or {})
+
+
+def restore_room_registry(document: Mapping[str, Any]) -> dict:
+    """Return the persisted unified room registry, or an empty registry for legacy files."""
+    return deepcopy(restore_engineering_data(document).get("unified_room_registry") or {
+        "contract": "project-room-registry/v1", "rooms": []})
 
 
 def restore_project_components(document: Mapping[str, Any]) -> dict:
@@ -644,6 +678,14 @@ def migrate_project_document(document: Any) -> dict:
             # v7 added confirmed selection snapshots. Do not infer a past user
             # confirmation from legacy cart rows.
             document.setdefault("selections", [])
+        elif version == 7:
+            # v8 adds a canonical room registry. Existing CAD/HAP records are
+            # not automatically joined because names alone are not authoritative.
+            data = document.setdefault("engineering_data", {})
+            if not isinstance(data, dict):
+                raise ProjectFileError("engineering_data must be an object.")
+            data.setdefault("unified_room_registry", {
+                "contract": "project-room-registry/v1", "rooms": []})
         migration_history.append({"from": version, "to": next_version})
         version = next_version
         document["schema_version"] = version
@@ -708,6 +750,7 @@ __all__ = [
     "restore_project_components",
     "restore_engineering_data",
     "restore_room_engineering",
+    "restore_room_registry",
     "restore_selections",
     "save_project",
     "validate_project_document",

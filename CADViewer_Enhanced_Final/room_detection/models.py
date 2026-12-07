@@ -15,7 +15,7 @@ class Diagnostics:
 
 @dataclass
 class RoomResult:
-    polygon: list             # الإحداثيات الخارجية بالمتر
+    polygon: list             # Outer coordinates in meters
     holes: list = field(default_factory=list)
     area_m2: float = 0.0
     perimeter_m: float = 0.0

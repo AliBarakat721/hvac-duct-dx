@@ -31,8 +31,8 @@ def _settings():
 @pytest.mark.parametrize(
     "source_version, expected_migrations",
     [
-        (5, [{"from": 5, "to": 6}, {"from": 6, "to": 7}]),
-        (6, [{"from": 6, "to": 7}]),
+        (5, [{"from": 5, "to": 6}, {"from": 6, "to": 7}, {"from": 7, "to": 8}]),
+        (6, [{"from": 6, "to": 7}, {"from": 7, "to": 8}]),
     ],
 )
 def test_load_project_migrates_legacy_schema_and_preserves_engineering_data(
@@ -52,7 +52,10 @@ def test_load_project_migrates_legacy_schema_and_preserves_engineering_data(
     assert loaded["selections"] == []
     assert loaded["metadata"]["schema_migrations"] == expected_migrations
     assert loaded["systems"] == [{"system_id": "SYS-1"}]
-    assert loaded["engineering_data"] == {"cad": {"manual": ["H1"]}}
+    assert loaded["engineering_data"] == {
+        "cad": {"manual": ["H1"]},
+        "unified_room_registry": {"contract": "project-room-registry/v1", "rooms": []},
+    }
     assert restore_selections(loaded) == []
     save_project(path, loaded)
     assert load_project(path)["metadata"]["schema_migrations"] == expected_migrations

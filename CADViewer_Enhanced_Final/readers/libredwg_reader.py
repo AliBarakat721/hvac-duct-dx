@@ -21,7 +21,7 @@ class LibreDwgReader:
         converter = find_libredwg()
         if not converter:
             raise RuntimeError(
-                "LibreDWG غير مثبت؛ ثبّت dwg2dxf أو عرّف LIBREDWG_CONVERTER.")
+                "LibreDWG is not installed; install dwg2dxf or set LIBREDWG_CONVERTER.")
 
         with tempfile.TemporaryDirectory(prefix="cadviewer_dwg_") as tmp:
             output = os.path.join(
@@ -41,7 +41,7 @@ class LibreDwgReader:
                     break
                 last_error = (result.stderr or result.stdout).strip()
             else:
-                raise RuntimeError("LibreDWG فشل في التحويل: " + last_error)
+                raise RuntimeError("LibreDWG conversion failed:  " + last_error)
 
             drawing = DxfReader().read(output)
             drawing.path = filepath

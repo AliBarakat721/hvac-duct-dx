@@ -1,4 +1,4 @@
-"""DWG: بنحوله لـ DXF بـ ODA File Converter (مجاني للاستخدام الداخلي) وبعدين نقراه."""
+"""Convert DWG to DXF with ODA File Converter, then read the DXF."""
 import glob
 import os
 import shutil
@@ -36,7 +36,7 @@ class DwgReader:
         exe = find_converter()
         if not exe:
             raise RuntimeError(
-                "لازم تنزّل ODA File Converter وتثبته (أو تحط مساره في متغير ODA_CONVERTER).")
+                "Install ODA File Converter or set its path in the ODA_CONVERTER variable.")
         with tempfile.TemporaryDirectory() as tin, tempfile.TemporaryDirectory() as tout:
             name = os.path.basename(filepath)
             shutil.copy(filepath, os.path.join(tin, name))
@@ -46,7 +46,7 @@ class DwgReader:
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             dxf = os.path.join(tout, os.path.splitext(name)[0] + ".dxf")
             if not os.path.exists(dxf):
-                raise RuntimeError("فشل تحويل ملف DWG.")
+                raise RuntimeError("Failed to convert the DWG file.")
             drawing = DxfReader().read(dxf)
             drawing.path = filepath
             return drawing

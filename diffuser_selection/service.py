@@ -11,6 +11,8 @@ import re
 from dataclasses import dataclass, replace
 from typing import Any, Iterable, Mapping
 
+from calculation_context import CalculationContext
+
 from .models import (
     DiffuserSelectionRequest,
     DiffuserSelectionResult,
@@ -121,7 +123,30 @@ class DiffuserSelectionService:
     def __init__(self, registry: DiffuserCatalogRegistry | None = None) -> None:
         self.registry = registry or default_diffuser_registry()
 
-    def select(self, request: DiffuserSelectionRequest) -> DiffuserSelectionResult:
+    def select(
+        self,
+        request: DiffuserSelectionRequest,
+        *,
+        room_registry: Any | None = None,
+        project_key: str | None = None,
+        calculation_context: CalculationContext | None = None,
+    ) -> DiffuserSelectionResult:
+        """Select a diffuser only after canonical-room readiness validation."""
+        if calculation_context is not None:
+            if room_registry is not None or project_key is not None:
+                raise ValueError("Use calculation_context instead of separate registry arguments.")
+            expected_system_id = request.metadata.get("system_id")
+            calculation_context.require_ready(
+                request.room_id,
+                expected_system_id=str(expected_system_id) if expected_system_id else None,
+            )
+        elif room_registry is not None and getattr(room_registry, "has_rooms", False):
+            expected_system_id = request.metadata.get("system_id")
+            room_registry.require_ready_for_calculation(
+                request.room_id,
+                expected_system_id=str(expected_system_id) if expected_system_id else None,
+                expected_project_key=project_key,
+            )
         invalid = self._validate_request(request)
         if invalid:
             status = (DiffuserSelectionStatus.AIRFLOW_MISMATCH

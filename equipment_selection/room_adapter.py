@@ -26,7 +26,10 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from calculation_context import CalculationContext
+
 from room_engineering import RoomEngineering, RoomEngineeringResult
+from room_engineering.matching import is_valid_english_name
 
 from .requirements import (
     APPLICATION_DUCT_SPLIT,
@@ -113,6 +116,10 @@ def room_engineering_to_input(
             "room_engineering_to_input expects a Phase 2 RoomEngineering instance, "
             f"got {type(room).__name__}"
         )
+    if not is_valid_english_name(room.room_name):
+        raise ValueError(
+            "INVALID_NAME: provide an English room name before equipment calculations."
+        )
     total = _convert(_load_value(room, "total_cooling_w"), BTUH_PER_W)
     sensible = _convert(_load_value(room, "sensible_cooling_w"), BTUH_PER_W)
     heating = _convert(_load_value(room, "heating_w"), BTUH_PER_W)
@@ -192,6 +199,9 @@ def requirement_from_room_engineering(
     voltage_v: float | None = None,
     quantity: int = 1,
     policy: SelectionPolicy | None = None,
+    room_registry: Any | None = None,
+    project_key: str | None = None,
+    calculation_context: CalculationContext | None = None,
 ) -> EquipmentRequirement:
     """Build a Phase 3 requirement from one official Phase 2 room."""
     source = room_engineering_to_input(room, application=application)
@@ -207,6 +217,9 @@ def requirement_from_room_engineering(
         quantity=quantity,
         policy=policy,
         provenance=provenance_for_room(room),
+        room_registry=room_registry,
+        project_key=project_key,
+        calculation_context=calculation_context,
     )
 
 
@@ -242,6 +255,9 @@ def requirements_from_room_engineering_result(
     phase: str = "Any",
     voltage_v: float | None = None,
     policy: SelectionPolicy | None = None,
+    room_registry: Any | None = None,
+    project_key: str | None = None,
+    calculation_context: CalculationContext | None = None,
 ) -> tuple[EquipmentRequirement, ...]:
     """Build one requirement per room, keeping each room's own identity.
 
@@ -265,6 +281,9 @@ def requirements_from_room_engineering_result(
                 phase=phase,
                 voltage_v=voltage_v,
                 policy=policy,
+                room_registry=room_registry,
+                project_key=project_key,
+                calculation_context=calculation_context,
             )
         )
     return tuple(requirements)

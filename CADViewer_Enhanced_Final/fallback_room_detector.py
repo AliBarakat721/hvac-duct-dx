@@ -30,7 +30,7 @@ class FallbackRoomDetector:
             return rooms
 
         # 2. Raster (Image processing) & 3. AI (YOLOv8)
-        # نقوم بتصفية الخطوط أولاً لرسم الحوائط فقط
+        # First filter the lines to keep only wall outlines
         wall_segments = self._get_wall_segments()
         
         if not wall_segments:
@@ -50,21 +50,21 @@ class FallbackRoomDetector:
         return result
 
     def _get_wall_segments(self):
-        """استخراج خطوط الحوائط فقط، واستبعاد الأثاث والدكتات والتهشير."""
+        """Extract wall lines only, excluding furniture, ducts, and hatches."""
         scale = self._scale()
         segments = []
         
-        # الكلمات التي يجب استبعادها
+        # Terms to exclude
         exclude_keywords = ["win", "dr", "fix", "eqp", "dim", "text", "hvac", "duct", "furn", "table", "steel", "lift"]
         
         for item in getattr(self.drawing, "polylines", []):
             lname = item.layer.lower()
             
-            # 1. استبعاد الـ HATCH تماماً (لأنه يملأ الغرف ويفسد الـ Flood Fill)
+            # 1. Exclude HATCH entities entirely (they fill rooms and break flood fill)
             if getattr(item, "source", "") == "HATCH":
                 continue
                 
-            # 2. استبعاد الطبقات المزعجة
+            # 2. Exclude problematic layers
             if any(k in lname for k in exclude_keywords):
                 continue
                 

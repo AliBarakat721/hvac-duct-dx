@@ -10,22 +10,19 @@ from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QKeySequence, QPainte
                            QPainterPath, QPen, QPolygonF, QTransform)
 from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QDockWidget,
                                QDoubleSpinBox, QFileDialog, QFormLayout, QGraphicsItem,
-                               QGraphicsEllipseItem, QGraphicsPathItem, QGraphicsPolygonItem,
-                               QGraphicsRectItem, QColorDialog, QGraphicsScene,
+                               QGraphicsEllipseItem, QGraphicsPathItem, QGraphicsRectItem, QColorDialog, QGraphicsScene,
                                QGraphicsSimpleTextItem, QGraphicsView, QHeaderView, QStyleOptionGraphicsItem,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
                                QMenu, QMessageBox, QPushButton, QComboBox, QStyle, QTableWidget,
                                QTableWidgetItem, QToolBar, QVBoxLayout, QWidget)
 
 from shapely.geometry import Polygon
-from shapely.ops import unary_union
 from shapely.validation import explain_validity
 
 import rooms as roomtools
 from ensemble_detector import EnsembleDetector
 from geometry_engine import (SnapIndex, apply_validation, compute_snap, iou,
-                             merge_polygons, nearest_point_on_segment,
-                             orthogonal_point, polygon_to_ring, split_polygon,
+                             merge_polygons, orthogonal_point, polygon_to_ring, split_polygon,
                              to_polygon, validate_room)
 from core import Room
 from readers import file_filter, open_drawing
@@ -36,7 +33,7 @@ UNITS = [("mm", 0.001), ("cm", 0.01), ("inch", 0.0254), ("ft", 0.3048), ("m", 1.
 
 
 class LodText(QGraphicsSimpleTextItem):
-    """النص بيتخفى لما يبقى أصغر من 4 بكسل - ده بيسرّع الزوم والتحريك جدًا."""
+    """Hide text when it is smaller than 4 pixels to greatly speed up zooming and panning."""
     def paint(self, painter, option, widget=None):
         lod = QStyleOptionGraphicsItem.levelOfDetailFromTransform(painter.worldTransform())
         if self.font().pixelSize() * lod < 4:
@@ -46,8 +43,8 @@ class LodText(QGraphicsSimpleTextItem):
 
 def main_cluster_rect(pts, grid=128):
     """
-    بيرجّع مستطيل أكبر تجمّع نقاط (الرسمة الأساسية) وبيتجاهل العناصر الشاردة
-    البعيدة (بوصلة، نقطة تايهة، Xref..) اللي بتخلي Zoom Extents يصغّر الرسمة.
+    Return the bounds of the largest point cluster (the main drawing), ignoring
+    distant outliers (such as a compass, stray point, or Xref) that shrink Zoom Extents.
     """
     mn, mx = pts.min(0), pts.max(0)
     span = np.maximum(mx - mn, 1e-9)
@@ -55,7 +52,7 @@ def main_cluster_rect(pts, grid=128):
     counts = np.zeros((grid, grid), dtype=np.int64)
     np.add.at(counts, (ij[:, 0], ij[:, 1]), 1)
     occ = counts > 0
-    for _ in range(2):                       # توسيع خليتين عشان نربط الأجزاء القريبة
+    for _ in range(2):                       # Expand by two cells to connect nearby components
         e = occ.copy()
         e[1:] |= occ[:-1]; e[:-1] |= occ[1:]; e[:, 1:] |= occ[:, :-1]; e[:, :-1] |= occ[:, 1:]
         occ = e
@@ -99,7 +96,7 @@ class Worker(QThread):
 
 
 class EmptyState(QWidget):
-    """رسالة + زرار Open بتظهر في النص قبل فتح أي ملف."""
+    """Centered message and Open button shown before any file is opened."""
     def __init__(self, parent, on_open):
         super().__init__(parent)
         lay = QVBoxLayout(self)
@@ -169,7 +166,7 @@ class CadView(QGraphicsView):
         self.on_coords = on_coords
         self.setScene(QGraphicsScene(self))
         self.setBackgroundBrush(QBrush(QColor(30, 30, 34)))
-        self.setRenderHint(QPainter.Antialiasing, False)   # أسرع بكتير في الرسومات الكبيرة
+        self.setRenderHint(QPainter.Antialiasing, False)   # Much faster for large drawings
         self.setOptimizationFlags(QGraphicsView.DontSavePainterState |
                                   QGraphicsView.DontAdjustForAntialiasing)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -180,7 +177,7 @@ class CadView(QGraphicsView):
         self.setViewportUpdateMode(QGraphicsView.BoundingRectViewportUpdate)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
-        self.scale(1, -1)   # محور Y في CAD لفوق
+        self.scale(1, -1)   # CAD Y-axis points upward
 
         self.layer_items = {}
         self.layer_pts = {}
@@ -220,7 +217,7 @@ class CadView(QGraphicsView):
         self.empty.move((self.viewport().width() - self.empty.width()) // 2,
                         (self.viewport().height() - self.empty.height()) // 2)
 
-    # ---------- تحميل الرسم ----------
+    # ---------- Load drawing ----------
     def load(self, drawing):
         sc = self.scene()
         sc.clear()
@@ -271,7 +268,7 @@ class CadView(QGraphicsView):
             r0 = main_cluster_rect(allp)
             tile = max(r0.width(), r0.height(), 1e-6) / 24.0
 
-        # بنقسّم الخطوط لمربعات (tiles): Qt بيرسم بس المربعات الظاهرة على الشاشة
+        # Divide lines into tiles: Qt draws only the tiles visible on screen
         paths = {}
         for pl in drawing.polylines:
             x0, y0 = pl.points[0]
@@ -308,7 +305,7 @@ class CadView(QGraphicsView):
         self.empty.hide()
         r = sc.itemsBoundingRect()
         if not r.isNull():
-            # مساحة تحريك كبيرة عشان الزوم عند الأطراف والـ Pan ما يتقيّدوش
+            # Allow a large pan area so zooming near the edges and panning are not constrained
             sc.setSceneRect(r.adjusted(-8 * r.width(), -8 * r.height(), 8 * r.width(), 8 * r.height()))
             base = min(self.viewport().width() / max(r.width(), 1e-9),
                        self.viewport().height() / max(r.height(), 1e-9))
@@ -327,17 +324,17 @@ class CadView(QGraphicsView):
                                   r.width() * .04, r.height() * .04), Qt.KeepAspectRatio)
 
     def fit(self, *_):
-        """Zoom Extents: الرسمة الأساسية (الـ Layers الظاهرة) من غير العناصر الشاردة."""
+        """Zoom Extents: fit the main drawing (visible layers), excluding outliers."""
         arrays = [a for n, a in self.layer_pts.items() if self.layer_vis.get(n, True) and len(a)]
         if not arrays:
             return self.fit_all()
         self._fit_rect(main_cluster_rect(np.concatenate(arrays)))
 
     def fit_all(self, *_):
-        """Zoom All: كل حاجة في الملف بما فيها العناصر البعيدة."""
+        """Zoom All: fit everything in the file, including distant objects."""
         self._fit_rect(self.scene().itemsBoundingRect())
 
-    # ---------- الغرف ----------
+    # ---------- Rooms ----------
     @staticmethod
     def _room_path(points, holes=()):
         path = QPainterPath()
@@ -452,7 +449,7 @@ class CadView(QGraphicsView):
         if center and 0 <= idx < len(self.room_items):
             self.centerOn(self.room_items[idx].boundingRect().center())
 
-    # ---------- تعديل رؤوس الغرفة (Edit Vertices) ----------
+    # ---------- Edit room vertices ----------
     def clear_handles(self):
         for h in self._handles:
             if h.scene() is not None:
@@ -541,7 +538,7 @@ class CadView(QGraphicsView):
         self._emit_edit(self._edit_idx, pts)
         return True
 
-    # ---------- الأوضاع (Pan / Draw / Magic / Edit) ----------
+    # ---------- Modes (Pan / Draw / Magic / Edit) ----------
     def set_mode(self, mode):
         self.mode = mode
         self._cancel_draw()
@@ -866,7 +863,7 @@ class CadView(QGraphicsView):
         self._draw_pts.append(self._point_for(sp, shift))
         self._update_rubber()
 
-    # ---------- أحداث الماوس والكيبورد ----------
+    # ---------- Mouse and keyboard events ----------
     def wheelEvent(self, e):
         steps = e.angleDelta().y() / 120.0
         if steps == 0:
@@ -878,7 +875,7 @@ class CadView(QGraphicsView):
         e.accept()
 
     def mousePressEvent(self, e):
-        if e.button() == Qt.MiddleButton:          # Pan بالزرار الأوسط (زي AutoCAD)
+        if e.button() == Qt.MiddleButton:          # Pan with the middle button (as in AutoCAD)
             self._panning, self._last = True, e.position().toPoint()
             self.viewport().setCursor(Qt.ClosedHandCursor)
             e.accept()
@@ -932,7 +929,7 @@ class CadView(QGraphicsView):
         if e.button() != Qt.LeftButton or self._press is None:
             return
         if (e.position().toPoint() - self._press).manhattanLength() >= 4:
-            return   # كان سحب (Pan) مش كليك
+            return   # This was a pan drag, not a click
         if self.mode == "edit" and isinstance(self.itemAt(e.position().toPoint()), VertexHandle):
             return   # clicking a corner handle must not change which room is edited
         sp = self.mapToScene(e.position().toPoint())
@@ -943,7 +940,7 @@ class CadView(QGraphicsView):
         else:
             hits = [i for i, pts in enumerate(self.room_pts)
                     if roomtools.point_in_polygon(sp.x(), sp.y(), pts)]
-            if hits:   # الأصغر مساحة (لو غرفة جوه غرفة)
+            if hits:   # Choose the smallest area (if one room is inside another)
                 self.roomClicked.emit(min(hits, key=lambda i: roomtools.area_perimeter(self.room_pts[i])[0]))
 
     def mouseMoveEvent(self, e):
@@ -1257,7 +1254,7 @@ class AreaLegend(QWidget):
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
-        w, h = self.width(), self.height()
+        w = self.width()
         bar = QRectF(10, 8, max(10, w - 20), 18)
         from PySide6.QtGui import QLinearGradient
         g = QLinearGradient(bar.topLeft(), bar.topRight())
@@ -1496,7 +1493,7 @@ class Main(QMainWindow):
         self.legend_dock.hide()
         self.setAcceptDrops(True)
 
-    # ---------- فتح الملفات ----------
+    # ---------- Open files ----------
     def open_dialog(self):
         path, _ = QFileDialog.getOpenFileName(self, "Open CAD file", "", file_filter())
         if path:
@@ -1530,7 +1527,7 @@ class Main(QMainWindow):
         self.refresh_rooms()
         self.setWindowTitle(f"CAD Viewer — {path}")
 
-    # ---------- الغرف ----------
+    # ---------- Rooms ----------
     def _need_drawing(self):
         if self.drawing is None:
             QMessageBox.information(self, "No drawing", "Open a CAD file first.")
