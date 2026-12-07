@@ -154,6 +154,10 @@ class ProjectRoomService:
         self._fingerprints.clear()
         self._project_key = normalized
 
+    def rebind_project_context(self, project_key: str | None) -> None:
+        """Bind the active in-memory project to its saved path without losing rooms."""
+        self._project_key = str(project_key).strip() if project_key is not None else None
+
     def list_rooms(self, system_id: str) -> tuple[ProjectRoom, ...]:
         return tuple(self._rooms.get(str(system_id), {}).values())
 
@@ -239,11 +243,12 @@ class ProjectRoomService:
             raise ValueError("geometry has no positive perimeter")
         try:
             from shapely.geometry import Polygon
-            polygon = Polygon(exterior, candidate.interior_holes_m)
-            if not polygon.is_valid:
-                raise ValueError("geometry is invalid: self-intersection or invalid ring")
-        except ImportError:
-            pass
+        except ImportError as exc:
+            raise ValueError(
+                "Shapely is required to validate ProjectRoom geometry.") from exc
+        polygon = Polygon(exterior, candidate.interior_holes_m)
+        if not polygon.is_valid:
+            raise ValueError("geometry is invalid: self-intersection or invalid ring")
 
     @staticmethod
     def _candidate_fingerprint(system_id: str, candidate: RoomCandidate) -> str:

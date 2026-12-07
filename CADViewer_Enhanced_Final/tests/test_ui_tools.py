@@ -3,8 +3,8 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import re
 import pytest
-from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QColor, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QColorDialog, QMessageBox
 
@@ -138,7 +138,15 @@ def test_live_area_in_status_bar(win):
     win.a_draw.setChecked(True)
     for p in [(2, 2), (6, 2), (6, 6)]:
         click(win, *p)
-    QTest.mouseMove(win.view.viewport(), vp(win, 2, 6))
+    # Dispatch the same mouse-move event deterministically: QTest.mouseMove can
+    # elide it when a shared offscreen QApplication already has that cursor.
+    pos = vp(win, 2, 6)
+    event = QMouseEvent(
+        QEvent.Type.MouseMove, QPointF(pos),
+        QPointF(win.view.viewport().mapToGlobal(pos)),
+        Qt.NoButton, Qt.NoButton, Qt.NoModifier,
+    )
+    QApplication.sendEvent(win.view.viewport(), event)
     QApplication.processEvents()
     m = re.search(r"Current area: ([\d.]+) m²", win.statusBar().currentMessage())
     assert m and abs(float(m.group(1)) - 16.0) < 0.6, win.statusBar().currentMessage()

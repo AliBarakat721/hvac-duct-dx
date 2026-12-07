@@ -326,7 +326,12 @@ def test_ui_nearest_snap_when_enabled(win):
     move(win, 3.0, 20.3)
     m = win.view._snap_marker
     assert m is not None
-    assert (m.pos().x(), m.pos().y()) == pytest.approx((3.0, 20.0), abs=0.01)
+    # Qt mouse events use integer viewport pixels; assert the exact projection
+    # of the sampled cursor location rather than the ideal sub-pixel input.
+    cursor = win.view._cursor_scene
+    assert cursor is not None
+    assert (m.pos().x(), m.pos().y()) == pytest.approx((cursor.x(), 20.0))
+    assert win.view._last_snap.kind == "nearest"
     assert win.view._snap_label.text() == "Nearest"
     win.set_snap_mode("nearest", False)
 

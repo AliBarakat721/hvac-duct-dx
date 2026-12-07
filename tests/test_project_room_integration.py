@@ -58,6 +58,55 @@ def test_rename_preserves_identity_and_geometry_revision_increments():
     assert edited.area_m2 == pytest.approx(19.0)
 
 
+def test_geometry_edit_rejects_self_intersection_without_mutating_original():
+    room = ProjectRoomService().accept("SYS-1", [candidate(holes=())]).accepted[0]
+    bow_tie = ((0, 2), (0, 6), (4, 1), (4, 2))
+
+    with pytest.raises(ValueError, match="geometry is invalid"):
+        room.with_geometry(bow_tie)
+
+    assert room.exterior_polygon_m == SQUARE
+    assert room.geometry_revision == 0
+
+
+def test_geometry_edit_recalculates_support_for_hole_add_modify_and_delete():
+    room = ProjectRoomService().accept("SYS-1", [candidate(holes=())]).accepted[0]
+    added = room.with_geometry(SQUARE, HOLE)
+    modified_hole = (((1, 1), (3, 1), (3, 2), (1, 2)),)
+    modified = added.with_geometry(SQUARE, modified_hole)
+    deleted = modified.with_geometry(SQUARE)
+
+    assert added.area_m2 == pytest.approx(15.0)
+    assert added.downstream_placement_supported is False
+    assert modified.interior_holes_m == modified_hole
+    assert modified.area_m2 == pytest.approx(14.0)
+    assert modified.downstream_placement_supported is False
+    assert deleted.interior_holes_m == ()
+    assert deleted.area_m2 == pytest.approx(16.0)
+    assert deleted.downstream_placement_supported is True
+    assert (added.geometry_revision, modified.geometry_revision,
+            deleted.geometry_revision) == (1, 2, 3)
+
+
+def test_geometry_validation_fails_closed_when_shapely_is_unavailable(monkeypatch):
+    import builtins
+
+    original_import = builtins.__import__
+
+    def without_shapely(name, *args, **kwargs):
+        if name == "shapely.geometry":
+            raise ImportError("simulated missing Shapely")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", without_shapely)
+    result = ProjectRoomService().accept(
+        "SYS-1", [candidate(holes=())])
+
+    assert result.accepted == ()
+    assert len(result.errors) == 1
+    assert "Shapely is required" in result.errors[0].message
+
+
 def test_unknown_units_are_not_defaulted_by_unit_policy():
     from integration.cadviewer_adapter import UNIT_SCALES
 

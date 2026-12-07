@@ -1469,6 +1469,7 @@ class App(QMainWindow):
             QMessageBox.critical(self, "Project Save Failed", str(exc))
             return False
         self._project_path = str(target)
+        self.project_room_service.rebind_project_context(str(target.resolve()))
         self._project_dirty = False
         self.setWindowTitle(f"{target.name} — Duct DX Equipment Selector")
         self.status.setText(f"Project saved: {target}")
