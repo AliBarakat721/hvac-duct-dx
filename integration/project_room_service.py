@@ -109,12 +109,14 @@ class ProjectRoom:
             source_identifiers=self.source_identifiers, source_layers=self.source_layers,
             ceiling_height_m=self.ceiling_height_m, metadata=self.metadata,
         )
+        ProjectRoomService._validate(candidate)
         area, perimeter = _metric_area_perimeter(
             candidate.exterior_polygon_m, candidate.interior_holes_m)
         return ProjectRoom(
             **{**self.__dict__, "exterior_polygon_m": candidate.exterior_polygon_m,
                "interior_holes_m": candidate.interior_holes_m, "area_m2": area,
-               "perimeter_m": perimeter, "geometry_revision": self.geometry_revision + 1}
+               "perimeter_m": perimeter, "geometry_revision": self.geometry_revision + 1,
+               "downstream_placement_supported": not bool(candidate.interior_holes_m)}
         )
 
 
@@ -141,6 +143,16 @@ class ProjectRoomService:
     def __init__(self):
         self._rooms: dict[str, dict[str, ProjectRoom]] = {}
         self._fingerprints: dict[str, dict[str, str]] = {}
+        self._project_key: str | None = None
+
+    def set_project_context(self, project_key: str | None) -> None:
+        """Switch project ownership and discard rooms from another project."""
+        normalized = str(project_key).strip() if project_key is not None else None
+        if normalized == self._project_key:
+            return
+        self._rooms.clear()
+        self._fingerprints.clear()
+        self._project_key = normalized
 
     def list_rooms(self, system_id: str) -> tuple[ProjectRoom, ...]:
         return tuple(self._rooms.get(str(system_id), {}).values())

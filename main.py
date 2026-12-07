@@ -1590,6 +1590,7 @@ class App(QMainWindow):
                     f"{rollback_error}")
             QMessageBox.critical(self, "Project Open Failed", message)
             return False
+        self.project_room_service.set_project_context(str(Path(source).resolve()))
         self.setWindowTitle(f"{Path(source).name} — Duct DX Equipment Selector")
         warnings = [
             f"{name}: " + "; ".join(
