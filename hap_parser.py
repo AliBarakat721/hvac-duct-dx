@@ -215,13 +215,25 @@ def parse_hap_detailed(text: str) -> dict:
                 "Sensible load exceeds total and no valid SHR is available; the parsed sensible value is invalid and requires review."
             )
 
+    # Prefer equipment/supply airflow over outdoor ventilation airflow. HAP
+    # reports commonly contain both (for example, 995 coil CFM and 122
+    # ventilation CFM); the legacy parser must preserve the design airflow
+    # contract used by the desktop application.
     cfm, _ = _best(
         text,
         r"\bCFM\b|\bCPM\b|\bL\s*/?\s*s\b",
-        r"Coil\s+CFM|Actual\s+max|Air\s*flow|Airflow|Supply\s+air",
+        r"Coil\s+CFM|Actual\s+max|Supply\s+air",
         excluded=r"CFM\s*/\s*(?:sq\.?\s*ft|ft2)|/\s*area",
         bounds=(20, 100000),
     )
+    if cfm is None:
+        cfm, _ = _best(
+            text,
+            r"\bCFM\b|\bCPM\b|\bL\s*/?\s*s\b",
+            r"Air\s*flow|Airflow",
+            excluded=r"CFM\s*/\s*(?:sq\.?\s*ft|ft2)|/\s*area",
+            bounds=(20, 100000),
+        )
     cfm_value = cfm["value"] if cfm else 0.0
     if cfm and re.search(r"\bL\s*/?\s*s\b", cfm["source"], re.IGNORECASE):
         cfm_value *= 2.11888
@@ -278,10 +290,13 @@ def parse_hap_detailed(text: str) -> dict:
                     break
             if esp:
                 break
-    esp_value = esp["value"] if esp else None
+    # The legacy five-field API historically represented a missing ESP as
+    # 0.0; keep that sentinel while detailed metadata still records whether a
+    # candidate was actually found.
+    esp_value = esp["value"] if esp else 0.0
     if esp and re.search(r"\bPa\b", esp["source"], re.IGNORECASE):
         esp_value /= 249.0889
-    if esp_value is not None and not 0.05 <= esp_value <= 2.0:
+    if esp is not None and not 0.05 <= esp_value <= 2.0:
         warnings.append(
             f"Fan static pressure {esp_value:.3f} in.wg is outside 0.05-2.0."
         )

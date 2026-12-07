@@ -163,7 +163,7 @@ def test_change_units_updates_existing_rooms(qapp):
     # Room.area_m2() and the table must agree after the switch.
     assert abs(w.rooms[0].area_m2() - w._metrics(w.rooms[0])[0]) < 1e-6
 
-    # closeEvent must wait for the worker with no arbitrary timeout.
+    # closeEvent must request interruption without blocking on an unbounded wait.
     class FakeWorker:
         def __init__(self):
             self.interrupted = False
@@ -175,12 +175,11 @@ def test_change_units_updates_existing_rooms(qapp):
         def requestInterruption(self):
             self.interrupted = True
 
-        def wait(self, *args):
-            self.wait_args = args
-            return True
-
     fake = FakeWorker()
     w._worker = fake
-    w.closeEvent(QCloseEvent())
+    event = QCloseEvent()
+    w.closeEvent(event)
     assert fake.interrupted
-    assert fake.wait_args == ()
+    assert fake.wait_args == "unset"
+    assert w._close_after_worker
+    assert not event.isAccepted()

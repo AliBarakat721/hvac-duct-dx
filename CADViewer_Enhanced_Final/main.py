@@ -262,11 +262,17 @@ class CadView(QGraphicsView):
 
         allp = (np.concatenate([a for a in self.layer_pts.values() if len(a)])
                 if any(len(a) for a in self.layer_pts.values()) else np.empty((0, 2)))
-        self.snap_arr = allp
         tile = 1.0
         if len(allp):
             r0 = main_cluster_rect(allp)
             tile = max(r0.width(), r0.height(), 1e-6) / 24.0
+        # SnapIndex is the canonical lookup path for loaded drawings. Keep
+        # snap_arr only for the legacy no-index fallback; otherwise this
+        # second full point matrix needlessly duplicates layer_pts for large
+        # DXF files. ``allp`` is released after tile sizing below.
+        self.snap_arr = None if self.snap_index is not None else allp
+        if self.snap_index is not None:
+            del allp
 
         # Divide lines into tiles: Qt draws only the tiles visible on screen
         paths = {}
@@ -1286,6 +1292,8 @@ class Main(QMainWindow):
         self.magic_gap_m = 0.9
         self._last_detection = None
         self._undo_stack, self._redo_stack = [], []
+        self._worker = None
+        self._close_after_worker = False
 
         self.view = CadView(self._on_coords, self.open_dialog)
         self.view.validator = self._validate_points
@@ -1550,13 +1558,17 @@ class Main(QMainWindow):
             QApplication.restoreOverrideCursor()
             for act in (self.a_detect, self.a_open):
                 act.setEnabled(True)
-            self._worker = None
+            if self._worker is w:
+                self._worker = None
 
-        w.finished_ok.connect(lambda res: (cleanup(), on_done(res)))
+        # Result/error handlers run on the GUI thread, but cleanup is tied to
+        # QThread.finished so closeEvent never mistakes an emitted result for
+        # a fully stopped thread.
+        w.finished_ok.connect(on_done)
         w.failed.connect(lambda msg: (
-            cleanup(),
             on_error(msg) if on_error is not None
             else QMessageBox.critical(self, "Error", msg)))
+        w.finished.connect(cleanup)
         w.finished.connect(w.deleteLater)
         w.start()
 
@@ -2377,17 +2389,29 @@ class Main(QMainWindow):
                 w.writerow([i, r.name, round(a, 3), round(p, 3), round(cx, 3), round(cy, 3)])
 
     def closeEvent(self, event):
-        """Wait for any background worker before Qt destroys the QThread.
-
-        The old 3000 ms cap could return while the worker was still running,
-        letting Qt tear down a live QThread.  ``wait()`` with no timeout blocks
-        until the thread really finishes.
-        """
+        """Request worker cancellation without blocking the GUI thread."""
         w = getattr(self, "_worker", None)
         if w is not None and w.isRunning():
             w.requestInterruption()
-            w.wait()
+            self._close_after_worker = True
+            self.statusBar().showMessage(
+                "Finishing the current CAD operation before closing…")
+            event.ignore()
+            QTimer.singleShot(50, self._finish_close_after_worker)
+            return
+        self._close_after_worker = False
         super().closeEvent(event)
+
+    def _finish_close_after_worker(self):
+        """Poll thread completion without ever calling an unbounded wait()."""
+        if not getattr(self, "_close_after_worker", False):
+            return
+        worker = getattr(self, "_worker", None)
+        if worker is not None and worker.isRunning():
+            QTimer.singleShot(50, self._finish_close_after_worker)
+            return
+        self._close_after_worker = False
+        self.close()
 
     # ---------- Drag & Drop ----------
     def dragEnterEvent(self, e):
