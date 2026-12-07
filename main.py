@@ -90,6 +90,7 @@ from project_persistence import (
     create_project_document,
     restore_engineering_data,
     restore_project_components,
+    restore_room_registry,
     restore_project_state,
     restore_selections,
 )
@@ -1462,6 +1463,7 @@ class App(QMainWindow):
                     "cad": self.cad_page.to_project_data(),
                     **({"room_engineering": self.room_engineering_result}
                        if self.room_engineering_result is not None else {}),
+                    "unified_room_registry": self.project_room_service.to_dict(),
                     "project_components": self.project_components,
                 })
             write_project_file(target, document)
@@ -1491,8 +1493,12 @@ class App(QMainWindow):
                 restore_project_state(document))
             selections = restore_selections(document)
             engineering_data = restore_engineering_data(document)
+            room_registry = restore_room_registry(document)
             project_components = restore_project_components(document)
-        except (ProjectFileError, OSError) as exc:
+            staged_registry = ProjectRoomService()
+            staged_registry.restore_dict(
+                room_registry, project_key=str(Path(source).resolve()))
+        except (ProjectFileError, OSError, ValueError, TypeError, KeyError) as exc:
             QMessageBox.critical(self, "Project Open Failed", str(exc))
             return False
         try:
@@ -1592,6 +1598,9 @@ class App(QMainWindow):
             QMessageBox.critical(self, "Project Open Failed", message)
             return False
         self.project_room_service.set_project_context(str(Path(source).resolve()))
+        self.project_room_service.restore_dict(
+            room_registry, project_key=str(Path(source).resolve()))
+        self._render_project_rooms()
         self.setWindowTitle(f"{Path(source).name} — Duct DX Equipment Selector")
         warnings = [
             f"{name}: " + "; ".join(
@@ -5347,7 +5356,7 @@ class App(QMainWindow):
         if label is not None:
             label.setText(
                 f"{len(rooms)} accepted CAD room(s) for system {system_id}. "
-                "Session-only; diffuser calculation and persistence are unchanged."
+                "Saved in the project room registry; no diffuser calculation was triggered."
                 if rooms else "No CAD rooms accepted for this system in the current session."
             )
 

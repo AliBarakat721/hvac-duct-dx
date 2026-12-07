@@ -1,4 +1,4 @@
-"""Session-only integration between CADViewer and the HVAC application."""
+"""Project room registry and CADViewer integration for the HVAC application."""
 
 from .project_room_service import (
     AcceptanceError,

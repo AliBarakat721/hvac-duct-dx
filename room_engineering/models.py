@@ -6,6 +6,7 @@ m³/s, and temperatures °C. Source values retain their report units and origin.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from copy import deepcopy
 from typing import Any
 
 
@@ -68,6 +69,24 @@ class RoomEngineering:
     extraction_metadata: dict[str, Any] = field(default_factory=dict)
     validation_status: str = "unvalidated"
     validation_messages: list[str] = field(default_factory=list)
+
+    def renamed(self, english_name: str) -> "RoomEngineering":
+        """Apply an explicit replacement while retaining the original source name."""
+        from .matching import is_valid_english_name
+        if not is_valid_english_name(english_name):
+            raise ValueError("An English room name is required.")
+        metadata = deepcopy(self.extraction_metadata)
+        name_provenance = dict(metadata.get("name_provenance", {}))
+        name_provenance.setdefault(
+            "original_imported_name",
+            metadata.get("original_room_name", self.room_name))
+        metadata["name_provenance"] = name_provenance
+        updated = deepcopy(self)
+        updated.room_name = str(english_name)
+        updated.extraction_metadata = metadata
+        updated.validation_status = "unvalidated"
+        updated.validation_messages = []
+        return updated
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

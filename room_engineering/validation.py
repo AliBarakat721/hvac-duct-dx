@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .calculations import total_is_consistent
+from .matching import is_valid_english_name
 from .models import RoomEngineering
 
 
@@ -23,6 +24,8 @@ def validate_room(room: RoomEngineering) -> list[RoomValidationIssue]:
         issue("ERROR", "ROOM_ID_MISSING", "Room identifier is missing.")
     if not room.room_name.strip():
         issue("ERROR", "ROOM_NAME_MISSING", "Room name is missing.")
+    elif not is_valid_english_name(room.room_name):
+        issue("ERROR", "INVALID_NAME", "Room name is not an English Latin-script name; provide an English replacement.")
     for label, item in (("area", room.area_m2), ("volume", room.volume_m3), ("ceiling height", room.ceiling_height_m)):
         if item is not None and item.value <= 0:
             issue("ERROR", "INVALID_DIMENSION", f"{label.capitalize()} must be greater than zero.")

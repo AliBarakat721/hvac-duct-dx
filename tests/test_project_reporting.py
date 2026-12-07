@@ -2,7 +2,9 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from project_persistence import create_project_document, load_project, save_project
+from project_persistence import (
+    PROJECT_SCHEMA_VERSION, create_project_document, load_project, save_project,
+)
 from project_reporting import export_project_report, project_report_table
 
 
@@ -96,7 +98,7 @@ def test_export_project_report_writes_project_markdown(tmp_path):
     assert "DX-18" in contents
     assert "critical_path_pressure_loss_inwg" in contents
     assert "project.engineering_data.duct_design.result_snapshot" in contents
-    assert json.loads(json.dumps(document))["schema_version"] == 7
+    assert json.loads(json.dumps(document))["schema_version"] == PROJECT_SCHEMA_VERSION
 
 
 def test_project_report_exports_excel_and_word_with_unified_title(tmp_path):

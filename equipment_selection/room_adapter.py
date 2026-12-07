@@ -27,6 +27,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from room_engineering import RoomEngineering, RoomEngineeringResult
+from room_engineering.matching import is_valid_english_name
 
 from .requirements import (
     APPLICATION_DUCT_SPLIT,
@@ -112,6 +113,10 @@ def room_engineering_to_input(
         raise TypeError(
             "room_engineering_to_input expects a Phase 2 RoomEngineering instance, "
             f"got {type(room).__name__}"
+        )
+    if not is_valid_english_name(room.room_name):
+        raise ValueError(
+            "INVALID_NAME: provide an English room name before equipment calculations."
         )
     total = _convert(_load_value(room, "total_cooling_w"), BTUH_PER_W)
     sensible = _convert(_load_value(room, "sensible_cooling_w"), BTUH_PER_W)
