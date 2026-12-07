@@ -61,7 +61,6 @@ class DuctDesignTab(QWidget):
         self.setObjectName("page")
         self.engineering_controller = EngineeringWorkflowController()
         self._engineering_result: EngineeringCalculationResult | None = None
-        self._cart_result_snapshot: dict | None = None
         self._selection_cart: dict = {}
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 22)
@@ -407,7 +406,6 @@ class DuctDesignTab(QWidget):
 
     def calculate_cart_network(self, *, show_dialog: bool = True) -> bool:
         """Calculate directly from one persisted equipment/diffuser Cart record."""
-        self._clear_engineering_result()
         name = self.integration_system_combo.currentText()
         item = self._selection_cart.get(name)
         try:
@@ -420,14 +418,8 @@ class DuctDesignTab(QWidget):
             if show_dialog:
                 QMessageBox.warning(self, "Cart network input error", str(exc))
             return False
-        self._engineering_result = None
-        self._cart_result_snapshot = {
-            "system_name": name,
-            "result": to_primitive(result),
-            "status": "CURRENT",
-        }
         self.engineering_output.setPlainText(
-            json.dumps(self._cart_result_snapshot, indent=2, ensure_ascii=False))
+            json.dumps(to_primitive(result), indent=2, ensure_ascii=False))
         verification = result.esp_verification
         self.engineering_status.setText(
             f"Integrated {name}: {result.allocated_airflow_cfm:g} CFM allocated; "
@@ -439,7 +431,6 @@ class DuctDesignTab(QWidget):
 
     def _clear_engineering_result(self) -> None:
         self._engineering_result = None
-        self._cart_result_snapshot = None
         if hasattr(self, "engineering_output"):
             self.engineering_output.clear()
             self.engineering_status.setText("Inputs changed; connected-network result is stale. Recalculate.")
@@ -622,7 +613,6 @@ class DuctDesignTab(QWidget):
                 QMessageBox.critical(self, "Engineering workflow failed", str(exc))
             return False
         self._engineering_result = result
-        self._cart_result_snapshot = None
         self.engineering_output.setPlainText(json.dumps(to_primitive(result), indent=2, ensure_ascii=False))
         fan = result.fan_result
         fan_text = f"Fan pressure: {fan.status.value}" if fan else "Fan pressure: unavailable for this network type or incomplete critical path"
@@ -663,7 +653,6 @@ class DuctDesignTab(QWidget):
         return {
             "input_json": self.engineering_input.toPlainText(),
             "result_snapshot": to_primitive(self._engineering_result) if self._engineering_result else None,
-            "cart_result_snapshot": self._cart_result_snapshot,
         }
 
     def restore_project_data(self, payload: dict | None) -> bool:
@@ -675,22 +664,9 @@ class DuctDesignTab(QWidget):
         if not isinstance(source, str):
             raise ValueError("Saved engineering input_json must be a string.")
         self.engineering_input.setPlainText(source)
-        cart_snapshot = payload.get("cart_result_snapshot")
-        if isinstance(cart_snapshot, dict):
-            self._cart_result_snapshot = dict(cart_snapshot)
-            self._cart_result_snapshot["status"] = "HISTORICAL_UNVERIFIED"
-            self._engineering_result = None
-            self.engineering_output.setPlainText(
-                json.dumps(self._cart_result_snapshot, indent=2, ensure_ascii=False))
-            self.engineering_status.setText(
-                f"Restored saved Cart network snapshot for "
-                f"{cart_snapshot.get('system_name', 'unknown system')}; "
-                "historical result shown, recalculate before relying on it.")
-            self.export_engineering_button.setEnabled(False)
         expected = payload.get("result_snapshot")
         if expected is None:
-            if not isinstance(cart_snapshot, dict):
-                self._clear_engineering_result()
+            self._clear_engineering_result()
             return True
         if not self.calculate_connected_network(show_dialog=False):
             raise ValueError("Saved engineering network could not be recalculated.")

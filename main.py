@@ -2053,6 +2053,32 @@ class App(QMainWindow):
                 "current": lifecycle_event, "history": history,
             }
         except (TypeError, ValueError, OSError) as exc:
+            # A failed re-import cannot prove that prior HAP-derived approvals
+            # are still valid. Fail closed for every currently mapped room.
+            reason = (
+                f"HAP import revision {import_revision} could not be validated: "
+                f"{type(exc).__name__}: {exc}")
+            invalidated = []
+            for canonical in self.project_room_service.list_all_rooms():
+                mapping = (
+                    self.project_room_service.relationship(canonical.room_id)
+                    .get("source_mappings", {}).get("hap", {}))
+                if mapping.get("status") != "confirmed":
+                    continue
+                self.project_room_service.invalidate_source_dependency(
+                    canonical.room_id, reason=reason,
+                    source_identity=f"{filename}#{digest}",
+                    import_revision=import_revision)
+                invalidated.append(canonical.room_id)
+            failure_event = {
+                "import_revision": import_revision,
+                "source_filename": filename,
+                "source_sha256": digest,
+                "source_identity": f"{filename}#{digest}",
+                "validation_status": "error",
+                "error": reason,
+                "invalidated_canonical_room_ids": sorted(invalidated),
+            }
             self.room_engineering_result = {
                 "contract": "room-engineering/v1",
                 "source_report": f"{filename}#{digest}",
@@ -2060,7 +2086,10 @@ class App(QMainWindow):
                 "validation_messages": [f"Structured room import failed: {exc}"],
                 "rooms": [],
             }
-            self._hap_import_lifecycle = {"current": None, "history": history}
+            history.append(failure_event)
+            self._hap_import_lifecycle = {
+                "current": failure_event, "history": history,
+            }
         self._mark_project_dirty()
 
     def _on_extract_done(self, text, result):

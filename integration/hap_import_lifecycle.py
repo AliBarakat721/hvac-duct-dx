@@ -128,12 +128,7 @@ def reconcile_hap_import(
         "message": f"HAP room {room_id!r} was removed from the source."
     } for room_id in removed)
 
-    duplicate_room_ids = {
-        room_id
-        for conflict in conflicts if conflict["type"] == "DUPLICATE_SOURCE_ID"
-        for room_id in conflict["room_ids"]
-    }
-    changed_ids = set(removed) | set(modified) | set(renamed) | duplicate_room_ids
+    changed_ids = set(removed) | set(modified) | set(renamed)
     invalidated = []
     for canonical in service.list_all_rooms():
         relationship = service.relationship(canonical.room_id)
@@ -145,10 +140,6 @@ def reconcile_hap_import(
             reason = f"HAP room {source_id} was removed in import revision {import_revision}."
         elif source_id in renamed:
             reason = f"HAP room {source_id} was renamed in import revision {import_revision}."
-        elif source_id in duplicate_room_ids:
-            reason = (
-                f"HAP source identity for room {source_id} is duplicated in "
-                f"import revision {import_revision}; resolve the ambiguity.")
         else:
             reason = f"HAP engineering inputs changed in import revision {import_revision}."
         service.invalidate_source_dependency(
