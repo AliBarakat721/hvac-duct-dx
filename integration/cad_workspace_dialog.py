@@ -33,6 +33,7 @@ class CADWorkspaceDialog(QDialog):
         self.workspace_result: Optional[CADWorkspaceResult] = None
         self._close_pending = False
         self._importing = False
+        self._closed = False
         self.adapter = CadViewerAdapter(self)
 
         layout = QVBoxLayout(self)
@@ -69,6 +70,8 @@ class CADWorkspaceDialog(QDialog):
         self.adapter.add_listener(self._refresh_import_state)
 
     def import_dxf(self):
+        if not self.adapter.is_alive():
+            return
         path, _ = QFileDialog.getOpenFileName(self, "Import DXF", "", "DXF files (*.dxf)")
         if not path:
             return
@@ -94,8 +97,13 @@ class CADWorkspaceDialog(QDialog):
             self.accept_button.setEnabled(False)
             QMessageBox.warning(self, "DXF import", message)
 
-        self.adapter.import_dxf_async(
-            path, self.unit_override.currentData(), imported, failed)
+        try:
+            self.adapter.import_dxf_async(
+                path, self.unit_override.currentData(), imported, failed)
+        except Exception as exc:          # noqa: BLE001 - surfaced to the user
+            # A synchronous failure (closed workspace, missing reader) must not
+            # leave the Import button disabled forever.
+            failed(str(exc) or exc.__class__.__name__)
 
     def _refresh_import_state(self):
         """Sync the dialog with whatever drawing the viewer currently holds.
@@ -103,10 +111,18 @@ class CADWorkspaceDialog(QDialog):
         Called both from our own import callback and from the adapter when a
         drawing is loaded through the viewer's own File\u2192Open action.
         """
-        if not self.adapter.source_path:
+        if not self.adapter.source_path or not self.adapter.is_alive():
             return
         chosen = self.unit_override.currentData()
-        if chosen and chosen != self.adapter.resolved_units:
+        if chosen is None and self.adapter.preferred_units is not None:
+            # The user went back to "Choose units…": drop the override so the
+            # drawing's own metadata applies again.
+            try:
+                self.adapter.clear_preferred_units()
+            except Exception as exc:      # noqa: BLE001 - surfaced to the user
+                QMessageBox.warning(self, "DXF units", str(exc))
+                return
+        elif chosen and chosen != self.adapter.resolved_units:
             # An explicit choice always wins: it is the only way to correct a
             # drawing whose metadata is missing *or* wrong.
             try:
@@ -126,7 +142,7 @@ class CADWorkspaceDialog(QDialog):
         self._update_selection_status()
 
     def _update_unit_status(self):
-        if self.adapter.source_path:
+        if self.adapter.source_path and self.adapter.is_alive():
             self._refresh_import_state()
             return
         selected = self.unit_override.currentData()
@@ -138,6 +154,11 @@ class CADWorkspaceDialog(QDialog):
         )
 
     def _update_selection_status(self):
+        # Qt may deliver a selection change while the viewer is being torn
+        # down; touching a deleted C++ object raises inside a slot, where
+        # PySide6 swallows the traceback.
+        if not self.adapter.is_alive():
+            return
         rows = sorted({index.row() for index in self.adapter.viewer.table.selectedIndexes()})
         # Derive the Accept state from what is true right now rather than from
         # a one-shot import callback: if that callback ever failed to run, the
@@ -150,6 +171,8 @@ class CADWorkspaceDialog(QDialog):
         )
 
     def accept_workspace(self):
+        if not self.adapter.is_alive():
+            return
         try:
             candidates = self.adapter.candidates()
         except Exception as exc:          # noqa: BLE001 - reported to the user
@@ -169,6 +192,8 @@ class CADWorkspaceDialog(QDialog):
 
     def _busy_worker(self):
         """Return the CADViewer worker if a CAD operation is still running."""
+        if not self.adapter.is_alive():
+            return None
         worker = getattr(self.adapter.viewer, "_worker", None)
         return worker if worker is not None and worker.isRunning() else None
 
@@ -198,13 +223,29 @@ class CADWorkspaceDialog(QDialog):
             return
         QTimer.singleShot(50, lambda: self._defer_until_idle(action, attempts - 1))
 
+    def _teardown(self) -> bool:
+        """Close the embedded viewer exactly once.
+
+        Returns ``False`` while a CAD worker is still running, in which case
+        the caller must keep the workspace open: destroying a ``QThread``
+        that is still running aborts the process.
+        """
+        if self._closed:
+            return True
+        if not self.adapter.close():
+            return False
+        self._closed = True
+        return True
+
     def reject(self):
         if self._busy_worker() is not None:
             self._defer_until_idle(self.reject)
             return
         self._close_pending = False
         self.workspace_result = None
-        self.adapter.close()
+        if not self._teardown():
+            self._defer_until_idle(self.reject)
+            return
         super().reject()
 
     def accept(self):
@@ -213,7 +254,11 @@ class CADWorkspaceDialog(QDialog):
                 self, "CAD operation in progress",
                 "Wait for the CAD operation to finish before accepting rooms.")
             return
-        self.adapter.close()
+        if not self._teardown():
+            QMessageBox.information(
+                self, "CAD operation in progress",
+                "Wait for the CAD operation to finish before accepting rooms.")
+            return
         super().accept()
 
     def closeEvent(self, event):
@@ -222,5 +267,8 @@ class CADWorkspaceDialog(QDialog):
             self._defer_until_idle(self.close)
             return
         self._close_pending = False
-        self.adapter.close()
+        if not self._teardown():
+            event.ignore()
+            self._defer_until_idle(self.close)
+            return
         event.accept()
