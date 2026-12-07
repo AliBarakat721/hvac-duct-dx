@@ -1,0 +1,111 @@
+"""Embedding boundary for the existing CADViewer implementation."""
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+import sys
+from .project_room_service import RoomCandidate
+
+CAD_ROOT = Path(__file__).resolve().parents[1] / "CADViewer_Enhanced_Final"
+UNIT_SCALES = {"mm": 0.001, "cm": 0.01, "inch": 0.0254, "ft": 0.3048, "m": 1.0}
+DXF_INSUNITS = {0: None, 1: "inch", 2: "ft", 4: "mm", 5: "cm", 6: "m"}
+
+
+def _load_cadviewer_main():
+    root = str(CAD_ROOT)
+    if root not in sys.path:
+        # Keep the production repository root ahead of CADViewer.  The
+        # embedded module is loaded under an alias; its sibling modules need
+        # this directory, but it must never shadow production ``main``.
+        sys.path.append(root)
+    module_name = "hvac_embedded_cadviewer_main"
+    module = sys.modules.get(module_name)
+    if module is None:
+        spec = importlib.util.spec_from_file_location(module_name, CAD_ROOT / "main.py")
+        if spec is None or spec.loader is None:
+            raise ImportError("CADViewer main module could not be loaded")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        spec.loader.exec_module(module)
+    return module
+
+
+class CadViewerAdapter:
+    """Creates the existing CADViewer widget without starting its application."""
+
+    def __init__(self, parent=None):
+        self.parent = parent
+        self._cad_module = _load_cadviewer_main()
+        self.viewer = self._cad_module.Main()
+        self.source_units: str | None = None
+        self.resolved_units: str | None = None
+        self.source_path = ""
+
+    @staticmethod
+    def inspect_units(path: str | Path) -> str | None:
+        try:
+            import ezdxf
+            doc = ezdxf.readfile(str(path))
+            return DXF_INSUNITS.get(int(doc.header.get("$INSUNITS", 0) or 0))
+        except (OSError, ValueError, TypeError, ImportError):
+            return None
+
+    def import_dxf(self, path: str | Path, explicit_units: str | None = None) -> str:
+        path = str(path)
+        source_units = self.inspect_units(path)
+        resolved = source_units or explicit_units
+        if resolved not in UNIT_SCALES:
+            raise ValueError("DXF units are missing or ambiguous; choose the drawing units explicitly.")
+        self.viewer.open_file(path)
+        if self.viewer.drawing is None:
+            raise ValueError("CADViewer did not produce a drawing")
+        self.source_units = source_units
+        self.resolved_units = resolved
+        self.source_path = path
+        self.viewer.drawing.unit_scale = UNIT_SCALES[resolved]
+        for room in self.viewer.rooms:
+            room.unit_scale = UNIT_SCALES[resolved]
+        index = next(i for i, item in enumerate(self._cad_module.UNITS) if item[0] == resolved)
+        self.viewer.units.blockSignals(True)
+        self.viewer.units.setCurrentIndex(index)
+        self.viewer.units.blockSignals(False)
+        self.viewer.refresh_rooms()
+        return resolved
+
+    def candidates(self) -> tuple[RoomCandidate, ...]:
+        if not self.resolved_units or not self.source_path:
+            raise ValueError("Import a DXF and resolve its units before accepting rooms")
+        scale = UNIT_SCALES[self.resolved_units]
+        result = []
+        selected_rows = sorted({index.row() for index in self.viewer.table.selectedIndexes()})
+        for row in selected_rows:
+            if not 0 <= row < len(self.viewer.rooms):
+                continue
+            room = self.viewer.rooms[row]
+            exterior = tuple((float(x) * scale, float(y) * scale) for x, y in room.points)
+            holes = tuple(tuple((float(x) * scale, float(y) * scale) for x, y in hole)
+                          for hole in getattr(room, "holes", ()))
+            layers = tuple(sorted({str(getattr(polyline, "layer", ""))
+                                   for polyline in self.viewer.drawing.polylines
+                                   if any(point in polyline.points for point in room.points)} - {""}))
+            result.append(RoomCandidate(
+                candidate_id=str(getattr(room, "uid", f"row-{row}")),
+                name=str(getattr(room, "name", "") or f"Room {row + 1}"),
+                exterior_polygon_m=exterior, interior_holes_m=holes,
+                source="CADViewer", source_drawing=self.source_path,
+                source_identifiers={"cadviewer_uid": str(getattr(room, "uid", ""))},
+                source_layers=layers,
+                validation_status=str(getattr(room, "status", "valid")),
+                metadata={"resolved_units": self.resolved_units,
+                          "source_unit_scale_m": scale},
+            ))
+        return tuple(result)
+
+    def close(self):
+        worker = getattr(self.viewer, "_worker", None)
+        if worker is not None and worker.isRunning():
+            worker.requestInterruption()
+            return False
+        self.viewer.close()
+        self.viewer.deleteLater()
+        return True

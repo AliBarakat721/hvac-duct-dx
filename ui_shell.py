@@ -2140,7 +2140,8 @@ def _build_diffuser_page(app):
     app.diff_sys_combo.currentTextChanged.connect(
         lambda _: (app._invalidate_diffuser_fallback(),
                    _cancel_diffuser_calc(app),
-                   app._on_diffuser_sys_changed()))
+                   app._on_diffuser_sys_changed(),
+                   app._render_project_rooms()))
     app.diff_prev_btn = _btn("\u2b05 Prev", "secondary",
                              lambda: _diffuser_step(app, -1))
     app.diff_next_btn = _btn("Next \u27a1", "secondary",
@@ -2194,6 +2195,24 @@ def _build_diffuser_page(app):
                                       app.open_room_designer_for_current_system,
                                       "Draw real polygon room, place doors, windows and view in 3D.")
     rl.addWidget(app.btn_open_room_designer)
+    app.btn_open_cad_workspace = _btn(
+        "Open CAD Room Workspace", "success",
+        app.open_cad_workspace_for_current_system,
+        "Import a DXF, detect or edit rooms, and accept them into this session.")
+    rl.addWidget(app.btn_open_cad_workspace)
+    app.cad_rooms_status = QLabel("No CAD rooms accepted for this system in the current session.")
+    app.cad_rooms_status.setWordWrap(True)
+    app.cad_rooms_status.setStyleSheet("color:#93C5FD;background:transparent;")
+    rl.addWidget(app.cad_rooms_status)
+    app.cad_rooms_table = _configure_table(QTableWidget(), stretch_last=True)
+    app.cad_rooms_table.setColumnCount(7)
+    app.cad_rooms_table.setHorizontalHeaderLabels([
+        "Room", "Area (m²)", "Perimeter (m)", "Ceiling height (m)",
+        "Geometry", "Holes", "Placement supported",
+    ])
+    app.cad_rooms_table.setMinimumHeight(125)
+    app.cad_rooms_table.setEditTriggers(QTableWidget.NoEditTriggers)
+    rl.addWidget(app.cad_rooms_table)
 
     lv.addWidget(grp_room)
 

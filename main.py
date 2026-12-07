@@ -101,6 +101,8 @@ from project_persistence import (
 )
 from report_builder import generate_detailed_report
 from room_engineering import import_hap_text
+from integration import ProjectRoomService
+from integration.cad_workspace_dialog import CADWorkspaceDialog
 
 
 def _cad_diffuser_records(cad_room, positions_m, throw_t50_m,
@@ -897,6 +899,9 @@ class App(QMainWindow):
         self.room_engineering_result = None
         self._current_system_idx = -1
         self._updating_systems = False
+        # P2 CAD rooms are session-only and intentionally stay outside the
+        # cart, diffuser workers, and project persistence payloads.
+        self.project_room_service = ProjectRoomService()
         self.build()
         self._refresh_catalog_verification_status()
         self.search()
@@ -5313,6 +5318,62 @@ class App(QMainWindow):
         self.diff_progress.setText(
             f"{len(self.cart) - len(self._diffuser_auto_queue)}/{len(self.cart)} calculating")
         self._calculate_current_diffuser()
+
+    def _render_project_rooms(self):
+        """Render session-only CAD rooms without changing diffuser state."""
+        table = getattr(self, "cad_rooms_table", None)
+        combo = getattr(self, "diff_sys_combo", None)
+        if table is None or combo is None:
+            return
+        system_id = str(combo.currentText() or "").strip()
+        rooms = self.project_room_service.list_rooms(system_id) if system_id else ()
+        table.setRowCount(len(rooms))
+        for row, room in enumerate(rooms):
+            values = (
+                room.name,
+                f"{room.area_m2:.2f}",
+                f"{room.perimeter_m:.2f}",
+                f"{room.ceiling_height_m:.2f}" if room.ceiling_height_m is not None else "Not specified",
+                "Valid" if room.validation_status == "valid" else room.validation_status,
+                "Yes" if room.interior_holes_m else "No",
+                "No" if not room.downstream_placement_supported else "Yes",
+            )
+            for column, value in enumerate(values):
+                table.setItem(row, column, QTableWidgetItem(value))
+        table.resizeRowsToContents()
+        label = getattr(self, "cad_rooms_status", None)
+        if label is not None:
+            label.setText(
+                f"{len(rooms)} accepted CAD room(s) for system {system_id}. "
+                "Session-only; diffuser calculation and persistence are unchanged."
+                if rooms else "No CAD rooms accepted for this system in the current session."
+            )
+
+    def open_cad_workspace_for_current_system(self):
+        """Capture CAD rooms for the active diffuser system only."""
+        system_id = str(self.diff_sys_combo.currentText() or "").strip()
+        if not system_id or system_id not in self.cart:
+            QMessageBox.information(
+                self, "No System Selected",
+                "Select a valid active system from the Diffuser Selection page first.")
+            return
+        dialog = CADWorkspaceDialog(self)
+        if dialog.exec() != QDialog.Accepted or dialog.result is None:
+            return
+        result = self.project_room_service.accept(
+            system_id, list(dialog.result.accepted_candidates))
+        if not result.ok:
+            detail = "\n".join(f"{error.candidate_id}: {error.message}" for error in result.errors)
+            QMessageBox.warning(self, "CAD rooms rejected", "No rooms were applied:\n\n" + detail)
+            return
+        self._render_project_rooms()
+        duplicate_note = (
+            f"; {len(result.duplicate_ids)} duplicate room(s) ignored"
+            if result.duplicate_ids else "")
+        self.status.setText(
+            f"Accepted {len(result.accepted)} CAD room(s) for {system_id}{duplicate_note}. "
+            "No diffuser calculation was triggered."
+        )
 
     def open_room_designer_for_current_system(self):
         """Open the Room Designer with bidirectional project synchronization."""
