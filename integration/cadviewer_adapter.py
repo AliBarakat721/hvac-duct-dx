@@ -81,7 +81,8 @@ class CadViewerAdapter:
         resolved = source_units or explicit_units
         if resolved not in UNIT_SCALES:
             raise ValueError("DXF units are missing or ambiguous; choose the drawing units explicitly.")
-        self.viewer._apply_drawing(path, drawing)
+        self.viewer._apply_drawing(path, drawing,
+                                   self._cad_module.build_snap_data(drawing))
         if self.viewer.drawing is None:
             raise ValueError("CADViewer did not produce a drawing")
         self._apply_units(path, source_units, resolved)
@@ -101,6 +102,13 @@ class CadViewerAdapter:
         self.source_units = source_units
         self.resolved_units = resolved
         self.source_path = str(path)
+        # ``_apply_drawing`` has already refreshed the room table using the unit
+        # it derived from the drawing, so only re-measure when the resolved unit
+        # really differs (i.e. an explicit override was applied).  Refreshing
+        # unconditionally rebuilt the whole table twice for every import.
+        drawing = getattr(self.viewer, "drawing", None)
+        current = getattr(drawing, "unit_scale", None)
+        changed = current is not None and current != UNIT_SCALES[resolved]
         self.viewer.unit_scale = UNIT_SCALES[resolved]
         index = next(
             i for i, item in enumerate(self._cad_module.UNITS)
@@ -108,7 +116,8 @@ class CadViewerAdapter:
         self.viewer.units.blockSignals(True)
         self.viewer.units.setCurrentIndex(index)
         self.viewer.units.blockSignals(False)
-        self.viewer.refresh_rooms()
+        if changed:
+            self.viewer.refresh_rooms()
 
     def import_dxf_async(self, path: str | Path,
                          explicit_units: str | None,
@@ -123,11 +132,14 @@ class CadViewerAdapter:
             if resolved not in UNIT_SCALES:
                 raise ValueError(
                     "DXF units are missing or ambiguous; choose the drawing units explicitly.")
-            return drawing, source_units, resolved
+            # Build the snap index here, on the worker thread: it is the most
+            # expensive part of applying a large drawing and must never block
+            # the GUI thread (see the CADViewer freeze diagnosis).
+            return drawing, source_units, resolved, self._cad_module.build_snap_data(drawing)
 
         def apply(result):
-            drawing, source_units, resolved = result
-            self.viewer._apply_drawing(path, drawing)
+            drawing, source_units, resolved, snap_data = result
+            self.viewer._apply_drawing(path, drawing, snap_data)
             self._apply_units(path, source_units, resolved)
             on_done(resolved)
 

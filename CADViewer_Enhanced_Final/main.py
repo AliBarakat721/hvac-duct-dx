@@ -88,6 +88,39 @@ def main_cluster_rect(pts, grid=128):
     return QRectF(a[0], a[1], max(b[0] - a[0], 1e-6), max(b[1] - a[1], 1e-6))
 
 
+def build_snap_data(drawing):
+    """Extract snap segments and build the :class:`SnapIndex` for ``drawing``.
+
+    Returns ``(snap_segments, snap_index)`` where ``snap_segments`` is the
+    ``(A, B)`` numpy endpoint pair used by extended-intersection snapping, or
+    ``(None, None)`` when the drawing has no segments.
+
+    This touches **no Qt objects** — only the plain ``Drawing`` dataclass — so
+    it is safe to run on a worker thread.  Building the index is the expensive
+    part of loading a large drawing (the sweep in ``SnapIndex`` is
+    ``O(n log n)`` in the segment count), which is exactly why callers should
+    run it off the GUI thread.
+    """
+    seg_a, seg_b = [], []
+    for pl in drawing.polylines:
+        pts = pl.points
+        for k in range(len(pts) - 1):
+            seg_a.append((pts[k][0], pts[k][1]))
+            seg_b.append((pts[k + 1][0], pts[k + 1][1]))
+        if getattr(pl, "closed", False) and len(pts) > 2:
+            seg_a.append((pts[-1][0], pts[-1][1]))
+            seg_b.append((pts[0][0], pts[0][1]))
+    if not seg_a:
+        return None, None
+    snap_segments = (np.asarray(seg_a, dtype=float),
+                     np.asarray(seg_b, dtype=float))
+    pts = np.asarray(seg_a + seg_b, dtype=float)
+    span = max(float(np.ptp(pts[:, 0])), float(np.ptp(pts[:, 1])), 1e-6)
+    index = SnapIndex(list(zip(seg_a, seg_b)),
+                      cell_size=max(span / 64.0, 1e-9))
+    return snap_segments, index
+
+
 class Worker(QThread):
     """Runs a heavy function off the GUI thread so the window never freezes."""
     finished_ok = Signal(object)
@@ -227,7 +260,7 @@ class CadView(QGraphicsView):
                         (self.viewport().height() - self.empty.height()) // 2)
 
     # ---------- Load drawing ----------
-    def load(self, drawing):
+    def load(self, drawing, snap_data=None):
         sc = self.scene()
         sc.clear()
         self._magic_preview, self._seed_item = [], None
@@ -244,30 +277,13 @@ class CadView(QGraphicsView):
         self.layer_pts = {k: np.asarray(v, dtype=float) for k, v in tmp.items()}
         self.layer_vis = {n: l.visible for n, l in drawing.layers.items()}
 
-        # Segment endpoints are kept for the extended-intersection snap and
-        # the Extend-Wall command. Each polyline contributes consecutive
-        # point pairs (plus the closing edge when it is closed).
-        seg_a, seg_b = [], []
-        for pl in drawing.polylines:
-            pts = pl.points
-            for k in range(len(pts) - 1):
-                seg_a.append((pts[k][0], pts[k][1]))
-                seg_b.append((pts[k + 1][0], pts[k + 1][1]))
-            if getattr(pl, "closed", False) and len(pts) > 2:
-                seg_a.append((pts[-1][0], pts[-1][1]))
-                seg_b.append((pts[0][0], pts[0][1]))
-        self.snap_segments = ((np.asarray(seg_a, dtype=float),
-                               np.asarray(seg_b, dtype=float)) if seg_a else None)
-        # Build the spatial snap index once per drawing (vertices, midpoints,
-        # real intersections).  Cursor moves then only touch nearby cells.
-        if seg_a:
-            pts = np.asarray(seg_a + seg_b, dtype=float)
-            span = max(float(np.ptp(pts[:, 0])), float(np.ptp(pts[:, 1])),
-                       1e-6)
-            self.snap_index = SnapIndex(
-                list(zip(seg_a, seg_b)), cell_size=max(span / 64.0, 1e-9))
-        else:
-            self.snap_index = None
+        # Segment endpoints (extended-intersection snap, Extend-Wall) and the
+        # spatial snap index.  Both are pure data, so a caller that already has
+        # them -- typically built on the DXF worker thread -- can pass them in
+        # via ``snap_data``; otherwise build them here for the standalone path.
+        if snap_data is None:
+            snap_data = build_snap_data(drawing)
+        self.snap_segments, self.snap_index = snap_data
 
         allp = (np.concatenate([a for a in self.layer_pts.values() if len(a)])
                 if any(len(a) for a in self.layer_pts.values()) else np.empty((0, 2)))
@@ -370,6 +386,59 @@ class CadView(QGraphicsView):
             out.pop()
         return out
 
+    #: Rooms are bucketed into at most this many cells per axis, so a hover
+    #: test only has to look at the handful of rooms under the cursor.
+    ROOM_GRID = 64
+
+    def _index_rooms(self):
+        """Build the hover lookup: bounding-box grid plus cached room areas.
+
+        ``mouseMoveEvent`` and ``mousePressEvent`` need the room under the
+        cursor.  Scanning every room and recomputing its area on each event is
+        O(rooms) per mouse move, which is visibly sluggish on a plan with
+        thousands of rooms.  Rooms are small, so bucketing them by bounding box
+        keeps each cell short and makes the hit test effectively O(1).
+        """
+        self._room_areas = [roomtools.area_perimeter(pts)[0] for pts in self.room_pts]
+        self._room_grid = {}
+        self._room_cell = 1.0
+        self._room_x0 = self._room_y0 = 0.0
+        if not self.room_pts:
+            return
+        xs = [p[0] for pts in self.room_pts for p in pts]
+        ys = [p[1] for pts in self.room_pts for p in pts]
+        x0, y0 = min(xs), min(ys)
+        cell = max(max(xs) - x0, max(ys) - y0, 1e-9) / float(self.ROOM_GRID)
+        self._room_cell, self._room_x0, self._room_y0 = cell, x0, y0
+        for i, pts in enumerate(self.room_pts):
+            rxs = [p[0] for p in pts]
+            rys = [p[1] for p in pts]
+            for cx in range(int((min(rxs) - x0) // cell),
+                            int((max(rxs) - x0) // cell) + 1):
+                for cy in range(int((min(rys) - y0) // cell),
+                                int((max(rys) - y0) // cell) + 1):
+                    self._room_grid.setdefault((cx, cy), []).append(i)
+
+    def _room_at(self, x, y):
+        """Index of the smallest room containing ``(x, y)``, or ``-1``.
+
+        Smallest wins so that a room nested inside another is the one reported,
+        matching the previous linear scan.
+        """
+        grid = getattr(self, "_room_grid", None)
+        if not grid:
+            return -1
+        cell = self._room_cell
+        key = (int((x - self._room_x0) // cell), int((y - self._room_y0) // cell))
+        best, best_area = -1, None
+        for i in grid.get(key, ()):
+            if not roomtools.point_in_polygon(x, y, self.room_pts[i]):
+                continue
+            area = self._room_areas[i]
+            if best_area is None or area < best_area:
+                best, best_area = i, area
+        return best
+
     def set_rooms(self, rooms, labels, colors=None):
         sc = self.scene()
         self.clear_handles()
@@ -378,6 +447,7 @@ class CadView(QGraphicsView):
         self.room_items, self.room_labels = [], []
         self.room_pts = [r.points for r in rooms]
         self.room_holes = [list(getattr(r, "holes", [])) for r in rooms]
+        self._index_rooms()
         for i, (r, text) in enumerate(zip(rooms, labels)):
             # ``colors`` lets the caller override the fill for display only
             # (e.g. the area heat-map) without mutating the room's own colour.
@@ -953,10 +1023,9 @@ class CadView(QGraphicsView):
         elif self.mode == "magic":
             self.magicClicked.emit(sp.x(), sp.y())
         else:
-            hits = [i for i, pts in enumerate(self.room_pts)
-                    if roomtools.point_in_polygon(sp.x(), sp.y(), pts)]
-            if hits:   # Choose the smallest area (if one room is inside another)
-                self.roomClicked.emit(min(hits, key=lambda i: roomtools.area_perimeter(self.room_pts[i])[0]))
+            idx = self._room_at(sp.x(), sp.y())
+            if idx >= 0:   # Choose the smallest area (if one room is inside another)
+                self.roomClicked.emit(idx)
 
     def mouseMoveEvent(self, e):
         p = self.mapToScene(e.position().toPoint())
@@ -979,10 +1048,7 @@ class CadView(QGraphicsView):
                 self._update_rubber(pt)
         elif self.mode == "pan" and self.room_pts:
             # Hover sync: tell the table which room is under the cursor.
-            hits = [i for i, pts in enumerate(self.room_pts)
-                    if roomtools.point_in_polygon(p.x(), p.y(), pts)]
-            idx = (min(hits, key=lambda i: roomtools.area_perimeter(self.room_pts[i])[0])
-                   if hits else -1)
+            idx = self._room_at(p.x(), p.y())
             if idx != self._last_hover:
                 self._last_hover = idx
                 self.roomHovered.emit(idx)
@@ -1517,14 +1583,27 @@ class Main(QMainWindow):
             self.open_file(path)
 
     def open_file(self, path):
-        self._run_bg(
-            "Opening CAD drawing…",
-            lambda: open_drawing(path),
-            lambda drawing: self._apply_drawing(path, drawing),
-        )
+        def load():
+            drawing = open_drawing(path)
+            # Build the snap index here, on the worker thread: it is the most
+            # expensive part of loading a large drawing and must never run on
+            # the GUI thread.
+            return drawing, build_snap_data(drawing)
 
-    def _apply_drawing(self, path, d):
-        """Apply an already parsed drawing on the GUI thread only."""
+        def apply(result):
+            drawing, snap_data = result
+            self._apply_drawing(path, drawing, snap_data)
+
+        self._run_bg("Opening CAD drawing…", load, apply)
+
+    def _apply_drawing(self, path, d, snap_data=None):
+        """Apply an already parsed drawing on the GUI thread only.
+
+        ``snap_data`` is the ``(snap_segments, snap_index)`` pair from
+        :func:`build_snap_data`, normally built on the worker thread.  When it
+        is ``None`` the index is built here, which keeps the standalone path
+        working but blocks the GUI thread for large drawings.
+        """
         self.drawing, self.rooms = d, []
         self.layer_list.blockSignals(True)
         self.layer_list.clear()
@@ -1540,7 +1619,7 @@ class Main(QMainWindow):
         self.units.setCurrentIndex(idx)
         self.units.blockSignals(False)
         d.unit_scale = UNITS[idx][1]
-        self.view.load(d)
+        self.view.load(d, snap_data)
         self.refresh_rooms()
         self.setWindowTitle(f"CAD Viewer — {path}")
 
@@ -2329,14 +2408,19 @@ class Main(QMainWindow):
     def refresh_rooms(self):
         self.table.blockSignals(True)
         self.table.setRowCount(len(self.rooms))
-        areas = [self._metrics(r)[0] for r in self.rooms]
+        # Measure every room once and reuse the result for the heat-map range,
+        # the table cells, the on-plan labels and the status bar.  ``_metrics``
+        # is pure Python (``area_perimeter`` walks the ring), so calling it
+        # repeatedly per room was a measurable share of the refresh cost.
+        metrics = [self._metrics(r) for r in self.rooms]
+        areas = [m[0] for m in metrics]
         min_a = min(areas) if areas else 0.0
         max_a = max(areas) if areas else 1.0
         heat = self.a_heatmap.isChecked()
         display_colors = [] if heat else None
         labels = []
         for i, r in enumerate(self.rooms):
-            a, p = self._metrics(r)
+            a, p = metrics[i]
             shown = None
             if heat:
                 ratio = (a - min_a) / (max_a - min_a) if max_a > min_a else 0.0
@@ -2371,7 +2455,7 @@ class Main(QMainWindow):
             self._apply_focus()
         elif self.rooms:
             self.statusBar().showMessage(
-                f"{len(self.rooms)} rooms · total {sum(self._metrics(r)[0] for r in self.rooms):.1f} m²")
+                f"{len(self.rooms)} rooms · total {sum(areas):.1f} m²")
 
     def rename_room(self, item):
         if item.column() == 0 and 0 <= item.row() < len(self.rooms):
