@@ -696,8 +696,15 @@ class DuctDesignTab(QWidget):
             raise ValueError("Saved engineering network could not be recalculated.")
         if expected.get("input_fingerprint") != self._engineering_result.input_fingerprint:
             raise ValueError("Saved engineering result fingerprint does not match the recalculated inputs.")
-        if expected.get("result_fingerprint") != self._engineering_result.result_fingerprint:
+        expected_schema = expected.get("result_fingerprint_schema", "hvac-duct-dx:engineering-result:v1")
+        if (expected_schema == self._engineering_result.result_fingerprint_schema
+                and expected.get("result_fingerprint") != self._engineering_result.result_fingerprint):
             raise ValueError("Saved engineering result fingerprint does not match recalculated outputs.")
+        if expected_schema != self._engineering_result.result_fingerprint_schema:
+            logger.info(
+                "Recalculated legacy engineering snapshot using result schema %s",
+                self._engineering_result.result_fingerprint_schema,
+            )
         return True
 
 

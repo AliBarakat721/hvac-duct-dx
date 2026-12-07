@@ -110,6 +110,16 @@ jobs:
               assert "CADViewer_Enhanced_Final/main.py" in names
               assert "integration/cadviewer_adapter.py" in names
 
+          import hashlib
+          root_db = root / "hvac_equipment.sqlite"
+          packaged_db = root / "hap" / "resources" / "hvac_equipment.sqlite"
+          assert root_db.is_file(), root_db
+          assert packaged_db.is_file(), packaged_db
+          digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+          assert digest(root_db) == digest(packaged_db), (
+              "Root and packaged SQLite databases differ; run the database sync step."
+          )
+
           with taropen(sdists[0]) as sdist:
               prefix = f"{sdists[0].name.removesuffix('.tar.gz')}/"
               names = {name.removeprefix(prefix) for name in sdist.getnames()}
@@ -153,6 +163,9 @@ jobs:
           distribution("hvac-duct-dx")
           for name in os.environ["EXPECTED_IMPORTS"].split(","):
               importlib.import_module(name)
+          from integration.cadviewer_adapter import _load_cadviewer_main
+          cadviewer = _load_cadviewer_main()
+          assert hasattr(cadviewer, "Main"), "Packaged CADViewer Main widget is missing"
           PY
           test -x "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/hvac-duct-dx-diffuser"
           test -x "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/hvac-duct-dx-build-db"

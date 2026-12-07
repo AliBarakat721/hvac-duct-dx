@@ -20,6 +20,7 @@ from .fan.models import (
 from .fitting.engine import calculate_fitting_losses
 from .fitting.models import FittingInput, FittingLossResult
 from .network.models import DuctNetwork, DuctNetworkResult, NetworkType
+from .network.balancing import PressureBalancingResult, analyze_pressure_balancing
 from .network.network_engine import calculate_duct_network
 from .network.pressure_analysis import (
     CriticalPathAnalysisResult, PressureAnalysisStatus, analyze_critical_path,
@@ -31,7 +32,7 @@ class EngineeringWorkflowError(ValueError):
 
 
 INPUT_FINGERPRINT_SCHEMA = "hvac-duct-dx:engineering-input:v1"
-RESULT_FINGERPRINT_SCHEMA = "hvac-duct-dx:engineering-result:v1"
+RESULT_FINGERPRINT_SCHEMA = "hvac-duct-dx:engineering-result:v2"
 _ORDER_INSENSITIVE_COLLECTIONS = {
     "nodes", "segments", "terminals", "fittings", "assignments", "rooms",
     "diffusers", "equipment_allocations", "networks", "related_networks", "entities", "lines",
@@ -56,6 +57,7 @@ class EngineeringCalculationResult:
     critical_path: CriticalPathAnalysisResult | None
     fan_result: FanPressureResult | None
     input_fingerprint: str
+    pressure_balancing: PressureBalancingResult | None = None
     input_fingerprint_schema: str = INPUT_FINGERPRINT_SCHEMA
     result_fingerprint: str = ""
     result_fingerprint_schema: str = RESULT_FINGERPRINT_SCHEMA
@@ -217,8 +219,10 @@ class EngineeringOrchestrator:
 
         critical_path = None
         fan_result = None
+        pressure_balancing = None
         if NetworkType(network.network_type) is NetworkType.SUPPLY:
             critical_path = analyze_critical_path(network, network_result)
+            pressure_balancing = analyze_pressure_balancing(network, network_result)
             if critical_path.status is PressureAnalysisStatus.COMPLETE and critical_path.critical_terminal_id:
                 fan_path = pressure_path_from_critical_path(
                     critical_path, airflow_cfm=network_result.calculated_airflow_cfm,
@@ -246,6 +250,7 @@ class EngineeringOrchestrator:
             "network_result": network_result,
             "fitting_results": tuple(sorted(fitting_results, key=lambda item: item.fitting_id)),
             "critical_path": critical_path,
+            "pressure_balancing": pressure_balancing,
             "fan_result": fan_result,
         }
         result_fingerprint = _stable_fingerprint(_canonical_context_value(output_data))
@@ -256,6 +261,7 @@ class EngineeringOrchestrator:
             critical_path=critical_path,
             fan_result=fan_result,
             input_fingerprint=input_fingerprint,
+            pressure_balancing=pressure_balancing,
             result_fingerprint=result_fingerprint,
         )
 

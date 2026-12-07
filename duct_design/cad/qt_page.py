@@ -23,6 +23,10 @@ from .mapping import build_network_from_cad
 from .models import (
     CadNetworkMapping, CadTerminalMapping, EngineeringCategory, LayerMapping,
 )
+from .workflow import (
+    AssignmentSource, AssignmentStatus, CadDiffuserAssignment,
+    match_cad_rooms, merge_cad_assignments,
+)
 
 logger = logging.getLogger(__name__)
 _TARGET_TO_METERS = {"feet": 0.3048, "inches": 0.0254, "millimeters": 0.001, "centimeters": 0.01, "meters": 1.0}
@@ -38,6 +42,81 @@ def _entity_signature(entity: dict) -> str:
     return hashlib.sha256(json.dumps(
         payload, sort_keys=True, separators=(",", ":"), allow_nan=False,
     ).encode("utf-8")).hexdigest()
+
+
+def _merge_terminal_assignments(
+    previous_rows: list[dict],
+    generated_rows: list[dict],
+    live_signatures: dict[str, str],
+    previous_signatures: dict[str, str],
+) -> tuple[list[dict], list[str]]:
+    """Use the typed CAD workflow contract while preserving UI-specific fields."""
+    old_by_handle = {
+        str(row["handle"]): dict(row)
+        for row in previous_rows
+        if isinstance(row, dict) and row.get("handle") is not None
+    }
+    new_by_handle = {
+        str(row["handle"]): dict(row)
+        for row in generated_rows
+        if isinstance(row, dict) and row.get("handle") is not None
+    }
+
+    def typed(row: dict, *, generated: bool) -> CadDiffuserAssignment:
+        handle = str(row["handle"])
+        source_value = row.get(
+            "assignment_source", "automatic" if generated else "manual",
+        )
+        try:
+            source = AssignmentSource(source_value)
+        except (TypeError, ValueError):
+            source = AssignmentSource.MANUAL
+        try:
+            status = AssignmentStatus(row.get("assignment_status", "resolved"))
+        except (TypeError, ValueError):
+            status = AssignmentStatus.RESOLVED
+        coordinate = row.get("node_coordinate") or (0.0, 0.0)
+        if not isinstance(coordinate, (list, tuple)) or len(coordinate) not in {2, 3}:
+            coordinate = (0.0, 0.0)
+        position = tuple(float(value) for value in coordinate)
+        airflow = row.get("airflow_cfm")
+        orientation = row.get("orientation_deg")
+        return CadDiffuserAssignment(
+            diffuser_id=str(row.get("terminal_id") or handle),
+            entity_handle=handle,
+            equipment_id=row.get("equipment_id"),
+            room_id=row.get("room_id"),
+            airflow_cfm=float(airflow) if airflow is not None else None,
+            position=position,
+            orientation_deg=float(orientation) if orientation is not None else None,
+            neck_size=row.get("neck_size"),
+            assignment_source=source,
+            assignment_status=status,
+            geometry_signature=(
+                live_signatures.get(handle) if generated
+                else previous_signatures.get(handle)
+            ),
+        )
+
+    previous = [typed(row, generated=False) for row in old_by_handle.values()]
+    automatic = [typed(row, generated=True) for row in new_by_handle.values()]
+    auto_rows, manual_rows, diagnostics = merge_cad_assignments(
+        previous, automatic, live_signatures,
+    )
+    merged: list[dict] = []
+    for assignment in (*manual_rows, *auto_rows):
+        source_rows = (
+            old_by_handle
+            if assignment.assignment_source is AssignmentSource.MANUAL
+            else new_by_handle
+        )
+        row = dict(source_rows.get(assignment.entity_handle, {}))
+        row["assignment_source"] = assignment.assignment_source.value
+        row["assignment_status"] = assignment.assignment_status.value
+        if assignment.geometry_signature:
+            row["geometry_signature"] = assignment.geometry_signature
+        merged.append(row)
+    return merged, list(diagnostics)
 
 
 def _merge_manual_assignments(previous: dict, template: dict,
@@ -110,8 +189,18 @@ def _merge_manual_assignments(previous: dict, template: dict,
 
     for key in ("terminal_mappings", "rooms"):
         generated = list(template.get(key, []))
-        retained: list[dict] = []
         old_rows = previous.get(key, [])
+        if key == "terminal_mappings":
+            retained, typed_diagnostics = _merge_terminal_assignments(
+                old_rows if isinstance(old_rows, list) else [],
+                generated,
+                current,
+                previous_signatures if isinstance(previous_signatures, dict) else {},
+            )
+            diagnostics.extend(typed_diagnostics)
+            merged[key] = retained
+            continue
+        retained: list[dict] = []
         if isinstance(old_rows, list):
             for old in old_rows:
                 if not isinstance(old, dict) or "handle" not in old:
@@ -399,7 +488,12 @@ class CadIntegrationPage(QWidget):
             "calculation_assumptions": raw.get("calculation_assumptions", {}),
         }
 
-    def _build_room_assignments(self, raw_rooms: list[dict]) -> dict[str, dict]:
+    def _build_room_assignments(
+        self,
+        raw_rooms: list[dict],
+        engineering_rooms: list[dict] | None = None,
+        manual_matches: dict[str, str] | None = None,
+    ) -> dict[str, dict]:
         if self._cad is None:
             raise ValueError("Import a DXF before mapping.")
         try:
@@ -409,8 +503,29 @@ class CadIntegrationPage(QWidget):
         by_handle = {entity.handle: entity for entity in self._cad.entities}
         scale = _TARGET_TO_METERS[self._cad.target_units]
         assignments = {}
+        resolved_room_ids: dict[str, str] = {}
+        if engineering_rooms is not None:
+            if not isinstance(engineering_rooms, list) or not all(
+                isinstance(row, dict) for row in engineering_rooms
+            ):
+                raise ValueError("engineering_rooms must be a list of room identity objects.")
+            matches = match_cad_rooms(
+                [{"room_id": str(item["room_id"])} for item in raw_rooms],
+                engineering_rooms,
+                manual_matches=manual_matches,
+            )
+            for match in matches:
+                if match.engineering_room_id is None:
+                    candidates = ", ".join(match.candidates) or "none"
+                    raise ValueError(
+                        f"CAD room {match.cad_room_id} has {match.status.value} "
+                        f"engineering-room match (candidates: {candidates}); "
+                        "provide an explicit manual_room_matches entry."
+                    )
+                resolved_room_ids[match.cad_room_id] = match.engineering_room_id
         for item in raw_rooms:
-            handle, room_id = str(item["handle"]), str(item["room_id"])
+            handle, cad_room_id = str(item["handle"]), str(item["room_id"])
+            room_id = resolved_room_ids.get(cad_room_id, cad_room_id)
             entity = by_handle.get(handle)
             if entity is None or not entity.closed or entity.kind.value not in {"LWPOLYLINE", "POLYLINE"}:
                 raise ValueError(f"Room {room_id} must reference an imported closed polyline handle.")
@@ -420,7 +535,7 @@ class CadIntegrationPage(QWidget):
             if errors:
                 raise ValueError(f"CAD room {room_id} is invalid: {'; '.join(errors)}")
             assignments[room_id] = {
-                "handle": handle, "room_id": room_id,
+                "handle": handle, "room_id": room_id, "cad_room_id": cad_room_id,
                 "vertices": [list(point) for point in geometry.vertices],
                 "height_m": geometry.height_m, "area_m2": geometry.area_m2,
                 "closed": geometry.closed,
@@ -526,7 +641,11 @@ class CadIntegrationPage(QWidget):
                 segment_handles=tuple(map(str, raw["segment_handles"])),
                 terminal_mappings=terminal_rows, tolerance=float(raw.get("tolerance", 1e-6)),
             )
-            rooms = self._build_room_assignments(raw.get("rooms", []))
+            rooms = self._build_room_assignments(
+                raw.get("rooms", []),
+                engineering_rooms=raw.get("engineering_rooms"),
+                manual_matches=raw.get("manual_room_matches"),
+            )
             network, diagnostics = build_network_from_cad(self._cad, mapping, layer_mapping)
             if network is None:
                 raise ValueError("CAD mapping rejected: " + "; ".join(item.message for item in diagnostics))

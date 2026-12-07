@@ -34,6 +34,21 @@ def engineering_report_table(result: EngineeringCalculationResult) -> tuple[tupl
         rows.append(("Critical path", result.critical_path.critical_terminal_id or "—", None,
                      None, None, result.critical_path.critical_path_pressure_loss_inwg,
                      result.critical_path.status.value))
+    if result.pressure_balancing is not None:
+        balancing = result.pressure_balancing
+        if balancing.terminal_requirements:
+            for requirement in balancing.terminal_requirements:
+                rows.append((
+                    "Balancing requirement", requirement.terminal_id, None, None,
+                    requirement.required_additional_loss_inwg,
+                    requirement.equalized_path_loss_inwg,
+                    "CRITICAL" if requirement.is_critical else balancing.status.value,
+                ))
+        else:
+            rows.append((
+                "Pressure balancing", balancing.network_id, None, None, None,
+                balancing.critical_path_pressure_loss_inwg, balancing.status.value,
+            ))
     if result.fan_result is not None:
         rows.append(("Fan pressure", result.fan_result.fan_id,
                      result.fan_result.design_airflow_cfm, None, None,

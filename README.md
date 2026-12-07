@@ -137,8 +137,11 @@ post-v1 work. See `docs/HAP_ARCHITECTURE_GAP_ANALYSIS.md` and
 `docs/ASHRAE_ENGINEERING_BASIS.md`.
 
 Detailed 3D equipment geometry and a dedicated draggable project outdoor-unit
-canvas remain future UI work; outdoor-unit state and project-coordinate DXF
-export are implemented without inferring unsupported engineering connections.
+canvas remain future UI work. Outdoor-unit state is persisted, and the
+project-coordinate DXF exporter is available as a Python API
+(`symbols.project_export.export_project_dxf`), but it is not currently
+connected to a project-level GUI action. The Room DXF and Cart DXF schedule
+actions are separate exports.
 
 See `CONTRIBUTING.md` for development rules and data-handling requirements.
 See [`docs/PACKAGING_AND_CI.md`](docs/PACKAGING_AND_CI.md) for isolated

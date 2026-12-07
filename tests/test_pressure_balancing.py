@@ -6,6 +6,7 @@ import pytest
 from duct_design import (
     DuctDesignOptions,
     DuctNetwork,
+    EngineeringOrchestrator,
     DuctNetworkSegment,
     DuctNode,
     DuctTerminal,
@@ -151,3 +152,15 @@ def test_non_finite_design_loss_data_is_rejected():
     result = analyze_pressure_balancing(network, invalid)
     assert result.status is PressureBalancingStatus.INVALID
     assert any(item.code == "invalid_segment_pressure_loss" for item in result.diagnostics)
+
+
+def test_orchestrator_includes_pressure_balancing_in_authoritative_result_and_report():
+    from duct_design.reporting import engineering_report_table
+
+    network = branch_network()
+    result = EngineeringOrchestrator().calculate(network, options())
+
+    assert result.pressure_balancing is not None
+    assert result.pressure_balancing.status is PressureBalancingStatus.COMPLETE
+    _headers, rows, _summary = engineering_report_table(result)
+    assert "Balancing requirement" in {row[0] for row in rows}

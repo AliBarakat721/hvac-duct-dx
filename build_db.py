@@ -1491,9 +1491,18 @@ def build_database(
 
     try:
         atomic_replace_database(temporary_path, db_path)
-    except OSError:
+        # Keep the repository-root build output aligned with the SQLite resource
+        # loaded by installed wheels. Custom --db paths remain independent.
+        if db_path.resolve() == DEFAULT_DB_PATH.resolve():
+            from catalog.existing import sync_database_copies
+
+            sync_database_copies(
+                root=db_path,
+                packaged=DEFAULT_BASE_DIR / "hap" / "resources" / "hvac_equipment.sqlite",
+            )
+    except (OSError, RuntimeError, sqlite3.Error) as exc:
         temporary_path.unlink(missing_ok=True)
-        raise
+        raise BuildError(f"Database replacement/synchronization failed: {exc}") from exc
 
     return db_path
 

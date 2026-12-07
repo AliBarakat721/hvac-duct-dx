@@ -19,10 +19,18 @@ def test_legacy_parser_contract_remains_usable():
     )
 
 
-def test_structured_result_adapts_to_existing_system_dictionary():
-    system = StructuredHAPParser().parse(ROOT / "tests" / "hap" / "fixtures" / "G01.RTF").project.systems[0]
-    legacy = to_legacy_system(system)
-    assert legacy["name"] == "G01"
+def test_structured_result_matches_legacy_parser_on_shared_golden_fixture():
+    text = RTFNativeText().extract(ROOT / "tests" / "hap" / "fixtures" / "G01.RTF")
+    structured = StructuredHAPParser().parse_text(text).project.systems[0]
+    structured_legacy = to_legacy_system(structured)
+    legacy_parser = parse_hap_detailed(text)
+
+    # A regression sentinel for the shared fixture, not a broad parser-equivalence claim.
+    for field in ("total_btu", "sensible_btu", "cfm", "heating_btu", "esp"):
+        assert structured_legacy[field] == legacy_parser[field]
+
+    assert structured_legacy["name"] == "G01"
+    legacy = structured_legacy
     assert legacy["total_btu"] == 25300.0
     assert legacy["sensible_btu"] == 22800.0
     assert legacy["cfm"] == 995
