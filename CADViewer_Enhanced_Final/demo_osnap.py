@@ -67,7 +67,7 @@ def main():
     print("RESULT:", "ALL OK" if ok else "FAILURES")
 
     # --- light-background check: the same marker must stay readable ---
-    from PySide6.QtGui import QBrush, QColor, QPen
+    from PySide6.QtGui import QBrush, QColor
     from PySide6.QtWidgets import QGraphicsPathItem
     win.view.setBackgroundBrush(QBrush(QColor(248, 248, 248)))
     for it in win.view.scene().items():
