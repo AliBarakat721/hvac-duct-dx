@@ -138,9 +138,19 @@ class CadViewerAdapter:
             return drawing, source_units, resolved, self._cad_module.build_snap_data(drawing)
 
         def apply(result):
-            drawing, source_units, resolved, snap_data = result
-            self.viewer._apply_drawing(path, drawing, snap_data)
-            self._apply_units(path, source_units, resolved)
+            # Qt swallows exceptions raised inside a slot: it prints the
+            # traceback and returns, so a failure here used to leave the
+            # caller's buttons permanently disabled with no message.  Report
+            # every failure through ``on_error`` instead.
+            try:
+                drawing, source_units, resolved, snap_data = result
+                self.viewer._apply_drawing(path, drawing, snap_data)
+                self._apply_units(path, source_units, resolved)
+            except Exception as exc:      # noqa: BLE001 - surfaced to the user
+                if on_error is None:
+                    raise
+                on_error(f"Could not apply the drawing: {exc}")
+                return
             on_done(resolved)
 
         self.viewer._run_bg("Importing DXF…", load, apply, on_error)

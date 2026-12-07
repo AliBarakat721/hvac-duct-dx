@@ -32,6 +32,7 @@ class CADWorkspaceDialog(QDialog):
         # Keep QDialog.result() callable; the captured payload has its own name.
         self.workspace_result: Optional[CADWorkspaceResult] = None
         self._close_pending = False
+        self._importing = False
         self.adapter = CadViewerAdapter(self)
 
         layout = QVBoxLayout(self)
@@ -71,17 +72,25 @@ class CADWorkspaceDialog(QDialog):
 
         self.import_button.setEnabled(False)
         self.accept_button.setEnabled(False)
+        self._importing = True
 
         def imported(resolved):
-            self.import_button.setEnabled(True)
-            self.unit_status.setText(
-                f"Resolved units: {resolved} ({UNIT_SCALES[resolved]} m per drawing unit). "
-                "Conversion to metres occurs once when rooms are accepted."
-            )
-            self.accept_button.setEnabled(True)
-            self._update_selection_status()
+            # A raise in here is swallowed by Qt's slot wrapper, which would
+            # leave the Import button disabled and the Accept button dead.
+            # Route any failure through ``failed`` so the user always sees it.
+            self._importing = False
+            try:
+                self.import_button.setEnabled(True)
+                self.unit_status.setText(
+                    f"Resolved units: {resolved} ({UNIT_SCALES[resolved]} m per drawing unit). "
+                    "Conversion to metres occurs once when rooms are accepted."
+                )
+                self._update_selection_status()
+            except Exception as exc:      # noqa: BLE001 - surfaced to the user
+                failed(f"Could not finish importing the drawing: {exc}")
 
         def failed(message):
+            self._importing = False
             self.import_button.setEnabled(True)
             self.accept_button.setEnabled(False)
             QMessageBox.warning(self, "DXF import", message)
@@ -102,6 +111,11 @@ class CADWorkspaceDialog(QDialog):
 
     def _update_selection_status(self):
         rows = sorted({index.row() for index in self.adapter.viewer.table.selectedIndexes()})
+        # Derive the Accept state from what is true right now rather than from
+        # a one-shot import callback: if that callback ever failed to run, the
+        # button stayed disabled forever even with a room selected.
+        ready = (not self._importing) and self.adapter.resolved_units is not None
+        self.accept_button.setEnabled(ready and bool(rows))
         self.selection_status.setText(
             f"{len(rows)} room(s) selected. Review geometry, holes, and measurements in CADViewer."
             if rows else "No rooms selected. Select one or more room rows before accepting."
@@ -110,8 +124,9 @@ class CADWorkspaceDialog(QDialog):
     def accept_workspace(self):
         try:
             candidates = self.adapter.candidates()
-        except ValueError as exc:
-            QMessageBox.warning(self, "Cannot accept rooms", str(exc))
+        except Exception as exc:          # noqa: BLE001 - reported to the user
+            QMessageBox.warning(self, "Cannot accept rooms",
+                                str(exc) or exc.__class__.__name__)
             return
         if not candidates:
             QMessageBox.information(self, "No rooms selected", "Select at least one room to accept.")

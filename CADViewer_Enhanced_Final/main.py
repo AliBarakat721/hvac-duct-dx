@@ -1634,6 +1634,13 @@ class Main(QMainWindow):
         """Run fn in a worker thread with a busy cursor; on_done(result) runs in the GUI thread."""
         if getattr(self, "_worker", None) is not None:
             self.statusBar().showMessage("Still working on the previous task...")
+            # Callers disable their own controls before calling ``_run_bg``
+            # and re-enable them from the result/error callback.  Returning
+            # silently here left those controls disabled forever, so always
+            # report that the request was refused.
+            if on_error is not None:
+                on_error("Another CAD operation is still running. "
+                         "Wait for it to finish and try again.")
             return
         self.statusBar().showMessage(message)
         QApplication.setOverrideCursor(Qt.WaitCursor)
