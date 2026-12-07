@@ -109,6 +109,23 @@ def test_duplicate_source_identity_is_classified_without_dropping_records():
     assert event["added_room_ids"] == ["HAP-1", "HAP-2"]
 
 
+def test_new_duplicate_source_record_invalidates_existing_approval():
+    service, room = _service_with_approved_room()
+    original = _room("HAP-1", load=1000.0)
+    duplicate = _room("HAP-2", load=1400.0)
+    event = reconcile_hap_import(
+        service,
+        {"rooms": [original]},
+        {"rooms": [original, duplicate]},
+        filename="report.RTF", sha256_digest="9" * 64, import_revision=2,
+    )
+    assert any(item["type"] == "DUPLICATE_SOURCE_ID"
+               for item in event["conflicts"])
+    assert room.room_id in event["invalidated_canonical_room_ids"]
+    assert service.relationship(room.room_id)["approval"]["state"] == "STALE"
+    assert not service.is_ready_for_calculation(room.room_id)
+
+
 def test_source_identity_distinguishes_same_filename_content(tmp_path):
     first = tmp_path / "same.RTF"
     first.write_text("revision A", encoding="utf-8")
