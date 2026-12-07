@@ -124,3 +124,39 @@ def test_main_window_registers_duct_design_page(qapp):
     assert window.stack.count() == len(ui_shell.PAGES) == 9
     assert window.stack.widget(ui_shell.P_DUCT) is window.duct_design_page
     assert ui_shell.PAGES[ui_shell.P_DUCT] == "Duct Design"
+
+
+
+def test_cart_integrated_network_snapshot_survives_project_roundtrip(qapp):
+    from duct_design.qt_page import DuctDesignTab
+
+    page = DuctDesignTab()
+    page.set_selection_cart({
+        "SYS-1": {
+            "indoor_model": "AHU-1",
+            "equipment_airflow_cfm": 1000,
+            "airflow_esp_inwg": 0.5,
+            "duct_length_ft": 30,
+            "room_id": "ROOM-1",
+            "duct_width_in": 12,
+            "duct_height_in": 12,
+            "diffuser_selection": {
+                "status": "selected",
+                "airflow_per_diffuser_cfm": 1000,
+                "quantity": 1,
+            },
+        }
+    })
+    assert page.calculate_cart_network(show_dialog=False) is True
+    saved = page.to_project_data()
+    assert saved["result_snapshot"] is None
+    assert saved["cart_result_snapshot"]["status"] == "CURRENT"
+    assert saved["cart_result_snapshot"]["result"]["allocated_airflow_cfm"] == 1000
+
+    reopened = DuctDesignTab()
+    assert reopened.restore_project_data(saved) is True
+    restored = reopened.to_project_data()["cart_result_snapshot"]
+    assert restored["status"] == "HISTORICAL_UNVERIFIED"
+    assert restored["result"]["allocated_airflow_cfm"] == 1000
+    assert reopened._engineering_result is None
+    assert not reopened.export_engineering_button.isEnabled()
