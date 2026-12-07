@@ -1,6 +1,7 @@
 """GUI smoke tests; skipped locally when optional PySide6 is unavailable."""
 import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,6 @@ import pytest
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,9 +33,31 @@ def no_modal_dialogs(monkeypatch):
 def _load_g01(window):
     window._start_extraction(str(HAP_FIXTURE), True)
     for _ in range(300):
-        QTest.qWait(100)
+        QApplication.processEvents()
+        time.sleep(0.1)
         if getattr(window, "systems", None):
+            return
+    pytest.fail("G01 extraction did not finish within 30 seconds")
+
+
+def _wait_for_search(window, timeout_ms=15_000):
+    """Wait for the asynchronous search without holding Python's GIL."""
+    deadline = time.monotonic() + timeout_ms / 1000
+    while time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.025)
+        if window.table.rowCount() > 0:
+            return
+        worker = getattr(window, "_search_worker", None)
+        if worker is not None and worker.isFinished():
+            QApplication.processEvents()
+            if window.table.rowCount() > 0:
+                return
             break
+    pytest.fail(
+        "Equipment search did not populate results: "
+        f"status={window.status.text()!r}"
+    )
 
 
 @pytest.mark.skipif(not HAP_FIXTURE.exists(), reason="G01.RTF fixture missing")
@@ -45,7 +67,7 @@ def test_g01_loads_and_search_does_not_raise(qapp):
     _load_g01(window)
     assert window.systems
     window.search()
-    assert window.table.rowCount() > 0
+    _wait_for_search(window)
 
 
 def test_invalid_hap_data_blocks_equipment_search_until_overridden(qapp):
@@ -243,6 +265,15 @@ def test_catalog_status_is_persistent_tooltipped_and_read_only(qapp, monkeypatch
 
     monkeypatch.setattr(main, "verify_all_catalogs", verify)
     window = main.App()
+    window.show()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.025)
+        worker = window._catalog_verification_worker
+        if calls and worker is not None and worker.isFinished():
+            QApplication.processEvents()
+            break
 
     assert len(calls) == 1
     assert window.catalog_status_indicator.text() == (
@@ -272,7 +303,11 @@ def _searched_window(qapp):
     for _ in range(100):
         if window.table.rowCount():
             break
-        QTest.qWait(100)
+        QApplication.processEvents()
+        time.sleep(0.1)
+    if not window.table.rowCount():
+        window.search()
+        _wait_for_search(window)
     assert window.table.rowCount() > 0
     return window
 
@@ -305,6 +340,10 @@ def test_stale_banner_follows_inputs(qapp):
     window.cfm.setText("1234")
     assert not window.stale_banner.isHidden()
     window.search()
+    deadline = time.monotonic() + 15
+    while not window.stale_banner.isHidden() and time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.025)
     assert window.stale_banner.isHidden()
 
 

@@ -17,6 +17,7 @@ import re
 import shutil
 import sqlite3
 import sys
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -692,14 +693,20 @@ class CatalogVerificationWorker(QThread):
             self.error.emit(str(exc))
 
 
-def _search_catalogs_in_worker(db_path, active, request_values):
+def _search_catalogs_in_worker(db_path, active, request_values, should_stop=None):
     """Run catalog selection with a connection owned by this worker thread."""
-    connection = sqlite3.connect(str(db_path))
+    # Searches never write to the catalog. A read-only connection prevents a
+    # search from participating in a writer lock held by another startup task.
+    connection = sqlite3.connect(
+        f"file:{Path(db_path).resolve()}?mode=ro", uri=True, timeout=1.0)
+    connection.execute("PRAGMA query_only = ON")
     try:
         engine = EquipmentSelectionEngine(EquipmentRepository(connection))
         rows = []
         warnings = []
         for catalog_label, prefix in active:
+            if should_stop is not None and should_stop():
+                return None
             try:
                 request = EquipmentSelectionRequest(
                     catalog_label=catalog_label,
@@ -711,6 +718,8 @@ def _search_catalogs_in_worker(db_path, active, request_values):
                     for result in engine.select(request))
             except sqlite3.OperationalError as exc:
                 warnings.append(f"{catalog_label} catalog unavailable: {exc}")
+            if should_stop is not None and should_stop():
+                return None
         rows.sort(key=lambda row: (not row[0], row[1]))
         return rows, warnings
     finally:
@@ -726,12 +735,23 @@ class EquipmentSearchWorker(QThread):
     def __init__(self, snapshot):
         super().__init__()
         self.snapshot = snapshot
+        self.started_at = None
+        self.finished_at = None
 
     def run(self):
+        self.started_at = time.monotonic()
+        logger = logging.getLogger(__name__)
+        logger.info("Equipment search worker started generation=%s", self.snapshot["signature"])
         try:
             snapshot = self.snapshot
-            rows, warnings = _search_catalogs_in_worker(
-                DB, snapshot["active"], snapshot["request"])
+            result = _search_catalogs_in_worker(
+                DB, snapshot["active"], snapshot["request"],
+                self.isInterruptionRequested)
+            if result is None or self.isInterruptionRequested():
+                logger.info(
+                    "Equipment search worker interrupted generation=%s", snapshot["signature"])
+                return
+            rows, warnings = result
             self.result_ready.emit({
                 "rows": rows,
                 "warnings": warnings,
@@ -740,8 +760,14 @@ class EquipmentSearchWorker(QThread):
                 "signature": snapshot["signature"],
             })
         except Exception as exc:
-            logging.getLogger(__name__).exception("Equipment search failed")
+            logger.exception(
+                "Equipment search failed generation=%s", self.snapshot["signature"])
             self.error.emit(str(exc))
+        finally:
+            self.finished_at = time.monotonic()
+            logger.info(
+                "Equipment search worker finished generation=%s duration=%.3fs",
+                self.snapshot["signature"], self.finished_at - self.started_at)
 
 
 class DiffuserCandidateComparisonDialog(QDialog):
@@ -951,6 +977,8 @@ class App(QMainWindow):
         self._diffuser_request_signature = None
         self._pending_diffuser_request = None
         self._search_worker = None
+        self._pending_search_snapshot = None
+        self._search_requested_after_extraction = False
         self._search_generation = 0
         self._catalog_verification_worker = None
         self._startup_tasks_started = False
@@ -1570,6 +1598,9 @@ class App(QMainWindow):
         self._background_threads.discard(worker)
         if getattr(self, "ocr", None) is worker:
             self.ocr = None
+            if self._search_requested_after_extraction and not self._shutdown_requested:
+                self._search_requested_after_extraction = False
+                QTimer.singleShot(0, self.search)
         if getattr(self, "_diffuser_worker", None) is worker:
             self._diffuser_worker = None
             pending = self._pending_diffuser_request
@@ -1581,6 +1612,10 @@ class App(QMainWindow):
                         snapshot, sys_name, replace))
         if getattr(self, "_search_worker", None) is worker:
             self._search_worker = None
+            pending = self._pending_search_snapshot
+            self._pending_search_snapshot = None
+            if pending is not None and not self._shutdown_requested:
+                QTimer.singleShot(0, lambda: self._start_search_worker(pending))
         if getattr(self, "_catalog_verification_worker", None) is worker:
             self._catalog_verification_worker = None
         if getattr(self, "_shutdown_requested", False):
@@ -2324,7 +2359,27 @@ class App(QMainWindow):
         )
         return spec, ck
 
+    def _start_search_worker(self, snapshot):
+        worker = EquipmentSearchWorker(snapshot)
+        self._search_worker = worker
+        self._track_thread(worker, background=True)
+        worker.result_ready.connect(
+            lambda result, token=snapshot["signature"]: self._on_search_done(token, result))
+        worker.error.connect(
+            lambda message, token=snapshot["signature"]: self._on_search_error(token, message))
+        self.status.setText("Searching equipment catalogs…")
+        # This is user-visible work; LowPriority can starve SQLite calls on
+        # constrained CI runners while the GUI continues processing events.
+        worker.start()
+
     def search(self):
+        # ExtractorWorker emits its parsed result before QThread.run() returns.
+        # Do not open a second database worker while that thread still owns the
+        # extraction lifecycle; run the latest search after its real finished
+        # signal instead.
+        if self.ocr is not None and self.ocr.isRunning():
+            self._search_requested_after_extraction = True
+            return
         try:
             b = float(self.btu.text().replace(",", "") or 0)
             s = float(self.sens.text().replace(",", "") or 0)
@@ -2411,15 +2466,10 @@ class App(QMainWindow):
         previous = self._search_worker
         if previous is not None and previous.isRunning():
             previous.requestInterruption()
-        worker = EquipmentSearchWorker(snapshot)
-        self._search_worker = worker
-        self._track_thread(worker, background=True)
-        worker.result_ready.connect(
-            lambda result, token=generation: self._on_search_done(token, result))
-        worker.error.connect(
-            lambda message, token=generation: self._on_search_error(token, message))
-        self.status.setText("Searching equipment catalogs…")
-        worker.start(QThread.LowPriority)
+            self._pending_search_snapshot = snapshot
+            self.status.setText("Searching equipment catalogs…")
+            return
+        self._start_search_worker(snapshot)
 
     def _on_search_done(self, generation, result):
         if generation != self._search_generation or self._shutdown_requested:

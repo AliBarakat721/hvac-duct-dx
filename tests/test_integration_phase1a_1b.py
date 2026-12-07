@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+import time
 from pathlib import Path
 
 import pytest
@@ -183,6 +184,17 @@ def test_app_startup_runs_one_read_only_verification_pass(qapp, monkeypatch):
     monkeypatch.setattr(main, "verify_all_catalogs", verify)
     window = main.App()
     try:
+        window.show()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            from PySide6.QtWidgets import QApplication
+
+            QApplication.processEvents()
+            time.sleep(0.025)
+            worker = window._catalog_verification_worker
+            if calls and worker is not None and worker.isFinished():
+                QApplication.processEvents()
+                break
         assert len(calls) == 1
         assert window.selection_engine is not None
         assert window.catalog_status_indicator.text() == "Catalogs: "
