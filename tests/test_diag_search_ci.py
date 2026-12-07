@@ -27,7 +27,12 @@ def _p(*args):
     print("DIAG:", *args, flush=True)
 
 
-def test_diag_equipment_search(qapp):
+@pytest.fixture(scope="module")
+def _app():
+    return QApplication.instance() or QApplication([])
+
+
+def test_diag_equipment_search(_app):
     threading.excepthook = lambda a: _p(
         "THREAD EXCEPTION:", a.exc_type.__name__, a.exc_value)
 
