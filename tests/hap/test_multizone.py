@@ -75,3 +75,21 @@ def test_system_keeps_zone_relationships_without_aggregating_loads():
     assert system.cooling.total_load.normalized_value == 30000
     assert sum(zone.cooling_load.total.normalized_value for zone in result.project.zones) == 30000
     assert sum(space.cooling_load.total.normalized_value for space in result.project.spaces) == 30000
+
+
+def test_duplicate_spaces_are_preserved_with_distinct_record_ids():
+    duplicate_text = MULTI_ZONE_TEXT.replace(
+        "Zone 2\nOffice A\n1\n20\n200\n7\n200\n",
+        "Office A\n1\n15\n150\n6\n150\n"
+        "Zone 2\nOffice A\n1\n20\n200\n7\n200\n",
+    )
+    result = StructuredHAPParser().parse_text(duplicate_text)
+    spaces = [space for space in result.project.spaces if space.zone_id.endswith("zone-1")]
+    assert len(spaces) == 2
+    assert len({space.space_id for space in spaces}) == 2
+    assert {space.source_identity for space in spaces} == {
+        "MZ-1:zone-1:space-office a"
+    }
+    assert {space.cooling_load.total.normalized_value for space in spaces} == {
+        10000, 15000
+    }

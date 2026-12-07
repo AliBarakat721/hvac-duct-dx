@@ -48,8 +48,12 @@ def _room_from_space(space, system: AirSystem, report_id: str | None) -> RoomEng
         zone_id=space.zone_id, area_m2=area,
         loads=RoomLoads(sensible_cooling_w=sensible, latent_cooling_w=latent, total_cooling_w=total, heating_w=heating),
         airflow=RoomAirflow(supply_m3_s=supply, outdoor_m3_s=outdoor), source_report=report_id,
-        source_sections=sections, extraction_metadata={"hap_space_id": space.space_id, "hap_zone_id": space.zone_id,
-            "original_room_name": space.space_name},
+        source_sections=sections, extraction_metadata={
+            "hap_space_id": space.space_id,
+            "hap_source_identity": getattr(space, "source_identity", None) or space.space_id,
+            "hap_zone_id": space.zone_id,
+            "original_room_name": space.space_name,
+        },
     )
 
 

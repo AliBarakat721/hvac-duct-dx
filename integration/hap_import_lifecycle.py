@@ -49,6 +49,26 @@ def _room_index(payload: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
     }
 
 
+def _duplicate_conflicts(current: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Return conflicts for source identities represented by multiple rooms."""
+    grouped: dict[str, list[str]] = {}
+    for room_id, room in current.items():
+        metadata = room.get("extraction_metadata") or {}
+        source_id = metadata.get("hap_source_identity")
+        if source_id:
+            grouped.setdefault(str(source_id), []).append(room_id)
+    return [
+        {
+            "type": "DUPLICATE_SOURCE_ID",
+            "source_id": source_id,
+            "room_ids": sorted(room_ids),
+            "message": f"Multiple HAP records share source identity {source_id!r}.",
+        }
+        for source_id, room_ids in sorted(grouped.items())
+        if len(room_ids) > 1
+    ]
+
+
 def reconcile_hap_import(
     service,
     previous_result: Mapping[str, Any] | None,
@@ -91,6 +111,22 @@ def reconcile_hap_import(
         room_id for room_id in modified
         if previous[room_id].get("room_name") != current[room_id].get("room_name")
     })
+    conflicts = _duplicate_conflicts(current)
+    conflicts.extend({
+        "type": "MODIFIED_ROOM", "source_id": room_id,
+        "room_ids": [room_id],
+        "message": f"HAP engineering inputs changed for {room_id!r}."
+    } for room_id in modified if room_id not in renamed)
+    conflicts.extend({
+        "type": "RENAMED_ROOM", "source_id": old_id,
+        "room_ids": [old_id, new_id],
+        "message": f"HAP room {old_id!r} was renamed to {new_id!r}."
+    } for old_id, new_id in rename_pairs)
+    conflicts.extend({
+        "type": "REMOVED_ROOM", "source_id": room_id,
+        "room_ids": [room_id],
+        "message": f"HAP room {room_id!r} was removed from the source."
+    } for room_id in removed)
 
     changed_ids = set(removed) | set(modified) | set(renamed)
     invalidated = []
@@ -111,6 +147,12 @@ def reconcile_hap_import(
             import_revision=import_revision,
         )
         invalidated.append(canonical.room_id)
+        conflicts.append({
+            "type": "ORPHANED_MAPPING" if source_id in removed else "STALE_MAPPING",
+            "source_id": source_id,
+            "room_ids": [canonical.room_id],
+            "message": reason,
+        })
 
     return {
         "import_revision": int(import_revision),
@@ -124,4 +166,5 @@ def reconcile_hap_import(
         "rename_pairs": [list(pair) for pair in rename_pairs],
         "removed_room_ids": removed,
         "invalidated_canonical_room_ids": sorted(invalidated),
+        "conflicts": conflicts,
     }

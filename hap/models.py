@@ -62,6 +62,7 @@ class Space:
     space_id: str
     space_name: str
     zone_id: str
+    source_identity: str | None = None
     multiplier: SourceValue | None = None
     area: SourceValue | None = None
     cooling_load: LoadData = field(default_factory=LoadData)

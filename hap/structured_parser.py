@@ -146,20 +146,28 @@ class StructuredHAPParser:
             candidates = list(re.finditer(r"^\s{0,8}([A-Za-z][A-Za-z0-9 _./()-]*)\s*$", block, re.I | re.M))
             for candidate in candidates:
                 name = candidate.group(1).strip()
-                if name.lower() in {"name", "space name", "zone name /", "totals", "zone sizing data"}:
+                if name.lower() in {
+                    "name", "space name", "zone name /", "totals", "zone sizing data",
+                    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug",
+                    "sep", "oct", "nov", "dec",
+                }:
                     continue
                 after = block[candidate.end():]
                 values = cls._row_numbers(after, skip_time=True)
                 if len(values) < 5:
                     continue
-                space_id = f"{zone_id}:space-{name.casefold()}"
-                if any(item.space_id == space_id for item in spaces):
-                    continue
+                source_identity = f"{zone_id}:space-{name.casefold()}"
+                space_id = source_identity
+                duplicate_number = 1
+                while any(item.space_id == space_id for item in spaces):
+                    duplicate_number += 1
+                    space_id = f"{source_identity}#duplicate-{duplicate_number}"
                 line = section.start_line + section.text[:zone_match.start() + candidate.start()].count("\n")
                 space = Space(
                     space_id=space_id,
                     space_name=name,
                     zone_id=zone_id,
+                    source_identity=source_identity,
                     multiplier=cls._source(values[0], "multiplier", "ratio", section.name, line + 1),
                     area=cls._source(values[4], "ft²", "ft²", section.name, line + 6),
                     cooling_load=LoadData(
@@ -172,7 +180,6 @@ class StructuredHAPParser:
                 )
                 spaces.append(space)
                 zone.space_ids.append(space_id)
-                break
         return spaces
 
     @staticmethod

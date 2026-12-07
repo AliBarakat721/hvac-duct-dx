@@ -13,7 +13,10 @@ def _room(room_id="HAP-1", name="Office", load=1000.0):
         "zone_id": "ZONE-1",
         "loads": {"total_cooling_w": {"value": load, "unit": "W"}},
         "airflow": {"supply_m3_s": {"value": 0.5, "unit": "m³/s"}},
-        "extraction_metadata": {"hap_space_id": room_id},
+        "extraction_metadata": {
+            "hap_space_id": room_id,
+            "hap_source_identity": "SYS-1:zone-1:space-office",
+        },
     }
 
 
@@ -42,6 +45,9 @@ def test_changed_hap_revision_invalidates_approval_and_downstream_results():
     )
     relation = service.relationship(room.room_id)
     assert event["modified_room_ids"] == ["HAP-1"]
+    assert {item["type"] for item in event["conflicts"]} >= {
+        "MODIFIED_ROOM", "STALE_MAPPING"
+    }
     assert relation["approval"]["state"] == "STALE"
     assert relation["downstream_results"]["status"] == "STALE"
     assert relation["source_revision"]["import_revision"] == 2
@@ -70,6 +76,9 @@ def test_rename_and_removal_are_reported_and_invalidate_mapping():
     assert renamed["added_room_ids"] == []
     assert renamed["removed_room_ids"] == []
     assert service.relationship(room.room_id)["approval"]["state"] == "STALE"
+    assert {item["type"] for item in renamed["conflicts"]} >= {
+        "RENAMED_ROOM", "STALE_MAPPING"
+    }
 
     service, room = _service_with_approved_room()
     removed = reconcile_hap_import(
@@ -79,6 +88,25 @@ def test_rename_and_removal_are_reported_and_invalidate_mapping():
     )
     assert removed["removed_room_ids"] == ["HAP-1"]
     assert "removed" in service.relationship(room.room_id)["stale_reasons"][-1]
+    assert {item["type"] for item in removed["conflicts"]} >= {
+        "REMOVED_ROOM", "ORPHANED_MAPPING"
+    }
+
+
+def test_duplicate_source_identity_is_classified_without_dropping_records():
+    current = {
+        "contract": "room-engineering/v1",
+        "rooms": [_room("HAP-1", load=1000.0), _room("HAP-2", load=1500.0)],
+    }
+    event = reconcile_hap_import(
+        ProjectRoomService(), None, current,
+        filename="report.RTF", sha256_digest="f" * 64, import_revision=1,
+    )
+    duplicates = [item for item in event["conflicts"]
+                  if item["type"] == "DUPLICATE_SOURCE_ID"]
+    assert len(duplicates) == 1
+    assert duplicates[0]["room_ids"] == ["HAP-1", "HAP-2"]
+    assert event["added_room_ids"] == ["HAP-1", "HAP-2"]
 
 
 def test_source_identity_distinguishes_same_filename_content(tmp_path):
