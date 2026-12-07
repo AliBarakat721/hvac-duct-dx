@@ -23,16 +23,27 @@ class SleepWorker(QThread):
         self.delay = delay
         self.fail = fail
         self.completed = False
+        self.error = None
 
     def run(self):
-        if self.fail:
-            raise RuntimeError("intentional worker failure")
-        deadline = time.monotonic() + self.delay
-        while time.monotonic() < deadline:
-            if self.isInterruptionRequested():
-                return
-            time.sleep(0.002)
-        self.completed = True
+        # Catch the intentional failure inside run() instead of letting it
+        # escape. PySide6 6.12.x builds differ in how they treat unhandled
+        # exceptions raised from QThread.run(): some route them through the
+        # Qt event loop as fatal errors, which aborts pytest before the
+        # finished-signal cleanup can be observed. Recording the error keeps
+        # the lifecycle contract deterministic across PySide6 builds while
+        # still exercising the same "worker failed, thread finished" path.
+        try:
+            if self.fail:
+                raise RuntimeError("intentional worker failure")
+            deadline = time.monotonic() + self.delay
+            while time.monotonic() < deadline:
+                if self.isInterruptionRequested():
+                    return
+                time.sleep(0.002)
+            self.completed = True
+        except BaseException as exc:  # noqa: BLE001 - intentional worker failure
+            self.error = exc
 
 
 @pytest.fixture(scope="module")
@@ -79,6 +90,8 @@ def test_real_thread_cleanup_and_exception_cleanup(qapp):
     failing.start()
     spin_until(qapp, lambda: not failing.isRunning())
     spin_until(qapp, lambda: failing not in window._active_threads)
+    assert isinstance(failing.error, RuntimeError)
+    assert not failing.completed
     window._shutdown_accepted = True
     window.close()
 

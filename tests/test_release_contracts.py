@@ -59,6 +59,21 @@ def test_database_path_falls_back_to_packaged_resource(monkeypatch, tmp_path):
     assert expected.is_file()
 
 
+def test_build_db_default_database_matches_runtime_resolution():
+    import build_db
+
+    # A wheel install has no hvac_equipment.sqlite beside build_db.py, so the
+    # console script must resolve the packaged resource through app_meta.
+    assert build_db.DEFAULT_DB_PATH == database_path()
+    assert build_db.DEFAULT_DB_PATH.is_file()
+
+
+def test_build_db_validate_only_uses_runtime_database():
+    import build_db
+
+    assert build_db.main(["--validate-only"]) == 0
+
+
 def _packaged_files(root: Path) -> set[str]:
     files = set()
     for package_root in (root / "duct_design", root / "hap"):

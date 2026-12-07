@@ -110,6 +110,11 @@ jobs:
               assert "CADViewer_Enhanced_Final/__init__.py" in names
               assert "CADViewer_Enhanced_Final/main.py" in names
               assert "integration/cadviewer_adapter.py" in names
+              leaked_tests = sorted(
+                  name for name in names
+                  if name.startswith("CADViewer_Enhanced_Final/tests/")
+              )
+              assert not leaked_tests, f"Wheel contains CADViewer tests: {leaked_tests}"
 
           import hashlib
           root_db = root / "hvac_equipment.sqlite"
@@ -174,3 +179,6 @@ jobs:
           test -x "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/hvac-duct-dx-build-db"
           "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/hvac-duct-dx-diffuser" --help >/dev/null
           "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/hvac-duct-dx-build-db" --help >/dev/null
+          # The console script must validate the packaged database without any
+          # external --db path. This guards the wheel resource layout.
+          "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/hvac-duct-dx-build-db" --validate-only
