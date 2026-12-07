@@ -509,6 +509,18 @@ def aggregate_system_requirement(
     policy = policy or SelectionPolicy()
     if not requirements:
         raise ValueError("at least one room requirement is required")
+    system_id = str(system_id or "").strip()
+    if not system_id:
+        raise ValueError("system_id is required for system aggregation")
+    mismatched = [
+        item.room_id for item in requirements
+        if str(item.system_id or "").strip() != system_id
+    ]
+    if mismatched:
+        raise ValueError(
+            f"all requirements must belong to system {system_id!r}; "
+            f"mismatched room(s): {', '.join(mismatched)}"
+        )
     served = [item.room_id for item in requirements]
     if len(set(served)) != len(served):
         raise ValueError("duplicate room requirements would double-count the load")

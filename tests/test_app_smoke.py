@@ -118,6 +118,66 @@ def test_hap_system_switch_replaces_zero_and_missing_fields(qapp, monkeypatch):
             window.heat.text()) == ("10000", "8000", "500", "4000")
 
 
+def test_apply_result_replaces_zero_and_missing_fields(qapp):
+    """F3 / S3-03: re-import must not leave previous HAP values visible.
+
+    Positive → zero must show "0". Positive → missing (None) must clear the
+    field. A subsequent positive import must restore values.
+    """
+    import main
+
+    window = main.App()
+
+    window._apply_result({
+        "total_btu": 20_000.0,
+        "sensible_btu": 16_000.0,
+        "cfm": 1_000.0,
+        "heating_btu": 5_000.0,
+        "esp": 0.25,
+        "warnings": [],
+        "critical_errors": [],
+    })
+    assert (window.btu.text(), window.sens.text(), window.cfm.text(),
+            window.heat.text()) == ("20000", "16000", "1000", "5000")
+
+    # Zero and missing must overwrite previous positive values.
+    window._apply_result({
+        "total_btu": 0.0,
+        "sensible_btu": None,
+        "cfm": 0.0,
+        "heating_btu": None,
+        "esp": None,
+        "warnings": [],
+        "critical_errors": [],
+    })
+    assert (window.btu.text(), window.sens.text(), window.cfm.text(),
+            window.heat.text()) == ("0", "", "0", "")
+
+    # Positive again restores fields.
+    window._apply_result({
+        "total_btu": 12_000.0,
+        "sensible_btu": 9_000.0,
+        "cfm": 600.0,
+        "heating_btu": 3_000.0,
+        "esp": 0.15,
+        "warnings": [],
+        "critical_errors": [],
+    })
+    assert (window.btu.text(), window.sens.text(), window.cfm.text(),
+            window.heat.text()) == ("12000", "9000", "600", "3000")
+
+    # Key omitted entirely is treated as missing (clear), not as zero.
+    window._apply_result({
+        "total_btu": 8_000.0,
+        "warnings": [],
+        "critical_errors": [],
+    })
+    assert window.btu.text() == "8000"
+    assert window.sens.text() == ""
+    assert window.cfm.text() == ""
+    assert window.heat.text() == ""
+
+
 def test_hap_validation_metadata_survives_project_round_trip(qapp, tmp_path):
     import main
 

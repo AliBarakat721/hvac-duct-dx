@@ -204,8 +204,14 @@ class EquipmentSelectionService:
         }
 
     # -- candidate discovery --------------------------------------------
-    def candidates_for(self, requirement: EquipmentRequirement) -> SelectionOutcome:
+    def candidates_for(
+            self, requirement: EquipmentRequirement,
+            *, expected_system_id: str | None = None) -> SelectionOutcome:
         """Run the full selection pipeline for one requirement."""
+        if expected_system_id is not None and (
+                str(requirement.system_id or "").strip() != str(expected_system_id).strip()):
+            raise ValueError(
+                "equipment requirement system_id does not match expected_system_id")
         if requirement.status is not RequirementStatus.VALID:
             return SelectionOutcome(
                 requirement=requirement,
@@ -273,8 +279,13 @@ class EquipmentSelectionService:
         confirmed_by: str = "user",
         configuration: Mapping[str, Any] | None = None,
         selection_id: str | None = None,
+        expected_system_id: str | None = None,
     ) -> ConfirmedSelection:
         """Persist a user's explicit choice of one evaluated candidate."""
+        if expected_system_id is not None and (
+                str(requirement.system_id or "").strip() != str(expected_system_id).strip()):
+            raise ValueError(
+                "equipment requirement system_id does not match expected_system_id")
         if not evaluation.is_acceptable:
             raise ValueError(
                 "cannot confirm a candidate whose status is "

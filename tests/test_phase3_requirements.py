@@ -158,6 +158,19 @@ def test_system_aggregation_rejects_duplicate_rooms_to_prevent_double_counting()
         aggregate_system_requirement([room, room], system_id="SYS-A")
 
 
+def test_system_aggregation_rejects_cross_system_rooms_without_registry():
+    first = requirement_from_room(_room(room_id="R-1", system_id="SYS-A"))
+    foreign = requirement_from_room(_room(room_id="R-2", system_id="SYS-B"))
+    with pytest.raises(ValueError, match="must belong to system"):
+        aggregate_system_requirement([first, foreign], system_id="SYS-A")
+
+
+def test_system_aggregation_requires_a_non_empty_target_system():
+    room = requirement_from_room(_room(room_id="R-1", system_id="SYS-A"))
+    with pytest.raises(ValueError, match="system_id is required"):
+        aggregate_system_requirement([room], system_id="")
+
+
 def test_system_aggregation_takes_worst_case_esp_and_strictest_sound():
     first = requirement_from_room(_room(room_id="R-1"), required_esp_inwg=0.10, max_sound_dba=40)
     second = requirement_from_room(_room(room_id="R-2"), required_esp_inwg=0.25, max_sound_dba=35)
