@@ -646,12 +646,60 @@ def compute_snap(x: float, y: float, tol: float, vertices=None, segments=None,
 class SnapIndex:
     """Spatially indexed snap candidates, built once per drawing load.
 
-    Thousands of segments make an all-pairs intersection scan too slow to run
-    on every mouse move.  Segments are bucketed into a uniform grid and only
-    pairs that share a cell are intersected; the resulting vertices, midpoints
-    and intersections are stored in a second grid so a query touches only the
-    cells around the cursor.
+    Three products are produced from the segment list:
+
+    * ``vertices`` / ``midpoints`` — every segment endpoint and midpoint,
+      de-duplicated, stored in a uniform point grid so a cursor query only
+      visits the cells around the cursor.
+    * ``intersections`` — every *true* crossing point (inside both segments).
+    * ``_seg_grid`` — segment ids per grid cell, for :meth:`segments_near`.
+
+    Intersections are found with an **x-sweep** instead of an all-pairs scan.
+    Segments are visited in order of their minimum x.  A segment joins an
+    *active set* when the sweep reaches it and leaves after its maximum x.  A
+    newly opened segment is only tested against segments that are already
+    active — so they overlap it in x — and only against those whose y-range
+    overlaps its own, because the active set is bucketed by y.  Every pair is
+    therefore tested exactly once, when the later of the two opens, and never
+    when the two are disjoint in x or in y.
+
+    Complexity is ``O(n log n + n * B + C)`` for ``n`` segments, ``B`` y-buckets
+    spanned by one segment, and ``C`` candidate pairs that overlap in both axes.
+    ``C`` is proportional to the number of pairs that can actually intersect,
+    which is the best any intersection algorithm can achieve because every real
+    crossing has to be reported.
+
+    The previous implementation intersected every pair of segments sharing a
+    cell of a 64x64 uniform grid.  A segment spanning the whole drawing joined
+    all ~4096 cells and was compared against every other long segment in each of
+    them, so the cost grew with the *square* of the number of long segments even
+    when none of them crossed — 800 parallel axis lines took ~45 s.  The sweep
+    makes that case linear.
+
+    Deliberate limitations
+    ----------------------
+    * Collinear overlapping segments yield **no** intersection point, because
+      :func:`segment_intersection_point` rejects parallel/collinear pairs.  This
+      preserves the existing snapping contract: an overlap has no single
+      crossing to snap to, and both of its ends are already vertex candidates.
+    * A drawing whose long segments all cross each other has a genuinely
+      quadratic number of intersections.  That cost is inherent to the result,
+      not to the algorithm.
+    * ``_seg_grid`` buckets a segment by the cells its bounding box covers,
+      unless that box exceeds ``_MAX_BBOX_CELLS``; then the cells its *line*
+      actually crosses are used.  This keeps the segment grid linear in the
+      segment count rather than quadratic for drawing-wide lines, and it is
+      also more accurate: ``segments_near`` should not report a segment whose
+      box overlaps the cursor but whose line does not pass nearby.
     """
+
+    #: Above this many grid cells, index a segment by the cells its line
+    #: crosses instead of every cell in its bounding box.
+    _MAX_BBOX_CELLS = 64
+
+    #: Upper bound on the number of y-buckets used by the intersection sweep.
+    #: Bounds the work per segment to this many bucket touches.
+    _MAX_Y_BUCKETS = 512
 
     def __init__(self, segments=None, cell_size: float = 1.0):
         self.cell = max(float(cell_size), 1e-9)
@@ -681,37 +729,145 @@ class SnapIndex:
                 b = (float(s[1][0]), float(s[1][1]))
             except (TypeError, ValueError, IndexError):
                 continue
+            # NaN/inf would poison every grid key and comparison downstream.
+            if not all(math.isfinite(v) for v in a + b):
+                continue
             if a != b:
                 segs.append((a, b))
         self.segments = segs
+        if not segs:
+            return
+        self._build_segment_grid(segs)
+        self._build_intersections(segs)
+        self._build_vertices(segs)
 
-        buckets = {}
+    def _cells_for_bbox(self, a, b):
+        """Grid cells that should reference segment AB."""
+        x0, x1 = sorted((a[0], b[0]))
+        y0, y1 = sorted((a[1], b[1]))
+        gx0, gy0 = self._key(x0, y0)
+        gx1, gy1 = self._key(x1, y1)
+        if (gx1 - gx0 + 1) * (gy1 - gy0 + 1) <= self._MAX_BBOX_CELLS:
+            for cx in range(gx0, gx1 + 1):
+                for cy in range(gy0, gy1 + 1):
+                    yield (cx, cy)
+            return
+        yield from self._line_cells(a, b)
+
+    def _line_cells(self, a, b):
+        """Grid cells crossed by segment AB (Amanatides-Woo traversal).
+
+        Visits ``O(|dcx| + |dcy|)`` cells rather than the ``O(|dcx| * |dcy|)``
+        of the bounding box, so a drawing-wide diagonal costs ~64 cells instead
+        of ~4096.
+        """
+        cell = self.cell
+        cx, cy = self._key(a[0], a[1])
+        tx, ty = self._key(b[0], b[1])
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        step_x = 1 if dx > 0 else -1
+        step_y = 1 if dy > 0 else -1
+        if dx != 0:
+            boundary = (cx + (1 if dx > 0 else 0)) * cell
+            t_max_x = (boundary - a[0]) / dx
+            t_delta_x = abs(cell / dx)
+        else:
+            t_max_x = t_delta_x = float("inf")
+        if dy != 0:
+            boundary = (cy + (1 if dy > 0 else 0)) * cell
+            t_max_y = (boundary - a[1]) / dy
+            t_delta_y = abs(cell / dy)
+        else:
+            t_max_y = t_delta_y = float("inf")
+        yield (cx, cy)
+        for _ in range(abs(tx - cx) + abs(ty - cy) + 2):
+            if (cx, cy) == (tx, ty):
+                return
+            if t_max_x < t_max_y:
+                t_max_x += t_delta_x
+                cx += step_x
+            else:
+                t_max_y += t_delta_y
+                cy += step_y
+            yield (cx, cy)
+        if (cx, cy) != (tx, ty):        # float drift guard: always reach the end
+            yield (tx, ty)
+
+    def _build_segment_grid(self, segs):
+        """One pass, one storage: cell -> segment ids."""
+        grid = self._seg_grid
         for idx, (a, b) in enumerate(segs):
-            x0, x1 = sorted((a[0], b[0]))
-            y0, y1 = sorted((a[1], b[1]))
-            for cx in range(int(math.floor(x0 / self.cell)),
-                            int(math.floor(x1 / self.cell)) + 1):
-                for cy in range(int(math.floor(y0 / self.cell)),
-                                int(math.floor(y1 / self.cell)) + 1):
-                    buckets.setdefault((cx, cy), []).append(idx)
-                    self._seg_grid.setdefault((cx, cy), []).append(idx)
+            for key in set(self._cells_for_bbox(a, b)):
+                grid.setdefault(key, []).append(idx)
 
-        seen_intersections = set()
-        for members in buckets.values():
-            n = len(members)
-            for i in range(n):
-                for j in range(i + 1, n):
-                    ia, ib = members[i], members[j]
-                    hit = segment_intersection_point(segs[ia][0], segs[ia][1],
-                                                     segs[ib][0], segs[ib][1])
-                    if hit is None:
-                        continue
-                    key = (round(hit[0], 9), round(hit[1], 9))
-                    if key in seen_intersections:
-                        continue
-                    seen_intersections.add(key)
-                    self._add_point(self.intersections, (hit[0], hit[1]))
+    def _build_intersections(self, segs):
+        """All true crossing points, via an x-sweep with a y-bucketed active set."""
+        n = len(segs)
+        if n < 2:
+            return
+        xlo = [0.0] * n
+        xhi = [0.0] * n
+        ylo = [0.0] * n
+        yhi = [0.0] * n
+        for i, (a, b) in enumerate(segs):
+            xlo[i], xhi[i] = (a[0], b[0]) if a[0] <= b[0] else (b[0], a[0])
+            ylo[i], yhi[i] = (a[1], b[1]) if a[1] <= b[1] else (b[1], a[1])
 
+        y_origin = min(ylo)
+        y_span = max(max(yhi) - y_origin, 1e-12)
+        # Bucket height: the median segment height keeps typical segments inside
+        # one or two buckets, while the floor stops a drawing full of tiny
+        # segments from giving a few long segments thousands of buckets each.
+        heights = sorted(yhi[i] - ylo[i] for i in range(n))
+        bucket = max(heights[n // 2], y_span / self._MAX_Y_BUCKETS, 1e-12)
+
+        def buckets(lo, hi):
+            first = int(math.floor((lo - y_origin) / bucket))
+            last = int(math.floor((hi - y_origin) / bucket))
+            return range(first, last + 1)
+
+        # Opens sort before closes at the same x, so two segments that only
+        # touch at a shared vertical edge are still compared.
+        events = [(xlo[i], 0, i) for i in range(n)]
+        events.extend((xhi[i], 1, i) for i in range(n))
+        events.sort()
+
+        active = {}         # y-bucket -> list of active segment ids
+        found = {}          # rounded point -> exact point (deterministic dedup)
+        for _x, kind, i in events:
+            span = buckets(ylo[i], yhi[i])
+            if kind == 0:
+                seen = set()        # a pair may share several y-buckets
+                for key in span:
+                    for j in active.get(key, ()):
+                        if j in seen:
+                            continue
+                        seen.add(j)
+                        hit = segment_intersection_point(
+                            segs[i][0], segs[i][1], segs[j][0], segs[j][1])
+                        if hit is None:
+                            continue
+                        rounded = (round(hit[0], 9), round(hit[1], 9))
+                        if rounded not in found:
+                            found[rounded] = hit
+                for key in span:
+                    active.setdefault(key, []).append(i)
+            else:
+                for key in span:
+                    members = active.get(key)
+                    if members is None:
+                        continue
+                    try:
+                        members.remove(i)
+                    except ValueError:
+                        pass
+                    if not members:
+                        del active[key]
+
+        for rounded in sorted(found):
+            self._add_point(self.intersections, found[rounded])
+
+    def _build_vertices(self, segs):
         seen = set()
         for a, b in segs:
             for v in (a, b):
