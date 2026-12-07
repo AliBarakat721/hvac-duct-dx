@@ -330,6 +330,27 @@ def _optional_number(source: Mapping[str, Any], *keys: str) -> float | None:
     return value if value else None
 
 
+def _require_room_ready_for_calculation(
+    room_id: str,
+    system_id: str,
+    *,
+    room_registry: Any | None,
+    project_key: str | None,
+) -> None:
+    """Enforce canonical-room approval when an explicit registry is supplied."""
+    if room_registry is None or not getattr(room_registry, "has_rooms", False):
+        return
+    if not room_id:
+        raise ValueError(
+            "Canonical room approval is required before calculation; room identifier is missing."
+        )
+    room_registry.require_ready_for_calculation(
+        room_id,
+        expected_system_id=system_id or None,
+        expected_project_key=project_key,
+    )
+
+
 def requirement_from_room(
     room: RoomEngineeringResult | Mapping[str, Any],
     *,
@@ -343,6 +364,8 @@ def requirement_from_room(
     quantity: int = 1,
     policy: SelectionPolicy | None = None,
     provenance: Mapping[str, Any] | None = None,
+    room_registry: Any | None = None,
+    project_key: str | None = None,
 ) -> EquipmentRequirement:
     """Build and validate a requirement from a room engineering result.
 
@@ -371,12 +394,17 @@ def requirement_from_room(
             source=str(getattr(room, "source", "room_engineering")),
         )
 
+    resolved_system = (system_id or source.system_id or "").strip()
+    _require_room_ready_for_calculation(
+        source.room_id.strip(), resolved_system,
+        room_registry=room_registry, project_key=project_key,
+    )
+
     issues: list[RequirementIssue] = []
     if not source.room_id:
         issues.append(RequirementIssue("room_id", "room identifier is missing"))
     if not source.room_name:
         issues.append(RequirementIssue("room_name", "room name is missing"))
-    resolved_system = (system_id or source.system_id or "").strip()
     if not resolved_system:
         issues.append(RequirementIssue("system_id", "system identifier is missing"))
 

@@ -197,6 +197,8 @@ def requirement_from_room_engineering(
     voltage_v: float | None = None,
     quantity: int = 1,
     policy: SelectionPolicy | None = None,
+    room_registry: Any | None = None,
+    project_key: str | None = None,
 ) -> EquipmentRequirement:
     """Build a Phase 3 requirement from one official Phase 2 room."""
     source = room_engineering_to_input(room, application=application)
@@ -212,6 +214,8 @@ def requirement_from_room_engineering(
         quantity=quantity,
         policy=policy,
         provenance=provenance_for_room(room),
+        room_registry=room_registry,
+        project_key=project_key,
     )
 
 
@@ -247,6 +251,8 @@ def requirements_from_room_engineering_result(
     phase: str = "Any",
     voltage_v: float | None = None,
     policy: SelectionPolicy | None = None,
+    room_registry: Any | None = None,
+    project_key: str | None = None,
 ) -> tuple[EquipmentRequirement, ...]:
     """Build one requirement per room, keeping each room's own identity.
 
@@ -270,6 +276,8 @@ def requirements_from_room_engineering_result(
                 phase=phase,
                 voltage_v=voltage_v,
                 policy=policy,
+                room_registry=room_registry,
+                project_key=project_key,
             )
         )
     return tuple(requirements)

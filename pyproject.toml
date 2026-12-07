@@ -18,6 +18,7 @@ dependencies = [
   "openpyxl>=3.1",
   "python-docx>=1.1",
   "Pillow>=10.0",
+  "opencv-python-headless>=4.8",
   "PyMuPDF>=1.23",
   "pytesseract>=0.3.10",
   "Shapely>=2.0,<3",
