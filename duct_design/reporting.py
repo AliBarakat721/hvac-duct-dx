@@ -39,10 +39,13 @@ def engineering_report_table(result: EngineeringCalculationResult) -> tuple[tupl
         if balancing.terminal_requirements:
             for requirement in balancing.terminal_requirements:
                 rows.append((
-                    "Balancing requirement", requirement.terminal_id, None, None,
+                    "Balancing requirement", requirement.terminal_id, None, None, None,
                     requirement.required_additional_loss_inwg,
-                    requirement.equalized_path_loss_inwg,
                     "CRITICAL" if requirement.is_critical else balancing.status.value,
+                ))
+                rows.append((
+                    "Equalized path", requirement.terminal_id, None, None, None,
+                    requirement.equalized_path_loss_inwg, balancing.status.value,
                 ))
         else:
             rows.append((
