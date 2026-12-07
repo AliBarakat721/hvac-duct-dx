@@ -7,6 +7,7 @@ from .project_room_service import (
     ProjectRoomService,
     RoomCandidate,
 )
+from .dependency_invalidation import DependencyStatus, dependency_record, fingerprint
 
 __all__ = [
     "AcceptanceError",
@@ -14,4 +15,7 @@ __all__ = [
     "ProjectRoom",
     "ProjectRoomService",
     "RoomCandidate",
+    "DependencyStatus",
+    "dependency_record",
+    "fingerprint",
 ]

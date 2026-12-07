@@ -17,6 +17,16 @@ PROJECT_REPORT_HEADERS = (
 PROJECT_REPORT_TITLE = "Duct DX Unified Engineering Project Report"
 
 
+def report_dependency_status(document: dict) -> dict[str, Any]:
+    """Summarize unified dependency states without recalculating results."""
+    from integration.dependency_invalidation import graph_for_persistence
+    engineering = document.get("engineering_data") or {}
+    graph = graph_for_persistence(engineering.get("unified_dependencies"))
+    stale_kinds = [kind for kind, item in graph.items() if item["status"] != "CURRENT"]
+    return {"status": "CURRENT" if not stale_kinds else "STALE",
+            "records": graph, "stale_kinds": stale_kinds}
+
+
 def _flatten(value: Any, prefix: str = ""):
     """Yield dotted field paths and scalar values from JSON-compatible data."""
     if isinstance(value, dict):
@@ -83,6 +93,9 @@ def project_report_table(document: dict) -> tuple[tuple[str, ...], list[tuple[An
             selection, f"project.selections[{index - 1}]")
 
     engineering = current.get("engineering_data", {})
+    dependency_status = report_dependency_status(current)
+    add("Dependency Validity", "Unified Dependency Graph", dependency_status,
+        "project.engineering_data.unified_dependencies")
     room_engineering = engineering.get("room_engineering")
     if room_engineering is not None:
         add("Room Engineering", "Room Engineering", room_engineering,
@@ -115,7 +128,9 @@ def project_report_table(document: dict) -> tuple[tuple[str, ...], list[tuple[An
         f"Systems: {len(current.get('systems', []))} | "
         f"Equipment records: {len(current.get('cart', []))}. "
         "Values are taken from the validated project model; no engineering "
-        "calculations are performed during report generation."
+        "calculations are performed during report generation. "
+        f"Dependency status: {dependency_status['status']}; "
+        f"stale/blocked records: {len(dependency_status['stale_kinds'])}."
     )
     return PROJECT_REPORT_HEADERS, rows, summary
 
@@ -143,5 +158,5 @@ def export_project_report(document: dict, path: str | Path) -> Path:
 
 __all__ = [
     "PROJECT_REPORT_HEADERS", "PROJECT_REPORT_TITLE", "export_project_report",
-    "project_report_table",
+    "project_report_table", "report_dependency_status",
 ]

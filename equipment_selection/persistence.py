@@ -70,6 +70,11 @@ class ConfirmedSelection:
     requirement_snapshot: Mapping[str, Any] = field(default_factory=dict)
     catalog_record: Mapping[str, Any] = field(default_factory=dict)
     schema_version: int = SELECTION_SCHEMA_VERSION
+    input_fingerprint: str | None = None
+    result_fingerprint: str | None = None
+    dependency_status: str = "CURRENT"
+    dependency_reason: str | None = None
+    dependency_revisions: Mapping[str, int] = field(default_factory=dict)
 
     @property
     def key(self) -> tuple[str, str]:
@@ -111,6 +116,11 @@ class ConfirmedSelection:
             "provenance": dict(self.provenance),
             "requirement_snapshot": dict(self.requirement_snapshot),
             "catalog_record": dict(self.catalog_record),
+            "input_fingerprint": self.input_fingerprint,
+            "result_fingerprint": self.result_fingerprint,
+            "dependency_status": self.dependency_status,
+            "dependency_reason": self.dependency_reason,
+            "dependency_revisions": dict(self.dependency_revisions),
         }
 
     def downstream_contract(self) -> dict[str, Any]:
@@ -232,6 +242,14 @@ def selection_from_dict(payload: Mapping[str, Any]) -> ConfirmedSelection:
         requirement_snapshot=dict(payload.get("requirement_snapshot") or {}),
         catalog_record=dict(payload.get("catalog_record") or {}),
         schema_version=int(payload.get("schema_version") or SELECTION_SCHEMA_VERSION),
+        input_fingerprint=payload.get("input_fingerprint"),
+        result_fingerprint=payload.get("result_fingerprint"),
+        dependency_status=str(payload.get("dependency_status") or "CURRENT"),
+        dependency_reason=payload.get("dependency_reason"),
+        dependency_revisions={
+            str(key): int(value)
+            for key, value in (payload.get("dependency_revisions") or {}).items()
+        },
     )
 
 

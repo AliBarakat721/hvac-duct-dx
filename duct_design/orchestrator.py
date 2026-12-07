@@ -59,6 +59,9 @@ class EngineeringCalculationResult:
     input_fingerprint_schema: str = INPUT_FINGERPRINT_SCHEMA
     result_fingerprint: str = ""
     result_fingerprint_schema: str = RESULT_FINGERPRINT_SCHEMA
+    dependency_status: str = "CURRENT"
+    dependency_reason: str | None = None
+    dependency_revisions: Mapping[str, int] | None = None
 
 
 @dataclass(frozen=True)

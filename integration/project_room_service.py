@@ -239,6 +239,14 @@ class ProjectRoomService:
                 f"Canonical geometry changed to revision {updated.geometry_revision}.")
         record["approval"] = {"state": "STALE", "history": list(
             record.get("approval", {}).get("history", []))}
+        from integration.dependency_invalidation import (
+            graph_for_persistence, invalidate_downstream,
+        )
+        record["unified_dependencies"] = invalidate_downstream(
+            graph_for_persistence(record.get("unified_dependencies")), "geometry",
+            source_revision=updated.geometry_revision,
+            reason=f"Canonical geometry changed to revision {updated.geometry_revision}.",
+        )
         return updated
 
     def relationship(self, room_id: str) -> dict[str, Any]:
@@ -252,6 +260,39 @@ class ProjectRoomService:
             "stale_reasons": [], "engineering_revision": 0,
             "designer_revision": 0,
         }))
+
+    def dependency_state(self, room_id: str) -> dict[str, dict[str, Any]]:
+        """Return the normalized F5 dependency graph for a canonical room."""
+        from integration.dependency_invalidation import graph_for_persistence
+        return graph_for_persistence(self.relationship(room_id).get("unified_dependencies"))
+
+    def record_dependency(
+            self, room_id: str, kind: str, *, revision: int,
+            input_value: Any = None, result_value: Any = None,
+            upstream: Mapping[str, int] | None = None) -> dict[str, Any]:
+        """Persist one current Equipment/Diffuser/Duct/Report result contract."""
+        import copy
+        from integration.dependency_invalidation import mark_current
+        record = self.relationship(room_id)
+        graph = mark_current(
+            record.get("unified_dependencies"), kind, revision=revision,
+            input_value=input_value, result_value=result_value, upstream=upstream,
+        )
+        self._relationships[str(room_id)]["unified_dependencies"] = graph
+        return copy.deepcopy(graph[kind])
+
+    def invalidate_dependencies(self, room_id: str, *, source: str,
+                                reason: str, source_revision: int | None = None) -> dict[str, dict[str, Any]]:
+        """Invalidate a dependency and downstream results without deleting snapshots."""
+        import copy
+        from integration.dependency_invalidation import graph_for_persistence, invalidate_downstream
+        record = self.relationship(room_id)
+        graph = invalidate_downstream(
+            graph_for_persistence(record.get("unified_dependencies")), source,
+            reason=reason, source_revision=source_revision,
+        )
+        self._relationships[str(room_id)]["unified_dependencies"] = graph
+        return copy.deepcopy(graph)
 
     def update_relationship(self, room_id: str, **updates) -> dict[str, Any]:
         """Update canonical links; relevant input changes revoke approval."""
@@ -315,6 +356,11 @@ class ProjectRoomService:
             "source_identity": str(source_identity),
             "import_revision": int(import_revision),
         }
+        from integration.dependency_invalidation import graph_for_persistence, invalidate_downstream
+        record["unified_dependencies"] = invalidate_downstream(
+            graph_for_persistence(record.get("unified_dependencies")), "hap",
+            source_revision=int(import_revision), reason=str(reason),
+        )
         designer = record.get("designer")
         if isinstance(designer, dict):
             designer["stale"] = True
@@ -392,6 +438,18 @@ class ProjectRoomService:
                 "status": "linked", "stale": False,
             }
         self.update_relationship(room_id, **updates)
+        if kind == "hap":
+            from integration.dependency_invalidation import graph_for_persistence, mark_current
+            current = self.relationship(room_id)
+            metadata = dict((engineering or {}).get("extraction_metadata") or {})
+            import_revision = int(metadata.get("import_revision") or 0)
+            current["unified_dependencies"] = mark_current(
+                graph_for_persistence(current.get("unified_dependencies")), "hap",
+                revision=import_revision,
+                input_value=engineering or {}, result_value=engineering or {},
+                upstream={"geometry": room.geometry_revision},
+            )
+            self._relationships[str(room_id)] = current
         return self.relationship(room_id)
 
     def reject_source_mapping(
@@ -480,6 +538,15 @@ class ProjectRoomService:
                         "reason": str(reason),
                         "at_utc": datetime.now(timezone.utc).isoformat()})
         record["approval"] = {"state": "APPROVED", "history": history}
+        from integration.dependency_invalidation import graph_for_persistence, mark_current
+        record["unified_dependencies"] = mark_current(
+            graph_for_persistence(record.get("unified_dependencies")), "approval",
+            revision=room.geometry_revision,
+            input_value={"geometry_revision": room.geometry_revision,
+                         "hap": hap_mapping, "engineering": engineering},
+            result_value={"state": "APPROVED"},
+            upstream={"geometry": room.geometry_revision},
+        )
         return copy.deepcopy(record["approval"])
 
     def reject_approval(self, room_id: str, *, actor: str, reason: str) -> dict[str, Any]:
@@ -501,6 +568,12 @@ class ProjectRoomService:
         history.append({"state": "REJECTED", "actor": actor, "reason": reason,
                         "at_utc": datetime.now(timezone.utc).isoformat()})
         record["approval"] = {"state": "REJECTED", "history": history}
+        from integration.dependency_invalidation import graph_for_persistence, invalidate_downstream
+        record["unified_dependencies"] = invalidate_downstream(
+            graph_for_persistence(record.get("unified_dependencies")), "approval",
+            reason=f"Approval rejected: {reason}",
+        )
+        record["unified_dependencies"]["approval"]["status"] = "INVALID"
         return copy.deepcopy(record["approval"])
 
     def is_ready_for_calculation(self, room_id: str) -> bool:

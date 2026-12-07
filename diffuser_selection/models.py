@@ -59,6 +59,11 @@ class DiffuserSelectionResult:
     rejection_reasons: tuple[str, ...] = ()
     provenance: Mapping[str, Any] = field(default_factory=dict)
     candidate: Mapping[str, Any] = field(default_factory=dict)
+    input_fingerprint: str | None = None
+    result_fingerprint: str | None = None
+    dependency_status: str = "CURRENT"
+    dependency_reason: str | None = None
+    dependency_revisions: Mapping[str, int] = field(default_factory=dict)
 
     @property
     def selected(self) -> bool:
@@ -86,4 +91,9 @@ class DiffuserSelectionResult:
             "rejection_reasons": list(self.rejection_reasons),
             "provenance": dict(self.provenance),
             "candidate": dict(self.candidate),
+            "input_fingerprint": self.input_fingerprint,
+            "result_fingerprint": self.result_fingerprint,
+            "dependency_status": self.dependency_status,
+            "dependency_reason": self.dependency_reason,
+            "dependency_revisions": dict(self.dependency_revisions),
         }
