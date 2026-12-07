@@ -1,6 +1,4 @@
 """Unit tests for the canonical geometry engine (no Qt, no CAD files)."""
-import math
-
 import pytest
 
 import geometry_engine as ge

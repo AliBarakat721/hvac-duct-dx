@@ -3,7 +3,6 @@ Run: python diagnose_cad.py /path/to/drawing.dxf
 For DWG, install ODA File Converter first.
 """
 import sys
-from collections import Counter
 from readers import open_drawing
 import rooms
 
