@@ -14,7 +14,6 @@ silently swallowed by ``_safe``.
 """
 from __future__ import annotations
 from shapely.geometry import Polygon
-from core import Room
 from geometry_engine import heuristic_confidence, iou
 from rooms import detect_rooms_auto
 from graph_room_detector import GraphRoomDetector
@@ -54,8 +53,6 @@ class EnsembleDetector:
         room = item["room"]
         conf = room.confidence
         if conf is None:
-            # Documented method base (not a fabricated 1.0): the raster/AI
-            # detector never claimed a score, so derive the published one.
             conf = heuristic_confidence(_SOURCE_CONF.get(item["method"], ""),
                                         poly.area, poly.length)
             room.confidence = conf
@@ -131,15 +128,15 @@ class EnsembleDetector:
         final = []
         for g in groups:
             methods = sorted({i["method"] for i in g}, key=lambda m: -PRIORITY[m])
-            best = g[0]                      # highest-priority geometry
+            best = g[0]
             lone_fallback = len(methods) < 2 and best["method"] not in ("Vector", "Graph")
             if lone_fallback:
                 if consensus_mode:
-                    continue                 # raster/AI alone in consensus: noise
+                    continue
                 if not self._fallback_acceptable(best):
-                    continue                 # fallback mode: still needs a valid room
+                    continue
             room = best["room"]
-            if not room.name:                # keep names that came from drawing text
+            if not room.name:
                 room.name = next((i["room"].name for i in g if i["room"].name), "")
             room.source = "Ensemble: " + "+".join(methods)
             if room.unit_scale is None:
@@ -147,7 +144,6 @@ class EnsembleDetector:
             confs = [i["room"].confidence for i in g
                      if i["room"].confidence is not None]
             if confs:
-                # Agreement across detectors is the strongest signal available.
                 room.confidence = round(min(1.0, max(confs) + 0.02 * (len(methods) - 1)), 3)
             final.append(room)
 
@@ -164,5 +160,5 @@ class EnsembleDetector:
                             "detector_errors": dict(self._errors),
                             "detector_reasons": dict(self._reasons),
                             "accepted": len(final)}
-        detect_rooms_auto.last_report = self.last_report   # main.py reads this
+        detect_rooms_auto.last_report = self.last_report
         return final
