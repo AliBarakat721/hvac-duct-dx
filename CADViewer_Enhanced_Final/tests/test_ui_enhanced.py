@@ -8,7 +8,7 @@ from PySide6.QtCore import QItemSelectionModel, Qt
 from PySide6.QtWidgets import QApplication, QMessageBox, QTableWidgetItem
 
 from core import Drawing, Layer, Polyline, Room
-import main as app_main
+import CADViewer_Enhanced_Final.main as app_main
 
 SQUARE = [(0, 0), (20, 0), (20, 10), (0, 10)]
 

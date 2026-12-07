@@ -9,7 +9,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QColorDialog, QMessageBox
 
 from core import Drawing, Layer, Polyline, Room
-import main as app_main
+import CADViewer_Enhanced_Final.main as app_main
 
 SHIFT, NONE = Qt.ShiftModifier, Qt.NoModifier
 

@@ -145,7 +145,7 @@ def qapp():
 
 
 def test_change_units_updates_existing_rooms(qapp):
-    import main as app_main
+    import CADViewer_Enhanced_Final.main as app_main
     from PySide6.QtGui import QCloseEvent
 
     w = app_main.Main()

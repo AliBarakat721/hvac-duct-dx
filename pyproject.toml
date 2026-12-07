@@ -38,7 +38,8 @@ hvac-duct-dx-verify-catalogs = "catalog_verification:main"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-testpaths = ["tests"]
+testpaths = ["tests", "CADViewer_Enhanced_Final/tests"]
+addopts = ["--import-mode=importlib"]
 
 [tool.ruff]
 line-length = 100
