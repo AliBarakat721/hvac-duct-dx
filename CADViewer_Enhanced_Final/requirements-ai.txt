@@ -1,0 +1,4 @@
+# Optional AI-assisted room detection (third detection layer).
+# The application runs fully without these; AI detection is skipped
+# gracefully when ultralytics / torch are not installed.
+ultralytics>=8.0
