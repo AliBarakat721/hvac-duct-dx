@@ -14,10 +14,22 @@ silently swallowed by ``_safe``.
 """
 from __future__ import annotations
 from shapely.geometry import Polygon
-from geometry_engine import heuristic_confidence, iou
-from rooms import detect_rooms_auto
-from graph_room_detector import GraphRoomDetector
-from fallback_room_detector import FallbackRoomDetector
+try:
+    from .geometry_engine import heuristic_confidence, iou
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from geometry_engine import heuristic_confidence, iou
+try:
+    from .rooms import detect_rooms_auto
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from rooms import detect_rooms_auto
+try:
+    from .graph_room_detector import GraphRoomDetector
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from graph_room_detector import GraphRoomDetector
+try:
+    from .fallback_room_detector import FallbackRoomDetector
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from fallback_room_detector import FallbackRoomDetector
 
 PRIORITY = {"Vector": 4, "Graph": 3, "Raster": 2, "AI": 1}   # cleanest geometry wins
 IOU_SAME = 0.70

@@ -5,7 +5,10 @@ units, explicit room outlines, grid-layer analysis, gap retries, geometry
 validation, and text anchoring. This facade keeps the detector easy to invoke
 without maintaining a second, divergent implementation.
 """
-from rooms import detect_rooms_auto
+try:
+    from .rooms import detect_rooms_auto
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from rooms import detect_rooms_auto
 
 
 class AutoRoomDetector:

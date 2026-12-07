@@ -3,8 +3,14 @@ Run: python diagnose_cad.py /path/to/drawing.dxf
 For DWG, install ODA File Converter first.
 """
 import sys
-from readers import open_drawing
-import rooms
+try:
+    from .readers import open_drawing
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from readers import open_drawing
+try:
+    from . import rooms
+except ImportError:  # pragma: no cover - direct-script compatibility
+    import rooms
 
 
 def main():

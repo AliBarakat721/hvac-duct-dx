@@ -1,8 +1,14 @@
 """Layered room detection: existing vector detector, then bounded raster fallback."""
 from __future__ import annotations
 from collections import Counter
-from core import Room
-from rooms import detect_rooms_auto
+try:
+    from .core import Room
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from core import Room
+try:
+    from .rooms import detect_rooms_auto
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from rooms import detect_rooms_auto
 
 class FallbackRoomDetector:
     def __init__(self, drawing, min_area=2.0, door_gap_m=1.1,

@@ -111,7 +111,10 @@ class Room:
         return value if value > 0 else 1.0
 
     def area_m2(self, unit_scale: float = None) -> float:
-        from geometry_engine import ring_area_perimeter
+        try:
+            from .geometry_engine import ring_area_perimeter
+        except ImportError:  # pragma: no cover - direct-script compatibility
+            from geometry_engine import ring_area_perimeter
         area, _ = ring_area_perimeter(self.points)
         for ring in self.holes:
             area -= ring_area_perimeter(ring)[0]
@@ -119,7 +122,10 @@ class Room:
         return max(area, 0.0) * s * s
 
     def perimeter_m(self, unit_scale: float = None) -> float:
-        from geometry_engine import ring_area_perimeter
+        try:
+            from .geometry_engine import ring_area_perimeter
+        except ImportError:  # pragma: no cover - direct-script compatibility
+            from geometry_engine import ring_area_perimeter
         _, perimeter = ring_area_perimeter(self.points)
         s = self.scale(unit_scale if unit_scale is not None else 1.0)
         return perimeter * s

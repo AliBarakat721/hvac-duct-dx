@@ -14,9 +14,18 @@ import math
 import networkx as nx
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import polygonize, unary_union
-from core import Room
-from geometry_engine import apply_validation, heuristic_confidence
-from rooms import _bridge_gaps, _EXCLUDED_WORDS
+try:
+    from .core import Room
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from core import Room
+try:
+    from .geometry_engine import apply_validation, heuristic_confidence
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from geometry_engine import apply_validation, heuristic_confidence
+try:
+    from .rooms import _bridge_gaps, _EXCLUDED_WORDS
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from rooms import _bridge_gaps, _EXCLUDED_WORDS
 
 MAX_EDGES = 6000   # minimum_cycle_basis is ~O(E^3); skip pathological drawings
 CUTOUT_RATIO = 0.15   # a contained face this small is a column/shaft, not a room

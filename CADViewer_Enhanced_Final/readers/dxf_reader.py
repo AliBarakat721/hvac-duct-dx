@@ -2,7 +2,10 @@ import ezdxf
 from ezdxf import colors, units, path as ezpath
 from ezdxf.recover import readfile as recover_readfile
 
-from core import Drawing, Layer, Polyline, Text
+try:
+    from ..core import Drawing, Layer, Polyline, Text
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from core import Drawing, Layer, Polyline, Text
 
 PATH_TYPES = {"LINE", "LWPOLYLINE", "POLYLINE", "CIRCLE", "ARC", "ELLIPSE", "SPLINE"}
 FLATTEN_MM = 0.3

@@ -11,8 +11,14 @@ area by ``scale ** 2`` and the perimeter by ``scale``.  Reporting a raw
 drawing-unit area next to metre coordinates was the P1 defect found in review
 (a 4x4 m room drawn in millimetres came back as 16,000,000 m^2).
 """
-from core import Drawing
-from rooms import area_perimeter, detect_rooms_auto
+try:
+    from ..core import Drawing
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from core import Drawing
+try:
+    from ..rooms import area_perimeter, detect_rooms_auto
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from rooms import area_perimeter, detect_rooms_auto
 from .config import DetectionConfig
 from .models import RoomResult, EngineResult, Diagnostics
 

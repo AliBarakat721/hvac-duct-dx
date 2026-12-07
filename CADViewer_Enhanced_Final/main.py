@@ -19,13 +19,22 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QDockWid
 from shapely.geometry import Polygon
 from shapely.validation import explain_validity
 
-import rooms as roomtools
-from ensemble_detector import EnsembleDetector
-from geometry_engine import (SnapIndex, apply_validation, compute_snap, iou,
-                             merge_polygons, orthogonal_point, polygon_to_ring, split_polygon,
-                             to_polygon, validate_room)
-from core import Room
-from readers import file_filter, open_drawing
+try:
+    from . import rooms as roomtools
+    from .ensemble_detector import EnsembleDetector
+    from .geometry_engine import (SnapIndex, apply_validation, compute_snap, iou,
+                                  merge_polygons, orthogonal_point, polygon_to_ring,
+                                  split_polygon, to_polygon, validate_room)
+    from .core import Room
+    from .readers import file_filter, open_drawing
+except ImportError:  # pragma: no cover - direct-script compatibility
+    import rooms as roomtools
+    from ensemble_detector import EnsembleDetector
+    from geometry_engine import (SnapIndex, apply_validation, compute_snap, iou,
+                                 merge_polygons, orthogonal_point, polygon_to_ring,
+                                 split_polygon, to_polygon, validate_room)
+    from core import Room
+    from readers import file_filter, open_drawing
 
 # $INSUNITS=1 means inches; keep it explicit or 0.0254 m/unit is
 # incorrectly rounded to centimetres by the previous three-unit selector.

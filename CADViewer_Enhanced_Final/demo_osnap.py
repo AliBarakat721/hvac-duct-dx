@@ -9,8 +9,14 @@ import sys
 from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QApplication
 
-import main as app_main
-from readers import open_drawing
+try:
+    from . import main as app_main
+except ImportError:  # pragma: no cover - direct-script compatibility
+    import main as app_main
+try:
+    from .readers import open_drawing
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from readers import open_drawing
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DXF = "/workspace/real_plan_osnap.dxf"

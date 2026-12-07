@@ -156,7 +156,7 @@ jobs:
           "$WHEEL_PY" -m pip install --upgrade pip
           "$WHEEL_PY" -m pip install dist/*.whl
           cd "$RUNNER_TEMP"
-          EXPECTED_IMPORTS="$EXPECTED_IMPORTS" "$WHEEL_PY" - <<'PY'
+          EXPECTED_IMPORTS="$EXPECTED_IMPORTS" HVAC_DX_SOURCE_ROOT="$GITHUB_WORKSPACE" "$WHEEL_PY" - <<'PY'
           import importlib
           import os
           from importlib.metadata import distribution
@@ -168,6 +168,8 @@ jobs:
           cadviewer = _load_cadviewer_main()
           assert hasattr(cadviewer, "Main"), "Packaged CADViewer Main widget is missing"
           PY
+          HVAC_DX_SOURCE_ROOT="$GITHUB_WORKSPACE" "$WHEEL_PY" \
+            "$GITHUB_WORKSPACE/tests/packaged_cadviewer_smoke.py"
           test -x "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/hvac-duct-dx-diffuser"
           test -x "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/hvac-duct-dx-build-db"
           "$RUNNER_TEMP/hvac-wheel-${{ matrix.python-version }}/bin/hvac-duct-dx-diffuser" --help >/dev/null

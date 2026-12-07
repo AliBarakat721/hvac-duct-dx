@@ -8,11 +8,18 @@ their ``unit_scale`` so measurements stay correct downstream.
 """
 from collections import Counter
 
-from core import Room
-from geometry_engine import (apply_validation, centroid, compactness,
-                             dedupe_polygons, heuristic_confidence, iou,
-                             normalize_ring, point_in_polygon,
-                             ring_area_perimeter)
+try:
+    from .core import Room
+    from .geometry_engine import (apply_validation, centroid, compactness,
+                                  dedupe_polygons, heuristic_confidence, iou,
+                                  normalize_ring, point_in_polygon,
+                                  ring_area_perimeter)
+except ImportError:  # pragma: no cover - direct-script compatibility
+    from core import Room
+    from geometry_engine import (apply_validation, centroid, compactness,
+                                 dedupe_polygons, heuristic_confidence, iou,
+                                 normalize_ring, point_in_polygon,
+                                 ring_area_perimeter)
 
 
 def _dedupe_points(points, tol=1e-10):
@@ -701,7 +708,10 @@ def detection_report(rooms, unit_scale=None):
     self-intersections, invalid/zero-area rings, suspicious sizes, duplicate
     or overlapping rooms.  Nothing is mutated.
     """
-    from geometry_engine import to_polygon, validate_room
+    try:
+        from .geometry_engine import to_polygon, validate_room
+    except ImportError:  # pragma: no cover - direct-script compatibility
+        from geometry_engine import to_polygon, validate_room
 
     issues = []
     counts = Counter()
@@ -741,7 +751,10 @@ def suggest_gaps(drawing, layers=None, max_gap=None, min_piece_m=0.25):
     Returns a list of dicts (a, b, width, width_m, kind, midpoint) sorted by
     width.  The drawing is not modified.
     """
-    from geometry_engine import find_gaps
+    try:
+        from .geometry_engine import find_gaps
+    except ImportError:  # pragma: no cover - direct-script compatibility
+        from geometry_engine import find_gaps
 
     scale = float(getattr(drawing, "unit_scale", 1.0) or 1.0)
     if scale <= 0:
