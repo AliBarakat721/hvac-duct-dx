@@ -282,6 +282,46 @@ class ProjectRoomService:
                     "Room engineering or linked source data changed."]))
         return copy.deepcopy(record)
 
+    def invalidate_source_dependency(
+            self, room_id: str, *, reason: str, source_identity: str,
+            import_revision: int) -> dict[str, Any]:
+        """Invalidate approval and all downstream engineering results.
+
+        HAP re-imports are upstream dependency changes. Keep the mapping and
+        historical approval evidence, but fail closed until explicit review.
+        """
+        import copy
+        from datetime import datetime, timezone
+
+        if self._find(room_id) is None:
+            raise KeyError(f"Unknown canonical room ID {room_id!r}.")
+        record = self._relationships.setdefault(str(room_id), {
+            "source_mappings": {}, "engineering": None, "designer": None,
+            "provenance": [], "approval": {"state": "IMPORTED", "history": []},
+            "stale_reasons": [], "engineering_revision": 0,
+            "designer_revision": 0,
+        })
+        record["stale_reasons"] = list(dict.fromkeys(
+            list(record.get("stale_reasons", [])) + [str(reason)]))
+        record["approval"] = {"state": "STALE", "history": list(
+            (record.get("approval") or {}).get("history", []))}
+        record["source_revision"] = {
+            "source_identity": str(source_identity),
+            "import_revision": int(import_revision),
+            "invalidated_at_utc": datetime.now(timezone.utc).isoformat(),
+        }
+        record["downstream_results"] = {
+            "status": "STALE", "reason": str(reason),
+            "source_identity": str(source_identity),
+            "import_revision": int(import_revision),
+        }
+        designer = record.get("designer")
+        if isinstance(designer, dict):
+            designer["stale"] = True
+            designer["stale_reason"] = str(reason)
+        self._relationships[str(room_id)] = record
+        return copy.deepcopy(record)
+
     def confirm_source_mapping(
             self, room_id: str, source_kind: str, source_id: str, *,
             source_name: str, actor: str, reason: str,

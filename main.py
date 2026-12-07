@@ -104,6 +104,7 @@ from project_persistence import (
 from report_builder import generate_detailed_report
 from room_engineering import import_hap_text
 from integration import ProjectRoomService
+from integration.hap_import_lifecycle import reconcile_hap_import, source_identity
 from integration.cad_workspace_dialog import CADWorkspaceDialog
 
 
@@ -899,6 +900,7 @@ class App(QMainWindow):
         self.systems = []  # list of dicts from parse_all_systems()
         # Additive Phase 2 contract; legacy system dictionaries remain the UI boundary.
         self.room_engineering_result = None
+        self._hap_import_lifecycle = {"current": None, "history": []}
         self._current_system_idx = -1
         self._updating_systems = False
         # P2 CAD rooms are session-only and intentionally stay outside the
@@ -1516,6 +1518,7 @@ class App(QMainWindow):
                     "cad": self.cad_page.to_project_data(),
                     **({"room_engineering": self.room_engineering_result}
                        if self.room_engineering_result is not None else {}),
+                    "hap_import_lifecycle": self._hap_import_lifecycle,
                     "unified_room_registry": self.project_room_service.to_dict(),
                     "project_components": self.project_components,
                 })
@@ -1581,6 +1584,7 @@ class App(QMainWindow):
                 "duct_design": self.duct_design_page.to_project_data(),
                 "cad": self.cad_page.to_project_data(),
                 "room_engineering": self.room_engineering_result,
+                "hap_import_lifecycle": self._hap_import_lifecycle,
             },
         }
         self._project_loading = True
@@ -1599,6 +1603,8 @@ class App(QMainWindow):
             self._apply_project_settings(settings)
             self._apply_project_selection_inputs(selection_inputs)
             self.room_engineering_result = engineering_data.get("room_engineering")
+            self._hap_import_lifecycle = engineering_data.get(
+                "hap_import_lifecycle", {"current": None, "history": []})
             self.project_components = project_components
             self._project_dirty = False
             self._render_systems_table()
@@ -1623,6 +1629,8 @@ class App(QMainWindow):
             self._auto_system_n = previous["auto_system_n"]
             self._current_system_idx = previous["current_system_idx"]
             self.room_engineering_result = previous["engineering_data"].get("room_engineering")
+            self._hap_import_lifecycle = previous["engineering_data"].get(
+                "hap_import_lifecycle", {"current": None, "history": []})
             self._current_floor_area = previous["floor_area_ft2"]
             try:
                 self._apply_project_settings(previous["settings"])
@@ -3686,18 +3694,36 @@ class App(QMainWindow):
         # Parse the same extracted text through the structured, provenance-aware
         # Phase 2 path. The legacy dictionaries below remain untouched so Phase 1
         # equipment selection and saved projects retain their existing contract.
+        previous_room_result = self.room_engineering_result
+        filename, digest = source_identity(
+            getattr(self, "_loaded_path", None), text)
+        lifecycle = getattr(self, "_hap_import_lifecycle", {}) or {}
+        history = list(lifecycle.get("history") or [])
+        import_revision = max(
+            (int(item.get("import_revision", 0)) for item in history
+             if isinstance(item, dict)), default=0) + 1
         try:
             _parsed, room_result = import_hap_text(
-                text, report_id=Path(getattr(self, "_loaded_path", "HAP report")).name)
-            self.room_engineering_result = room_result.to_dict()
+                text, report_id=f"{filename}#{digest}")
+            current_room_result = room_result.to_dict()
+            lifecycle_event = reconcile_hap_import(
+                self.project_room_service, previous_room_result,
+                current_room_result, filename=filename, sha256_digest=digest,
+                import_revision=import_revision)
+            self.room_engineering_result = current_room_result
+            history.append(lifecycle_event)
+            self._hap_import_lifecycle = {
+                "current": lifecycle_event, "history": history,
+            }
         except (TypeError, ValueError, OSError) as exc:
             self.room_engineering_result = {
                 "contract": "room-engineering/v1",
-                "source_report": Path(getattr(self, "_loaded_path", "HAP report")).name,
+                "source_report": f"{filename}#{digest}",
                 "validation_status": "error",
                 "validation_messages": [f"Structured room import failed: {exc}"],
                 "rooms": [],
             }
+            self._hap_import_lifecycle = {"current": None, "history": history}
         self._mark_project_dirty()
 
         if not self.systems:
