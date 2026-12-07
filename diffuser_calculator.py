@@ -17,7 +17,7 @@ import re
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from typing import Literal
+from typing import Callable, Literal
 
 import catalog_data as _cd
 from room_geometry import RoomGeometry
@@ -1982,9 +1982,17 @@ def _projection_axis(points: list[tuple[float, float]]) -> tuple[float, float]:
 def _alternative_polygon_layouts(
         geometry: RoomGeometry, quantity: int, wall_clearance_m: float,
         min_spacing_m: float,
-        existing: list[tuple[float, float]]) -> list[list[tuple[float, float]]]:
+        existing: list[tuple[float, float]],
+        cancel_check: Callable[[], bool] | None = None
+        ) -> list[list[tuple[float, float]]]:
     """Generate deterministic, strictly verified layouts for any polygon."""
     import placement_engine
+
+    def cancelled() -> bool:
+        return cancel_check is not None and cancel_check()
+
+    if cancelled():
+        return []
 
     vertices = geometry.vertices
     min_x, max_x, min_y, max_y = geometry.bounding_box
@@ -1992,8 +2000,12 @@ def _alternative_polygon_layouts(
     samples = []
     y = min_y + step / 2.0
     while y <= max_y - step / 2.0 + 1e-9:
+        if cancelled():
+            return []
         x = min_x + step / 2.0
         while x <= max_x - step / 2.0 + 1e-9:
+            if cancelled():
+                return []
             point = (round(x, 6), round(y, 6))
             if (placement_engine.point_in_polygon(point, vertices)
                     and placement_engine.distance_to_boundary(point, vertices)
@@ -2036,9 +2048,13 @@ def _alternative_polygon_layouts(
 
         def assign(position: int) -> list[tuple[float, float]] | None:
             nonlocal assignments
+            if cancelled():
+                return None
             if position == len(cell_order):
                 return chosen.copy()
             for point in per_cell[cell_order[position]]:
+                if cancelled():
+                    return None
                 assignments += 1
                 if assignments > IRREGULAR_LAYOUT_MAX_ASSIGNMENTS:
                     return None
@@ -2120,8 +2136,12 @@ def _alternative_polygon_layouts(
     add_verified(snap_to_cells(balanced_centers, balanced_labels))
 
     for initial in seeds:
+        if cancelled():
+            return []
         centers = initial.copy()
         for _ in range(IRREGULAR_LAYOUT_RELAXATION_ITERATIONS):
+            if cancelled():
+                return []
             labels = [
                 min(
                     range(quantity),
@@ -2135,6 +2155,8 @@ def _alternative_polygon_layouts(
             ]
             updated = []
             for index, center_point in enumerate(centers):
+                if cancelled():
+                    return []
                 members = [
                     point for point, label in zip(samples, labels, strict=True)
                     if label == index
@@ -2160,6 +2182,8 @@ def _alternative_polygon_layouts(
             )
             for point in samples
         ]
+        if cancelled():
+            return []
         add_verified(snap_to_cells(centers, labels))
 
     return layouts
@@ -2359,7 +2383,8 @@ def select_layout_for_geometry(
         selected_option_index: int | None = None,
         max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
         min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
-        selected_option_key: str | None = None
+        selected_option_key: str | None = None,
+        cancel_check: Callable[[], bool] | None = None
         ) -> DiffuserLayoutResult:
     """Select, place, and evaluate one complete layout for actual geometry.
 
@@ -2527,6 +2552,11 @@ def select_layout_for_geometry(
     try_alternative_layouts = (
         explicit_option_key is not None or not default_fully_compliant)
     if try_alternative_layouts:
+        if cancel_check is not None and cancel_check():
+            return DiffuserLayoutResult(
+                False, geometry, recommended_quantity,
+                recommended_quantity=recommended_quantity,
+                required_cfm=total_cfm, failure_kind="cancelled")
         for evaluated, placement, _ in tuple(feasible_layouts):
             if evaluated.adpi_ok:
                 continue
@@ -2543,7 +2573,12 @@ def select_layout_for_geometry(
             default_positions = tuple(sorted(placement.positions_m))
             for alternative_positions in _alternative_polygon_layouts(
                     geometry, evaluated.qty, wall_clearance_m,
-                    min_spacing_m, placement.positions_m):
+                    min_spacing_m, placement.positions_m, cancel_check):
+                if cancel_check is not None and cancel_check():
+                    return DiffuserLayoutResult(
+                        False, geometry, recommended_quantity,
+                        recommended_quantity=recommended_quantity,
+                        required_cfm=total_cfm, failure_kind="cancelled")
                 if tuple(alternative_positions) == default_positions:
                     continue
                 positions_ft = [

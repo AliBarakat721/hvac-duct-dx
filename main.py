@@ -619,7 +619,10 @@ class DiffuserLayoutWorker(QThread):
                 max_nc=s["max_nc"], max_dp_inwg=s["max_dp"],
                 sensible_load_btuh=s["sensible_load_btuh"],
                 selected_option_index=s["selected_option_index"],
-                selected_option_key=s.get("selected_option_key"))
+                selected_option_key=s.get("selected_option_key"),
+                cancel_check=self.isInterruptionRequested)
+            if self.isInterruptionRequested():
+                return
             self.progress.emit(100)
             selected_candidate = (
                 getattr(layout, "selected_model", None)
@@ -649,6 +652,8 @@ class DiffuserLayoutWorker(QThread):
                     s["cfm"], application=s["app_key"], catalog=[quantity_model],
                     max_nc=s["max_nc"], max_dp_inwg=s["max_dp"], room=room,
                     sensible_load_btuh=s["sensible_load_btuh"], top=24)
+                if self.isInterruptionRequested():
+                    return
                 quantity_option_keys = [
                     option_key(option) for option in quantity_options]
                 if selected_key:
@@ -875,6 +880,7 @@ class App(QMainWindow):
         self._shutdown_accepted = False
         self._diffuser_calculation_pending = False
         self._diffuser_request_signature = None
+        self._pending_diffuser_request = None
         self.raw = ""
         self.selected_row = -1
         # Fan-speed caching now lives in EquipmentRepository (Phase 1a).
@@ -1477,6 +1483,13 @@ class App(QMainWindow):
             self.ocr = None
         if getattr(self, "_diffuser_worker", None) is worker:
             self._diffuser_worker = None
+            pending = self._pending_diffuser_request
+            self._pending_diffuser_request = None
+            if pending is not None and not self._shutdown_requested:
+                snapshot, sys_name, replace = pending
+                QTimer.singleShot(
+                    0, lambda: self._start_diffuser_worker(
+                        snapshot, sys_name, replace))
         if getattr(self, "_shutdown_requested", False):
             QTimer.singleShot(0, self._finish_shutdown_if_ready)
 
@@ -4459,6 +4472,25 @@ class App(QMainWindow):
         if hasattr(self, "diff_apply_fallback_btn"):
             self.diff_apply_fallback_btn.setEnabled(False)
 
+    def _start_diffuser_worker(self, snapshot, sys_name, replace):
+        """Start the single allowed diffuser worker for a prepared snapshot."""
+        generation = self._diffuser_generation
+        self._diffuser_request_signature = snapshot["input_signature"]
+        self._diffuser_calculation_pending = True
+        worker = DiffuserLayoutWorker(snapshot)
+        self._diffuser_worker = worker
+        self._track_thread(worker)
+        worker.progress.connect(
+            lambda value: self.status.setText(
+                f"Calculating diffusers for {sys_name}… {value}%"))
+        worker.result_ready.connect(
+            lambda result, token=generation, name=sys_name, replace=replace:
+            self._on_diffuser_worker_done(token, name, result, replace))
+        worker.error.connect(
+            lambda message, token=generation, name=sys_name:
+            self._on_diffuser_worker_error(token, name, message))
+        worker.start()
+
     def _invalidate_diffuser_fallback(self):
         """Invalidate review acceptance as soon as any input changes."""
         self._pending_diffuser_result = None
@@ -4576,22 +4608,17 @@ class App(QMainWindow):
             snapshot["max_nc"], snapshot["max_dp"], selected_index,
             selected_key)
         self._cancel_diffuser_worker()
-        generation = self._diffuser_generation
-        self._diffuser_request_signature = snapshot["input_signature"]
-        self._diffuser_calculation_pending = True
-        worker = DiffuserLayoutWorker(snapshot)
-        self._diffuser_worker = worker
-        self._track_thread(worker)
-        worker.progress.connect(
-            lambda value: self.status.setText(
-                f"Calculating diffusers for {sys_name}… {value}%"))
-        worker.result_ready.connect(
-            lambda result, token=generation, name=sys_name, replace=replace_invalid_saved_layout:
-            self._on_diffuser_worker_done(token, name, result, replace))
-        worker.error.connect(
-            lambda message, token=generation, name=sys_name:
-            self._on_diffuser_worker_error(token, name, message))
-        worker.start()
+        previous = getattr(self, "_diffuser_worker", None)
+        if previous is not None and previous.isRunning():
+            self._pending_diffuser_request = (
+                snapshot, sys_name, replace_invalid_saved_layout)
+            self._diffuser_request_signature = snapshot["input_signature"]
+            self._diffuser_calculation_pending = True
+            self.status.setText(
+                f"Waiting for the previous diffuser calculation for {sys_name}…")
+            return
+        self._start_diffuser_worker(
+            snapshot, sys_name, replace_invalid_saved_layout)
 
     def _on_diffuser_worker_done(self, generation, sys_name, result, replace):
         if self._shutdown_requested:
