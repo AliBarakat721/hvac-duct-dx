@@ -65,17 +65,26 @@ class CADWorkspaceDialog(QDialog):
         path, _ = QFileDialog.getOpenFileName(self, "Import DXF", "", "DXF files (*.dxf)")
         if not path:
             return
-        try:
-            resolved = self.adapter.import_dxf(path, self.unit_override.currentData())
-        except (OSError, ValueError, RuntimeError, ImportError) as exc:
-            QMessageBox.warning(self, "DXF import", str(exc))
-            return
-        self.unit_status.setText(
-            f"Resolved units: {resolved} ({UNIT_SCALES[resolved]} m per drawing unit). "
-            "Conversion to metres occurs once when rooms are accepted."
-        )
-        self.accept_button.setEnabled(True)
-        self._update_selection_status()
+
+        self.import_button.setEnabled(False)
+        self.accept_button.setEnabled(False)
+
+        def imported(resolved):
+            self.import_button.setEnabled(True)
+            self.unit_status.setText(
+                f"Resolved units: {resolved} ({UNIT_SCALES[resolved]} m per drawing unit). "
+                "Conversion to metres occurs once when rooms are accepted."
+            )
+            self.accept_button.setEnabled(True)
+            self._update_selection_status()
+
+        def failed(message):
+            self.import_button.setEnabled(True)
+            self.accept_button.setEnabled(False)
+            QMessageBox.warning(self, "DXF import", message)
+
+        self.adapter.import_dxf_async(
+            path, self.unit_override.currentData(), imported, failed)
 
     def _update_unit_status(self):
         if self.adapter.source_path:

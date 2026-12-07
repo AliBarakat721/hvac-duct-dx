@@ -1500,14 +1500,14 @@ class Main(QMainWindow):
             self.open_file(path)
 
     def open_file(self, path):
-        try:
-            QApplication.setOverrideCursor(Qt.WaitCursor)
-            d = open_drawing(path)
-        except Exception as ex:
-            QMessageBox.critical(self, "Error", str(ex))
-            return
-        finally:
-            QApplication.restoreOverrideCursor()
+        self._run_bg(
+            "Opening CAD drawing…",
+            lambda: open_drawing(path),
+            lambda drawing: self._apply_drawing(path, drawing),
+        )
+
+    def _apply_drawing(self, path, d):
+        """Apply an already parsed drawing on the GUI thread only."""
         self.drawing, self.rooms = d, []
         self.layer_list.blockSignals(True)
         self.layer_list.clear()
@@ -1534,7 +1534,7 @@ class Main(QMainWindow):
             return False
         return True
 
-    def _run_bg(self, message, fn, on_done):
+    def _run_bg(self, message, fn, on_done, on_error=None):
         """Run fn in a worker thread with a busy cursor; on_done(result) runs in the GUI thread."""
         if getattr(self, "_worker", None) is not None:
             self.statusBar().showMessage("Still working on the previous task...")
@@ -1553,7 +1553,10 @@ class Main(QMainWindow):
             self._worker = None
 
         w.finished_ok.connect(lambda res: (cleanup(), on_done(res)))
-        w.failed.connect(lambda msg: (cleanup(), QMessageBox.critical(self, "Error", msg)))
+        w.failed.connect(lambda msg: (
+            cleanup(),
+            on_error(msg) if on_error is not None
+            else QMessageBox.critical(self, "Error", msg)))
         w.finished.connect(w.deleteLater)
         w.start()
 

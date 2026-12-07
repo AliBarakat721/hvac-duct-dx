@@ -676,6 +676,74 @@ class DiffuserLayoutWorker(QThread):
             self.error.emit(str(exc))
 
 
+class CatalogVerificationWorker(QThread):
+    """Verify catalog provenance without blocking the GUI thread."""
+
+    result_ready = Signal(object)
+    error = Signal(str)
+
+    def run(self):
+        try:
+            self.result_ready.emit(verify_all_catalogs(
+                DB, application_root() / "data"))
+        except Exception as exc:
+            logging.getLogger(__name__).exception(
+                "Catalog verification failed")
+            self.error.emit(str(exc))
+
+
+def _search_catalogs_in_worker(db_path, active, request_values):
+    """Run catalog selection with a connection owned by this worker thread."""
+    connection = sqlite3.connect(str(db_path))
+    try:
+        engine = EquipmentSelectionEngine(EquipmentRepository(connection))
+        rows = []
+        warnings = []
+        for catalog_label, prefix in active:
+            try:
+                request = EquipmentSelectionRequest(
+                    catalog_label=catalog_label,
+                    catalog_prefix=prefix,
+                    **request_values,
+                )
+                rows.extend(
+                    result.to_legacy_row()
+                    for result in engine.select(request))
+            except sqlite3.OperationalError as exc:
+                warnings.append(f"{catalog_label} catalog unavailable: {exc}")
+        rows.sort(key=lambda row: (not row[0], row[1]))
+        return rows, warnings
+    finally:
+        connection.close()
+
+
+class EquipmentSearchWorker(QThread):
+    """Perform the potentially expensive equipment search off the GUI thread."""
+
+    result_ready = Signal(object)
+    error = Signal(str)
+
+    def __init__(self, snapshot):
+        super().__init__()
+        self.snapshot = snapshot
+
+    def run(self):
+        try:
+            snapshot = self.snapshot
+            rows, warnings = _search_catalogs_in_worker(
+                DB, snapshot["active"], snapshot["request"])
+            self.result_ready.emit({
+                "rows": rows,
+                "warnings": warnings,
+                "display": snapshot["display"],
+                "best_only": snapshot["best_only"],
+                "signature": snapshot["signature"],
+            })
+        except Exception as exc:
+            logging.getLogger(__name__).exception("Equipment search failed")
+            self.error.emit(str(exc))
+
+
 class DiffuserCandidateComparisonDialog(QDialog):
     """Compare ranked diffuser candidates without hiding failed screening criteria."""
 
@@ -875,12 +943,17 @@ class App(QMainWindow):
         # signal.  A single ``self.ocr``/``self._diffuser_worker`` reference
         # is not sufficient when a replacement calculation starts first.
         self._active_threads = set()
+        self._background_threads = set()
         self._extraction_generation = 0
         self._shutdown_requested = False
         self._shutdown_accepted = False
         self._diffuser_calculation_pending = False
         self._diffuser_request_signature = None
         self._pending_diffuser_request = None
+        self._search_worker = None
+        self._search_generation = 0
+        self._catalog_verification_worker = None
+        self._startup_tasks_started = False
         self.raw = ""
         self.selected_row = -1
         # Fan-speed caching now lives in EquipmentRepository (Phase 1a).
@@ -913,8 +986,6 @@ class App(QMainWindow):
         # cart, diffuser workers, and project persistence payloads.
         self.project_room_service = ProjectRoomService()
         self.build()
-        self._refresh_catalog_verification_status()
-        self.search()
         startup_warnings = startup_diagnostics()
         if startup_warnings:
             self.debug.setPlainText(
@@ -925,30 +996,47 @@ class App(QMainWindow):
             )
             self.status.setStyleSheet("color: #fbbf24;")
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._startup_tasks_started:
+            self._startup_tasks_started = True
+            # Let Qt finish showing the window before starting both startup
+            # jobs; neither job is allowed to block construction or painting.
+            QTimer.singleShot(100, self._refresh_catalog_verification_status)
+            QTimer.singleShot(100, self.search)
+
     def build(self):
         ui_shell.build_shell(self)
 
     def _refresh_catalog_verification_status(self):
-        """Display read-only catalog provenance; never import or rebuild here."""
-        try:
-            results = verify_all_catalogs(DB, application_root() / "data")
-            status_text = format_status_summary(results)
-            tooltip = format_status_tooltip(results)
-            warning = any(result.status is not VerificationStatus.MATCH for result in results)
-        except Exception as exc:
-            status_text = "Catalogs: verification error"
-            tooltip = f"Catalog provenance could not be checked: {type(exc).__name__}: {exc}"
-            warning = True
-
+        """Display catalog provenance after verification in a worker thread."""
         if not hasattr(self, "catalog_status_indicator"):
             self.catalog_status_indicator = QLabel()
             self.catalog_status_indicator.setObjectName("catalogStatusIndicator")
             self.statusBar().addPermanentWidget(self.catalog_status_indicator)
-        self.catalog_status_indicator.setText(status_text)
-        self.catalog_status_indicator.setToolTip(tooltip)
+        if self._catalog_verification_worker is not None:
+            return
+        self.catalog_status_indicator.setText("Catalogs: verifying…")
+        worker = CatalogVerificationWorker()
+        self._catalog_verification_worker = worker
+        self._track_thread(worker, background=True)
+        worker.result_ready.connect(self._on_catalog_verification_done)
+        worker.error.connect(self._on_catalog_verification_error)
+        worker.start(QThread.LowPriority)
+
+    def _on_catalog_verification_done(self, results):
+        warning = any(
+            result.status is not VerificationStatus.MATCH for result in results)
+        self.catalog_status_indicator.setText(format_status_summary(results))
+        self.catalog_status_indicator.setToolTip(format_status_tooltip(results))
         self.catalog_status_indicator.setStyleSheet(
-            "color: #fbbf24;" if warning else "color: #86efac;"
-        )
+            "color: #fbbf24;" if warning else "color: #86efac;")
+
+    def _on_catalog_verification_error(self, message):
+        self.catalog_status_indicator.setText("Catalogs: verification error")
+        self.catalog_status_indicator.setToolTip(
+            f"Catalog verification could not be completed: {message}")
+        self.catalog_status_indicator.setStyleSheet("color: #fbbf24;")
 
     def _refresh_shell(self):
         ui_shell.refresh_shell(self)
@@ -1464,14 +1552,14 @@ class App(QMainWindow):
             return self.save_project()
         return answer == QMessageBox.Discard
 
-    def _track_thread(self, worker):
+    def _track_thread(self, worker, *, background=False):
         """Own a worker until its actual QThread lifecycle has finished.
 
         Do not use a worker's application-level result signal for cleanup:
         QThread already has a built-in ``finished`` signal, and application
         result signals may be emitted before ``run()`` has returned.
         """
-        self._active_threads.add(worker)
+        (self._background_threads if background else self._active_threads).add(worker)
         worker.finished.connect(worker.deleteLater)
         worker.finished.connect(
             lambda thread=worker: self._on_thread_finished(thread))
@@ -1479,6 +1567,7 @@ class App(QMainWindow):
 
     def _on_thread_finished(self, worker):
         self._active_threads.discard(worker)
+        self._background_threads.discard(worker)
         if getattr(self, "ocr", None) is worker:
             self.ocr = None
         if getattr(self, "_diffuser_worker", None) is worker:
@@ -1490,17 +1579,21 @@ class App(QMainWindow):
                 QTimer.singleShot(
                     0, lambda: self._start_diffuser_worker(
                         snapshot, sys_name, replace))
+        if getattr(self, "_search_worker", None) is worker:
+            self._search_worker = None
+        if getattr(self, "_catalog_verification_worker", None) is worker:
+            self._catalog_verification_worker = None
         if getattr(self, "_shutdown_requested", False):
             QTimer.singleShot(0, self._finish_shutdown_if_ready)
 
     def _cancel_all_workers(self):
         """Request cooperative interruption without destroying QThread objects."""
-        for worker in tuple(self._active_threads):
+        for worker in tuple(self._active_threads | self._background_threads):
             if worker.isRunning():
                 worker.requestInterruption()
 
     def _finish_shutdown_if_ready(self):
-        if not self._shutdown_requested or self._active_threads:
+        if not self._shutdown_requested or self._active_threads or self._background_threads:
             if self._shutdown_requested:
                 QTimer.singleShot(25, self._finish_shutdown_if_ready)
             return
@@ -1878,9 +1971,13 @@ class App(QMainWindow):
                 f"{n_dropped} dropped files is loaded)...")
 
     def closeEvent(self, event):
-        if self._shutdown_accepted:
+        if (self._shutdown_accepted
+                and not self._active_threads
+                and not self._background_threads):
             event.accept()
             return
+        if self._shutdown_accepted:
+            self._shutdown_accepted = False
         if self._shutdown_requested:
             event.ignore()
             return
@@ -1890,7 +1987,7 @@ class App(QMainWindow):
             self._diffuser_auto_queue = []
             self._cancel_diffuser_worker()
             self._cancel_all_workers()
-            if self._active_threads:
+            if self._active_threads or self._background_threads:
                 self.status.setText("Closing after active calculations finish…")
                 event.ignore()
                 QTimer.singleShot(0, self._finish_shutdown_if_ready)
@@ -2286,38 +2383,62 @@ class App(QMainWindow):
         else:
             active = [(family_label, prefixes)]
 
-        rows = []
-        catalog_warnings = []
-        for catalog_label, prefix in active:
-            try:
-                rows.extend(
-                    self._search_family(
-                        prefix,
-                        catalog_label,
-                        reqb,
-                        reqs,
-                        reqc,
-                        esp,
-                        h,
-                        fan_pref,
-                        phase_filter,
-                        db_outdoor,
-                        max_sound,
-                    )
-                )
-            except sqlite3.OperationalError as exc:
-                message = f"{catalog_label} catalog unavailable: {exc}"
-                logging.getLogger(__name__).warning(message)
-                catalog_warnings.append(message)
+        ceiling = self._ceiling_params()
+        self._search_generation += 1
+        generation = self._search_generation
+        snapshot = {
+            "active": active,
+            "request": {
+                "required_capacity": reqb,
+                "required_sensible_capacity": reqs,
+                "required_airflow": reqc,
+                "required_esp": esp,
+                "heating_load": h,
+                "fan_speed": fan_pref,
+                "phase_filter": phase_filter,
+                "outdoor_db_c": db_outdoor,
+                "max_sound_dba": max_sound,
+                "capacity_margin_percent": self.capm.value(),
+                "ceiling_void_mm": ceiling["void"],
+                "ceiling_clearance_mm": ceiling["clearance"],
+                "drain_run_mm": ceiling["drain_run"],
+                "enforce_ceiling": self.ceiling_enforce.isChecked(),
+            },
+            "display": (reqb, reqs, reqc, esp, fan_pref, outdoor),
+            "best_only": self.best_match_only.isChecked(),
+            "signature": generation,
+        }
+        previous = self._search_worker
+        if previous is not None and previous.isRunning():
+            previous.requestInterruption()
+        worker = EquipmentSearchWorker(snapshot)
+        self._search_worker = worker
+        self._track_thread(worker, background=True)
+        worker.result_ready.connect(
+            lambda result, token=generation: self._on_search_done(token, result))
+        worker.error.connect(
+            lambda message, token=generation: self._on_search_error(token, message))
+        self.status.setText("Searching equipment catalogs…")
+        worker.start(QThread.LowPriority)
 
-        rows.sort(key=lambda x: (not x[0], x[1]))
-        best_only = self.best_match_only.isChecked()
-        self.render(rows, reqb, reqs, reqc, esp, fan_pref, outdoor, best_only)
-        if catalog_warnings:
-            self.status.setText("; ".join(catalog_warnings))
+    def _on_search_done(self, generation, result):
+        if generation != self._search_generation or self._shutdown_requested:
+            return
+        rows = result["rows"]
+        reqb, reqs, reqc, esp, fan_pref, outdoor = result["display"]
+        self.render(rows, reqb, reqs, reqc, esp, fan_pref, outdoor,
+                    result["best_only"])
+        if result["warnings"]:
+            self.status.setText("; ".join(result["warnings"]))
             self.status.setStyleSheet("color: #fbbf24;")
-        if self.cart:  # ceiling inputs may have changed -> refresh cart checks
+        if self.cart:
             self._render_cart()
+
+    def _on_search_error(self, generation, message):
+        if generation != self._search_generation or self._shutdown_requested:
+            return
+        self.status.setText(f"❌ Equipment search failed: {message}")
+        self.status.setStyleSheet("color: #fca5a5;")
 
     def _search_family(
         self,

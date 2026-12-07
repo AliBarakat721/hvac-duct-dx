@@ -76,23 +76,62 @@ class CadViewerAdapter:
 
     def import_dxf(self, path: str | Path, explicit_units: str | None = None) -> str:
         path = str(path)
-        source_units = self.inspect_units(path)
+        drawing = self._cad_module.open_drawing(path)
+        source_units = self._units_from_scale(drawing.unit_scale)
         resolved = source_units or explicit_units
         if resolved not in UNIT_SCALES:
             raise ValueError("DXF units are missing or ambiguous; choose the drawing units explicitly.")
-        self.viewer.open_file(path)
+        self.viewer._apply_drawing(path, drawing)
         if self.viewer.drawing is None:
             raise ValueError("CADViewer did not produce a drawing")
+        self._apply_units(path, source_units, resolved)
+        return resolved
+
+    @staticmethod
+    def _units_from_scale(scale: float | None) -> str | None:
+        if scale is None:
+            return None
+        return min(
+            UNIT_SCALES,
+            key=lambda unit: abs(UNIT_SCALES[unit] - float(scale)),
+        ) if any(abs(value - float(scale)) < 1e-9
+                  for value in UNIT_SCALES.values()) else None
+
+    def _apply_units(self, path, source_units, resolved):
         self.source_units = source_units
         self.resolved_units = resolved
-        self.source_path = path
+        self.source_path = str(path)
         self.viewer.unit_scale = UNIT_SCALES[resolved]
-        index = next(i for i, item in enumerate(self._cad_module.UNITS) if item[0] == resolved)
+        index = next(
+            i for i, item in enumerate(self._cad_module.UNITS)
+            if item[0] == resolved)
         self.viewer.units.blockSignals(True)
         self.viewer.units.setCurrentIndex(index)
         self.viewer.units.blockSignals(False)
         self.viewer.refresh_rooms()
-        return resolved
+
+    def import_dxf_async(self, path: str | Path,
+                         explicit_units: str | None,
+                         on_done, on_error=None) -> None:
+        """Load and parse once in CADViewer's worker, then update the GUI."""
+        path = str(path)
+
+        def load():
+            drawing = self._cad_module.open_drawing(path)
+            source_units = self._units_from_scale(drawing.unit_scale)
+            resolved = source_units or explicit_units
+            if resolved not in UNIT_SCALES:
+                raise ValueError(
+                    "DXF units are missing or ambiguous; choose the drawing units explicitly.")
+            return drawing, source_units, resolved
+
+        def apply(result):
+            drawing, source_units, resolved = result
+            self.viewer._apply_drawing(path, drawing)
+            self._apply_units(path, source_units, resolved)
+            on_done(resolved)
+
+        self.viewer._run_bg("Importing DXF…", load, apply, on_error)
 
     def candidates(self) -> tuple[RoomCandidate, ...]:
         if not self.resolved_units or not self.source_path:
