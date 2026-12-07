@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel>=0.43"]
+requires = ["setuptools>=77", "wheel>=0.43"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,8 @@ version = "1.0.0"
 description = "HAP parsing, DX equipment selection, diffuser screening, and preliminary rectangular duct sizing"
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
-license = {file = "LICENSE"}
+license = "LicenseRef-Proprietary"
+license-files = ["LICENSE"]
 authors = [{name = "Ali Barakat721"}]
 dependencies = [
   "PySide6>=6.6,<7",
@@ -55,7 +56,14 @@ py-modules = [
   "placement_engine_adapter", "project_persistence", "project_reporting", "report_builder",
   "rooftop_loader", "room_designer", "room_geometry", "ui_shell",
 ]
-package-data = {hap = ["resources/hvac_equipment.sqlite"]}
+package-data = {hap = ["resources/hvac_equipment.sqlite"], CADViewer_Enhanced_Final = [
+  "README.md", "README_AR.md", "CHANGELOG.md",
+  "requirements.txt", "requirements-dev.txt", "requirements-ai.txt",
+  "run.sh", "run.bat", "sample_real_plan.dxf",
+]}
+# Do not pull arbitrary repository files into the wheel. The sdist still uses
+# MANIFEST.in, which keeps CADViewer's development tests available there.
+include-package-data = false
 
 [tool.setuptools.packages.find]
 include = [
@@ -68,4 +76,10 @@ include = [
   "symbols*",
   "integration*",
   "CADViewer_Enhanced_Final*",
+]
+# ``tests`` has no __init__.py, so namespace-package discovery would otherwise
+# treat it as an importable package and ship it in the wheel.
+exclude = [
+  "CADViewer_Enhanced_Final.tests*",
+  "CADViewer_Enhanced_Final.screenshots*",
 ]

@@ -33,6 +33,7 @@ from pathlib import Path
 import pandas as pd
 
 from app_meta import __version__ as APP_VERSION
+from app_meta import database_path
 from catalog_import_history import (
     catalog_table_fingerprint,
     copy_import_history,
@@ -66,8 +67,11 @@ DEFAULT_QDMT_XLSX = DEFAULT_DATA_DIR / "Ceiling Concealed Ducted Split Systems.x
 DEFAULT_MIRACO_XLSX = (
     DEFAULT_DATA_DIR / "Carrier_Miraco_HVAC_Selection_Database_v3.xlsx"
 )
-DEFAULT_DB_PATH = DEFAULT_BASE_DIR / "hvac_equipment.sqlite"
 DEFAULT_MANUAL_OVERRIDES = DEFAULT_DATA_DIR / "manual_unit_overrides.json"
+# Resolve the default database through app_meta so a wheel installation uses
+# the packaged ``hap/resources/hvac_equipment.sqlite`` resource instead of
+# looking for a file beside ``build_db.py`` in site-packages.
+DEFAULT_DB_PATH = database_path()
 
 EXPECTED_QDMT_DIMENSIONS = {
     "53QDMT12-718": {
@@ -1165,7 +1169,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--db",
         type=Path,
         default=DEFAULT_DB_PATH,
-        help=f"Output SQLite database path (default: {DEFAULT_DB_PATH})",
+        help=(
+            "SQLite database path. Defaults to app_meta.database_path(): the "
+            f"source-tree database when present, otherwise the packaged "
+            f"resource ({DEFAULT_DB_PATH})"
+        ),
     )
     parser.add_argument(
         "--skip-miraco",
@@ -1519,7 +1527,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.validate_only:
         if not args.db.is_file():
-            LOGGER.error("--validate-only: database not found: %s", args.db)
+            LOGGER.error(
+                "--validate-only: database not found: %s\n"
+                "Pass --db with an existing SQLite database, or install the "
+                "package so the bundled hap/resources/hvac_equipment.sqlite "
+                "resource is available.",
+                args.db,
+            )
             return 2
         try:
             with closing(sqlite3.connect(args.db)) as connection:
@@ -1538,7 +1552,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not qdmt_xlsx.is_file():
         LOGGER.error(
             "QDMT workbook not found: %s\n"
-            "Make sure --data-dir points to the folder containing the QDMT workbook.",
+            "Database builds require the Excel source files, which are not "
+            "shipped inside the wheel. Run this command from a source "
+            "checkout, or pass --data-dir pointing to the folder that "
+            "contains the QDMT and Miraco workbooks.",
             qdmt_xlsx,
         )
         return 2
