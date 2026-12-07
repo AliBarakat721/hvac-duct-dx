@@ -6,13 +6,37 @@ from pathlib import Path
 import sys
 from .project_room_service import RoomCandidate
 
-CAD_ROOT = Path(__file__).resolve().parents[1] / "CADViewer_Enhanced_Final"
+def _resolve_cad_root() -> Path:
+    """Locate CADViewer for both editable checkouts and installed wheels.
+
+    In a source tree, CADViewer sits next to ``integration/``.  After a wheel
+    install it is a sibling package under site-packages.  Prefer the package
+    location when importable so non-editable installs keep working.
+    """
+    try:
+        import CADViewer_Enhanced_Final as cad_pkg
+        package_root = Path(cad_pkg.__file__).resolve().parent
+        if (package_root / "main.py").is_file():
+            return package_root
+    except Exception:
+        pass
+    candidate = Path(__file__).resolve().parents[1] / "CADViewer_Enhanced_Final"
+    if (candidate / "main.py").is_file():
+        return candidate
+    raise ImportError(
+        "CADViewer_Enhanced_Final package was not found. "
+        "Reinstall hvac-duct-dx with the CADViewer package included."
+    )
+
+
+def _cad_root() -> Path:
+    return _resolve_cad_root()
 UNIT_SCALES = {"mm": 0.001, "cm": 0.01, "inch": 0.0254, "ft": 0.3048, "m": 1.0}
 DXF_INSUNITS = {0: None, 1: "inch", 2: "ft", 4: "mm", 5: "cm", 6: "m"}
 
 
 def _load_cadviewer_main():
-    root = str(CAD_ROOT)
+    root = str(_cad_root())
     if root not in sys.path:
         # Keep the production repository root ahead of CADViewer.  The
         # embedded module is loaded under an alias; its sibling modules need
@@ -21,7 +45,7 @@ def _load_cadviewer_main():
     module_name = "hvac_embedded_cadviewer_main"
     module = sys.modules.get(module_name)
     if module is None:
-        spec = importlib.util.spec_from_file_location(module_name, CAD_ROOT / "main.py")
+        spec = importlib.util.spec_from_file_location(module_name, _cad_root() / "main.py")
         if spec is None or spec.loader is None:
             raise ImportError("CADViewer main module could not be loaded")
         module = importlib.util.module_from_spec(spec)
@@ -62,9 +86,7 @@ class CadViewerAdapter:
         self.source_units = source_units
         self.resolved_units = resolved
         self.source_path = path
-        self.viewer.drawing.unit_scale = UNIT_SCALES[resolved]
-        for room in self.viewer.rooms:
-            room.unit_scale = UNIT_SCALES[resolved]
+        self.viewer.unit_scale = UNIT_SCALES[resolved]
         index = next(i for i, item in enumerate(self._cad_module.UNITS) if item[0] == resolved)
         self.viewer.units.blockSignals(True)
         self.viewer.units.setCurrentIndex(index)

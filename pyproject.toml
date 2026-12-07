@@ -58,4 +58,14 @@ py-modules = [
 package-data = {hap = ["resources/hvac_equipment.sqlite"]}
 
 [tool.setuptools.packages.find]
-include = ["hap*", "duct_design*", "equipment_selection*", "catalog*", "room_engineering*", "diffuser_selection*", "symbols*", "integration*"]
+include = [
+  "hap*",
+  "duct_design*",
+  "equipment_selection*",
+  "catalog*",
+  "room_engineering*",
+  "diffuser_selection*",
+  "symbols*",
+  "integration*",
+  "CADViewer_Enhanced_Final*",
+]
