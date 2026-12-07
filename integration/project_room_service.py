@@ -179,6 +179,22 @@ class ProjectRoomService:
     def list_rooms(self, system_id: str) -> tuple[ProjectRoom, ...]:
         return tuple(self._rooms.get(str(system_id), {}).values())
 
+    def list_all_rooms(self) -> tuple[ProjectRoom, ...]:
+        """Return every canonical room in stable system/ID order."""
+        return tuple(
+            room for system_id in sorted(self._rooms)
+            for room in sorted(
+                self._rooms[system_id].values(),
+                key=lambda item: (item.name.casefold(), item.project_room_id)))
+
+    @property
+    def has_rooms(self) -> bool:
+        return any(self._rooms.values())
+
+    @property
+    def project_key(self) -> str | None:
+        return self._project_key
+
     def get(self, system_id: str, project_room_id: str) -> ProjectRoom | None:
         return self._rooms.get(str(system_id), {}).get(str(project_room_id))
 
@@ -216,6 +232,11 @@ class ProjectRoomService:
         record["stale_reasons"] = list(dict.fromkeys(
             list(record.get("stale_reasons", [])) + [
                 f"CAD geometry changed to revision {updated.geometry_revision}."]))
+        designer = record.get("designer")
+        if isinstance(designer, dict):
+            designer["stale"] = True
+            designer["stale_reason"] = (
+                f"Canonical geometry changed to revision {updated.geometry_revision}.")
         record["approval"] = {"state": "STALE", "history": list(
             record.get("approval", {}).get("history", []))}
         return updated
@@ -247,7 +268,9 @@ class ProjectRoomService:
             "stale_reasons": [], "engineering_revision": 0,
             "designer_revision": 0,
         })
-        changed = any(record.get(key) and record.get(key) != value
+        approval_state = (record.get("approval") or {}).get("state")
+        changed = approval_state in {"APPROVED", "VALIDATED", "STALE"} and any(
+            record.get(key) != value
                       for key, value in updates.items()
                       if key not in {"stale_reasons"})
         record.update(copy.deepcopy(updates))
@@ -259,6 +282,126 @@ class ProjectRoomService:
                     "Room engineering or linked source data changed."]))
         return copy.deepcopy(record)
 
+    def confirm_source_mapping(
+            self, room_id: str, source_kind: str, source_id: str, *,
+            source_name: str, actor: str, reason: str,
+            source_system_id: str | None = None, confidence: float = 0.0,
+            reasons: tuple[str, ...] = (), engineering: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Persist an explicit source-to-canonical mapping with audit details."""
+        from datetime import datetime, timezone
+        import copy
+        from room_engineering.matching import is_valid_english_name
+
+        room = self._find(room_id)
+        if room is None:
+            raise KeyError(f"Unknown canonical room ID {room_id!r}.")
+        kind = str(source_kind or "").strip().lower()
+        source_id = str(source_id or "").strip()
+        actor, reason = str(actor or "").strip(), str(reason or "").strip()
+        if kind not in {"cad", "hap", "designer", "manual"}:
+            raise ValueError("Source kind must be CAD, HAP, Designer, or Manual.")
+        if not source_id:
+            raise ValueError("A stable source room ID is required.")
+        if not is_valid_english_name(source_name):
+            raise ValueError("INVALID_NAME: provide an English source-room replacement before mapping.")
+        if not actor or not reason:
+            raise ValueError("An actor and reason are required to confirm a room mapping.")
+        if source_system_id is not None and str(source_system_id) != room.system_id:
+            raise ValueError(
+                f"Source system {source_system_id!r} does not match canonical system {room.system_id!r}.")
+        score = float(confidence)
+        if not math.isfinite(score) or not 0 <= score <= 1:
+            raise ValueError("Mapping confidence must be between 0 and 1.")
+
+        for other in self.list_all_rooms():
+            if other.project_room_id == room_id:
+                continue
+            mapping = (self._relationships.get(other.project_room_id, {})
+                       .get("source_mappings", {}).get(kind, {}))
+            if mapping.get("status") == "confirmed" and mapping.get("source_id") == source_id:
+                raise ValueError("This source room is already mapped to another canonical room.")
+
+        record = self.relationship(room_id)
+        mappings = copy.deepcopy(record.get("source_mappings") or {})
+        mappings[kind] = {
+            "source_id": source_id, "source_name": str(source_name),
+            "source_system_id": str(source_system_id or room.system_id),
+            "status": "confirmed", "confidence": score,
+            "reasons": list(reasons), "geometry_revision": room.geometry_revision,
+            "actor": actor, "reason": reason,
+            "confirmed_at_utc": datetime.now(timezone.utc).isoformat(),
+        }
+        updates: dict[str, Any] = {"source_mappings": mappings}
+        if kind == "hap" and engineering is not None:
+            snapshot = copy.deepcopy(dict(engineering))
+            snapshot["geometry_revision"] = room.geometry_revision
+            updates["engineering"] = snapshot
+            provenance = list(record.get("provenance") or [])
+            provenance.append({
+                "source": "HAP", "source_id": source_id,
+                "source_name": str(source_name), "actor": actor,
+                "reason": reason, "at_utc": datetime.now(timezone.utc).isoformat(),
+                "engineering": copy.deepcopy(dict(engineering)),
+            })
+            updates["provenance"] = provenance
+        if kind == "designer":
+            updates["designer"] = {
+                "source_id": source_id, "canonical_room_id": room.room_id,
+                "geometry_revision": room.geometry_revision,
+                "status": "linked", "stale": False,
+            }
+        self.update_relationship(room_id, **updates)
+        return self.relationship(room_id)
+
+    def reject_source_mapping(
+            self, room_id: str, source_kind: str, source_id: str, *,
+            actor: str, reason: str) -> dict[str, Any]:
+        """Record a user's explicit rejection of a proposed source mapping."""
+        from datetime import datetime, timezone
+        import copy
+        actor, reason = str(actor or "").strip(), str(reason or "").strip()
+        if not actor or not reason:
+            raise ValueError("An actor and rejection reason are required.")
+        record = self.relationship(room_id)
+        mappings = copy.deepcopy(record.get("source_mappings") or {})
+        mappings[str(source_kind).lower()] = {
+            "source_id": str(source_id), "status": "rejected",
+            "actor": actor, "reason": reason,
+            "rejected_at_utc": datetime.now(timezone.utc).isoformat(),
+        }
+        return self.update_relationship(room_id, source_mappings=mappings)
+
+    def validate_current(self, room_id: str, *, actor: str, reason: str) -> dict[str, Any]:
+        """Clear dependency staleness only after current source data is checked."""
+        from datetime import datetime, timezone
+        import copy
+        room = self._find(room_id)
+        if room is None:
+            raise KeyError(f"Unknown canonical room ID {room_id!r}.")
+        actor, reason = str(actor or "").strip(), str(reason or "").strip()
+        if not actor or not reason:
+            raise ValueError("An actor and revalidation reason are required.")
+        record = self.relationship(room_id)
+        hap = (record.get("source_mappings") or {}).get("hap", {})
+        engineering = record.get("engineering") or {}
+        if hap.get("status") != "confirmed":
+            raise ValueError("A confirmed HAP mapping is required before revalidation.")
+        if hap.get("geometry_revision") != room.geometry_revision:
+            raise ValueError("The HAP mapping must be reconfirmed for the current geometry revision.")
+        if engineering.get("geometry_revision") != room.geometry_revision:
+            raise ValueError("RoomEngineering data must be refreshed for the current geometry revision.")
+        if engineering.get("validation_status") != "passed":
+            raise ValueError("RoomEngineering validation must pass before revalidation.")
+        history = list((record.get("approval") or {}).get("history", []))
+        history.append({"state": "VALIDATED", "actor": actor, "reason": reason,
+                        "geometry_revision": room.geometry_revision,
+                        "at_utc": datetime.now(timezone.utc).isoformat()})
+        record["stale_reasons"] = []
+        record["approval"] = {"state": "VALIDATED", "history": history}
+        self._relationships[str(room_id)] = copy.deepcopy(record)
+        return copy.deepcopy(record)
+
     def approve(self, room_id: str, *, actor: str, reason: str = "") -> dict[str, Any]:
         """Audit explicit approval after matching and validation have passed."""
         from datetime import datetime, timezone
@@ -266,6 +409,8 @@ class ProjectRoomService:
         room = self._find(room_id)
         if room is None:
             raise KeyError(f"Unknown canonical room ID {room_id!r}.")
+        if not str(actor or "").strip() or not str(reason or "").strip():
+            raise ValueError("An actor and approval reason are required.")
         record = self._relationships.setdefault(str(room_id), {
             "source_mappings": {}, "engineering": None, "designer": None,
             "provenance": [], "approval": {"state": "IMPORTED", "history": []},
@@ -281,6 +426,13 @@ class ProjectRoomService:
         hap_mapping = mappings.get("hap")
         if not isinstance(hap_mapping, dict) or hap_mapping.get("status") != "confirmed":
             raise ValueError("A confirmed HAP mapping is required before approval.")
+        if str(hap_mapping.get("source_system_id") or room.system_id) != room.system_id:
+            raise ValueError("The HAP mapping belongs to a different system.")
+        if (hap_mapping.get("geometry_revision", room.geometry_revision)
+                != room.geometry_revision
+                or engineering.get("geometry_revision", room.geometry_revision)
+                != room.geometry_revision):
+            raise ValueError("Room engineering and mapping must reference the current geometry revision.")
         if record.get("stale_reasons"):
             raise ValueError("Stale room data must be reviewed before approval.")
         history = list(record.get("approval", {}).get("history", []))
@@ -290,23 +442,73 @@ class ProjectRoomService:
         record["approval"] = {"state": "APPROVED", "history": history}
         return copy.deepcopy(record["approval"])
 
+    def reject_approval(self, room_id: str, *, actor: str, reason: str) -> dict[str, Any]:
+        """Audit an explicit rejection of engineering approval."""
+        from datetime import datetime, timezone
+        import copy
+        if self._find(room_id) is None:
+            raise KeyError(f"Unknown canonical room ID {room_id!r}.")
+        actor, reason = str(actor or "").strip(), str(reason or "").strip()
+        if not actor or not reason:
+            raise ValueError("An actor and rejection reason are required.")
+        record = self._relationships.setdefault(str(room_id), {
+            "source_mappings": {}, "engineering": None, "designer": None,
+            "provenance": [], "approval": {"state": "IMPORTED", "history": []},
+            "stale_reasons": [], "engineering_revision": 0,
+            "designer_revision": 0,
+        })
+        history = list(record.get("approval", {}).get("history", []))
+        history.append({"state": "REJECTED", "actor": actor, "reason": reason,
+                        "at_utc": datetime.now(timezone.utc).isoformat()})
+        record["approval"] = {"state": "REJECTED", "history": history}
+        return copy.deepcopy(record["approval"])
+
     def is_ready_for_calculation(self, room_id: str) -> bool:
         room = self._find(room_id)
         record = self._relationships.get(str(room_id), {})
         approval = record.get("approval", {})
         engineering = record.get("engineering") or {}
+        hap = (record.get("source_mappings") or {}).get("hap", {})
         return bool(room and room.validation_status in {"valid", "passed"}
                     and approval.get("state") == "APPROVED"
                     and not record.get("stale_reasons")
-                    and engineering.get("validation_status") == "passed")
+                    and engineering.get("validation_status") == "passed"
+                    and hap.get("status") == "confirmed"
+                    and hap.get("geometry_revision", room.geometry_revision)
+                    == room.geometry_revision
+                    and engineering.get("geometry_revision", room.geometry_revision)
+                    == room.geometry_revision
+                    and str(hap.get("source_system_id") or room.system_id)
+                    == room.system_id)
 
-    def require_ready_for_calculation(self, room_id: str) -> ProjectRoom:
+    def require_ready_for_calculation(
+            self, room_id: str, *, expected_system_id: str | None = None,
+            expected_project_key: str | None = None) -> ProjectRoom:
         room = self._find(room_id)
         if room is None:
             raise KeyError(f"Unknown canonical room ID {room_id!r}.")
+        if expected_system_id is not None and room.system_id != str(expected_system_id):
+            raise ValueError(
+                f"Room {room_id!r} belongs to system {room.system_id!r}, not {expected_system_id!r}.")
+        if (expected_project_key is not None
+                and self._project_key != str(expected_project_key)):
+            raise ValueError("Room registry belongs to a different or unsaved project context.")
         if not self.is_ready_for_calculation(room_id):
             raise ValueError(f"Room {room_id!r} is not approved and current for calculation.")
         return room
+
+    def require_rooms_ready_for_calculation(
+            self, room_ids, *, expected_system_id: str,
+            expected_project_key: str | None = None) -> tuple[ProjectRoom, ...]:
+        """Gate a multi-room aggregate and reject duplicate contributions."""
+        ids = tuple(str(value) for value in room_ids)
+        if len(ids) != len(set(ids)):
+            raise ValueError("Duplicate canonical room IDs would double-count this calculation.")
+        if not ids:
+            raise ValueError("At least one canonical room is required for this calculation.")
+        return tuple(self.require_ready_for_calculation(
+            room_id, expected_system_id=expected_system_id,
+            expected_project_key=expected_project_key) for room_id in ids)
 
     def _find(self, room_id: str) -> ProjectRoom | None:
         for rooms in self._rooms.values():
@@ -462,6 +664,30 @@ class ProjectRoomService:
             )
             rooms[project_room.project_room_id] = project_room
             existing[fingerprint] = project_room.project_room_id
+            source_id = str(
+                candidate.source_identifiers.get("handle")
+                or candidate.candidate_id or project_room.project_room_id)
+            self._relationships[project_room.project_room_id] = {
+                "source_mappings": {
+                    "cad": {
+                        "source_id": source_id,
+                        "source_name": project_room.name,
+                        "status": "accepted",
+                        "geometry_revision": project_room.geometry_revision,
+                        "source_drawing": project_room.source_drawing,
+                    }
+                },
+                "engineering": None, "designer": None,
+                "provenance": [{
+                    "source": "CAD", "source_id": source_id,
+                    "source_name": project_room.name,
+                    "drawing": project_room.source_drawing,
+                    "geometry_revision": project_room.geometry_revision,
+                }],
+                "approval": {"state": "IMPORTED", "history": []},
+                "stale_reasons": [], "engineering_revision": 0,
+                "designer_revision": 0,
+            }
             accepted.append(project_room)
         return AcceptanceResult(tuple(accepted), (), tuple(duplicate_ids))
 

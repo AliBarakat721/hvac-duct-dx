@@ -30,3 +30,13 @@ Persist `RoomEngineeringResult.to_dict()` under the existing project document's 
 
 Supply and return diffuser symbols are drawing-only representations. Their shape, arrows, and
 placement do not imply ADPI verification, airflow validation, or engineering approval.
+
+## P3.1 project-room registry boundary
+
+`ProjectRoomService` owns the project-level canonical identity (`ProjectRoom.room_id`, persisted as `project_room_id`) and source relationships. CAD/HAP/Designer source IDs are mapping/provenance values, not canonical identity; display names are never positional keys. The registry is persisted under `engineering_data.unified_room_registry` in schema-v8 `.ductdx` projects and is restored only after document validation.
+
+Accepted project room names must be English ASCII letters/digits with supported punctuation and whitespace. Invalid, empty, or non-English imported names are flagged `INVALID_NAME`; they are not normalized into valid names or eligible for matching or engineering calculations. A user must supply an explicit English replacement, while the unchanged imported value remains in provenance. Matching normalizes case, whitespace, and punctuation, excludes invalid/empty values, and requires explicit confirmation when multiple candidates remain. Name equality alone does not create a confirmed source mapping.
+
+A source mapping, successful input validation, and engineering approval are separate states. The registry approval record requires a confirmed current HAP mapping, passing current engineering validation, valid geometry, and no stale reason; actor, reason, time, and approval history are persisted. A geometry revision change invalidates approval and linked Designer/diffuser revision associations. Revalidation against changed geometry requires current source/engineering input, followed by a new approval.
+
+`require_ready_for_calculation()` and `require_rooms_ready_for_calculation()` are the service gates for a single room or room set. Callers must also supply the active project key and expected system where those boundaries apply; duplicate IDs, cross-project rooms, wrong-system rooms, invalid/stale/unapproved rooms are rejected. The application currently uses these gates for canonical-room equipment requirement and primary diffuser paths, and optional registry-backed aggregation. Legacy projects with no canonical registry remain on the existing compatible path. Do not infer that every lower-level airflow, Designer, or third-party calculation API is guarded merely because this contract defines the gate; that broader wiring remains an identified verification/completion item.

@@ -1028,8 +1028,18 @@ class App(QMainWindow):
         """
         records = []
         for room in self._p3_phase2_rooms():
+            canonical_room_id = None
+            if self.project_room_service.has_rooms:
+                for canonical in self.project_room_service.list_all_rooms():
+                    relation = self.project_room_service.relationship(canonical.room_id)
+                    mapping = (relation.get("source_mappings") or {}).get("hap", {})
+                    if (mapping.get("status") == "confirmed"
+                            and mapping.get("source_id") == str(room.room_id)):
+                        canonical_room_id = canonical.room_id
+                        break
             records.append({
-                "room_id": str(room.room_id or "").strip(),
+                "room_id": canonical_room_id or str(room.room_id or "").strip(),
+                "hap_room_id": str(room.room_id or "").strip(),
                 "room_name": str(room.room_name or "").strip(),
                 "system_id": str(room.system_id or "").strip(),
                 "application": "duct_split",
@@ -1112,7 +1122,29 @@ class App(QMainWindow):
             self.p3_application.currentText()
             if hasattr(self, "p3_application") else "duct_split")
         phase2_room = room.get("phase2_room")
+        if self.project_room_service.has_rooms and phase2_room is None:
+            raise ValueError(
+                "A unified room registry is present. Legacy system-level requirements cannot bypass canonical room mapping and approval.")
         if phase2_room is not None:
+            if self.project_room_service.has_rooms:
+                canonical_id = room.get("room_id")
+                if not canonical_id:
+                    raise ValueError(
+                        "This project has a unified room registry. Confirm a HAP-to-canonical room mapping before equipment selection.")
+                canonical = self.project_room_service.require_ready_for_calculation(
+                    canonical_id,
+                    expected_system_id=str(phase2_room.system_id or ""),
+                    expected_project_key=(
+                        str(Path(self._project_path).resolve())
+                        if self._project_path else None),
+                )
+                if canonical.system_id != str(room.get("system_id") or ""):
+                    raise ValueError(
+                        "The canonical room does not belong to the selected HAP system.")
+                from copy import deepcopy
+                phase2_room = deepcopy(phase2_room)
+                phase2_room.room_id = canonical.room_id
+                phase2_room.system_id = canonical.system_id
             return requirement_from_room_engineering(
                 phase2_room,
                 application=application,
@@ -1135,7 +1167,17 @@ class App(QMainWindow):
         return self._p3_requirement_for_room(room)
 
     def _p3_load_requirement(self):
-        requirement = self._p3_build_requirement()
+        try:
+            requirement = self._p3_build_requirement()
+        except (KeyError, TypeError, ValueError) as exc:
+            self._p3_requirement = None
+            self._p3_outcome = None
+            self._p3_rows = []
+            if hasattr(self, "p3_requirement"):
+                self.p3_requirement.setText(f"Calculation gate: {exc}")
+            if hasattr(self, "p3_search_btn"):
+                self.p3_search_btn.setEnabled(False)
+            return
         self._p3_requirement = requirement
         self._p3_outcome = None
         self._p3_rows = []
@@ -4346,6 +4388,28 @@ class App(QMainWindow):
         if hasattr(self, "diff_apply_fallback_btn"):
             self.diff_apply_fallback_btn.setEnabled(False)
 
+    def _require_project_room_for_calculation(self, system_id, item):
+        """Use legacy calculation only when the project has no canonical rooms."""
+        if not self.project_room_service.has_rooms:
+            return None
+        canonical_id = str(item.get("canonical_room_id") or "").strip()
+        if not canonical_id:
+            raise ValueError(
+                "A unified room registry is present. Explicitly associate this system with a canonical room before calculating.")
+        room = self.project_room_service.require_ready_for_calculation(
+            canonical_id, expected_system_id=str(system_id),
+            expected_project_key=(
+                str(Path(self._project_path).resolve()) if self._project_path else None),
+        )
+        layout = item.get("cad_room_data") or {}
+        if layout and (
+                layout.get("canonical_room_id") != room.room_id
+                or layout.get("geometry_revision") != room.geometry_revision
+                or layout.get("layout_stale")):
+            raise ValueError(
+                "The saved diffuser layout is stale or references a different canonical room/revision. Revalidate and redesign it before calculation.")
+        return room
+
     def _calculate_current_diffuser(self, *, replace_invalid_saved_layout=False,
                                     _from_worker=False):
         """Schedule expensive diffuser work, then apply results on the GUI thread."""
@@ -4363,6 +4427,15 @@ class App(QMainWindow):
             self._diffuser_calculation_pending = False
             return
         item = self.cart[sys_name]
+        try:
+            self._require_project_room_for_calculation(sys_name, item)
+        except (KeyError, TypeError, ValueError) as exc:
+            item["diffuser_selection"] = {
+                "success": False, "status": "approval_gate_rejected",
+                "errors": [str(exc)]}
+            self.status.setText(f"Diffuser calculation blocked: {exc}")
+            self._render_diffusers_summary_table()
+            return
         from airflow_utils import design_airflow_cfm
         from diffuser_calculator import ft_to_m
         from room_geometry import RoomGeometry
@@ -4500,6 +4573,15 @@ class App(QMainWindow):
                 self.diff_apply_fallback_btn.setEnabled(False)
             return
         item = self.cart[sys_name]
+        try:
+            self._require_project_room_for_calculation(sys_name, item)
+        except (KeyError, TypeError, ValueError) as exc:
+            item["diffuser_selection"] = {
+                "success": False, "status": "approval_gate_rejected",
+                "errors": [str(exc)]}
+            self.status.setText(f"Diffuser calculation blocked: {exc}")
+            self._render_diffusers_summary_table()
+            return None
         previous_selection = item.get("diffuser_selection") or {}
         from airflow_utils import (
             design_airflow_cfm,
@@ -5330,6 +5412,23 @@ class App(QMainWindow):
             f"{len(self.cart) - len(self._diffuser_auto_queue)}/{len(self.cart)} calculating")
         self._calculate_current_diffuser()
 
+    def open_room_registry(self):
+        """Review canonical room records and explicit HAP source mappings."""
+        from integration.room_registry_dialog import RoomRegistryDialog
+
+        before = self.project_room_service.to_dict()
+        dialog = RoomRegistryDialog(
+            self, self.project_room_service, self._p3_phase2_rooms(),
+            project_key=(str(Path(self._project_path).resolve())
+                         if self._project_path else None),
+        )
+        dialog.exec()
+        if self.project_room_service.to_dict() != before:
+            self._mark_project_dirty()
+            self._p3_refresh_systems()
+            self._p3_load_requirement()
+            self._render_project_rooms()
+
     def _render_project_rooms(self):
         """Render session-only CAD rooms without changing diffuser state."""
         table = getattr(self, "cad_rooms_table", None)
@@ -5396,9 +5495,68 @@ class App(QMainWindow):
             return
 
         item = self.cart[sys_name]
+        canonical_room = None
+        if self.project_room_service.has_rooms:
+            canonical_rooms = self.project_room_service.list_rooms(sys_name)
+            if not canonical_rooms:
+                QMessageBox.warning(
+                    self, "No canonical room for system",
+                    "This project has a unified room registry, but no canonical room is associated with the selected system.")
+                return
+            labels = [f"{room.name} | {room.room_id}" for room in canonical_rooms]
+            current_id = item.get("canonical_room_id")
+            current = next((i for i, room in enumerate(canonical_rooms)
+                            if room.room_id == current_id), 0)
+            selected, ok = QInputDialog.getItem(
+                self, "Associate Room Designer",
+                "Select the canonical room explicitly; names are not used to infer a link:",
+                labels, current, False)
+            if not ok:
+                return
+            canonical_room = canonical_rooms[labels.index(selected)]
+            if canonical_room.interior_holes_m:
+                QMessageBox.warning(
+                    self, "Unsupported Designer geometry",
+                    "Room Designer cannot preserve interior holes in this workflow. No calculation was started.")
+                return
+
         from airflow_utils import design_airflow_cfm
         cfm = design_airflow_cfm(item)
+        if canonical_room is not None:
+            try:
+                self.project_room_service.require_ready_for_calculation(
+                    canonical_room.room_id, expected_system_id=sys_name,
+                    expected_project_key=(
+                        str(Path(self._project_path).resolve())
+                        if self._project_path else None))
+            except (KeyError, TypeError, ValueError) as exc:
+                cfm = 0.0
+                self.status.setText(
+                    f"Room Designer is in layout-only mode until approval is current: {exc}")
         existing_room = item.get("cad_room_data")
+        if canonical_room is not None and not (
+                existing_room
+                and existing_room.get("canonical_room_id") == canonical_room.room_id
+                and existing_room.get("geometry_revision") == canonical_room.geometry_revision):
+            vertices = canonical_room.exterior_polygon_m
+            walls = []
+            for index, start in enumerate(vertices):
+                end = vertices[(index + 1) % len(vertices)]
+                walls.append({
+                    "length": math.dist(start, end),
+                    "angle": math.degrees(math.atan2(
+                        end[1] - start[1], end[0] - start[0])) % 360.0,
+                })
+            existing_room = {
+                "name": canonical_room.name,
+                "canonical_room_id": canonical_room.room_id,
+                "geometry_revision": canonical_room.geometry_revision,
+                "height": canonical_room.ceiling_height_m or 2.8,
+                "wall_thickness": 0.20,
+                "origin": list(vertices[0]),
+                "walls": walls, "openings": [], "diffusers": [],
+                "returns": [], "layout_stale": False,
+            }
         selection = item.get("diffuser_selection") or {}
 
         try:
@@ -5495,6 +5653,54 @@ class App(QMainWindow):
 
         if dlg.exec():
             res = dlg.get_result_data()
+            if canonical_room is not None:
+                from room_geometry import RoomGeometry
+                try:
+                    designer_geometry = RoomGeometry.from_dict(res["room_dict"])
+                    prior_vertices = canonical_room.exterior_polygon_m
+                    same_geometry = (
+                        len(designer_geometry.vertices) == len(prior_vertices)
+                        and all(math.dist(a, b) <= 1e-8
+                                for a, b in zip(
+                                    designer_geometry.vertices, prior_vertices,
+                                    strict=True))
+                        and math.isclose(
+                            designer_geometry.height_m,
+                            canonical_room.ceiling_height_m or designer_geometry.height_m,
+                            rel_tol=0, abs_tol=1e-8))
+                    updated_room = canonical_room
+                    if not same_geometry:
+                        updated_room = self.project_room_service.update_geometry(
+                            sys_name, canonical_room.room_id,
+                            designer_geometry.vertices)
+                    reason, ok = QInputDialog.getText(
+                        self, "Confirm Designer association",
+                        "Reason for associating this Designer layout with the selected canonical room:")
+                    if not ok or not reason.strip():
+                        return
+                    designer_id = str(item.get("designer_room_id") or uuid.uuid4().hex)
+                    item["designer_room_id"] = designer_id
+                    self.project_room_service.confirm_source_mapping(
+                        canonical_room.room_id, "designer", designer_id,
+                        source_name=canonical_room.name, source_system_id=sys_name,
+                        actor="Reviewer", reason=reason.strip(),
+                        confidence=1.0, reasons=("explicit_user_selection",))
+                    res["room_dict"]["canonical_room_id"] = canonical_room.room_id
+                    res["room_dict"]["geometry_revision"] = updated_room.geometry_revision
+                    if not same_geometry:
+                        res["layout_stale"] = True
+                        res["layout_validation_errors"] = list(dict.fromkeys(
+                            list(res.get("layout_validation_errors", [])) + [
+                                f"Canonical room geometry changed to revision {updated_room.geometry_revision}; diffuser layout requires review."]))
+                    for diffuser in res["room_dict"].get("diffusers", []):
+                        diffuser["canonical_room_id"] = canonical_room.room_id
+                        if same_geometry:
+                            diffuser["geometry_revision"] = updated_room.geometry_revision
+                    item["canonical_room_id"] = canonical_room.room_id
+                except (KeyError, TypeError, ValueError) as exc:
+                    QMessageBox.warning(
+                        self, "Room association not saved", str(exc))
+                    return
             item["cad_room_data"] = res["room_dict"]
             item["cad_room_data"]["layout_stale"] = bool(res["layout_stale"])
             item["cad_room_data"]["layout_validation_errors"] = list(

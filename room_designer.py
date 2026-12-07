@@ -166,6 +166,8 @@ class DiffuserPlacement:
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     pattern: str = ""
     blank_side_deg: int | None = None
+    canonical_room_id: str | None = None
+    geometry_revision: int | None = None
 
 
 @dataclass
@@ -207,6 +209,8 @@ def _center_saved_component(item, kind):
 @dataclass
 class Room:
     name: str = "Room 1"
+    canonical_room_id: str | None = None
+    geometry_revision: int | None = None
     height: float = 2.80
     wall_thickness: float = 0.20
     walls: list = field(default_factory=list)
@@ -320,6 +324,8 @@ class Room:
     def to_dict(self):
         data = {
             "name": self.name,
+            "canonical_room_id": self.canonical_room_id,
+            "geometry_revision": self.geometry_revision,
             "height": self.height,
             "wall_thickness": self.wall_thickness,
             "origin": list(self.origin),
@@ -339,7 +345,11 @@ class Room:
             "diffusers": [
                 {"id": d.id, "tag": d.tag, "x_m": d.x_m, "y_m": d.y_m,
                  "throw_t50_m": d.throw_t50_m, "pattern": d.pattern,
-                 "blank_side_deg": d.blank_side_deg}
+                 "blank_side_deg": d.blank_side_deg,
+                 "canonical_room_id": d.canonical_room_id or self.canonical_room_id,
+                 "geometry_revision": (
+                     d.geometry_revision if d.geometry_revision is not None
+                     else self.geometry_revision)}
                 for d in self.diffusers
             ],
             "returns": [
@@ -367,6 +377,8 @@ class Room:
     def from_dict(d):
         r = Room(
             name=d.get("name", "Room"),
+            canonical_room_id=d.get("canonical_room_id"),
+            geometry_revision=d.get("geometry_revision"),
             height=float(d.get("height", 2.80)),
             wall_thickness=float(d.get("wall_thickness", 0.20)),
             walls=[Wall(float(w["length"]), float(w["angle"])) for w in d.get("walls", [])],
@@ -397,6 +409,10 @@ class Room:
                 blank_side_deg=(
                     None if df.get("blank_side_deg") is None
                     else int(df["blank_side_deg"])),
+                canonical_room_id=df.get(
+                    "canonical_room_id", r.canonical_room_id),
+                geometry_revision=df.get(
+                    "geometry_revision", r.geometry_revision),
             )
             for index, df in enumerate(d.get("diffusers", []))
         ]
@@ -1770,6 +1786,9 @@ class RoomDesignerDialog(QDialog):
             self.layout_stale = self.room.layout_stale
             self.layout_validation_errors = list(
                 self.room.layout_validation_errors)
+            if self.room.canonical_room_id:
+                self.room.geometry_revision = int(
+                    self.room.geometry_revision or 0) + 1
             self._last_geometry_signature = signature
 
     def build_ui(self):
@@ -2343,6 +2362,10 @@ class RoomDesignerDialog(QDialog):
                     "throw_t50_ft": m_to_ft(d.throw_t50_m),
                     "pattern": d.pattern,
                     "blank_side_deg": d.blank_side_deg,
+                    "canonical_room_id": d.canonical_room_id or self.room.canonical_room_id,
+                    "geometry_revision": (
+                        d.geometry_revision if d.geometry_revision is not None
+                        else self.room.geometry_revision),
                 }
                 for d in self.room.diffusers
             ],

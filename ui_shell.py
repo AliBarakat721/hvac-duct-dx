@@ -2200,6 +2200,10 @@ def _build_diffuser_page(app):
         app.open_cad_workspace_for_current_system,
         "Import a DXF, detect or edit rooms, and accept them into this session.")
     rl.addWidget(app.btn_open_cad_workspace)
+    app.btn_open_room_registry = _btn(
+        "Open Project Room Registry", "secondary", app.open_room_registry,
+        "Review canonical rooms, explicit HAP mappings, provenance, approval, and stale status.")
+    rl.addWidget(app.btn_open_room_registry)
     app.cad_rooms_status = QLabel("No CAD rooms accepted for this system in the current session.")
     app.cad_rooms_status.setWordWrap(True)
     app.cad_rooms_status.setStyleSheet("color:#93C5FD;background:transparent;")

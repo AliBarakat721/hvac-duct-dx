@@ -459,6 +459,8 @@ def aggregate_system_requirement(
     *,
     system_id: str,
     policy: SelectionPolicy | None = None,
+    room_registry=None,
+    project_key: str | None = None,
 ) -> EquipmentRequirement:
     """Combine several rooms into one system requirement, without double-counting.
 
@@ -472,6 +474,12 @@ def aggregate_system_requirement(
     served = [item.room_id for item in requirements]
     if len(set(served)) != len(served):
         raise ValueError("duplicate room requirements would double-count the load")
+    if room_registry is not None and room_registry.has_rooms:
+        if any(item.system_id != system_id for item in requirements):
+            raise ValueError("room requirements must belong to the selected system")
+        room_registry.require_rooms_ready_for_calculation(
+            served, expected_system_id=system_id,
+            expected_project_key=project_key)
     total = sum(item.required_total_capacity_btuh for item in requirements)
     sensible = sum(item.required_sensible_capacity_btuh or 0.0 for item in requirements)
     heating = sum(item.required_heating_capacity_btuh or 0.0 for item in requirements)
