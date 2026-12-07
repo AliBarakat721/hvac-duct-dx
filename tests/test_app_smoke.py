@@ -333,6 +333,10 @@ def test_stale_banner_follows_inputs(qapp):
     window.cfm.setText("1234")
     assert not window.stale_banner.isHidden()
     window.search()
+    for _ in range(600):
+        if window.stale_banner.isHidden():
+            break
+        QTest.qWait(25)
     assert window.stale_banner.isHidden()
 
 
