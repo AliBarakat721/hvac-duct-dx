@@ -5744,10 +5744,10 @@ class App(QMainWindow):
                 "Select a valid active system from the Diffuser Selection page first.")
             return
         dialog = CADWorkspaceDialog(self)
-        if dialog.exec() != QDialog.Accepted or dialog.result is None:
+        if dialog.exec() != QDialog.Accepted or dialog.workspace_result is None:
             return
         result = self.project_room_service.accept(
-            system_id, list(dialog.result.accepted_candidates))
+            system_id, list(dialog.workspace_result.accepted_candidates))
         if not result.ok:
             detail = "\n".join(f"{error.candidate_id}: {error.message}" for error in result.errors)
             QMessageBox.warning(self, "CAD rooms rejected", "No rooms were applied:\n\n" + detail)

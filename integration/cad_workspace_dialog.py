@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMessageBox,
     QVBoxLayout,
@@ -28,7 +29,9 @@ class CADWorkspaceDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("CAD Room Workspace")
         self.resize(1350, 850)
-        self.result: Optional[CADWorkspaceResult] = None
+        # Keep QDialog.result() callable; the captured payload has its own name.
+        self.workspace_result: Optional[CADWorkspaceResult] = None
+        self._close_pending = False
         self.adapter = CadViewerAdapter(self)
 
         layout = QVBoxLayout(self)
@@ -113,7 +116,7 @@ class CADWorkspaceDialog(QDialog):
         if not candidates:
             QMessageBox.information(self, "No rooms selected", "Select at least one room to accept.")
             return
-        self.result = CADWorkspaceResult(
+        self.workspace_result = CADWorkspaceResult(
             accepted_candidates=candidates,
             source_drawing=self.adapter.source_path,
             resolved_units=self.adapter.resolved_units,
@@ -121,30 +124,60 @@ class CADWorkspaceDialog(QDialog):
         )
         self.accept()
 
-    def reject(self):
+    def _busy_worker(self):
+        """Return the CADViewer worker if a CAD operation is still running."""
         worker = getattr(self.adapter.viewer, "_worker", None)
-        if worker is not None and worker.isRunning():
-            QMessageBox.information(
-                self, "CAD operation in progress",
-                "Please wait for the current CAD operation to finish before closing the workspace.",
-            )
+        return worker if worker is not None and worker.isRunning() else None
+
+    def _defer_until_idle(self, action, attempts=100):
+        """Request cancellation and retry closing without blocking the GUI thread.
+
+        A QThread must never be destroyed while it is still running. If the
+        worker does not stop within the bounded polling window, leave the
+        workspace open with an explicit status message; the user can retry
+        after the operation finishes.
+        """
+        worker = self._busy_worker()
+        if worker is None:
+            self._close_pending = False
+            action()
             return
-        self.result = None
+        worker.requestInterruption()
+        if not self._close_pending:
+            self._close_pending = True
+            self.selection_status.setText(
+                "Cancelling the current CAD operation before closing the workspace…")
+        if attempts <= 0:
+            self._close_pending = False
+            self.selection_status.setText(
+                "The CAD operation is still running. The workspace was kept open "
+                "to avoid destroying an active worker. Try closing again when it finishes.")
+            return
+        QTimer.singleShot(50, lambda: self._defer_until_idle(action, attempts - 1))
+
+    def reject(self):
+        if self._busy_worker() is not None:
+            self._defer_until_idle(self.reject)
+            return
+        self._close_pending = False
+        self.workspace_result = None
         self.adapter.close()
         super().reject()
 
     def accept(self):
-        worker = getattr(self.adapter.viewer, "_worker", None)
-        if worker is not None and worker.isRunning():
-            QMessageBox.information(self, "CAD operation in progress", "Wait for the CAD operation to finish.")
+        if self._busy_worker() is not None:
+            QMessageBox.information(
+                self, "CAD operation in progress",
+                "Wait for the CAD operation to finish before accepting rooms.")
             return
         self.adapter.close()
         super().accept()
 
     def closeEvent(self, event):
-        worker = getattr(self.adapter.viewer, "_worker", None)
-        if worker is not None and worker.isRunning():
+        if self._busy_worker() is not None:
             event.ignore()
+            self._defer_until_idle(self.close)
             return
+        self._close_pending = False
         self.adapter.close()
         event.accept()
