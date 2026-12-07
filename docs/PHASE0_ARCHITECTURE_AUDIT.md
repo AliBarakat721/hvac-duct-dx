@@ -1,36 +1,36 @@
 # Phase 0 — Architecture Audit (HVAC Duct DX)
 
-**المستودع:** `AliBarakat721/hvac-duct-dx` · commit `0188ed1` (merge PR #16) · 2026-12-05
-**طبيعة العمل:** قراءة وتشغيل اختبارات فقط. لم يتم تعديل أي كود في المستودع.
+**Repository:** `AliBarakat721/hvac-duct-dx` · commit `0188ed1` (merge PR #16) · 2026-12-05
+**Work performed:** Read-only inspection and test execution. No repository code was modified.
 
 ---
 
-## 1. الخلاصة
+## 1. Summary
 
-1. المشروع فيه محركات هندسية كويسة ومختبرة بشكل منفصل (Duct network / fitting / fan / diffuser screening / CAD)، لكن الربط بينها يمر عبر `main.py` فقط، والـ Duct و CAD **لا يستوردان أي شيء** من Equipment أو Diffuser أو الـ cart.
-2. الكتالوجات الثلاثة (QDMT / Miraco / Rooftop) مكتوبة كقائمة ثابتة في الـ UI (`App.CATALOGS`) ومنطق الاختيار نفسه (`_search_family`، 310 سطر) جوه class الـ UI. يعني Phase 1 محتاج خطوة تمهيدية: فصل محرك الاختيار عن الـ UI.
-3. قاعدة البيانات لا تطابق الـ workbook الموجود في الـ repo (hash مختلف) — والمقارنة بين الاتجاهين بتدي نتايج متعاكسة، ومينفعش نحسمها من غير ملف الكتالوج الأصلي (PDF) وهو غير موجود في الـ repo.
-4. فيه نموذجين منفصلين للغرفة: `cad_room_data` داخل الـ cart (Room Designer) و `room_assignments` داخل صفحة CAD.
-5. خط الأساس للاختبارات: **276 اختبار، 274 ناجح، 2 فاشل** (واحد خلل حقيقي، والتاني بيئة). `ruff` نظيف.
+1. The project has good, individually tested engineering engines (Duct network / fitting / fan / diffuser screening / CAD), but they are connected only through `main.py`, and Duct and CAD **do not import anything** from Equipment, Diffuser, or the cart.
+2. The three catalogs (QDMT / Miraco / Rooftop) are defined as a static list in the UI (`App.CATALOGS`), and the selection logic itself (`_search_family`, 310 lines) is inside the UI class. This means Phase 1 needs a preliminary step: separating the selection engine from the UI.
+3. The database does not match the workbook in the repo (different hash) — and comparisons in both directions produce contradictory results. This cannot be resolved without the original catalog file (PDF), which is not in the repo.
+4. There are two separate room models: `cad_room_data` inside the cart (Room Designer) and `room_assignments` inside the CAD page.
+5. Test baseline: **276 tests, 274 passed, 2 failed** (one genuine defect, the other environmental). `ruff` is clean.
 
 ---
 
-## 2. Architecture Map الحالي
+## 2. Current Architecture Map
 
-### 2.1 الطبقات
+### 2.1 Layers
 
-| الطبقة | الملفات | الحجم (سطر) | ملاحظات |
+| Layer | Files | Size (lines) | Notes |
 |---|---|---|---|
-| UI | `main.py`, `ui_shell.py` | 4,994 / 2,440 | `class App` فيه 98 method. أكبر method: `_calculate_current_diffuser_sync` (588 سطر) |
-| HAP (مستخدم) | `hap_parser.py`, `extractors.py`, `manual_input.py` | 411 / – / 411 | يرجّع 5 قيم فقط: total, sensible, cfm, heating, esp |
-| HAP (غير مستخدم) | `hap/` (7 ملفات) | 590 | Zones / Spaces / validation. مستورد من الاختبارات فقط |
-| Equipment data | `build_db.py`, `miraco_loader.py`, `rooftop_loader.py`, `update_718_catalog.py`, `report_builder.py` | – / – / – / – / 1,236 | SQLite واحدة بـ 3 مجموعات جداول (prefix) |
-| Diffuser | `diffuser_calculator.py`, `catalog_data.py`, `diffuser_catalog_records.py`, `placement_engine.py` (+adapter), `room_designer.py`, `room_geometry.py`, `diffuser_report.py`, `diffuser_cli.py` | 2,811 / 492 / 389 / 1,561 / 1,965 | الكتالوج = جداول Python ثابتة (Al-Andalosia) |
-| Duct engine | `duct_design/{engine, orchestrator, reporting}.py`, `network/`, `fitting/`, `fan/` | network: 1,442 | `qt_page.py` (485) بيشتغل من JSON يكتبه المستخدم |
-| CAD | `duct_design/cad/` | 1,142 | DXF فقط |
+| UI | `main.py`, `ui_shell.py` | 4,994 / 2,440 | `class App` has 98 methods. Largest method: `_calculate_current_diffuser_sync` (588 lines) |
+| HAP (used) | `hap_parser.py`, `extractors.py`, `manual_input.py` | 411 / – / 411 | Returns only 5 values: total, sensible, cfm, heating, esp |
+| HAP (unused) | `hap/` (7 files) | 590 | Zones / Spaces / validation. Imported only by tests |
+| Equipment data | `build_db.py`, `miraco_loader.py`, `rooftop_loader.py`, `update_718_catalog.py`, `report_builder.py` | – / – / – / – / 1,236 | One SQLite database with 3 table groups (prefixes) |
+| Diffuser | `diffuser_calculator.py`, `catalog_data.py`, `diffuser_catalog_records.py`, `placement_engine.py` (+adapter), `room_designer.py`, `room_geometry.py`, `diffuser_report.py`, `diffuser_cli.py` | 2,811 / 492 / 389 / 1,561 / 1,965 | Catalog = static Python tables (Al-Andalosia) |
+| Duct engine | `duct_design/{engine, orchestrator, reporting}.py`, `network/`, `fitting/`, `fan/` | network: 1,442 | `qt_page.py` (485) operates on JSON written by the user |
+| CAD | `duct_design/cad/` | 1,142 | DXF only |
 | Persistence | `project_persistence.py` | 553 | schema `duct-dx-project` v1–v6 |
 
-### 2.2 الاعتماديات الفعلية (من AST للـ imports)
+### 2.2 Actual dependencies (from AST import analysis)
 
 ```
 main                     -> airflow_utils, app_meta, diffuser_calculator, diffuser_report, exporters,
@@ -38,85 +38,85 @@ main                     -> airflow_utils, app_meta, diffuser_calculator, diffus
                             report_builder, room_designer, room_geometry, ui_shell
 ui_shell                 -> airflow_utils, app_meta, diffuser_calculator, duct_design, exporters,
                             extractors, room_geometry
-duct_design              -> exporters, room_geometry          <-- لا airflow_utils ولا diffuser_* ولا cart
-report_builder           -> airflow_utils, app_meta           <-- لا duct_design
+duct_design              -> exporters, room_geometry          <-- neither airflow_utils, diffuser_* nor cart
+report_builder           -> airflow_utils, app_meta           <-- no duct_design
 project_persistence      -> airflow_utils, placement_engine, room_geometry
-hap                      -> extractors                        <-- لا أحد من التطبيق بيستورده
+hap                      -> extractors                        <-- not imported by any application code
 diffuser_calculator      -> catalog_data, placement_engine, placement_engine_adapter, room_geometry
 ```
 
-ملاحظات:
-- `ui_shell.py` هو الوحيد اللي بيعرف `duct_design`، و`main.py` بيتعامل معاه عبر `to_project_data()` / `restore_project_data()` فقط (`main.py:855`, `908`, `930`).
-- `duct_design/duct_design_page_fixed.py` (والـ class `DuctDesignPageFixed`) غير مستخدمة في التطبيق، وتعليقها يقول إن الـ repo ملوش duct engine (قديم ومضلل).
+Notes:
+- `ui_shell.py` is the only module that knows about `duct_design`, and `main.py` interacts with it only through `to_project_data()` / `restore_project_data()` (`main.py:855`, `908`, `930`).
+- `duct_design/duct_design_page_fixed.py` (and the `DuctDesignPageFixed` class) is not used in the application; its comment says the repo has no duct engine (outdated and misleading).
 
-### 2.3 مصادر البيانات
+### 2.3 Data sources
 
-| المجال | المصدر | التخزين وقت التشغيل | تتبع الـ hash |
+| Domain | Source | Runtime storage | Hash tracking |
 |---|---|---|---|
-| QDMT | `data/Ceiling Concealed Ducted Split Systems.xlsx` | `hvac_equipment.sqlite` (بدون prefix) | مسجل في `_metadata` — **لا يطابق الملف الحالي** |
-| Miraco | `data/Carrier_Miraco_HVAC_Selection_Database_v3.xlsx` | جداول `miraco_*` | مسجل |
-| Rooftop | 3 ملفات xlsx (50TFF / 50TJ / 50TJS) | جداول `rooftop_*` | **غير مسجل** (`_metadata` فيه `rooftop_loaded=1` فقط) |
-| Override | `data/manual_unit_overrides.json` | موديل `53QDMT30-708` (موجود في DB فقط) | – |
-| Diffuser | `diffuser.pdf` (غير موجود في الـ repo) → `extracted/catalog_diffuser.txt` | جداول Python في `catalog_data.py` | – |
-| المشروع | – | ملف `.ductdx` (JSON) | – |
+| QDMT | `data/Ceiling Concealed Ducted Split Systems.xlsx` | `hvac_equipment.sqlite` (no prefix) | Recorded in `_metadata` — **does not match the current file** |
+| Miraco | `data/Carrier_Miraco_HVAC_Selection_Database_v3.xlsx` | `miraco_*` tables | Recorded |
+| Rooftop | 3 xlsx files (50TFF / 50TJ / 50TJS) | `rooftop_*` tables | **Not recorded** (`_metadata` contains only `rooftop_loaded=1`) |
+| Override | `data/manual_unit_overrides.json` | Model `53QDMT30-708` (present in DB only) | – |
+| Diffuser | `diffuser.pdf` (not in repo) → `extracted/catalog_diffuser.txt` | Python tables in `catalog_data.py` | – |
+| Project | – | `.ductdx` file (JSON) | – |
 
-نسختان متطابقتان (نفس الـ SHA) من قاعدة البيانات: `hvac_equipment.sqlite` و `hap/resources/hvac_equipment.sqlite`.
+Two identical copies (same SHA) of the database: `hvac_equipment.sqlite` and `hap/resources/hvac_equipment.sqlite`.
 
 ---
 
-## 3. مصفوفة الربط الحالية
+## 3. Current Integration Matrix
 
-| الرابط | الحالة | الدليل |
+| Connection | Status | Evidence |
 |---|---|---|
-| HAP (legacy) → حقول الاختيار | متصل (5 قيم + floor area) | `main.py:26`, `main.py:3255` |
-| HAP المنظّم (zones/spaces) → أي جزء | **غير متصل** | لا import من التطبيق |
-| Selection → Cart | متصل | `main.py:2335` |
-| Cart → Diffuser (CFM) | متصل لوحدة تخدم غرفة واحدة | `airflow_utils.py:62-67` |
-| وحدة تخدم عدة غرف | **غير قابل للتشغيل من الـ UI** — `room_airflow_allocations` بتتقرا فقط ولا حد بيكتبها، و`equipment_served_systems` دايمًا `[name]` | `airflow_utils.py:45-60`, `main.py:2360`, `2527` |
-| استبدال الوحدة | **بيمسح** `diffuser_selection`, `cad_room_data`, `vcd_*`, `return_cfm` بدون تحذير | `main.py:2335`, `2502` |
-| Diffuser → Duct | **غير متصل** | import graph |
-| Selection / ESP → Duct | **غير متصل** | import graph |
-| Duct ← قيم افتراضية | ثابتة (1000 + 1500 CFM) | `duct_design/qt_page.py:371-390` |
-| CAD ← `equipment_allocations` | بتتقرا من mapping JSON يدوي؛ مفيش كود بيكتبها | `cad/qt_page.py:427-455` |
-| الغرفة | نموذجان: `cad_room_data` (cart) و `room_assignments` (CAD page) | `main.py:4691`, `cad/qt_page.py:418` |
-| Persistence | Duct و CAD محفوظين ✓ — `equipment_allocations` ✗ — `catalog_id` ✗ (فقط label و prefix كحقول غير مُتحقَّق منها) | `main.py:855`, `project_persistence.py:258` |
-| Reports | Diffuser في Word/Excel ✓ — Duct بتقرير منفصل — لا تقرير موحد | `main.py:2920`, `3180` |
+| HAP (legacy) → selection fields | Connected (5 values + floor area) | `main.py:26`, `main.py:3255` |
+| Structured HAP (zones/spaces) → any component | **Not connected** | No import from the application |
+| Selection → Cart | Connected | `main.py:2335` |
+| Cart → Diffuser (CFM) | Connected for a unit serving one room | `airflow_utils.py:62-67` |
+| Unit serving multiple rooms | **Not operable from the UI** — `room_airflow_allocations` is only read and nothing writes it; `equipment_served_systems` is always `[name]` | `airflow_utils.py:45-60`, `main.py:2360`, `2527` |
+| Unit replacement | **Erases** `diffuser_selection`, `cad_room_data`, `vcd_*`, `return_cfm` without warning | `main.py:2335`, `2502` |
+| Diffuser → Duct | **Not connected** | import graph |
+| Selection / ESP → Duct | **Not connected** | import graph |
+| Duct ← default values | Fixed (1000 + 1500 CFM) | `duct_design/qt_page.py:371-390` |
+| CAD ← `equipment_allocations` | Read from a manually entered JSON mapping; no code writes it | `cad/qt_page.py:427-455` |
+| Room | Two models: `cad_room_data` (cart) and `room_assignments` (CAD page) | `main.py:4691`, `cad/qt_page.py:418` |
+| Persistence | Duct and CAD are saved ✓ — `equipment_allocations` ✗ — `catalog_id` ✗ (only label and prefix as unvalidated fields) | `main.py:855`, `project_persistence.py:258` |
+| Reports | Diffuser in Word/Excel ✓ — Duct has a separate report — no unified report | `main.py:2920`, `3180` |
 
 ---
 
-## 4. جرد الـ Hardcoding (مرتبط بـ Phase 1 / 3 / 4)
+## 4. Hardcoding Inventory (Related to Phase 1 / 3 / 4)
 
-- قائمة الكتالوجات ثابتة: `App.CATALOGS` (`main.py:663-668`).
-- منطق الاختيار داخل الـ UI: `App._search_family` (`main.py:1541`) بيبني أسماء الجداول من الـ prefix بـ f-string.
-- `report_builder.load_model_data` بيجرب `('', 'miraco_', 'rooftop_')` كـ fallback (`report_builder.py:314`, `618`)، وفيه فرع `is_miraco` (`:353`) و`ROOFTOP_KEY_FEATURES` (`:549`).
-- أسطر فيها اسم شركة أو موديل أو ملف xlsx أو `table_prefix` (عدد الأسطر): `build_db.py` 150، `report_builder.py` 64، `miraco_loader.py` 40، `rooftop_loader.py` 26، `main.py` 24.
-- الـ schema مش موحد: جداول إضافية `miraco_electrical_spec` و`rooftop_electrical_spec` بدون مقابل في QDMT.
-- Diffuser: كتالوج واحد (`SUPPLY_CATALOG = ANDALOSIA_SUPPLY_CCD`، `diffuser_calculator.py:733`). الملف `diffuser_catalog_records.py` طبقة records منظّمة وتصلح كنقطة بداية للـ registry.
-- حسابات هندسية داخل الـ UI: قليلة (جمع الصوت اللوغاريتمي `main.py:2497`، وحجم غرفة افتراضي من المساحة `main.py:3550`). المشكلة الأكبر هي الـ methods الضخمة اللي بتخلط الـ UI بنداءات المحرك.
+- Catalog list is static: `App.CATALOGS` (`main.py:663-668`).
+- Selection logic is inside the UI: `App._search_family` (`main.py:1541`) builds table names from the prefix using an f-string.
+- `report_builder.load_model_data` tries `('', 'miraco_', 'rooftop_')` as a fallback (`report_builder.py:314`, `618`); it has an `is_miraco` branch (`:353`) and `ROOFTOP_KEY_FEATURES` (`:549`).
+- Lines containing a company name, model, xlsx file, or `table_prefix` (line counts): `build_db.py` 150, `report_builder.py` 64, `miraco_loader.py` 40, `rooftop_loader.py` 26, `main.py` 24.
+- The schema is not unified: additional tables `miraco_electrical_spec` and `rooftop_electrical_spec` have no equivalent in QDMT.
+- Diffuser: one catalog (`SUPPLY_CATALOG = ANDALOSIA_SUPPLY_CCD`, `diffuser_calculator.py:733`). The `diffuser_catalog_records.py` file is a structured records layer and is a suitable starting point for the registry.
+- Engineering calculations in the UI are few (logarithmic sound summation `main.py:2497`, and default room volume derived from area `main.py:3550`). The bigger problem is the large methods that mix the UI with engine calls.
 
 ---
 
 ## 5. Baseline Test Report
 
-**البيئة:** Python 3.13.18 (المشروع يدعم 3.11 و3.12)، PySide6 بوضع offscreen. نتيجة الـ CI على GitHub غير مقروءة من هذه الجلسة.
+**Environment:** Python 3.13.18 (the project supports 3.11 and 3.12), PySide6 in offscreen mode. The GitHub CI result could not be read in this session.
 
-| النتيجة | العدد |
+| Result | Count |
 |---|---|
-| تم جمعها | 276 |
-| ناجحة | 274 |
-| فاشلة | 2 |
-| `ruff check .` | نظيف |
+| Collected | 276 |
+| Passed | 274 |
+| Failed | 2 |
+| `ruff check .` | Clean |
 
-**الفشل:**
+**Failures:**
 
-| الاختبار | السبب | النوع |
+| Test | Cause | Type |
 |---|---|---|
-| `tests/test_catalog_718.py::test_718_equipment_record_matches_catalog_page_10` | الـ workbook فيه `3/8”` و`910 / 730 / 645`، والاختبار (وقاعدة البيانات) عندهم `3/8` و`910` | خلل بيانات حقيقي |
-| `tests/test_release_contracts.py::test_built_distributions_include_all_packages_and_runtime_data` | الحزمة `build` غير مثبتة في البيئة | بيئة (ليس خللًا في الـ repo) |
+| `tests/test_catalog_718.py::test_718_equipment_record_matches_catalog_page_10` | The workbook has `3/8”` and `910 / 730 / 645`, while the test (and database) has `3/8` and `910` | Genuine data defect |
+| `tests/test_release_contracts.py::test_built_distributions_include_all_packages_and_runtime_data` | The `build` package is not installed in the environment | Environment (not a repo defect) |
 
-**توزيع الاختبارات حسب المجال:**
+**Test distribution by domain:**
 
-| المجال | العدد |
+| Domain | Count |
 |---|---|
 | Catalog / DB / packaging | 15 |
 | HAP | 9 |
@@ -126,45 +126,45 @@ diffuser_calculator      -> catalog_data, placement_engine, placement_engine_ada
 | CAD | 18 |
 | App smoke / runtime / threads | 23 |
 
-**فجوات التغطية (حسب أسماء الملفات والـ grep):**
-- لا يوجد أي اختبار يلمس `_add_to_selection` أو `_combine_units` (استبدال الوحدة).
-- لا يوجد اختبار من HAP لحد الـ cart غير `test_g01_loads_and_search_does_not_raise`.
-- لا يوجد اختبار لـ Duct بيستقبل بيانات معدات (غير ممكن حاليًا).
-- سكربتات `tests/runtime_app_roundtrip.py` و`runtime_rt03_rt04_roundtrip.py` ليست جزءًا من `pytest`، ولم أعد تشغيلها.
+**Coverage gaps (based on filenames and grep):**
+- No test exercises `_add_to_selection` or `_combine_units` (unit replacement).
+- No test covers HAP through to the cart, other than `test_g01_loads_and_search_does_not_raise`.
+- No test covers Duct receiving equipment data (not currently possible).
+- The scripts `tests/runtime_app_roundtrip.py` and `runtime_rt03_rt04_roundtrip.py` are not part of `pytest`, and I did not rerun them.
 
-**حالة سيناريوهات RT-01…RT-08 كما في توثيق الـ repo** (`docs/RUNTIME_INTEGRATION_VERIFICATION_RECOVERY.md`): RT-02 و RT-06 PASS، الباقي NOT VERIFIED. هذا نقل من التوثيق وليس نتيجة تشغيل مني.
-
----
-
-## 6. ملاحظات على الخطة بعد الـ audit
-
-1. **Phase 1a مطلوبة قبل Phase 1:** فصل استعلام الاختيار من `App._search_family` إلى وحدة engine قابلة للاختبار بدون Qt، مع اختبارات characterization تثبت إن النتائج الحالية لا تتغير. بدونها مفيش طريقة نختبر الـ Registry غير من خلال الـ UI.
-2. **ترحيل المشاريع القديمة:** ملفات `.ductdx` بتخزن `catalog` (label) و`table_prefix`. لازم mapping من الاتنين إلى `catalog_id` جديد، وإلا مشاريع قديمة هتفقد مرجعها للكتالوج.
-3. **تعارض 718 بين الـ workbook والـ DB:**
-   - `53QDMT30-718`: تم تحديث صف الـ workbook من صفحة 10 عبر `update_718_catalog.py` ليتطابق مع القيم المصححة في الـ DB؛ ما زالت سجلات الموديلات الأخرى أدناه بحاجة إلى حسم من المصدر.
-   - `53QDMT12/18/24-718`: العكس — الـ workbook فيه الأنابيب والـ nominal airflow والصوت، والـ DB فيها NULL.
-   - الـ airflow points (اللي بتغذي الـ Diffuser) متطابقة: 210 صف + 1 override.
-   - الحسم محتاج ملف الكتالوج الأصلي (PDF) أو قرار منك لكل حقل.
-4. **توحيد نموذج الغرفة** (`cad_room_data` مقابل `room_assignments`) لازم يتم قبل ربط الـ Duct بالـ CAD، ويدخل في Room Matching (Phase 2 / 6).
-5. **Rooftop** لازم يدخل في تتبع الـ hash/provenance زي الباقي.
-6. **تنظيف:** حذف أو إعادة تسمية `duct_design_page_fixed.py` وتصحيح تعليقه، وتصحيح التعليق في `cad/qt_page.py:427` اللي بيقول إن الـ persistence بيخزن `equipment_allocations` وهو غير صحيح.
+**Status of RT-01…RT-08 scenarios as documented in the repo** (`docs/RUNTIME_INTEGRATION_VERIFICATION_RECOVERY.md`): RT-02 and RT-06 PASS; the rest are NOT VERIFIED. This is reported from the documentation, not from a run I performed.
 
 ---
 
-## 7. اقتراح تقسيم Phase 1
+## 6. Plan Notes Following the Audit
 
-| الخطوة | المحتوى | معيار القبول |
+1. **Phase 1a is required before Phase 1:** extract the selection query from `App._search_family` into an engine module that can be tested without Qt, with characterization tests proving current results do not change. Without this, there is no way to test the Registry except through the UI.
+2. **Migration of old projects:** `.ductdx` files store `catalog` (label) and `table_prefix`. Both need to be mapped to the new `catalog_id`, or old projects will lose their catalog reference.
+3. **718 conflict between the workbook and DB:**
+   - `53QDMT30-718`: The workbook row from page 10 was updated via `update_718_catalog.py` to match the corrected values in the DB; the other model records below still need to be resolved against the source.
+   - `53QDMT12/18/24-718`: The reverse — the workbook has the pipes, nominal airflow, and sound, while the DB has NULL.
+   - The airflow points (which feed the Diffuser) match: 210 rows + 1 override.
+   - Resolution requires the original catalog file (PDF) or a decision from you for each field.
+4. **Unify the room model** (`cad_room_data` versus `room_assignments`) before connecting Duct to CAD, and include this in Room Matching (Phase 2 / 6).
+5. **Rooftop** needs hash/provenance tracking like the others.
+6. **Cleanup:** delete or rename `duct_design_page_fixed.py` and correct its comment; also correct the comment in `cad/qt_page.py:427` that says persistence stores `equipment_allocations`, which is incorrect.
+
+---
+
+## 7. Proposed Phase 1 Breakdown
+
+| Step | Content | Acceptance criterion |
 |---|---|---|
-| 1a | اختبارات characterization + فصل محرك الاختيار من الـ UI | نفس النتائج بالظبط على الكتالوجات الحالية |
-| 1b | جدول Import History + فحص الـ hash عند التشغيل (يشمل Rooftop) + تحذير ظاهر لو DB لا تطابق المصدر | اختبار Hash Mismatch |
-| 1c | حسم بيانات 718 (يحتاج PDF) + اختبارات regression لـ 30/12/18/24-718 | `test_catalog_718` ينجح، وإعادة بناء DB من المصدر تعطي نفس البيانات |
-| 1d | Catalog Registry + Standard Schema + Import Engine، مع adapters للكتالوجات الثلاثة الحالية (prefix → `catalog_id`) | إضافة كتالوج تجريبي رابع بدون تعديل كود |
+| 1a | Characterization tests + extract selection engine from the UI | Exactly the same results for the current catalogs |
+| 1b | Import History table + hash check at startup (including Rooftop) + visible warning if DB does not match the source | Hash Mismatch test |
+| 1c | Resolve 718 data (requires PDF) + regression tests for 30/12/18/24-718 | `test_catalog_718` passes, and rebuilding DB from source produces the same data |
+| 1d | Catalog Registry + Standard Schema + Import Engine, with adapters for the three current catalogs (prefix → `catalog_id`) | Add a fourth test catalog without changing code |
 
-كتالوج الـ Diffuser (البند 4.4 في الخطة) يتأجل لما يخلص Phase 1.
+The Diffuser catalog (item 4.4 in the plan) is deferred until Phase 1 is complete.
 
 ---
 
-## 8. قرارات مطلوبة
+## 8. Decisions Required
 
-1. هل عندك ملف الكتالوج الأصلي (PDF) لـ QDMT، خصوصًا صفحة 10، عشان نحسم بيانات 718؟
-2. نبدأ بـ Phase 1a؟
+1. Do you have the original QDMT catalog file (PDF), especially page 10, so we can resolve the 718 data?
+2. Should we start with Phase 1a?

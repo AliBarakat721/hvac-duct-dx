@@ -1,4 +1,4 @@
-"""Registry: ضيف Reader جديد في القائمة وخلاص."""
+"""Reader registry: add a new reader to the list."""
 import os
 from .dxf_reader import DxfReader
 from .dwg_reader import DwgReader
@@ -18,8 +18,8 @@ def open_drawing(path):
         except RuntimeError as ex:
             errors.append(f"{r.__class__.__name__}: {ex}")
     if errors:
-        raise RuntimeError("تعذر فتح ملف DWG تلقائيًا:\n\n" + "\n\n".join(errors))
-    raise ValueError(f"صيغة غير مدعومة: {ext}")
+        raise RuntimeError("Could not open the DWG file automatically:\n\n" + "\n\n".join(errors))
+    raise ValueError(f"Unsupported file format: {ext}")
 
 
 def file_filter():
