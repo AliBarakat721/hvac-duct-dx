@@ -35,7 +35,29 @@ def _load_g01(window):
     for _ in range(300):
         QTest.qWait(100)
         if getattr(window, "systems", None):
+            return
+    pytest.fail("G01 extraction did not finish within 30 seconds")
+
+
+def _wait_for_search(window, timeout_ms=15_000):
+    """Wait for the asynchronous equipment-search result without blocking Qt."""
+    elapsed = 0
+    while elapsed < timeout_ms:
+        QTest.qWait(25)
+        if window.table.rowCount() > 0:
+            return
+        worker = getattr(window, "_search_worker", None)
+        if worker is not None and worker.isFinished():
+            # Allow the queued result_ready signal to reach the GUI thread.
+            QTest.qWait(25)
+            if window.table.rowCount() > 0:
+                return
             break
+        elapsed += 25
+    pytest.fail(
+        "Equipment search did not populate results: "
+        f"status={window.status.text()!r}"
+    )
 
 
 @pytest.mark.skipif(not HAP_FIXTURE.exists(), reason="G01.RTF fixture missing")
@@ -45,7 +67,7 @@ def test_g01_loads_and_search_does_not_raise(qapp):
     _load_g01(window)
     assert window.systems
     window.search()
-    assert window.table.rowCount() > 0
+    _wait_for_search(window)
 
 
 def test_invalid_hap_data_blocks_equipment_search_until_overridden(qapp):
@@ -243,6 +265,13 @@ def test_catalog_status_is_persistent_tooltipped_and_read_only(qapp, monkeypatch
 
     monkeypatch.setattr(main, "verify_all_catalogs", verify)
     window = main.App()
+    window.show()
+    for _ in range(200):
+        QTest.qWait(25)
+        worker = window._catalog_verification_worker
+        if calls and worker is not None and worker.isFinished():
+            QTest.qWait(25)  # deliver the queued GUI result
+            break
 
     assert len(calls) == 1
     assert window.catalog_status_indicator.text() == (
@@ -269,11 +298,10 @@ def _searched_window(qapp):
     window = main.App()
     window.show()
     _load_g01(window)
-    for _ in range(100):
-        if window.table.rowCount():
-            break
-        QTest.qWait(100)
-    assert window.table.rowCount() > 0
+    # Startup search may run before a manually loaded HAP report is ready.
+    # Request a search after extraction, then wait for its worker result.
+    window.search()
+    _wait_for_search(window)
     return window
 
 
@@ -305,6 +333,10 @@ def test_stale_banner_follows_inputs(qapp):
     window.cfm.setText("1234")
     assert not window.stale_banner.isHidden()
     window.search()
+    for _ in range(600):
+        if window.stale_banner.isHidden():
+            break
+        QTest.qWait(25)
     assert window.stale_banner.isHidden()
 
 

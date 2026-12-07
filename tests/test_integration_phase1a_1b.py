@@ -182,7 +182,19 @@ def test_app_startup_runs_one_read_only_verification_pass(qapp, monkeypatch):
 
     monkeypatch.setattr(main, "verify_all_catalogs", verify)
     window = main.App()
+    window.show()
     try:
+        # Catalog verification intentionally starts after the window is shown
+        # and runs off the GUI thread.  Wait for the worker and queued result.
+        for _ in range(200):
+            qapp.processEvents()
+            worker = window._catalog_verification_worker
+            if calls and worker is not None and worker.isFinished():
+                qapp.processEvents()
+                break
+            from PySide6.QtTest import QTest
+            QTest.qWait(25)
+
         assert len(calls) == 1
         assert window.selection_engine is not None
         assert window.catalog_status_indicator.text() == "Catalogs: "
