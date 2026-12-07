@@ -26,6 +26,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from calculation_context import CalculationContext
+
 from room_engineering import RoomEngineering, RoomEngineeringResult
 from room_engineering.matching import is_valid_english_name
 
@@ -199,6 +201,7 @@ def requirement_from_room_engineering(
     policy: SelectionPolicy | None = None,
     room_registry: Any | None = None,
     project_key: str | None = None,
+    calculation_context: CalculationContext | None = None,
 ) -> EquipmentRequirement:
     """Build a Phase 3 requirement from one official Phase 2 room."""
     source = room_engineering_to_input(room, application=application)
@@ -216,6 +219,7 @@ def requirement_from_room_engineering(
         provenance=provenance_for_room(room),
         room_registry=room_registry,
         project_key=project_key,
+        calculation_context=calculation_context,
     )
 
 
@@ -253,6 +257,7 @@ def requirements_from_room_engineering_result(
     policy: SelectionPolicy | None = None,
     room_registry: Any | None = None,
     project_key: str | None = None,
+    calculation_context: CalculationContext | None = None,
 ) -> tuple[EquipmentRequirement, ...]:
     """Build one requirement per room, keeping each room's own identity.
 
@@ -278,6 +283,7 @@ def requirements_from_room_engineering_result(
                 policy=policy,
                 room_registry=room_registry,
                 project_key=project_key,
+                calculation_context=calculation_context,
             )
         )
     return tuple(requirements)

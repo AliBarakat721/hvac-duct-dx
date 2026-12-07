@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app_meta import application_root, database_path, version_label
+from calculation_context import CalculationContext
 from catalog_verification import (
     VerificationStatus,
     format_status_summary,
@@ -1125,6 +1126,14 @@ class App(QMainWindow):
         if self.project_room_service.has_rooms and phase2_room is None:
             raise ValueError(
                 "A unified room registry is present. Legacy system-level requirements cannot bypass canonical room mapping and approval.")
+        calculation_context = (
+            CalculationContext.canonical(
+                self.project_room_service,
+                project_key=(str(Path(self._project_path).resolve()) if self._project_path else None),
+            )
+            if self.project_room_service.has_rooms
+            else CalculationContext.legacy()
+        )
         if phase2_room is not None:
             if self.project_room_service.has_rooms:
                 canonical_id = room.get("room_id")
@@ -1151,6 +1160,7 @@ class App(QMainWindow):
                 required_esp_inwg=esp if esp > 0 else None,
                 max_sound_dba=max_sound if max_sound > 0 else None,
                 phase=self.phase.currentText(),
+                calculation_context=calculation_context,
             )
         return requirement_from_room(
             room,
@@ -1158,6 +1168,7 @@ class App(QMainWindow):
             required_esp_inwg=esp if esp > 0 else None,
             max_sound_dba=max_sound if max_sound > 0 else None,
             phase=self.phase.currentText(),
+            calculation_context=calculation_context,
         )
 
     def _p3_build_requirement(self):

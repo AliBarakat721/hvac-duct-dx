@@ -2,6 +2,7 @@
 
 import pytest
 
+from calculation_context import CalculationContext
 from diffuser_selection import DiffuserSelectionRequest, DiffuserSelectionService
 from equipment_selection import requirement_from_room
 from integration import ProjectRoomService, RoomCandidate
@@ -103,3 +104,37 @@ def test_diffuser_library_api_cannot_bypass_registry_gate():
     _approve(service, room)
     result = DiffuserSelectionService().select(request, room_registry=service)
     assert result.selected
+
+
+def test_explicit_context_is_shared_by_equipment_and_diffuser_apis():
+    service, room = _registry()
+    context = CalculationContext.canonical(service)
+    with pytest.raises(ValueError, match="not approved"):
+        requirement_from_room(_payload(room.room_id), calculation_context=context)
+    request = DiffuserSelectionRequest(
+        room_id=room.room_id, equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=995, metadata={"system_id": room.system_id},
+    )
+    with pytest.raises(ValueError, match="not approved"):
+        DiffuserSelectionService().select(request, calculation_context=context)
+
+
+def test_explicit_legacy_context_preserves_standalone_compatibility():
+    context = CalculationContext.legacy()
+    result = requirement_from_room(_payload("LEGACY-2"), calculation_context=context)
+    assert result.is_valid
+    request = DiffuserSelectionRequest(
+        room_id="LEGACY-2", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=995,
+    )
+    assert DiffuserSelectionService().select(
+        request, calculation_context=context).selected
+
+
+def test_context_cannot_be_mixed_with_registry_arguments():
+    service, room = _registry()
+    with pytest.raises(ValueError, match="instead of separate"):
+        requirement_from_room(
+            _payload(room.room_id), room_registry=service,
+            calculation_context=CalculationContext.legacy(),
+        )

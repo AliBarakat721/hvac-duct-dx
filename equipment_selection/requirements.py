@@ -28,6 +28,8 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
+from calculation_context import CalculationContext
+
 #: Canonical application labels. A requirement's application decides which
 #: catalog categories are eligible; it is never inferred from a model name.
 APPLICATION_DUCT_SPLIT = "duct_split"
@@ -336,8 +338,14 @@ def _require_room_ready_for_calculation(
     *,
     room_registry: Any | None,
     project_key: str | None,
+    calculation_context: CalculationContext | None,
 ) -> None:
-    """Enforce canonical-room approval when an explicit registry is supplied."""
+    """Enforce readiness using explicit canonical or legacy authorization."""
+    if calculation_context is not None:
+        if room_registry is not None or project_key is not None:
+            raise ValueError("Use calculation_context instead of separate registry arguments.")
+        calculation_context.require_ready(room_id, expected_system_id=system_id or None)
+        return
     if room_registry is None or not getattr(room_registry, "has_rooms", False):
         return
     if not room_id:
@@ -366,6 +374,7 @@ def requirement_from_room(
     provenance: Mapping[str, Any] | None = None,
     room_registry: Any | None = None,
     project_key: str | None = None,
+    calculation_context: CalculationContext | None = None,
 ) -> EquipmentRequirement:
     """Build and validate a requirement from a room engineering result.
 
@@ -398,6 +407,7 @@ def requirement_from_room(
     _require_room_ready_for_calculation(
         source.room_id.strip(), resolved_system,
         room_registry=room_registry, project_key=project_key,
+        calculation_context=calculation_context,
     )
 
     issues: list[RequirementIssue] = []

@@ -59,6 +59,7 @@ from .requirements import (
     requirement_from_room,
 )
 from .service import EquipmentSelectionService, SelectionOutcome
+from calculation_context import CalculationContext
 
 __all__ = [
     "ACCEPTABLE_STATUSES",
@@ -79,6 +80,7 @@ __all__ = [
     "rooms_grouped_by_system",
     "CATALOGS",
     "CFM_PER_M3H",
+    "CalculationContext",
     "CandidateEvaluation",
     "CatalogSpec",
     "CompatibilityStatus",
