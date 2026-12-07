@@ -64,6 +64,9 @@ class CADWorkspaceDialog(QDialog):
         self.accept_button.clicked.connect(self.accept_workspace)
         layout.addWidget(self.buttons)
         self.unit_override.currentIndexChanged.connect(self._update_unit_status)
+        # The embedded viewer has its own File->Open action.  React to a
+        # drawing loaded that way instead of waiting for our own button.
+        self.adapter.add_listener(self._refresh_import_state)
 
     def import_dxf(self):
         path, _ = QFileDialog.getOpenFileName(self, "Import DXF", "", "DXF files (*.dxf)")
@@ -81,11 +84,7 @@ class CADWorkspaceDialog(QDialog):
             self._importing = False
             try:
                 self.import_button.setEnabled(True)
-                self.unit_status.setText(
-                    f"Resolved units: {resolved} ({UNIT_SCALES[resolved]} m per drawing unit). "
-                    "Conversion to metres occurs once when rooms are accepted."
-                )
-                self._update_selection_status()
+                self._refresh_import_state()
             except Exception as exc:      # noqa: BLE001 - surfaced to the user
                 failed(f"Could not finish importing the drawing: {exc}")
 
@@ -98,8 +97,37 @@ class CADWorkspaceDialog(QDialog):
         self.adapter.import_dxf_async(
             path, self.unit_override.currentData(), imported, failed)
 
+    def _refresh_import_state(self):
+        """Sync the dialog with whatever drawing the viewer currently holds.
+
+        Called both from our own import callback and from the adapter when a
+        drawing is loaded through the viewer's own File\u2192Open action.
+        """
+        if not self.adapter.source_path:
+            return
+        chosen = self.unit_override.currentData()
+        if chosen and chosen != self.adapter.resolved_units:
+            # An explicit choice always wins: it is the only way to correct a
+            # drawing whose metadata is missing *or* wrong.
+            try:
+                self.adapter.resolve_units(chosen)
+            except Exception as exc:      # noqa: BLE001 - surfaced to the user
+                QMessageBox.warning(self, "DXF units", str(exc))
+                return
+        resolved = self.adapter.resolved_units
+        if resolved is None:
+            self.unit_status.setText(
+                "This drawing has no reliable unit metadata. Choose the drawing units "
+                "above before accepting rooms.")
+        else:
+            self.unit_status.setText(
+                f"Resolved units: {resolved} ({UNIT_SCALES[resolved]} m per drawing unit). "
+                "Conversion to metres occurs once when rooms are accepted.")
+        self._update_selection_status()
+
     def _update_unit_status(self):
         if self.adapter.source_path:
+            self._refresh_import_state()
             return
         selected = self.unit_override.currentData()
         self.unit_status.setText(

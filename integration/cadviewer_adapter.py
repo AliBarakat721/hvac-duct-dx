@@ -64,6 +64,41 @@ class CadViewerAdapter:
         self.source_units: str | None = None
         self.resolved_units: str | None = None
         self.source_path = ""
+        self._listeners = []
+        self._install_viewer_hook()
+
+    def _install_viewer_hook(self):
+        """Notice drawings loaded through the viewer's own Open button.
+
+        The embedded viewer is a full ``Main`` window with its own File\u2192Open
+        action and toolbar button.  A user can load a drawing that way and
+        never touch the dialog's "Import DXF" button, which used to leave
+        ``source_path`` and ``resolved_units`` empty -- so the Accept button
+        stayed disabled forever even with rooms detected and selected.
+        """
+        self.viewer.drawingApplied.connect(self._note_drawing)
+
+    def _note_drawing(self, path, drawing):
+        """Record a drawing applied by any route and notify listeners."""
+        self.source_path = str(path)
+        self.source_units = self._units_from_scale(getattr(drawing, "unit_scale", None))
+        self.resolved_units = self.source_units
+        for callback in list(self._listeners):
+            try:
+                callback()
+            except Exception:      # noqa: BLE001 - a listener must not break loading
+                continue
+
+    def add_listener(self, callback):
+        """Register ``callback()`` to run whenever a drawing is applied."""
+        self._listeners.append(callback)
+
+    def resolve_units(self, unit: str) -> str:
+        """Apply an explicit unit choice to an already loaded drawing."""
+        if unit not in UNIT_SCALES:
+            raise ValueError(f"Unknown drawing unit: {unit}")
+        self._apply_units(self.source_path, self.source_units, unit)
+        return unit
 
     @staticmethod
     def inspect_units(path: str | Path) -> str | None:

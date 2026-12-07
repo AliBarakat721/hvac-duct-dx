@@ -209,3 +209,60 @@ def test_import_runs_off_the_gui_thread(dialog, qapp, dxf, monkeypatch):
     _import(dialog, qapp, dxf)
     assert seen
     assert seen[0] is not threading.main_thread()
+
+
+def _open_via_viewer(dlg, qapp, path):
+    """Load through the embedded viewer's own File->Open, not our Import button."""
+    dlg.adapter.viewer.open_file(path)
+    assert pump(qapp, lambda: dlg.adapter.viewer.drawing is not None), "viewer never loaded"
+    for _ in range(20):
+        qapp.processEvents()
+
+
+def test_viewer_open_populates_the_adapter(dialog, qapp, dxf):
+    """The embedded viewer has its own Open action; the adapter must notice it."""
+    assert dialog.adapter.resolved_units is None
+    _open_via_viewer(dialog, qapp, dxf)
+    assert dialog.adapter.source_path == dxf
+    assert dialog.adapter.resolved_units == "m"
+
+
+def test_accept_works_after_loading_through_the_viewer(dialog, qapp, dxf):
+    """Regression: Accept stayed disabled when the drawing came from viewer Open."""
+    _open_via_viewer(dialog, qapp, dxf)
+    _add_room(dialog)
+    dialog.adapter.viewer.table.selectRow(0)
+    qapp.processEvents()
+    assert dialog.accept_button.isEnabled()
+    dialog.accept_workspace()
+    assert dialog.workspace_result is not None
+    assert dialog.workspace_result.resolved_units == "m"
+
+
+def test_viewer_open_reports_the_resolved_units(dialog, qapp, dxf):
+    _open_via_viewer(dialog, qapp, dxf)
+    assert "Resolved units: m" in dialog.unit_status.text()
+
+
+def test_unitless_drawing_falls_back_and_can_be_overridden(dialog, qapp, tmp_path):
+    """A DXF with no $INSUNITS keeps the historical mm fallback, and the
+    override combo re-resolves it against the already loaded drawing."""
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 0          # no unit metadata
+    doc.modelspace().add_lwpolyline([(0, 0), (100, 0), (100, 60), (0, 60)], close=True)
+    path = tmp_path / "unitless.dxf"
+    doc.saveas(path)
+
+    _open_via_viewer(dialog, qapp, str(path))
+    assert dialog.adapter.resolved_units == "mm"      # documented fallback
+    _add_room(dialog)
+    dialog.adapter.viewer.table.selectRow(0)
+    qapp.processEvents()
+    assert dialog.accept_button.isEnabled()
+
+    index = next(i for i, u in enumerate(cwd.UNIT_SCALES) if u == "m") + 1
+    dialog.unit_override.setCurrentIndex(index)      # triggers _update_unit_status
+    qapp.processEvents()
+    assert dialog.adapter.resolved_units == "m"
+    assert "Resolved units: m" in dialog.unit_status.text()
+    assert dialog.accept_button.isEnabled()

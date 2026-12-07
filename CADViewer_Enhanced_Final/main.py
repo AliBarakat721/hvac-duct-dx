@@ -1354,6 +1354,12 @@ class AreaLegend(QWidget):
 
 
 class Main(QMainWindow):
+    #: Emitted as ``(path, drawing)`` after a drawing has been applied, no
+    #: matter which route loaded it (our own Open action, the embedded
+    #: adapter, or a drop).  Embedders use this instead of monkey-patching
+    #: ``_apply_drawing``.
+    drawingApplied = Signal(str, object)
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("CAD Viewer")
@@ -1622,6 +1628,7 @@ class Main(QMainWindow):
         self.view.load(d, snap_data)
         self.refresh_rooms()
         self.setWindowTitle(f"CAD Viewer — {path}")
+        self.drawingApplied.emit(str(path), d)
 
     # ---------- Rooms ----------
     def _need_drawing(self):
