@@ -23,8 +23,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
+_LINES = []
+
+
 def _p(*args):
-    print("DIAG:", *args, flush=True)
+    line = "DIAG: " + " ".join(str(a) for a in args)
+    _LINES.append(line)
+    print(line, flush=True)
 
 
 @pytest.fixture(scope="module")
@@ -112,3 +117,4 @@ def test_diag_equipment_search(_app):
 
     window._shutdown_requested = True
     window.close()
+    pytest.fail("\n".join(_LINES))
