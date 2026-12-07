@@ -4,6 +4,9 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+import pytest
+
+from diffuser_selection import DiffuserSelectionRequest, DiffuserSelectionService
 from equipment_selection import (
     APPLICATION_ROOFTOP,
     EquipmentSelectionService,
@@ -85,6 +88,22 @@ def test_invalid_requirement_does_not_run_a_catalog_search():
     assert outcome.catalogs_considered == ()
     assert outcome.evaluated_count == 0
     assert outcome.notes
+
+
+def test_equipment_service_rejects_requirement_for_wrong_expected_system():
+    service = _service()
+    requirement = requirement_from_room(_room("R-1", 24_000, 18_000, 800))
+    with pytest.raises(ValueError, match="does not match expected_system_id"):
+        service.candidates_for(requirement, expected_system_id="SYS-B")
+
+
+def test_diffuser_service_rejects_request_for_wrong_expected_system():
+    request = DiffuserSelectionRequest(
+        room_id="R-1", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=995, metadata={"system_id": "SYS-A"},
+    )
+    with pytest.raises(ValueError, match="does not match expected_system_id"):
+        DiffuserSelectionService().select(request, expected_system_id="SYS-B")
 
 
 def test_every_candidate_carries_catalog_identity_and_provenance():

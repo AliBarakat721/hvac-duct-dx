@@ -184,9 +184,9 @@ def test_shared_system_aggregation_sums_real_phase2_rooms():
         validation_status="passed",
     )
     requirements = requirements_from_room_engineering_result(result)
-    aggregated = aggregate_system_requirement(requirements, system_id="SYS-A")
+    aggregated = aggregate_system_requirement(requirements, system_id="G01")
 
-    assert aggregated.room_id == "system:SYS-A"
+    assert aggregated.room_id == "system:G01"
     assert aggregated.required_total_capacity_btuh == pytest.approx(8000.0 * BTUH_PER_W)
     assert aggregated.required_airflow_cfm == pytest.approx(0.8 * CFM_PER_M3_S)
     assert aggregated.units["served_rooms"] == ["A-1", "A-2"]
@@ -200,7 +200,7 @@ def test_duplicate_room_ids_are_rejected_by_aggregation():
     )
     requirements = requirements_from_room_engineering_result(result)
     with pytest.raises(ValueError):
-        aggregate_system_requirement(requirements, system_id="SYS-A")
+        aggregate_system_requirement(requirements, system_id="G01")
 
 
 # -------------------------------------------------------------- persistence

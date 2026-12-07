@@ -173,6 +173,66 @@ def _validate_room(room: Any, label: str) -> None:
             f"{label}.layout_validation_errors must be an array of strings.")
 
 
+def _system_reference(system: Mapping[str, Any], label: str) -> str:
+    """Return the persisted identifier used by a system record."""
+    value = system.get("system_id", system.get("name"))
+    if not isinstance(value, str) or not value.strip():
+        raise ProjectFileError(
+            f"{label} must contain a non-empty system_id or name.")
+    return value.strip()
+
+
+def _validate_system_references(
+        document: Mapping[str, Any], systems: list[dict], cart: list[dict]) -> None:
+    """Reject records that point at an undeclared or different system."""
+    declared = {}
+    for index, system in enumerate(systems):
+        identifier = _system_reference(system, f"systems[{index}]")
+        if identifier in declared:
+            raise ProjectFileError(f"Duplicate system reference {identifier!r}.")
+        declared[identifier] = index
+    if not declared:
+        return
+
+    for index, record in enumerate(cart):
+        system_name = record["system_name"].strip()
+        if system_name not in declared:
+            raise ProjectFileError(
+                f"cart[{index}].system_name {system_name!r} is not declared in systems.")
+        equipment_system = record["equipment"].get("system_id")
+        if equipment_system is not None and str(equipment_system).strip() != system_name:
+            raise ProjectFileError(
+                f"cart[{index}].equipment.system_id does not match its system_name.")
+        room = record.get("room")
+        room_system = room.get("system_id") if isinstance(room, dict) else None
+        if room_system is not None and str(room_system).strip() != system_name:
+            raise ProjectFileError(
+                f"cart[{index}].room.system_id does not match its system_name.")
+
+    engineering_data = document.get("engineering_data")
+    room_engineering = (
+        engineering_data.get("room_engineering")
+        if isinstance(engineering_data, dict) else None
+    )
+    if isinstance(room_engineering, dict):
+        for index, room in enumerate(room_engineering.get("rooms", [])):
+            room_system = room.get("system_id") if isinstance(room, dict) else None
+            if not isinstance(room_system, str) or not room_system.strip():
+                raise ProjectFileError(
+                    f"engineering_data.room_engineering.rooms[{index}].system_id "
+                    "must be a non-empty declared system.")
+            if room_system.strip() not in declared:
+                raise ProjectFileError(
+                    f"engineering_data.room_engineering.rooms[{index}].system_id "
+                    f"{room_system!r} is not declared in systems.")
+
+    for index, selection in enumerate(document.get("selections") or []):
+        selection_system = selection.get("system_id") if isinstance(selection, dict) else None
+        if selection_system is not None and str(selection_system).strip() not in declared:
+            raise ProjectFileError(
+                f"selections[{index}].system_id {selection_system!r} is not declared in systems.")
+
+
 def validate_project_document(document: Any) -> dict:
     """Validate required project structure and return a detached copy.
 
@@ -336,6 +396,7 @@ def validate_project_document(document: Any) -> dict:
     if not isinstance(systems, list) or any(
             not isinstance(system, dict) for system in systems):
         raise ProjectFileError("systems must be an array of objects.")
+    _validate_system_references(document, systems, cart)
     engineering_data = document.get("engineering_data")
     if engineering_data is not None:
         engineering_data = _require_object(engineering_data, "engineering_data")
