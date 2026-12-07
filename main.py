@@ -1371,6 +1371,7 @@ class App(QMainWindow):
             return
         rooms = {record["room_id"]: record for record in self._p3_room_records()}
         revalidations = {}
+        revalidation_errors = {}
         for selection in self._confirmed_selections.values():
             room = rooms.get(selection.room_id)
             requirement = (
@@ -1382,16 +1383,18 @@ class App(QMainWindow):
                 logging.getLogger(__name__).exception(
                     "Phase 3 revalidation failed")
                 revalidations[selection.selection_id] = None
-                self.p3_status.setText(
-                    f"Revalidation error: {type(exc).__name__}: {exc}")
+                revalidation_errors[selection.selection_id] = (
+                    f"{type(exc).__name__}: {exc}")
         self._p3_revalidations = revalidations
+        self._p3_revalidation_errors = revalidation_errors
         self._p3_render_saved()
         attention = sum(
             1 for result in revalidations.values()
             if result is not None and result.needs_attention)
+        failed = len(revalidation_errors)
         self.p3_status.setText(
-            f"Revalidated {len(revalidations)} saved selection(s); "
-            f"{attention} need attention.")
+            f"Revalidated {len(revalidations) - failed} selection(s); "
+            f"{attention} need attention; {failed} revalidation failure(s).")
 
     def _p3_render_saved(self):
         if not hasattr(self, "p3_saved_table"):
@@ -1403,7 +1406,11 @@ class App(QMainWindow):
         table.setRowCount(len(selections))
         for row, selection in enumerate(selections):
             result = self._p3_revalidations.get(selection.selection_id)
-            staleness = str(result.status) if result is not None else "not checked"
+            error = getattr(self, "_p3_revalidation_errors", {}).get(
+                selection.selection_id)
+            staleness = (
+                "REVALIDATION_FAILED" if error else
+                str(result.status) if result is not None else "not checked")
             values = [
                 f"{selection.room_name} ({selection.system_id})",
                 selection.model,
@@ -1413,7 +1420,8 @@ class App(QMainWindow):
                 staleness,
             ]
             colour = QColor(
-                "#34d399" if result is None or not result.needs_attention
+                "#ef4444" if error else
+                "#34d399" if result is not None and not result.needs_attention
                 else "#fbbf24")
             for column, text in enumerate(values):
                 cell = QTableWidgetItem(str(text))
@@ -2022,7 +2030,41 @@ class App(QMainWindow):
                 self.raw = ""
                 self._apply_result(result)
 
+    def _record_hap_import(self, text):
+        """Run the same provenance and invalidation lifecycle for every HAP path."""
+        previous_room_result = self.room_engineering_result
+        filename, digest = source_identity(getattr(self, "_loaded_path", None), text)
+        lifecycle = getattr(self, "_hap_import_lifecycle", {}) or {}
+        history = list(lifecycle.get("history") or [])
+        import_revision = max(
+            (int(item.get("import_revision", 0)) for item in history
+             if isinstance(item, dict)), default=0) + 1
+        try:
+            _parsed, room_result = import_hap_text(
+                text, report_id=f"{filename}#{digest}")
+            current_room_result = room_result.to_dict()
+            lifecycle_event = reconcile_hap_import(
+                self.project_room_service, previous_room_result,
+                current_room_result, filename=filename, sha256_digest=digest,
+                import_revision=import_revision)
+            self.room_engineering_result = current_room_result
+            history.append(lifecycle_event)
+            self._hap_import_lifecycle = {
+                "current": lifecycle_event, "history": history,
+            }
+        except (TypeError, ValueError, OSError) as exc:
+            self.room_engineering_result = {
+                "contract": "room-engineering/v1",
+                "source_report": f"{filename}#{digest}",
+                "validation_status": "error",
+                "validation_messages": [f"Structured room import failed: {exc}"],
+                "rooms": [],
+            }
+            self._hap_import_lifecycle = {"current": None, "history": history}
+        self._mark_project_dirty()
+
     def _on_extract_done(self, text, result):
+        self._record_hap_import(text)
         self.raw = text
         self.debug.setPlainText(text)
         self._apply_result(result)
@@ -3694,37 +3736,7 @@ class App(QMainWindow):
         # Parse the same extracted text through the structured, provenance-aware
         # Phase 2 path. The legacy dictionaries below remain untouched so Phase 1
         # equipment selection and saved projects retain their existing contract.
-        previous_room_result = self.room_engineering_result
-        filename, digest = source_identity(
-            getattr(self, "_loaded_path", None), text)
-        lifecycle = getattr(self, "_hap_import_lifecycle", {}) or {}
-        history = list(lifecycle.get("history") or [])
-        import_revision = max(
-            (int(item.get("import_revision", 0)) for item in history
-             if isinstance(item, dict)), default=0) + 1
-        try:
-            _parsed, room_result = import_hap_text(
-                text, report_id=f"{filename}#{digest}")
-            current_room_result = room_result.to_dict()
-            lifecycle_event = reconcile_hap_import(
-                self.project_room_service, previous_room_result,
-                current_room_result, filename=filename, sha256_digest=digest,
-                import_revision=import_revision)
-            self.room_engineering_result = current_room_result
-            history.append(lifecycle_event)
-            self._hap_import_lifecycle = {
-                "current": lifecycle_event, "history": history,
-            }
-        except (TypeError, ValueError, OSError) as exc:
-            self.room_engineering_result = {
-                "contract": "room-engineering/v1",
-                "source_report": f"{filename}#{digest}",
-                "validation_status": "error",
-                "validation_messages": [f"Structured room import failed: {exc}"],
-                "rooms": [],
-            }
-            self._hap_import_lifecycle = {"current": None, "history": history}
-        self._mark_project_dirty()
+        self._record_hap_import(text)
 
         if not self.systems:
             # No system headers — fall back to single-system mode

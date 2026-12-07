@@ -191,6 +191,25 @@ def _validate_system_references(
         if identifier in declared:
             raise ProjectFileError(f"Duplicate system reference {identifier!r}.")
         declared[identifier] = index
+    engineering_data = document.get("engineering_data")
+    registry = (
+        engineering_data.get("unified_room_registry")
+        if isinstance(engineering_data, dict) else None
+    )
+    if isinstance(registry, dict):
+        registry_rooms = registry.get("rooms", [])
+        if not isinstance(registry_rooms, list):
+            raise ProjectFileError(
+                "engineering_data.unified_room_registry.rooms must be an array.")
+        for index, room in enumerate(registry_rooms):
+            system_id = room.get("system_id") if isinstance(room, dict) else None
+            if not isinstance(system_id, str) or not system_id.strip():
+                raise ProjectFileError(
+                    f"unified_room_registry.rooms[{index}].system_id is required.")
+            if system_id.strip() not in declared:
+                raise ProjectFileError(
+                    f"unified_room_registry.rooms[{index}].system_id "
+                    f"{system_id!r} is not declared in systems.")
     if not declared:
         return
 

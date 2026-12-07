@@ -61,6 +61,21 @@ def test_load_project_migrates_legacy_schema_and_preserves_engineering_data(
     assert load_project(path)["metadata"]["schema_migrations"] == expected_migrations
 
 
+def test_system_reference_validation_rejects_unknown_registry_system():
+    with pytest.raises(ProjectFileError, match="not declared in systems"):
+        project_persistence._validate_system_references(
+            {"engineering_data": {
+                "unified_room_registry": {
+                    "contract": "project-room-registry/v1",
+                    "rooms": [{"project_room_id": "ROOM-1",
+                               "system_id": "SYS-B"}],
+                },
+            }},
+            [{"system_id": "SYS-A"}],
+            [],
+        )
+
+
 def test_load_project_rejects_future_schema_without_downgrading(tmp_path):
     document = create_project_document({}, _settings(), project_name="Future")
     document["schema_version"] = PROJECT_SCHEMA_VERSION + 1
