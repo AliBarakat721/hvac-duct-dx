@@ -4,11 +4,11 @@
 
 - Repository: `AliBarakat721/hvac-duct-dx`
 - Branch: `feature/unified-hvac-project` (base `main`; do not merge)
-- Verified slice 3 implementation commit: `176a85cb05696075daadae8624f19c57d6bfa76e`
-- After pushing that commit, `git fetch origin`, local `HEAD`, `origin/feature/unified-hvac-project`, and `git ls-remote` all reported the exact SHA `176a85cb05696075daadae8624f19c57d6bfa76e`.
-- Last completed and published slice: 3 — CAD relationship adapters. The implementation commit includes the adapter and focused tests; the documentation checkpoint is published separately below.
-- Current slice: 4 — persistence integration and migration. Do not begin Slice 5 until Slice 4 implementation and its separate documentation checkpoint are published and remotely verified.
-- Remaining slices: 4 persistence and migration; 5 UI diagnostics/workflow integration; 6 end-to-end acceptance and regression.
+- Verified Slice 4 cleanup checkpoint: `7900292f7c8de416dd7b86c7df8e7692dcdccf03`
+- After pushing Slice 4, `git fetch origin`, local `HEAD`, `origin/feature/unified-hvac-project`, and `git ls-remote` all reported the exact SHA `7900292f7c8de416dd7b86c7df8e7692dcdccf03`.
+- Last completed and published slice: 4 — persistence integration and migration. The implementation and cleanup commits include the persistence boundary, restoration helper, and tests; the documentation checkpoint is published separately below.
+- Current slice: 5 — relationship review and diagnostics UI. Do not begin Slice 6 until Slice 5 implementation and its separate documentation checkpoint are published and remotely verified.
+- Remaining slices: 5 UI diagnostics/workflow integration; 6 end-to-end acceptance and regression.
 - Earlier published slice commits: 1.3 `ce5af30ab3afba153ec03e0ddefcc222d3a35449`; 1.4 code `70e4a0021e9a145e055daa3d9192bcb2641fdf8f`, followed by documentation commit `9e1e98609991d8cfd22e12f0067853dff47601f6`.
 
 ## Slice 2 implementation
@@ -49,6 +49,24 @@ Known limitation: the adapter is not yet connected to project save/reload or
 the Qt relationship review surface. The next action is Slice 4 persistence
 integration using the existing validate → migrate → restore boundary.
 
+## Slice 4 implementation
+
+The optional `engineering_data.project_relationships` payload now passes through
+the existing validate → migrate → restore boundary. `restore_project_relationships`
+reconstructs a validated registry from persisted records, while legacy files
+without the optional key return an empty registry. Malformed relationship data
+raises `ProjectFileError` before runtime state is restored. The schema remains
+version 8 because this is an additive optional payload under the existing
+engineering-data architecture; no second project format was introduced.
+
+Implementation commit: `420a0f4a44325acc0630fb1a021111513d4f2dc8`.
+Formatting cleanup commit: `7900292f7c8de416dd7b86c7df8e7692dcdccf03`.
+
+The focused persistence/CAD/P2/network regression command passed 173 tests.
+Ruff, Python compilation, and `git diff --check` passed. The next safe action
+is Slice 5 UI diagnostics integration; application-shell wiring and end-to-end
+acceptance remain incomplete.
+
 ## Verification
 
 Focused command: `pytest -q tests/test_p2_referential_integrity.py` — 15 passed.
@@ -65,11 +83,11 @@ Changed-file checks passed: `ruff check integration/referential_integrity.py tes
 
 ## Publication and recovery
 
-Slice 3 commit `176a85cb05696075daadae8624f19c57d6bfa76e` was pushed normally to `origin feature/unified-hvac-project`. Remote verification confirmed an exact SHA match. No work was pushed to `main`.
+Slice 4 implementation and cleanup commits `420a0f4a44325acc0630fb1a021111513d4f2dc8` and `7900292f7c8de416dd7b86c7df8e7692dcdccf03` were pushed normally to `origin feature/unified-hvac-project`. Remote verification confirmed an exact SHA match. No work was pushed to `main`.
 
-This documentation update is the separate Slice 3 checkpoint commit. Publish it,
+This documentation update is the separate Slice 4 checkpoint commit. Publish it,
 fetch, and confirm that local `HEAD`, `origin/feature/unified-hvac-project`,
-and `git ls-remote` match before beginning Slice 4.
+and `git ls-remote` match before beginning Slice 5.
 
 Next safe action after that publication check:
 
@@ -77,5 +95,5 @@ Next safe action after that publication check:
 git fetch origin && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/feature/unified-hvac-project)" && git status --short --branch
 ```
 
-Then inspect the current persistence schema and migrations and begin Slice 4 in
-its own test/commit/push/verification checkpoint.
+Then inspect the existing CAD page and application-shell lifecycle and begin
+Slice 5 in its own test/commit/push/verification checkpoint.

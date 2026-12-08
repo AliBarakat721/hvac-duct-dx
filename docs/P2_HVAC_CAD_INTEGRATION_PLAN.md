@@ -1,6 +1,6 @@
 # P2 HVAC CAD Integration Plan
 
-**Status:** Slices 1.3, 1.4, 2, and 3 are complete and published. Slice 3 implementation commit `176a85cb05696075daadae8624f19c57d6bfa76e` was pushed to `origin/feature/unified-hvac-project`, and the local, tracking, and GitHub branch SHAs were verified to match. Persistence wiring, UI integration, and end-to-end acceptance remain.
+**Status:** Slices 1.3, 1.4, 2, 3, and 4 are complete and published. Slice 4 implementation commits `420a0f4a44325acc0630fb1a021111513d4f2dc8` and `7900292f7c8de416dd7b86c7df8e7692dcdccf03` were pushed to `origin/feature/unified-hvac-project`, and the final local, tracking, and GitHub branch SHAs were verified to match. UI integration and end-to-end acceptance remain.
 
 **Baseline:** P1 Persistent Entity Identity is complete on `feature/unified-hvac-project` at commit `5eb9f7c871d02717809deb9cfdc49fda5a2dc64e`. Subsequent P2 work remains on this feature branch.
 
@@ -236,6 +236,26 @@ Migration rules:
 
 A project-load rollback boundary must remain intact: if the relationship payload is malformed or violates document-level requirements, opening the project must fail without partially mutating application state.
 
+#### Slice 4 implementation checkpoint
+
+The optional `engineering_data.project_relationships` payload is now validated
+through `ProjectRelationshipRegistry.from_dict()` at the existing project
+document boundary and restored through `restore_project_relationships()`. The
+existing additive schema policy is preserved: schema version remains 8, legacy
+documents without relationship data restore an empty registry, and malformed
+relationship payloads fail before runtime state is restored. Save remains
+atomic through the existing temporary-file and replace flow.
+
+The implementation was published in `420a0f4a44325acc0630fb1a021111513d4f2dc8`
+and a follow-up formatting cleanup was published in
+`7900292f7c8de416dd7b86c7df8e7692dcdccf03`. The focused persistence, CAD,
+relationship, referential-integrity, network, and migration command passed 173
+tests. Ruff, compilation, and `git diff --check` passed.
+
+Known limitation: Slice 4 provides persistence validation and restoration but
+does not yet connect the restored registry to the application shell or expose
+relationship diagnostics in the Qt UI. Those are Slice 5 work.
+
 ### Slice 5 — Relationship review and diagnostics UI
 
 Extend the existing CAD page with a compact review surface, such as a read-only relationship summary and diagnostics panel. It should show:
@@ -318,4 +338,4 @@ P2 will not:
 
 Implement in the following order: contract/types, validator, pure adapters, persistence integration/migration, UI diagnostics, then end-to-end and regression tests. Each slice should remain independently testable and should preserve the existing CAD/network behavior.
 
-**Slices 1.2, 1.3, 1.4, 2, and 3 are complete and published.** The current execution is authorized to implement slices 4–6 in order, publishing each separately. The next slice is persistence integration; UI and end-to-end work must not begin until Slice 4 is remotely verified.
+**Slices 1.2, 1.3, 1.4, 2, 3, and 4 are complete and published.** The current execution is authorized to implement slices 5–6 in order, publishing each separately. The next slice is relationship review and diagnostics UI; end-to-end work must not begin until Slice 5 is remotely verified.
