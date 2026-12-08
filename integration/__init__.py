@@ -8,6 +8,13 @@ from .project_room_service import (
     RoomCandidate,
 )
 from .dependency_invalidation import DependencyStatus, dependency_record, fingerprint
+from .cad_room_synchronization import (
+    CadRoomMapping,
+    CadRoomSynchronization,
+    CadRoomSynchronizationError,
+    CadRoomSynchronizationResult,
+    synchronize_cad_rooms,
+)
 
 __all__ = [
     "AcceptanceError",
@@ -18,4 +25,9 @@ __all__ = [
     "DependencyStatus",
     "dependency_record",
     "fingerprint",
+    "CadRoomMapping",
+    "CadRoomSynchronization",
+    "CadRoomSynchronizationError",
+    "CadRoomSynchronizationResult",
+    "synchronize_cad_rooms",
 ]

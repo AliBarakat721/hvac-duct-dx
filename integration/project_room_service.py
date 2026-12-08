@@ -804,6 +804,66 @@ class ProjectRoomService:
             accepted.append(project_room)
         return AcceptanceResult(tuple(accepted), (), tuple(duplicate_ids))
 
+    def register_mapped_room(
+            self, system_id: str, project_room_id: str,
+            candidate: RoomCandidate) -> ProjectRoom | None:
+        """Register a room under an explicitly confirmed canonical ID.
+
+        Normal CAD capture continues to use :meth:`accept`, which generates a
+        new identity.  Synchronization adapters use this method only when the
+        caller has supplied an explicit persisted ``project_room_id``; names,
+        geometry, and source handles never become identity substitutes.
+        """
+        system_id = str(system_id or "").strip()
+        project_room_id = str(project_room_id or "").strip()
+        if not system_id or not project_room_id:
+            raise ValueError("system_id and project_room_id are required.")
+        self._validate(candidate)
+        if self.get(system_id, project_room_id) is not None:
+            return self.get(system_id, project_room_id)
+        fingerprint = self._candidate_fingerprint(system_id, candidate)
+        existing_id = self._fingerprints.setdefault(system_id, {}).get(fingerprint)
+        if existing_id is not None and existing_id != project_room_id:
+            raise ValueError(
+                f"Room geometry is already registered as canonical room {existing_id!r}.")
+        area, perimeter = _metric_area_perimeter(
+            candidate.exterior_polygon_m, candidate.interior_holes_m)
+        room = ProjectRoom(
+            project_room_id=project_room_id, system_id=system_id,
+            name=candidate.name or "Unnamed room",
+            exterior_polygon_m=candidate.exterior_polygon_m,
+            interior_holes_m=candidate.interior_holes_m,
+            area_m2=area, perimeter_m=perimeter,
+            ceiling_height_m=candidate.ceiling_height_m,
+            source=candidate.source, source_drawing=candidate.source_drawing,
+            source_identifiers=candidate.source_identifiers,
+            source_layers=candidate.source_layers,
+            metadata=candidate.metadata,
+            validation_status=candidate.validation_status,
+            downstream_placement_supported=not bool(candidate.interior_holes_m),
+        )
+        self._rooms.setdefault(system_id, {})[project_room_id] = room
+        self._fingerprints[system_id][fingerprint] = project_room_id
+        source_id = str(candidate.source_identifiers.get("cad_source_room_id")
+                        or candidate.source_identifiers.get("handle")
+                        or candidate.candidate_id)
+        self._relationships[project_room_id] = {
+            "source_mappings": {"cad": {
+                "source_id": source_id, "source_name": room.name,
+                "status": "accepted", "geometry_revision": room.geometry_revision,
+                "source_drawing": room.source_drawing,
+            }},
+            "engineering": None, "designer": None,
+            "provenance": [{"source": "CAD", "source_id": source_id,
+                            "source_name": room.name,
+                            "drawing": room.source_drawing,
+                            "geometry_revision": room.geometry_revision}],
+            "approval": {"state": "IMPORTED", "history": []},
+            "stale_reasons": [], "engineering_revision": 0,
+            "designer_revision": 0,
+        }
+        return room
+
     @staticmethod
     def _validate(candidate: RoomCandidate) -> None:
         from room_engineering.matching import is_valid_english_name
