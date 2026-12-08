@@ -1,6 +1,6 @@
 # P2 HVAC CAD Integration Plan
 
-**Status:** Slices 1.3 and 1.4 are complete and published. The last verified remote head before slice 2 is `9e1e98609991d8cfd22e12f0067853dff47601f6`. Slice 2 implementation and tests are complete locally; its publication checkpoint is pending. CAD adapters, persistence wiring, UI integration, and end-to-end acceptance remain.
+**Status:** Slices 1.3, 1.4, and 2 are complete and published. Slice 2 implementation commit `abf7b3941e16693c06c72fabf8b5bf62b8181424` was pushed to `origin/feature/unified-hvac-project`, and the remote branch SHA was verified to match. CAD adapters, persistence wiring, UI integration, and end-to-end acceptance remain.
 
 **Baseline:** P1 Persistent Entity Identity is complete on `feature/unified-hvac-project` at commit `5eb9f7c871d02717809deb9cfdc49fda5a2dc64e`. Subsequent P2 work remains on this feature branch.
 
@@ -181,7 +181,7 @@ The validator must not infer a missing relationship. It should report `unresolve
 
 The validator checks canonical room and system ownership, diffuser/return identity and ownership, Indoor/Outdoor Unit references, CAD handle scope and geometry signatures, and network/node/segment/terminal ownership. It delegates structural topology checks to `validate_network()`, reports duplicate semantic relationships and ambiguous snapshots, and sorts findings independently of input ordering. It builds temporary indexes only; validation does not mutate authoritative state.
 
-`tests/test_p2_referential_integrity.py` covers valid cross-system graphs, missing and cross-system references, stale CAD geometry, duplicate IDs and scopes, network topology, scoped validation, deterministic findings, and read-only behavior. The focused validator suite passes (15 tests); the selected relationship, P1 identity, room, persistence, network, CAD workflow, and validator regression command passes (196 tests). The current code/tests and this plan update are awaiting publication.
+`tests/test_p2_referential_integrity.py` covers valid cross-system graphs, missing and cross-system references, stale CAD geometry, duplicate IDs and scopes, network topology, scoped validation, deterministic findings, and read-only behavior. The focused validator suite passes (15 tests); the selected relationship, P1 identity, room, persistence, network, CAD workflow, and validator regression command passes (196 tests). Commit `abf7b3941e16693c06c72fabf8b5bf62b8181424` published the validator, tests, and plan update; the remote SHA matched after fetch.
 
 ### Slice 3 — CAD assignment and network integration adapters
 
