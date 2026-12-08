@@ -120,3 +120,21 @@ Tests added: `tests/test_p2_relationship_diagnostics.py` covers category mapping
 Implementation commit: `2b11f45`. Verification status before publication: `QT_QPA_PLATFORM=offscreen python3 -m pytest -q tests/test_p2_relationship_diagnostics.py tests/test_p2_referential_integrity.py tests/test_project_persistence_migrations.py` passed with 26 tests. The selected P2 regression suite passed with 129 tests. The complete repository suite was attempted but collection stopped at 23 unrelated missing-dependency errors for PySide6, ezdxf, and networkx; the new UI dependency was then installed and the focused UI test passed. `ruff check` passed on all changed Python files. Ruff formatting was applied and checked for both new files; the legacy `main.py` and `duct_design/cad/qt_page.py` retain unrelated pre-existing formatting drift and were not broadly reformatted. Compilation and `git diff --check` passed. The implementation is committed; push and remote SHA verification remain pending.
 
 Known limitations: the current application does not persist a live `CadImport` drawing context, so persisted CAD-handle relationships may correctly produce explicit CAD-scope diagnostics until the drawing is reloaded. The panel does not invent a correction action; users must use the existing mapping/room workflows.
+
+## Slice 6 final acceptance checkpoint
+
+Slice 6 end-to-end acceptance is complete on `feature/unified-hvac-project`. The implementation commit is `2032e10b77b5fe3beabc15eca7330bf58c88128a` (`test(p2): add end-to-end acceptance coverage`). The acceptance module is `tests/test_p2_slice6_acceptance.py`.
+
+The new tests exercise the production CAD relationship adapter with two canonical rooms and two terminal placements, the canonical relationship registry, persisted status history and provenance, schema-8 save/open restoration, referential-integrity revalidation, malformed relationship rejection, App project switching, failed-open preservation, and deterministic registry isolation. The existing Qt diagnostics tests exercise the actual read-only widget and the full suite exercises application regression paths.
+
+Verification evidence:
+
+- `QT_QPA_PLATFORM=offscreen python -m pytest -q tests/test_p2_slice6_acceptance.py` — 4 passed.
+- Focused P2/persistence/CAD/room/network command — 195 passed.
+- `QT_QPA_PLATFORM=offscreen python -m pytest -q -rs` — 1,169 passed, 6 skipped, 3 warnings.
+- `python -m ruff check .` — passed.
+- `python -m ruff format --check tests/test_p2_slice6_acceptance.py` — passed.
+- Repository-source Python compilation — passed; `.venv` package templates were excluded.
+- `git diff --check` — passed.
+
+The test environment used Python 3.12.3 and an isolated `.venv` installed from the declared project dependencies. Manual visual verification was not performed. The new E2E fixture uses explicit `CadImport` data at the adapter boundary; live multi-room DXF UI import remains a documented follow-up for a GUI-capable acceptance run. No production defect was confirmed, so no production source file was changed.

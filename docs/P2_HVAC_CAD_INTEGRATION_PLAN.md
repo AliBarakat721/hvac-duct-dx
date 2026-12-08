@@ -1,6 +1,6 @@
 # P2 HVAC CAD Integration Plan
 
-**Status:** Slices 1.3, 1.4, 2, 3, and 4 are complete and published. Slice 4 implementation commits `420a0f4a44325acc0630fb1a021111513d4f2dc8` and `7900292f7c8de416dd7b86c7df8e7692dcdccf03` were pushed to `origin/feature/unified-hvac-project`, and the final local, tracking, and GitHub branch SHAs were verified to match. UI integration and end-to-end acceptance remain.
+**Status:** P2 Slices 1.3, 1.4, 2, 3, 4, 5, and 6 are complete and published on `feature/unified-hvac-project`. Slice 6 adds end-to-end acceptance coverage for the existing CAD adapter, canonical registry, persistence boundary, validator, App project lifecycle, and Qt diagnostics surface.
 
 **Baseline:** P1 Persistent Entity Identity is complete on `feature/unified-hvac-project` at commit `5eb9f7c871d02717809deb9cfdc49fda5a2dc64e`. Subsequent P2 work remains on this feature branch.
 
@@ -274,7 +274,11 @@ Focused coverage is in `tests/test_p2_relationship_diagnostics.py` for category 
 
 ### Slice 6 — End-to-end tests and regression verification
 
-Add focused pure-Python tests first, then application persistence/integration tests. Preserve existing test fixtures and test the adapter independently from Qt where possible.
+Slice 6 is complete. `tests/test_p2_slice6_acceptance.py` verifies a multi-room, multi-terminal CAD relationship graph through the existing adapter, canonical registry, status history, provenance, schema-8 save/open boundary, restoration, referential-integrity validation, malformed-payload rejection, App project switching, failed-open rollback, and deterministic project isolation. Existing diagnostics widget tests and the complete repository suite provide the Qt and regression coverage.
+
+The focused Slice 6 module passes 4 tests. The focused P2, persistence, CAD, room lifecycle, and network suite passes 195 baseline tests, and the complete repository suite passes 1,169 tests with 6 documented skips and 3 deprecation warnings. Ruff, repository-source compilation, and `git diff --check` pass.
+
+The acceptance fixture enters at the explicit `CadImport` adapter boundary. It does not claim manual visual verification or replace live DXF parsing with a mock. The full repository CAD workflow tests remain part of regression evidence; a manual visual review of the multi-room CAD UI remains outside this headless acceptance run.
 
 ## 6. Acceptance test matrix
 
