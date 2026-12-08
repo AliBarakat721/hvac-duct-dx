@@ -1,8 +1,8 @@
 # P2 HVAC CAD Integration Plan
 
-**Status:** Slices 1.3 and 1.4 are complete and published. Slice 1.4 is at `70e4a0021e9a145e055daa3d9192bcb2641fdf8f`; validator, CAD/network adapters, persistence wiring, and UI integration remain future slices.
+**Status:** Slices 1.3 and 1.4 are complete and published. The last verified remote head before slice 2 is `9e1e98609991d8cfd22e12f0067853dff47601f6`. Slice 2 implementation and tests are complete locally; its publication checkpoint is pending. CAD adapters, persistence wiring, UI integration, and end-to-end acceptance remain.
 
-**Baseline:** P1 Persistent Entity Identity is complete on `feature/unified-hvac-project` at commit `5eb9f7c871d02717809deb9cfdc49fda5a2dc64e`. The branch is clean and matches its remote.
+**Baseline:** P1 Persistent Entity Identity is complete on `feature/unified-hvac-project` at commit `5eb9f7c871d02717809deb9cfdc49fda5a2dc64e`. Subsequent P2 work remains on this feature branch.
 
 ## 1. Phase naming and intent
 
@@ -175,6 +175,14 @@ Validation should cover:
 
 The validator must not infer a missing relationship. It should report `unresolved`, `ambiguous`, `stale`, or `invalid` states with actionable codes.
 
+#### Slice 2 implementation checkpoint
+
+`integration/referential_integrity.py` now provides the read-only `validate_project_relationships()` API and immutable diagnostic/report records. It consumes canonical rooms from `ProjectRoomService` or `ProjectRoom` snapshots, Room Designer layout snapshots keyed by system, Outdoor Unit components from the existing project-components payload, scoped CAD imports, and existing `DuctNetwork` records. It avoids importing the Qt-heavy Room Designer module.
+
+The validator checks canonical room and system ownership, diffuser/return identity and ownership, Indoor/Outdoor Unit references, CAD handle scope and geometry signatures, and network/node/segment/terminal ownership. It delegates structural topology checks to `validate_network()`, reports duplicate semantic relationships and ambiguous snapshots, and sorts findings independently of input ordering. It builds temporary indexes only; validation does not mutate authoritative state.
+
+`tests/test_p2_referential_integrity.py` covers valid cross-system graphs, missing and cross-system references, stale CAD geometry, duplicate IDs and scopes, network topology, scoped validation, deterministic findings, and read-only behavior. The focused validator suite passes (15 tests); the selected relationship, P1 identity, room, persistence, network, CAD workflow, and validator regression command passes (196 tests). The current code/tests and this plan update are awaiting publication.
+
 ### Slice 3 — CAD assignment and network integration adapters
 
 Adapt the current `CadIntegrationPage`/CAD workflow output into the relationship contract. Reuse `CadDiffuserAssignment`, `CadRoomMatch`, `CadNetworkMapping`, `build_network_from_cad()`, and existing geometry-signature behavior.
@@ -288,4 +296,4 @@ P2 will not:
 
 Implement in the following order: contract/types, validator, pure adapters, persistence integration/migration, UI diagnostics, then end-to-end and regression tests. Each slice should remain independently testable and should preserve the existing CAD/network behavior.
 
-**Slice 1.2 is complete after review and publication of its focused contract/tests.** Slice 2 and later implementation must remain separately authorized; the next coding checkpoint is the referential-integrity validator and additive persistence integration, followed by review before CAD/UI integration.
+**Slices 1.2, 1.3, and 1.4 are complete and published.** The current execution is authorized to implement slices 2–6 in order, publishing each separately. The next slice after slice 2 is the CAD relationship adapters; persistence, UI, and end-to-end work must not begin until slice 2 is remotely verified.

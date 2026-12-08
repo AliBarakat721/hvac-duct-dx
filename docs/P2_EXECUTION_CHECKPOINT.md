@@ -4,24 +4,40 @@
 
 - Repository: `AliBarakat721/hvac-duct-dx`
 - Branch: `feature/unified-hvac-project` (base `main`; do not merge)
-- Last verified remote branch head: `70e4a0021e9a145e055daa3d9192bcb2641fdf8f`
-- Last completed and published slice: 1.4 — relationship status history
-- Current slice: 2 — referential integrity validator (not started)
-- Remaining slices: 2 referential integrity validator; 3 CAD relationship adapters; 4 persistence and migration; 5 UI diagnostics/workflow integration; 6 end-to-end acceptance and regression
-- Slice 1.4 commit `70e4a0021e9a145e055daa3d9192bcb2641fdf8f` was pushed to `origin/feature/unified-hvac-project`; after fetching, local `HEAD` exactly matched the remote branch.
+- Last verified remote branch head before slice 2 publication: `9e1e98609991d8cfd22e12f0067853dff47601f6`
+- Local `HEAD` matched that remote SHA before slice 2 work began.
+- Last completed and published slice: 1.4 — relationship status history. Its code commit is `70e4a0021e9a145e055daa3d9192bcb2641fdf8f`; the later documentation checkpoint commit is `9e1e98609991d8cfd22e12f0067853dff47601f6`.
+- Current slice: 2 — referential integrity validator; implementation and tests pass locally, but the slice is not yet published.
+- Remaining slices after slice 2: 3 CAD relationship adapters; 4 persistence and migration; 5 UI diagnostics/workflow integration; 6 end-to-end acceptance and regression.
 
-## Completed work
+## Slice 2 work
 
-Slice 1.3 added recursive immutability for JSON metadata, strict metadata validation, detached serialization, and explicit deterministic identity keys. Slice 1.4 added immutable `RelationshipStatusEvent` history with UTC timestamps, transition actor/reason and stale context, stable creator provenance, idempotent repeated same-status operations, ordered/contiguous history validation, deterministic serialization, empty-history defaults for legacy records, and rejection of malformed supplied history.
+`integration/referential_integrity.py` adds a read-only validator that builds temporary indexes from authoritative room, Room Designer layout, Outdoor Unit component, CAD import, and duct-network snapshots. CAD handles are resolved only in an explicit drawing/session scope. The report contains stable diagnostic codes, severity, message, relationship and entity IDs, source context, and remediation guidance. Existing `validate_network()` supplies topology diagnostics.
+
+`tests/test_p2_referential_integrity.py` adds 15 tests for valid relationship paths, missing/cross-system rooms and equipment, diffuser/return mismatches, Outdoor Unit ownership, drawing/session scope and stale signatures, network/node/segment/terminal ownership, topology diagnostics, duplicate IDs and scopes, deterministic output, scoped validation, and read-only behavior.
+
+The validator is not yet connected to CAD import/reimport, project persistence, or UI diagnostics. Callers must supply the current authoritative snapshots; slice 3 and later will connect the validator to those workflows.
 
 ## Verification
 
-Slice 1.3 focused tests: `pytest -q tests/test_p2_relationship_contract.py` — 85 passed. Slice 1.4 focused tests: `pytest -q tests/test_p2_relationship_contract.py` — 92 passed. The following checks passed on slice 1.4: `ruff check integration/project_relationships.py tests/test_p2_relationship_contract.py`; `ruff format --check integration/project_relationships.py tests/test_p2_relationship_contract.py`; `python3 -m compileall -q integration/project_relationships.py tests/test_p2_relationship_contract.py`; and `git diff --check`. The full test suite has not yet been run. Pytest and Ruff were installed locally because they were initially absent from the sandbox; these are declared project development tools.
+Focused slice command: `pytest -q tests/test_p2_referential_integrity.py` — 15 passed.
+
+Selected regression command:
+
+```sh
+pytest -q tests/test_p2_relationship_contract.py tests/test_p1_entity_identity.py tests/test_project_room_integration.py tests/test_project_room_lifecycle.py tests/test_project_persistence_migrations.py tests/test_duct_network.py tests/test_phase5_network_integration.py tests/test_phase6_cad_workflow.py tests/test_cad_assignment_preservation.py tests/test_p2_referential_integrity.py
+```
+
+Result: 196 passed, 0 failed, 0 skipped.
+
+Changed-file checks passed: `ruff check integration/referential_integrity.py tests/test_p2_referential_integrity.py`; `ruff format --check integration/referential_integrity.py tests/test_p2_referential_integrity.py`; `python3 -m compileall -q integration/referential_integrity.py tests/test_p2_referential_integrity.py`; and `git diff --check`. No test warnings were reported in these runs.
 
 ## Git state and limitations
 
-The slice 1.4 commit and plan/checkpoint updates have been pushed and SHA-verified. The working tree was clean immediately after the slice 1.4 code push; the current documentation-only checkpoint update is being prepared for publication. The relationship contract and history are implemented but are not yet wired into project persistence. Referential validation, CAD adapters, persistence migrations, UI diagnostics, and end-to-end acceptance remain unfinished.
+Before slice 2 publication, the last remote branch head was verified as `9e1e98609991d8cfd22e12f0067853dff47601f6`. Slice 2 code, tests, plan, and checkpoint are currently local and unpublished. The code commit, push, and exact remote SHA verification remain pending. No changes are intended for `main`.
+
+The existing formatter reports unrelated formatting drift in files outside this slice; only the two changed Python files were formatted and checked. The full test suite has not been run during this slice.
 
 ## Next safe action
 
-Resume with `cd /home/ubuntu/hvac-duct-dx && git status --short && git rev-parse HEAD`. Confirm the feature branch is clean and matches its remote, then inspect the authoritative room registry, project components, CAD import/mapping state, and duct-network data structures before designing the read-only slice 2 validator. Keep slice 2 in its own checkpoint and publish it before starting slice 3.
+Inspect and stage only `integration/referential_integrity.py`, `tests/test_p2_referential_integrity.py`, `docs/P2_HVAC_CAD_INTEGRATION_PLAN.md`, and `docs/P2_EXECUTION_CHECKPOINT.md`. Review the complete staged diff, commit the slice, push normally to `origin feature/unified-hvac-project`, fetch, and verify that local `HEAD` exactly matches the remote branch. Then update this checkpoint with the verified slice 2 commit SHA and publish that checkpoint update before starting slice 3.
