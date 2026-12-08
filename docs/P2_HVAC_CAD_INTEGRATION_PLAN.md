@@ -1,6 +1,6 @@
 # P2 HVAC CAD Integration Plan
 
-**Status:** Slice 1.3 implementation and focused tests complete; GitHub publication pending. Validator, CAD/network adapters, persistence wiring, and UI integration remain future slices.
+**Status:** Slice 1.3 complete and published at `ce5af30ab3afba153ec03e0ddefcc222d3a35449`. Validator, CAD/network adapters, persistence wiring, and UI integration remain future slices.
 
 **Baseline:** P1 Persistent Entity Identity is complete on `feature/unified-hvac-project` at commit `5eb9f7c871d02717809deb9cfdc49fda5a2dc64e`. The branch is clean and matches its remote.
 
@@ -135,9 +135,9 @@ This follow-up hardens the pre-persistence contract without changing its version
 - exposes metadata as an immutable mapping while serializing detached plain dictionaries;
 - removes diagnostics attached to a relationship when that relationship is removed.
 
-### Slice 1.3 — Relationship contract hardening — publication pending
+### Slice 1.3 — Relationship contract hardening — complete
 
-The typed contract now recursively freezes JSON metadata mappings and arrays, rejects cyclic, unsupported, and non-finite values, and returns detached JSON-compatible data from `to_dict()`. Deterministic relationship IDs require the explicit identity fields defined for their relationship type; incomplete or extra keys and blank identifiers are rejected. Segment-set identity is independent of input order. Focused regression coverage passes (85 tests); this slice is not marked complete until its commit is pushed and the remote SHA is verified.
+The typed contract now recursively freezes JSON metadata mappings and arrays, rejects cyclic, unsupported, and non-finite values, and returns detached JSON-compatible data from `to_dict()`. Deterministic relationship IDs require the explicit identity fields defined for their relationship type; incomplete or extra keys and blank identifiers are rejected. Segment-set identity is independent of input order. Focused regression coverage passes (85 tests). Commit `ce5af30ab3afba153ec03e0ddefcc222d3a35449` was pushed to `origin/feature/unified-hvac-project`, and the remote branch SHA was verified to match.
 
 #### Open items before persistence (Slice 4 prerequisite)
 
