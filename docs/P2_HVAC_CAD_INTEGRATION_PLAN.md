@@ -1,6 +1,6 @@
 # P2 HVAC CAD Integration Plan
 
-**Status:** Slice 1 implemented — typed relationship contract and deterministic registry only. Validator, CAD/network adapters, persistence wiring, and UI integration remain future slices.
+**Status:** Slice 1.1 complete — corrected typed relationship contract and deterministic registry only. Validator, CAD/network adapters, persistence wiring, and UI integration remain future slices.
 
 **Baseline:** P1 Persistent Entity Identity is complete on `feature/unified-hvac-project` at commit `5eb9f7c871d02717809deb9cfdc49fda5a2dc64e`. The branch is clean and matches its remote.
 
@@ -60,27 +60,27 @@ Suggested shape:
   "project_key": "...",
   "relationships": [
     {
-      "relationship_id": "...",
+      "relationship_id": "room_terminal:…",
       "relationship_type": "room_terminal",
-      "room_id": "ROOM-1",
-      "indoor_unit_id": "IU-1",
-      "cad_handle": "2A1",
-      "network_id": "CAD-NETWORK-1",
-      "terminal_id": "T1",
-      "node_id": "CAD-N-3",
-      "segment_ids": ["H12"],
-      "system_id": "System A",
-      "geometry_signature": "...",
-      "source": "manual",
       "status": "resolved",
-      "stale_reasons": []
+      "source": "manual",
+      "actor": "Ali",
+      "reason": "Room Designer placement confirmed",
+      "room_id": "ROOM-1",
+      "system_id": "SYSTEM-1",
+      "terminal_id": "T1",
+      "air_terminal_id": "DIFFUSER-ID-1",
+      "air_terminal_kind": "diffuser",
+      "cad_handle": null,
+      "stale_reasons": [],
+      "metadata": {}
     }
   ],
   "diagnostics": []
 }
 ```
 
-The implementation should use typed records rather than passing unvalidated dictionaries between services. A relationship record should support only the applicable identifiers for its relationship type, with explicit validation for required and mutually exclusive fields. At minimum, relationship types should cover:
+The implementation uses typed records rather than passing unvalidated dictionaries between services. A relationship record supports only the applicable identifiers for its relationship type, with explicit validation for required and mutually exclusive fields. For `room_terminal`, `cad_handle` is optional and is only a source reference when present; Room Designer placements use `air_terminal_id` and `air_terminal_kind` (`diffuser` or `return_grille`). The physical link is `air terminal → terminal → node → segment`: `ROOM_TERMINAL` links the physical air terminal to `terminal_id`, and `TERMINAL_NETWORK` links that shared terminal ID to a node/network. `system_id` identifies the active system scope and is required for `room_indoor_unit`, `outdoor_indoor_unit`, `room_terminal`, and `room_network`; it is optional for `terminal_network`, `cad_segment_network`, and `cad_entity_assignment`. `source_system_id` is imported-source provenance only. The supported relationships are:
 
 - `room_indoor_unit` — canonical room to stable Indoor Unit;
 - `outdoor_indoor_unit` — Outdoor Unit component to stable Indoor Unit;
@@ -92,12 +92,26 @@ The implementation should use typed records rather than passing unvalidated dict
 
 A relationship registry/index should provide deterministic lookup by each stable key, while retaining the original records for persistence and audit. Index construction must reject duplicate relationship IDs and conflicting ownership rather than silently selecting one row.
 
+Semantic exclusivity is enforced regardless of relationship status:
+
+| Relationship type | Exclusive identity key(s) |
+|---|---|
+| `room_indoor_unit` | `indoor_unit_id` |
+| `outdoor_indoor_unit` | `indoor_unit_id` |
+| `room_terminal` | (`air_terminal_id`, `air_terminal_kind`); separately `terminal_id` |
+| `terminal_network` | `terminal_id` |
+| `cad_segment_network` | (`network_id`, each `segment_id`); separately `cad_handle` |
+| `room_network` | (`room_id`, `network_id`) |
+| `cad_entity_assignment` | `cad_handle` |
+
+Deterministic IDs can be created with `ProjectRelationship.create(...)` or `derive_relationship_id(...)`; explicit IDs remain supported. Registries expose immutable-style `with_relationship`, `with_replaced`, `without`, `with_status`, and `with_diagnostics` operations. Every operation returns a new fully validated registry; replacement is the path for changing an existing semantic assignment. Resolving a non-resolved relationship requires an actor and reason.
+
 ### Contract fields and provenance
 
-Each persisted relationship should distinguish:
+Each relationship distinguishes:
 
-- canonical IDs: `project_room_id`, `indoor_unit_id`, `component_id`, `network_id`, `terminal_id`, `node_id`, `segment_id`;
-- source identifiers: CAD `handle`, imported room ID, source path, source system ID;
+- canonical IDs: `room_id`, `indoor_unit_id`, `component_id`, `air_terminal_id`, `terminal_id`, `network_id`, `node_id`, and `segment_ids`;
+- source identifiers: optional CAD `cad_handle`, `imported_room_id`, and provenance-only `source_system_id`;
 - geometry/revision data: entity geometry signature, room geometry revision, mapping revision, and optional import fingerprint;
 - relationship provenance: manual/automatic source, actor/reason where available, creation/update metadata, and current status;
 - diagnostics/staleness: stable diagnostic code, severity, affected identifier, and whether explicit user review is required.
@@ -107,6 +121,8 @@ The contract must not turn a calculation snapshot into the editable source model
 ## 5. Implementation slices
 
 ### Slice 1 — Relationship contract and typed persistence payload — implemented
+
+### Slice 1.1 — Relationship contract corrections — complete
 
 Define the typed relationship records, relationship status/source enums, serialization/deserialization, contract version, and deterministic ordering rules. This slice defines the payload for later additive persistence under `engineering_data`; it does not yet wire the registry into project save/load, preserving the existing CAD, room-engineering, unified-room-registry, and project-components payloads.
 
@@ -249,4 +265,4 @@ P2 will not:
 
 Implement in the following order: contract/types, validator, pure adapters, persistence integration/migration, UI diagnostics, then end-to-end and regression tests. Each slice should remain independently testable and should preserve the existing CAD/network behavior.
 
-**Slice 1 is complete after review and publication of its focused contract/tests.** Slice 2 and later implementation must remain separately authorized; the next coding checkpoint is the referential-integrity validator and additive persistence integration, followed by review before CAD/UI integration.
+**Slice 1.1 is complete after review and publication of its focused contract/tests.** Slice 2 and later implementation must remain separately authorized; the next coding checkpoint is the referential-integrity validator and additive persistence integration, followed by review before CAD/UI integration.
