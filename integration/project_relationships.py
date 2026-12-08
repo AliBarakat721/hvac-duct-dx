@@ -20,6 +20,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 import hashlib
 import json
+from types import MappingProxyType
 from typing import Any
 
 PROJECT_RELATIONSHIPS_CONTRACT = "project-relationships/v1"
@@ -155,6 +156,14 @@ class ProjectRelationship:
     metadata: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        if not isinstance(self.segment_ids, (list, tuple)) or isinstance(
+            self.segment_ids, (str, bytes)
+        ):
+            raise RelationshipContractError("segment_ids and stale_reasons must be arrays.")
+        if not isinstance(self.stale_reasons, (list, tuple)) or isinstance(
+            self.stale_reasons, (str, bytes)
+        ):
+            raise RelationshipContractError("segment_ids and stale_reasons must be arrays.")
         try:
             segments = tuple(self.segment_ids)
             stale = tuple(self.stale_reasons)
@@ -175,7 +184,7 @@ class ProjectRelationship:
             raise RelationshipContractError(
                 "metadata must contain JSON-compatible values."
             ) from exc
-        object.__setattr__(self, "metadata", copied)
+        object.__setattr__(self, "metadata", MappingProxyType(copied))
         self.validate()
 
     @classmethod
@@ -323,14 +332,19 @@ class ProjectRelationship:
             raise RelationshipContractError("Project relationship must be an object.")
         try:
             segments, stale = payload.get("segment_ids", []), payload.get("stale_reasons", [])
-            if not isinstance(segments, list) or not isinstance(stale, list):
+            if (
+                not isinstance(segments, (list, tuple))
+                or isinstance(segments, (str, bytes))
+                or not isinstance(stale, (list, tuple))
+                or isinstance(stale, (str, bytes))
+            ):
                 raise RelationshipContractError("segment_ids and stale_reasons must be arrays.")
             kind = payload.get("air_terminal_kind")
             return cls(
                 relationship_id=payload["relationship_id"],
                 relationship_type=RelationshipType(payload["relationship_type"]),
-                status=RelationshipStatus(payload.get("status", "resolved")),
-                source=RelationshipSource(payload.get("source", "manual")),
+                status=RelationshipStatus(payload["status"]),
+                source=RelationshipSource(payload["source"]),
                 room_id=payload.get("room_id"),
                 indoor_unit_id=payload.get("indoor_unit_id"),
                 component_id=payload.get("component_id"),
@@ -383,9 +397,11 @@ class ProjectRelationshipRegistry:
         self._by_terminal = _index(normalized, lambda x: x.terminal_id)
         self._by_node = _index(normalized, lambda x: x.node_id)
         self._by_segment = _index_many(normalized, lambda x: x.segment_ids)
-        self._project_key = str(project_key).strip() if project_key is not None else None
-        if self._project_key == "":
+        if project_key is not None and not isinstance(project_key, str):
+            raise RelationshipContractError("project_key must be a string or null.")
+        if project_key is not None and not project_key.strip():
             raise RelationshipContractError("project_key must be non-empty when supplied.")
+        self._project_key = project_key
         severity_rank = {
             RelationshipSeverity.ERROR: 0,
             RelationshipSeverity.WARNING: 1,
@@ -411,14 +427,21 @@ class ProjectRelationshipRegistry:
             previous = seen_ids.get(rel.relationship_id)
             if previous:
                 raise RelationshipContractError(
-                    f"Duplicate relationship ID {previous.relationship_id!r} and {rel.relationship_id!r}."
+                    f"Duplicate relationship ID {previous.relationship_id!r} and "
+                    f"{rel.relationship_id!r}."
                 )
             seen_ids[rel.relationship_id] = rel
             for key in _semantic_keys(rel):
                 previous = identities.get(key)
                 if previous:
+                    if key[1] == "segment_id":
+                        raise RelationshipContractError(
+                            f"Conflicting relationships {previous.relationship_id!r} and "
+                            f"{rel.relationship_id!r} for segment ID {key[-1]!r}."
+                        )
                     raise RelationshipContractError(
-                        f"Conflicting relationships {previous.relationship_id!r} and {rel.relationship_id!r} for key {key!r}."
+                        f"Conflicting relationships {previous.relationship_id!r} and "
+                        f"{rel.relationship_id!r} for key {key!r}."
                     )
                 identities[key] = rel
 
@@ -484,10 +507,15 @@ class ProjectRelationshipRegistry:
         )
 
     def without(self, relationship_id: str) -> "ProjectRelationshipRegistry":
+        """Return a copy without an ID and its attached diagnostics."""
         if relationship_id not in self._by_id:
             raise RelationshipContractError(f"Unknown relationship ID {relationship_id!r}.")
-        return self._new(
-            tuple(x for x in self._relationships if x.relationship_id != relationship_id)
+        return ProjectRelationshipRegistry(
+            (x for x in self._relationships if x.relationship_id != relationship_id),
+            project_key=self._project_key,
+            diagnostics=(
+                item for item in self._diagnostics if item.relationship_id != relationship_id
+            ),
         )
 
     def with_status(
@@ -613,7 +641,7 @@ def _semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
     elif t is RelationshipType.TERMINAL_NETWORK:
         keys.append((t, "terminal_id", rel.terminal_id))
     elif t is RelationshipType.CAD_SEGMENT_NETWORK:
-        keys.extend((t, "segment_id", rel.network_id, segment) for segment in rel.segment_ids)
+        keys.extend((t, "segment_id", segment) for segment in rel.segment_ids)
         keys.append((t, "cad_handle", rel.cad_handle))
     elif t is RelationshipType.ROOM_NETWORK:
         keys.append((t, "room_network", rel.room_id, rel.network_id))

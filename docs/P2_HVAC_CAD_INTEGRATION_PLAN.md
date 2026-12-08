@@ -1,6 +1,6 @@
 # P2 HVAC CAD Integration Plan
 
-**Status:** Slice 1.1 complete — corrected typed relationship contract and deterministic registry only. Validator, CAD/network adapters, persistence wiring, and UI integration remain future slices.
+**Status:** Slice 1.2 complete — hardened typed relationship contract and deterministic registry only. Validator, CAD/network adapters, persistence wiring, and UI integration remain future slices.
 
 **Baseline:** P1 Persistent Entity Identity is complete on `feature/unified-hvac-project` at commit `5eb9f7c871d02717809deb9cfdc49fda5a2dc64e`. The branch is clean and matches its remote.
 
@@ -100,7 +100,7 @@ Semantic exclusivity is enforced regardless of relationship status:
 | `outdoor_indoor_unit` | `indoor_unit_id` |
 | `room_terminal` | (`air_terminal_id`, `air_terminal_kind`); separately `terminal_id` |
 | `terminal_network` | `terminal_id` |
-| `cad_segment_network` | (`network_id`, each `segment_id`); separately `cad_handle` |
+| `cad_segment_network` | each `segment_id`; separately `cad_handle` |
 | `room_network` | (`room_id`, `network_id`) |
 | `cad_entity_assignment` | `cad_handle` |
 
@@ -123,6 +123,21 @@ The contract must not turn a calculation snapshot into the editable source model
 ### Slice 1 — Relationship contract and typed persistence payload — implemented
 
 ### Slice 1.1 — Relationship contract corrections — complete
+
+### Slice 1.2 — Relationship contract hardening — complete
+
+This follow-up hardens the pre-persistence contract without changing its version:
+
+- rejects string-like and non-array `segment_ids` / `stale_reasons` values;
+- makes each segment ID exclusive across networks and reports both conflicting IDs and the segment;
+- requires explicit `status` and `source` in deserialized relationship payloads;
+- validates `project_key` as `str | None` and preserves non-blank values exactly;
+- exposes metadata as an immutable mapping while serializing detached plain dictionaries;
+- removes diagnostics attached to a relationship when that relationship is removed.
+
+#### Open items before persistence (Slice 4 prerequisite)
+
+Relationship status history is not implemented in Slice 1.2. `with_status` currently overwrites `actor` and `reason`, so the original creator's provenance is lost. Design and implement an explicit history field before relationship data is written to `project_persistence.py`.
 
 Define the typed relationship records, relationship status/source enums, serialization/deserialization, contract version, and deterministic ordering rules. This slice defines the payload for later additive persistence under `engineering_data`; it does not yet wire the registry into project save/load, preserving the existing CAD, room-engineering, unified-room-registry, and project-components payloads.
 
@@ -265,4 +280,4 @@ P2 will not:
 
 Implement in the following order: contract/types, validator, pure adapters, persistence integration/migration, UI diagnostics, then end-to-end and regression tests. Each slice should remain independently testable and should preserve the existing CAD/network behavior.
 
-**Slice 1.1 is complete after review and publication of its focused contract/tests.** Slice 2 and later implementation must remain separately authorized; the next coding checkpoint is the referential-integrity validator and additive persistence integration, followed by review before CAD/UI integration.
+**Slice 1.2 is complete after review and publication of its focused contract/tests.** Slice 2 and later implementation must remain separately authorized; the next coding checkpoint is the referential-integrity validator and additive persistence integration, followed by review before CAD/UI integration.

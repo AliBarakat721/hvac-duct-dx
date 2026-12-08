@@ -1,3 +1,6 @@
+import json
+from dataclasses import replace
+
 import pytest
 
 from integration.project_relationships import (
@@ -310,7 +313,7 @@ def test_derive_relationship_id_is_order_independent_and_endpoint_sensitive():
                 cad_handle="H2",
                 segment_ids=("G",),
             ),
-            "segment_id",
+            "segment ID",
         ),
         (
             lambda: rel(
@@ -350,6 +353,28 @@ def test_semantic_conflicts_reject_with_both_ids(first, second, keypart):
         ProjectRelationshipRegistry((first(), second()))
     message = str(error.value)
     assert "'a'" in message and "'b'" in message and keypart in message
+
+
+def test_same_segment_id_cannot_belong_to_different_networks():
+    first = rel(
+        "segment-a",
+        RelationshipType.CAD_SEGMENT_NETWORK,
+        network_id="N1",
+        cad_handle="H1",
+        segment_ids=("SHARED-SEGMENT",),
+    )
+    second = rel(
+        "segment-b",
+        RelationshipType.CAD_SEGMENT_NETWORK,
+        network_id="N2",
+        cad_handle="H2",
+        segment_ids=("SHARED-SEGMENT",),
+    )
+    with pytest.raises(RelationshipContractError) as error:
+        ProjectRelationshipRegistry((first, second))
+    message = str(error.value)
+    assert "segment-a" in message and "segment-b" in message
+    assert "SHARED-SEGMENT" in message
 
 
 def test_duplicate_relationship_id_rejected():
@@ -453,6 +478,29 @@ def test_metadata_validation_copy_and_nonmapping_contract_error():
         ProjectRelationship.from_dict(data)
 
 
+def test_metadata_is_immutable_json_serializable_and_round_trips():
+    relationship = rel(
+        "immutable-meta",
+        RelationshipType.ROOM_NETWORK,
+        room_id="R",
+        network_id="N",
+        system_id="S",
+        metadata={"nested": {"items": [1, {"ok": True}]}},
+    )
+    with pytest.raises(TypeError):
+        relationship.metadata["new"] = "value"
+    payload = relationship.to_dict()
+    assert type(payload["metadata"]) is dict
+    json.dumps(payload["metadata"])
+    payload["metadata"]["nested"]["items"].append(2)
+    assert relationship.metadata["nested"]["items"] == [1, {"ok": True}]
+    changed = replace(relationship, status=RelationshipStatus.STALE, stale_reasons=("review",))
+    assert changed.metadata == relationship.metadata
+    restored = ProjectRelationship.from_dict(relationship.to_dict())
+    assert restored == relationship
+    assert restored.metadata == relationship.metadata
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -473,6 +521,57 @@ def test_malformed_from_dict_payloads_raise_contract_error(changes):
         ProjectRelationship.from_dict(source)
 
 
+@pytest.mark.parametrize("field", ["segment_ids", "stale_reasons"])
+@pytest.mark.parametrize("value", ["SEG", b"SEG", {"A"}, 123, None])
+def test_direct_construction_rejects_non_array_segment_and_stale_fields(field, value):
+    with pytest.raises(
+        RelationshipContractError,
+        match="segment_ids and stale_reasons must be arrays",
+    ):
+        rel(
+            "bad-array",
+            RelationshipType.ROOM_NETWORK,
+            room_id="R",
+            network_id="N",
+            system_id="S",
+            **{field: value},
+        )
+
+
+@pytest.mark.parametrize("field", ["segment_ids", "stale_reasons"])
+@pytest.mark.parametrize("value", ["SEG", b"SEG", {"A"}, 123, None])
+def test_from_dict_rejects_non_array_segment_and_stale_fields(field, value):
+    payload = examples()[0].to_dict()
+    payload[field] = value
+    with pytest.raises(
+        RelationshipContractError,
+        match="segment_ids and stale_reasons must be arrays",
+    ):
+        ProjectRelationship.from_dict(payload)
+
+
+@pytest.mark.parametrize("value", [["A"], ("A",)])
+def test_direct_construction_accepts_list_and_tuple_arrays(value):
+    item = rel(
+        "array-ok",
+        RelationshipType.CAD_SEGMENT_NETWORK,
+        network_id="N",
+        cad_handle="H",
+        segment_ids=value,
+    )
+    assert item.segment_ids == ("A",)
+    with_reasons = rel(
+        "reasons-ok",
+        RelationshipType.ROOM_NETWORK,
+        status=RelationshipStatus.STALE,
+        room_id="R",
+        network_id="N2",
+        system_id="S",
+        stale_reasons=value,
+    )
+    assert with_reasons.stale_reasons == ("A",)
+
+
 def test_missing_fields_and_unknown_enums_raise_contract_error():
     with pytest.raises(RelationshipContractError):
         ProjectRelationship.from_dict({"relationship_type": "room_network"})
@@ -480,6 +579,32 @@ def test_missing_fields_and_unknown_enums_raise_contract_error():
     data["status"] = "nope"
     with pytest.raises(RelationshipContractError):
         ProjectRelationship.from_dict(data)
+
+
+@pytest.mark.parametrize("field", ["status", "source"])
+def test_from_dict_requires_explicit_status_and_source(field):
+    payload = examples()[0].to_dict()
+    del payload[field]
+    with pytest.raises(RelationshipContractError):
+        ProjectRelationship.from_dict(payload)
+
+
+@pytest.mark.parametrize("value", [5, ["x"], "", "   "])
+def test_project_key_invalid_values_rejected_in_constructor_and_deserializer(value):
+    with pytest.raises(RelationshipContractError):
+        ProjectRelationshipRegistry(project_key=value)
+    payload = ProjectRelationshipRegistry.empty().to_dict()
+    payload["project_key"] = value
+    with pytest.raises(RelationshipContractError):
+        ProjectRelationshipRegistry.from_dict(payload)
+
+
+@pytest.mark.parametrize("value", [None, "project-1", " project-1 "])
+def test_project_key_valid_values_are_preserved_exactly(value):
+    registry = ProjectRelationshipRegistry.empty(project_key=value)
+    assert registry.project_key == value
+    restored = ProjectRelationshipRegistry.from_dict(registry.to_dict())
+    assert restored.project_key == value
 
 
 def test_lookups_cover_all_relationship_indexes():
@@ -526,6 +651,27 @@ def test_empty_registry_and_duplicate_segment_ids():
             cad_handle="H",
             segment_ids=("S", "S"),
         )
+
+
+def test_without_drops_only_diagnostics_for_removed_relationship():
+    first = rel("r1", RelationshipType.ROOM_NETWORK, room_id="R1", network_id="N1", system_id="S")
+    second = rel("r2", RelationshipType.ROOM_NETWORK, room_id="R2", network_id="N2", system_id="S")
+    diagnostics = (
+        RelationshipDiagnostic("gone", RelationshipSeverity.ERROR, "Removed", "r1"),
+        RelationshipDiagnostic("kept", RelationshipSeverity.WARNING, "Other", "r2"),
+        RelationshipDiagnostic("global", RelationshipSeverity.INFO, "Global"),
+    )
+    registry = ProjectRelationshipRegistry((first, second), diagnostics=diagnostics)
+    removed = registry.without("r1")
+    assert [item.code for item in removed.diagnostics] == ["kept", "global"]
+    replacement = rel(
+        "r1", RelationshipType.ROOM_NETWORK, room_id="R1", network_id="N3", system_id="S"
+    )
+    assert registry.with_replaced(replacement).diagnostics == registry.diagnostics
+    assert (
+        registry.with_status("r1", RelationshipStatus.STALE, stale_reasons=("review",)).diagnostics
+        == registry.diagnostics
+    )
 
 
 def test_cad_entity_assignment_requires_exactly_one_target():
