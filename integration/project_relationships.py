@@ -15,11 +15,11 @@ persisted yet and this correction amends the pre-persistence contract.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 import hashlib
 import json
+import math
 from types import MappingProxyType
 from typing import Any
 
@@ -175,16 +175,7 @@ class ProjectRelationship:
         object.__setattr__(self, "stale_reasons", stale)
         if not isinstance(self.metadata, Mapping):
             raise RelationshipContractError("metadata must be a mapping.")
-        copied = deepcopy(dict(self.metadata))
-        if any(not isinstance(key, str) for key in copied):
-            raise RelationshipContractError("metadata keys must be strings.")
-        try:
-            json.dumps(copied, allow_nan=False)
-        except (TypeError, ValueError) as exc:
-            raise RelationshipContractError(
-                "metadata must contain JSON-compatible values."
-            ) from exc
-        object.__setattr__(self, "metadata", MappingProxyType(copied))
+        object.__setattr__(self, "metadata", _freeze_json(self.metadata, "metadata"))
         self.validate()
 
     @classmethod
@@ -323,7 +314,7 @@ class ProjectRelationship:
             "actor": self.actor,
             "reason": self.reason,
             "stale_reasons": list(self.stale_reasons),
-            "metadata": deepcopy(dict(self.metadata)),
+            "metadata": _thaw_json(self.metadata),
         }
 
     @classmethod
@@ -592,7 +583,36 @@ class ProjectRelationshipRegistry:
 def derive_relationship_id(relationship_type: RelationshipType, **identity_fields: Any) -> str:
     """Derive a stable ID from relationship type and canonical identity fields."""
     rel_type = _enum(RelationshipType, relationship_type, "relationship_type")
-    normalized = _canonical(identity_fields)
+    expected = _identity_field_names(rel_type)
+    missing = tuple(name for name in expected if name not in identity_fields)
+    unexpected = tuple(name for name in identity_fields if name not in expected)
+    if missing:
+        raise RelationshipContractError(
+            f"{rel_type.value} identity requires fields: {', '.join(missing)}."
+        )
+    if unexpected:
+        raise RelationshipContractError(
+            f"{rel_type.value} identity does not support fields: {', '.join(unexpected)}."
+        )
+
+    identity: dict[str, Any] = {}
+    for name in expected:
+        value = identity_fields[name]
+        if name == "segment_ids":
+            if not isinstance(value, (list, tuple)) or isinstance(value, (str, bytes)):
+                raise RelationshipContractError("segment_ids identity must be an array.")
+            segments = tuple(_require_id(item, "segment_ids entry") for item in value)
+            if not segments or len(segments) != len(set(segments)):
+                raise RelationshipContractError(
+                    "segment_ids identity must contain unique, non-empty identifiers."
+                )
+            identity[name] = sorted(segments)
+        elif name == "air_terminal_kind":
+            identity[name] = _enum(AirTerminalKind, value, name)
+        else:
+            identity[name] = _require_id(value, name)
+
+    normalized = _canonical(identity)
     encoded = json.dumps(
         normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
     )
@@ -617,9 +637,67 @@ def _canonical(value: Any) -> Any:
     if isinstance(value, StrEnum):
         return value.value
     if isinstance(value, Mapping):
-        return {str(k): _canonical(v) for k, v in value.items()}
+        result: dict[str, Any] = {}
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise RelationshipContractError("Identity object keys must be strings.")
+            result[key] = _canonical(item)
+        return result
     if isinstance(value, (list, tuple)):
         return [_canonical(v) for v in value]
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float) and math.isfinite(value):
+        return value
+    raise RelationshipContractError("Identity fields must contain finite JSON-compatible values.")
+
+
+def _freeze_json(value: Any, path: str, active: set[int] | None = None) -> Any:
+    """Recursively freeze JSON values, rejecting cycles and non-JSON values."""
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise RelationshipContractError(f"{path} must not contain NaN or Infinity.")
+        return value
+
+    active = set() if active is None else active
+    if isinstance(value, Mapping):
+        identity = id(value)
+        if identity in active:
+            raise RelationshipContractError(f"{path} must not contain cyclic values.")
+        active.add(identity)
+        try:
+            frozen: dict[str, Any] = {}
+            for key, item in value.items():
+                if not isinstance(key, str):
+                    raise RelationshipContractError(f"{path} keys must be strings.")
+                frozen[key] = _freeze_json(item, f"{path}.{key}", active)
+            return MappingProxyType(frozen)
+        finally:
+            active.remove(identity)
+
+    if isinstance(value, (list, tuple)):
+        identity = id(value)
+        if identity in active:
+            raise RelationshipContractError(f"{path} must not contain cyclic values.")
+        active.add(identity)
+        try:
+            return tuple(
+                _freeze_json(item, f"{path}[{index}]", active) for index, item in enumerate(value)
+            )
+        finally:
+            active.remove(identity)
+
+    raise RelationshipContractError(f"{path} must contain JSON-compatible values.")
+
+
+def _thaw_json(value: Any) -> Any:
+    """Return detached, mutable JSON-compatible dictionaries and arrays."""
+    if isinstance(value, Mapping):
+        return {key: _thaw_json(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_thaw_json(item) for item in value]
     return value
 
 

@@ -1,6 +1,6 @@
 # P2 HVAC CAD Integration Plan
 
-**Status:** Slice 1.2 complete — hardened typed relationship contract and deterministic registry only. Validator, CAD/network adapters, persistence wiring, and UI integration remain future slices.
+**Status:** Slice 1.3 implementation and focused tests complete; GitHub publication pending. Validator, CAD/network adapters, persistence wiring, and UI integration remain future slices.
 
 **Baseline:** P1 Persistent Entity Identity is complete on `feature/unified-hvac-project` at commit `5eb9f7c871d02717809deb9cfdc49fda5a2dc64e`. The branch is clean and matches its remote.
 
@@ -134,6 +134,10 @@ This follow-up hardens the pre-persistence contract without changing its version
 - validates `project_key` as `str | None` and preserves non-blank values exactly;
 - exposes metadata as an immutable mapping while serializing detached plain dictionaries;
 - removes diagnostics attached to a relationship when that relationship is removed.
+
+### Slice 1.3 — Relationship contract hardening — publication pending
+
+The typed contract now recursively freezes JSON metadata mappings and arrays, rejects cyclic, unsupported, and non-finite values, and returns detached JSON-compatible data from `to_dict()`. Deterministic relationship IDs require the explicit identity fields defined for their relationship type; incomplete or extra keys and blank identifiers are rejected. Segment-set identity is independent of input order. Focused regression coverage passes (85 tests); this slice is not marked complete until its commit is pushed and the remote SHA is verified.
 
 #### Open items before persistence (Slice 4 prerequisite)
 

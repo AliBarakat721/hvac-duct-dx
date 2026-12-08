@@ -177,7 +177,10 @@ def test_derive_relationship_id_is_order_independent_and_endpoint_sensitive():
         RelationshipType.ROOM_NETWORK, network_id="N", room_id="R"
     )
     assert first != derive_relationship_id(
-        RelationshipType.ROOM_TERMINAL, room_id="R", network_id="N"
+        RelationshipType.ROOM_TERMINAL,
+        air_terminal_id="A",
+        air_terminal_kind=AirTerminalKind.DIFFUSER,
+        terminal_id="T",
     )
     assert first != derive_relationship_id(
         RelationshipType.ROOM_NETWORK, room_id="R2", network_id="N"
@@ -200,6 +203,74 @@ def test_derive_relationship_id_is_order_independent_and_endpoint_sensitive():
         RelationshipType.ROOM_NETWORK, room_id="R", network_id="N"
     )
     assert created.relationship_id == same_identity.relationship_id
+
+
+@pytest.mark.parametrize(
+    "kind,identity",
+    [
+        (RelationshipType.ROOM_INDOOR_UNIT, {"indoor_unit_id": "IU"}),
+        (RelationshipType.OUTDOOR_INDOOR_UNIT, {"indoor_unit_id": "IU"}),
+        (
+            RelationshipType.ROOM_TERMINAL,
+            {
+                "air_terminal_id": "AT",
+                "air_terminal_kind": AirTerminalKind.DIFFUSER,
+                "terminal_id": "T",
+            },
+        ),
+        (RelationshipType.TERMINAL_NETWORK, {"terminal_id": "T"}),
+        (
+            RelationshipType.CAD_SEGMENT_NETWORK,
+            {"network_id": "N", "segment_ids": ("S1", "S2"), "cad_handle": "H"},
+        ),
+        (RelationshipType.ROOM_NETWORK, {"room_id": "R", "network_id": "N"}),
+        (RelationshipType.CAD_ENTITY_ASSIGNMENT, {"cad_handle": "H"}),
+    ],
+)
+def test_relationship_identity_requires_every_explicit_type_key(kind, identity):
+    relationship_id = derive_relationship_id(kind, **identity)
+    reordered_identity = dict(reversed(tuple(identity.items())))
+    assert relationship_id == derive_relationship_id(kind, **reordered_identity)
+    for field in identity:
+        incomplete = dict(identity)
+        incomplete.pop(field)
+        with pytest.raises(RelationshipContractError, match="identity requires fields"):
+            derive_relationship_id(kind, **incomplete)
+    with pytest.raises(RelationshipContractError, match="does not support fields"):
+        derive_relationship_id(kind, **identity, unrelated_id="X")
+
+
+def test_segment_identity_is_order_independent_and_endpoints_are_included():
+    first = derive_relationship_id(
+        RelationshipType.CAD_SEGMENT_NETWORK,
+        network_id="N",
+        segment_ids=("S1", "S2"),
+        cad_handle="H",
+    )
+    assert first == derive_relationship_id(
+        RelationshipType.CAD_SEGMENT_NETWORK,
+        network_id="N",
+        segment_ids=("S2", "S1"),
+        cad_handle="H",
+    )
+    assert first != derive_relationship_id(
+        RelationshipType.CAD_SEGMENT_NETWORK,
+        network_id="N",
+        segment_ids=("S1", "S3"),
+        cad_handle="H",
+    )
+
+
+@pytest.mark.parametrize(
+    "identity",
+    [
+        {"room_id": "R", "network_id": None},
+        {"room_id": "R", "network_id": " "},
+    ],
+)
+def test_relationship_identity_rejects_missing_or_blank_identifiers(identity):
+    with pytest.raises(RelationshipContractError):
+        derive_relationship_id(RelationshipType.ROOM_NETWORK, **identity)
 
 
 @pytest.mark.parametrize(
@@ -461,7 +532,7 @@ def test_metadata_validation_copy_and_nonmapping_contract_error():
         metadata=nested,
     )
     nested["a"]["b"].append(2)
-    assert relationship.metadata == {"a": {"b": [1]}}
+    assert relationship.to_dict()["metadata"] == {"a": {"b": [1]}}
     for metadata in ([], {1: "x"}, {"nan": float("nan")}, {"set": {1}}):
         with pytest.raises(RelationshipContractError):
             rel(
@@ -493,12 +564,67 @@ def test_metadata_is_immutable_json_serializable_and_round_trips():
     assert type(payload["metadata"]) is dict
     json.dumps(payload["metadata"])
     payload["metadata"]["nested"]["items"].append(2)
-    assert relationship.metadata["nested"]["items"] == [1, {"ok": True}]
+    assert relationship.to_dict()["metadata"]["nested"]["items"] == [1, {"ok": True}]
     changed = replace(relationship, status=RelationshipStatus.STALE, stale_reasons=("review",))
     assert changed.metadata == relationship.metadata
     restored = ProjectRelationship.from_dict(relationship.to_dict())
     assert restored == relationship
     assert restored.metadata == relationship.metadata
+
+
+def test_metadata_is_recursively_immutable_and_to_dict_is_detached():
+    source = {"nested": {"items": [{"values": [1, {"ok": True}]}]}}
+    relationship = rel(
+        "deep-meta",
+        RelationshipType.ROOM_NETWORK,
+        room_id="R",
+        network_id="N",
+        system_id="S",
+        metadata=source,
+    )
+    source["nested"]["items"][0]["values"].append("external mutation")
+    assert relationship.metadata["nested"]["items"][0]["values"] == (1, {"ok": True})
+
+    with pytest.raises(TypeError):
+        relationship.metadata["nested"]["new"] = "value"
+    with pytest.raises(TypeError):
+        relationship.metadata["nested"]["items"][0]["new"] = "value"
+    with pytest.raises(AttributeError):
+        relationship.metadata["nested"]["items"].append("value")
+    with pytest.raises(AttributeError):
+        relationship.metadata["nested"]["items"][0]["values"].append("value")
+
+    detached = relationship.to_dict()
+    detached["metadata"]["nested"]["items"][0]["values"].append("detached mutation")
+    assert relationship.metadata["nested"]["items"][0]["values"] == (1, {"ok": True})
+    json.dumps(detached["metadata"], allow_nan=False)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_metadata_rejects_all_non_finite_numbers(value):
+    with pytest.raises(RelationshipContractError):
+        rel(
+            "non-finite",
+            RelationshipType.ROOM_NETWORK,
+            room_id="R",
+            network_id="N",
+            system_id="S",
+            metadata={"nested": [value]},
+        )
+
+
+def test_metadata_rejects_cyclic_values_as_contract_errors():
+    cyclic = []
+    cyclic.append(cyclic)
+    with pytest.raises(RelationshipContractError, match="cyclic"):
+        rel(
+            "cyclic",
+            RelationshipType.ROOM_NETWORK,
+            room_id="R",
+            network_id="N",
+            system_id="S",
+            metadata={"array": cyclic},
+        )
 
 
 @pytest.mark.parametrize(
