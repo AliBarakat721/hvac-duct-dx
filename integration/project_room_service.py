@@ -674,6 +674,7 @@ class ProjectRoomService:
         geometry_fingerprints: dict[tuple[str, str, str], str] = {}
         relationships = {}
         seen_ids = set()
+        seen_hap_source_ids = set()
         for raw in raw_rooms:
             if not isinstance(raw, Mapping):
                 raise ValueError("Project room registry entries must be objects.")
@@ -729,6 +730,27 @@ class ProjectRoomService:
             relation = raw.get("relationship", {})
             if not isinstance(relation, Mapping):
                 raise ValueError("Room relationship must be an object.")
+            source_mappings = relation.get("source_mappings") or {}
+            if not isinstance(source_mappings, Mapping):
+                raise ValueError("Room source_mappings must be an object.")
+            hap_mapping = source_mappings.get("hap")
+            if hap_mapping is not None:
+                if not isinstance(hap_mapping, Mapping):
+                    raise ValueError("Persisted HAP mapping must be an object.")
+                hap_source_id = str(hap_mapping.get("source_id") or "").strip()
+                if not hap_source_id:
+                    raise ValueError("Persisted HAP mapping requires a source_id.")
+                hap_status = str(hap_mapping.get("status") or "")
+                if hap_status not in {"confirmed", "stale", "rejected"}:
+                    raise ValueError("Persisted HAP mapping status is invalid.")
+                if hap_status == "confirmed" and hap_source_id in seen_hap_source_ids:
+                    raise ValueError("A confirmed HAP source room cannot map to multiple canonical rooms.")
+                if hap_status == "confirmed":
+                    seen_hap_source_ids.add(hap_source_id)
+                source_project_id = hap_mapping.get("source_project_id")
+                if (source_project_id is not None and project_key is not None
+                        and str(source_project_id) != str(project_key)):
+                    raise ValueError("Persisted HAP mapping belongs to another project.")
             relationships[room_id] = copy.deepcopy(dict(relation))
         self._rooms = rooms_by_system
         self._fingerprints = fingerprints

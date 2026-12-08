@@ -15,6 +15,13 @@ from .cad_room_synchronization import (
     CadRoomSynchronizationResult,
     synchronize_cad_rooms,
 )
+from .hap_room_synchronization import (
+    HapRoomMapping,
+    HapRoomSynchronizationError,
+    HapRoomSynchronizationRequest,
+    HapRoomSynchronizationResult,
+    synchronize_hap_rooms,
+)
 
 __all__ = [
     "AcceptanceError",
@@ -30,4 +37,9 @@ __all__ = [
     "CadRoomSynchronizationError",
     "CadRoomSynchronizationResult",
     "synchronize_cad_rooms",
+    "HapRoomMapping",
+    "HapRoomSynchronizationError",
+    "HapRoomSynchronizationRequest",
+    "HapRoomSynchronizationResult",
+    "synchronize_hap_rooms",
 ]
