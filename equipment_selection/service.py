@@ -176,7 +176,12 @@ class EquipmentSelectionService:
         return None
 
     # -- request construction -------------------------------------------
-    def _request_kwargs(self, requirement: EquipmentRequirement) -> dict[str, Any]:
+    def _request_kwargs(
+        self,
+        requirement: EquipmentRequirement,
+        *,
+        fan_speed: str = "Any",
+    ) -> dict[str, Any]:
         """Translate a typed requirement into Phase 1 engine inputs.
 
         Margins are *not* applied here: the Phase 3 evaluator applies the
@@ -191,7 +196,7 @@ class EquipmentSelectionService:
             "required_airflow": requirement.required_airflow_cfm or 0.0,
             "required_esp": requirement.required_esp_inwg or 0.0,
             "heating_load": requirement.required_heating_capacity_btuh or 0.0,
-            "fan_speed": "Any",
+            "fan_speed": fan_speed or "Any",
             "phase_filter": requirement.phase or "Any",
             "outdoor_db_c": (
                 requirement.design_outdoor_db_c
@@ -206,7 +211,8 @@ class EquipmentSelectionService:
     # -- candidate discovery --------------------------------------------
     def candidates_for(
             self, requirement: EquipmentRequirement,
-            *, expected_system_id: str | None = None) -> SelectionOutcome:
+            *, expected_system_id: str | None = None,
+            fan_speed: str = "Any") -> SelectionOutcome:
         """Run the full selection pipeline for one requirement."""
         if expected_system_id is not None and (
                 str(requirement.system_id or "").strip() != str(expected_system_id).strip()):
@@ -232,7 +238,7 @@ class EquipmentSelectionService:
                 ),
             )
 
-        kwargs = self._request_kwargs(requirement)
+        kwargs = self._request_kwargs(requirement, fan_speed=fan_speed)
         evaluations: list[CandidateEvaluation] = []
         considered: list[str] = []
         notes: list[str] = []

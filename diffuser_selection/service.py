@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Iterable, Mapping
 
 from calculation_context import CalculationContext
+from integration.dependency_invalidation import fingerprint
 
 from .models import (
     DiffuserSelectionRequest,
@@ -217,6 +218,33 @@ class DiffuserSelectionService:
             return self._rejected(request, DiffuserSelectionStatus.NO_CANDIDATE, rejected)
 
         _, catalog, record, quantity = min(candidates, key=lambda item: item[0])
+        in_fp = fingerprint({
+            "room_id": request.room_id,
+            "equipment_id": request.equipment_id,
+            "room_airflow_cfm": request.room_airflow_cfm,
+            "equipment_airflow_cfm": request.equipment_airflow_cfm,
+            "diffuser_type": request.diffuser_type,
+            "catalog_id": request.catalog_id,
+            "family": request.family,
+            "quantity": request.quantity,
+            "max_nc": request.max_nc,
+            "max_pressure_drop_inwg": request.max_pressure_drop_inwg,
+            "required_throw_ft": request.required_throw_ft,
+            "neck_size": request.neck_size,
+            "allow_additional_diffusers": request.allow_additional_diffusers,
+            "max_quantity": request.max_quantity,
+            "tolerance_cfm": request.tolerance_cfm,
+        })
+        out_fp = fingerprint({
+            "status": DiffuserSelectionStatus.SELECTED.value,
+            "catalog_id": catalog.catalog_id,
+            "catalog_version": catalog.version,
+            "model_id": str(record.get("model_id")),
+            "family": str(record.get("family")) if record.get("family") is not None else None,
+            "quantity": quantity,
+            "airflow_per_diffuser_cfm": request.room_airflow_cfm / quantity,
+            "catalog_airflow_cfm": _number(record.get("airflow_cfm")),
+        })
         return DiffuserSelectionResult(
             status=DiffuserSelectionStatus.SELECTED, room_id=request.room_id,
             equipment_id=request.equipment_id, catalog_id=catalog.catalog_id,
@@ -238,6 +266,8 @@ class DiffuserSelectionService:
                 "verification_status": record.get("verification_status"),
             },
             candidate=dict(record),
+            input_fingerprint=in_fp,
+            result_fingerprint=out_fp,
         )
 
     @staticmethod
