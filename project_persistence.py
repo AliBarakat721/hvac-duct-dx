@@ -9,7 +9,6 @@ preserved, while unknown project/container fields are ignored by the UI.
 Non-finite floats use a tagged object so strict JSON remains portable without
 losing invalid coordinates.
 """
-
 from __future__ import annotations
 
 import json
@@ -48,15 +47,18 @@ class ProjectFileError(ValueError):
 
 def _encode_special_floats(value: Any) -> Any:
     if isinstance(value, float) and not math.isfinite(value):
-        label = "NaN" if math.isnan(value) else ("Infinity" if value > 0 else "-Infinity")
+        label = "NaN" if math.isnan(value) else (
+            "Infinity" if value > 0 else "-Infinity")
         return {NONFINITE_TAG: label}
     if isinstance(value, dict):
-        return {str(key): _encode_special_floats(item) for key, item in value.items()}
+        return {str(key): _encode_special_floats(item)
+                for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_encode_special_floats(item) for item in value]
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
-    raise ProjectFileError(f"Project contains unsupported value type {type(value).__name__}.")
+    raise ProjectFileError(
+        f"Project contains unsupported value type {type(value).__name__}.")
 
 
 def _decode_special_floats(value: Any) -> Any:
@@ -69,16 +71,19 @@ def _decode_special_floats(value: Any) -> Any:
             }
             label = value[NONFINITE_TAG]
             if label not in labels:
-                raise ProjectFileError(f"Invalid non-finite number marker: {label!r}.")
+                raise ProjectFileError(
+                    f"Invalid non-finite number marker: {label!r}.")
             return labels[label]
-        return {key: _decode_special_floats(item) for key, item in value.items()}
+        return {key: _decode_special_floats(item)
+                for key, item in value.items()}
     if isinstance(value, list):
         return [_decode_special_floats(item) for item in value]
     return value
 
 
 def _reject_constant(value: str):
-    raise ProjectFileError(f"Non-standard JSON numeric constant {value!r} is not permitted.")
+    raise ProjectFileError(
+        f"Non-standard JSON numeric constant {value!r} is not permitted.")
 
 
 def _unique_object(pairs):
@@ -103,48 +108,40 @@ def _validate_room(room: Any, label: str) -> None:
     has_walls = isinstance(room.get("walls"), list)
     has_vertices = isinstance(room.get("vertices"), list)
     if not (has_walls or has_vertices):
-        raise ProjectFileError(f"{label} must contain a 'walls' or 'vertices' array.")
+        raise ProjectFileError(
+            f"{label} must contain a 'walls' or 'vertices' array.")
     origin = room.get("origin", (0.0, 0.0))
-    if (
-        not isinstance(origin, (list, tuple))
-        or len(origin) != 2
-        or any(
-            not isinstance(value, (int, float))
-            or isinstance(value, bool)
-            or not math.isfinite(float(value))
-            for value in origin
-        )
-    ):
-        raise ProjectFileError(f"{label}.origin must contain two finite numeric coordinates.")
+    if (not isinstance(origin, (list, tuple)) or len(origin) != 2
+            or any(not isinstance(value, (int, float))
+                   or isinstance(value, bool)
+                   or not math.isfinite(float(value))
+                   for value in origin)):
+        raise ProjectFileError(
+            f"{label}.origin must contain two finite numeric coordinates.")
     next_diffuser_tag_number = room.get("next_diffuser_tag_number", 1)
-    if (
-        not isinstance(next_diffuser_tag_number, int)
-        or isinstance(next_diffuser_tag_number, bool)
-        or next_diffuser_tag_number < 1
-    ):
-        raise ProjectFileError(f"{label}.next_diffuser_tag_number must be a positive integer.")
+    if (not isinstance(next_diffuser_tag_number, int)
+            or isinstance(next_diffuser_tag_number, bool)
+            or next_diffuser_tag_number < 1):
+        raise ProjectFileError(
+            f"{label}.next_diffuser_tag_number must be a positive integer.")
     height = room.get("height", room.get("height_m"))
-    if not isinstance(height, (int, float)) or isinstance(height, bool):
+    if (not isinstance(height, (int, float)) or isinstance(height, bool)):
         raise ProjectFileError(f"{label} requires a numeric room height.")
     if has_walls:
         for index, wall in enumerate(room["walls"]):
             wall = _require_object(wall, f"{label}.walls[{index}]")
-            if not all(
-                isinstance(wall.get(key), (int, float)) and not isinstance(wall.get(key), bool)
-                for key in ("length", "angle")
-            ):
-                raise ProjectFileError(f"{label}.walls[{index}] requires numeric length and angle.")
+            if not all(isinstance(wall.get(key), (int, float))
+                       and not isinstance(wall.get(key), bool)
+                       for key in ("length", "angle")):
+                raise ProjectFileError(
+                    f"{label}.walls[{index}] requires numeric length and angle.")
     if has_vertices:
         for index, point in enumerate(room["vertices"]):
-            if (
-                not isinstance(point, (list, tuple))
-                or len(point) != 2
-                or any(
-                    not isinstance(value, (int, float)) or isinstance(value, bool)
-                    for value in point
-                )
-            ):
-                raise ProjectFileError(f"{label}.vertices[{index}] must contain two numbers.")
+            if (not isinstance(point, (list, tuple)) or len(point) != 2
+                    or any(not isinstance(value, (int, float))
+                           or isinstance(value, bool) for value in point)):
+                raise ProjectFileError(
+                    f"{label}.vertices[{index}] must contain two numbers.")
     diffusers = room.get("diffusers", [])
     if not isinstance(diffusers, list):
         raise ProjectFileError(f"{label}.diffusers must be an array.")
@@ -152,65 +149,70 @@ def _validate_room(room: Any, label: str) -> None:
     for index, diffuser in enumerate(diffusers):
         diffuser = _require_object(diffuser, f"{label}.diffusers[{index}]")
         if "x_m" not in diffuser or "y_m" not in diffuser:
-            raise ProjectFileError(f"{label}.diffusers[{index}] requires x_m and y_m.")
-        if any(
-            not isinstance(diffuser[key], (int, float)) or isinstance(diffuser[key], bool)
-            for key in ("x_m", "y_m")
-        ):
-            raise ProjectFileError(f"{label}.diffusers[{index}] coordinates must be numbers.")
+            raise ProjectFileError(
+                f"{label}.diffusers[{index}] requires x_m and y_m.")
+        if any(not isinstance(diffuser[key], (int, float))
+               or isinstance(diffuser[key], bool) for key in ("x_m", "y_m")):
+            raise ProjectFileError(
+                f"{label}.diffusers[{index}] coordinates must be numbers.")
         if "tag" in diffuser and not isinstance(diffuser["tag"], str):
-            raise ProjectFileError(f"{label}.diffusers[{index}].tag must be a string.")
+            raise ProjectFileError(
+                f"{label}.diffusers[{index}].tag must be a string.")
         diffuser_id = diffuser.get("id")
         if diffuser_id is not None:
             if not isinstance(diffuser_id, str) or not diffuser_id:
-                raise ProjectFileError(f"{label}.diffusers[{index}].id must be a non-empty string.")
+                raise ProjectFileError(
+                    f"{label}.diffusers[{index}].id must be a non-empty string.")
             if diffuser_id in diffuser_ids:
                 raise ProjectFileError(
-                    f"{label}.diffusers contains duplicate diffuser id {diffuser_id!r}."
-                )
+                    f"{label}.diffusers contains duplicate diffuser id "
+                    f"{diffuser_id!r}.")
             diffuser_ids.add(diffuser_id)
     indoor_units = room.get("indoor_units", [])
     if not isinstance(indoor_units, list):
         raise ProjectFileError(f"{label}.indoor_units must be an array.")
     indoor_unit_ids = set()
     for index, indoor_unit in enumerate(indoor_units):
-        indoor_unit = _require_object(indoor_unit, f"{label}.indoor_units[{index}]")
+        indoor_unit = _require_object(
+            indoor_unit, f"{label}.indoor_units[{index}]")
         if "x_m" not in indoor_unit or "y_m" not in indoor_unit:
-            raise ProjectFileError(f"{label}.indoor_units[{index}] requires x_m and y_m.")
-        if any(
-            not isinstance(indoor_unit[key], (int, float)) or isinstance(indoor_unit[key], bool)
-            for key in ("x_m", "y_m")
-        ):
-            raise ProjectFileError(f"{label}.indoor_units[{index}] coordinates must be numbers.")
+            raise ProjectFileError(
+                f"{label}.indoor_units[{index}] requires x_m and y_m.")
+        if any(not isinstance(indoor_unit[key], (int, float))
+               or isinstance(indoor_unit[key], bool)
+               for key in ("x_m", "y_m")):
+            raise ProjectFileError(
+                f"{label}.indoor_units[{index}] coordinates must be numbers.")
         indoor_unit_id = indoor_unit.get("indoor_unit_id", indoor_unit.get("id"))
         if not isinstance(indoor_unit_id, str) or not indoor_unit_id.strip():
             raise ProjectFileError(
-                f"{label}.indoor_units[{index}].indoor_unit_id must be a non-empty string."
-            )
+                f"{label}.indoor_units[{index}].indoor_unit_id must be a non-empty string.")
         if indoor_unit_id in indoor_unit_ids:
             raise ProjectFileError(
-                f"{label}.indoor_units contains duplicate indoor unit id {indoor_unit_id!r}."
-            )
+                f"{label}.indoor_units contains duplicate indoor unit id "
+                f"{indoor_unit_id!r}.")
         indoor_unit_ids.add(indoor_unit_id)
     stale = room.get("layout_stale", False)
     if not isinstance(stale, bool):
         raise ProjectFileError(f"{label}.layout_stale must be a boolean.")
     errors = room.get("layout_validation_errors", [])
-    if not isinstance(errors, list) or any(not isinstance(error, str) for error in errors):
-        raise ProjectFileError(f"{label}.layout_validation_errors must be an array of strings.")
+    if (not isinstance(errors, list)
+            or any(not isinstance(error, str) for error in errors)):
+        raise ProjectFileError(
+            f"{label}.layout_validation_errors must be an array of strings.")
 
 
 def _system_reference(system: Mapping[str, Any], label: str) -> str:
     """Return the persisted identifier used by a system record."""
     value = system.get("system_id", system.get("name"))
     if not isinstance(value, str) or not value.strip():
-        raise ProjectFileError(f"{label} must contain a non-empty system_id or name.")
+        raise ProjectFileError(
+            f"{label} must contain a non-empty system_id or name.")
     return value.strip()
 
 
 def _validate_system_references(
-    document: Mapping[str, Any], systems: list[dict], cart: list[dict]
-) -> None:
+        document: Mapping[str, Any], systems: list[dict], cart: list[dict]) -> None:
     """Reject records that point at an undeclared or different system."""
     declared = {}
     for index, system in enumerate(systems):
@@ -221,24 +223,22 @@ def _validate_system_references(
     engineering_data = document.get("engineering_data")
     registry = (
         engineering_data.get("unified_room_registry")
-        if isinstance(engineering_data, dict)
-        else None
+        if isinstance(engineering_data, dict) else None
     )
     if declared and isinstance(registry, dict):
         registry_rooms = registry.get("rooms", [])
         if not isinstance(registry_rooms, list):
-            raise ProjectFileError("engineering_data.unified_room_registry.rooms must be an array.")
+            raise ProjectFileError(
+                "engineering_data.unified_room_registry.rooms must be an array.")
         for index, room in enumerate(registry_rooms):
             system_id = room.get("system_id") if isinstance(room, dict) else None
             if not isinstance(system_id, str) or not system_id.strip():
                 raise ProjectFileError(
-                    f"unified_room_registry.rooms[{index}].system_id is required."
-                )
+                    f"unified_room_registry.rooms[{index}].system_id is required.")
             if system_id.strip() not in declared:
                 raise ProjectFileError(
                     f"unified_room_registry.rooms[{index}].system_id "
-                    f"{system_id!r} is not declared in systems."
-                )
+                    f"{system_id!r} is not declared in systems.")
     if not declared:
         return
 
@@ -246,21 +246,21 @@ def _validate_system_references(
         system_name = record["system_name"].strip()
         if system_name not in declared:
             raise ProjectFileError(
-                f"cart[{index}].system_name {system_name!r} is not declared in systems."
-            )
+                f"cart[{index}].system_name {system_name!r} is not declared in systems.")
         equipment_system = record["equipment"].get("system_id")
         if equipment_system is not None and str(equipment_system).strip() != system_name:
             raise ProjectFileError(
-                f"cart[{index}].equipment.system_id does not match its system_name."
-            )
+                f"cart[{index}].equipment.system_id does not match its system_name.")
         room = record.get("room")
         room_system = room.get("system_id") if isinstance(room, dict) else None
         if room_system is not None and str(room_system).strip() != system_name:
-            raise ProjectFileError(f"cart[{index}].room.system_id does not match its system_name.")
+            raise ProjectFileError(
+                f"cart[{index}].room.system_id does not match its system_name.")
 
     engineering_data = document.get("engineering_data")
     room_engineering = (
-        engineering_data.get("room_engineering") if isinstance(engineering_data, dict) else None
+        engineering_data.get("room_engineering")
+        if isinstance(engineering_data, dict) else None
     )
     if isinstance(room_engineering, dict):
         for index, room in enumerate(room_engineering.get("rooms", [])):
@@ -268,20 +268,17 @@ def _validate_system_references(
             if not isinstance(room_system, str) or not room_system.strip():
                 raise ProjectFileError(
                     f"engineering_data.room_engineering.rooms[{index}].system_id "
-                    "must be a non-empty declared system."
-                )
+                    "must be a non-empty declared system.")
             if room_system.strip() not in declared:
                 raise ProjectFileError(
                     f"engineering_data.room_engineering.rooms[{index}].system_id "
-                    f"{room_system!r} is not declared in systems."
-                )
+                    f"{room_system!r} is not declared in systems.")
 
     for index, selection in enumerate(document.get("selections") or []):
         selection_system = selection.get("system_id") if isinstance(selection, dict) else None
         if selection_system is not None and str(selection_system).strip() not in declared:
             raise ProjectFileError(
-                f"selections[{index}].system_id {selection_system!r} is not declared in systems."
-            )
+                f"selections[{index}].system_id {selection_system!r} is not declared in systems.")
 
 
 def validate_project_document(document: Any) -> dict:
@@ -293,15 +290,15 @@ def validate_project_document(document: Any) -> dict:
     """
     document = _require_object(document, "Project document")
     if document.get("format") != PROJECT_FORMAT:
-        raise ProjectFileError(f"Unsupported project format {document.get('format')!r}.")
+        raise ProjectFileError(
+            f"Unsupported project format {document.get('format')!r}.")
     version = document.get("schema_version")
     if not isinstance(version, int) or isinstance(version, bool):
         raise ProjectFileError("schema_version must be an integer.")
     if version > PROJECT_SCHEMA_VERSION:
         raise ProjectFileError(
             f"Project schema version {version} is newer than supported "
-            f"version {PROJECT_SCHEMA_VERSION}."
-        )
+            f"version {PROJECT_SCHEMA_VERSION}.")
     if version < 1:
         raise ProjectFileError(f"Unsupported project schema version {version}.")
 
@@ -311,7 +308,8 @@ def validate_project_document(document: Any) -> dict:
     if not isinstance(metadata.get("saved_at_utc"), str):
         raise ProjectFileError("metadata.saved_at_utc must be a string.")
     if document.get("units") != PROJECT_UNITS:
-        raise ProjectFileError("Project units are missing or incompatible with schema version 1.")
+        raise ProjectFileError(
+            "Project units are missing or incompatible with schema version 1.")
     settings = _require_object(document.get("settings"), "settings")
     required_settings = {
         "diffuser_application": str,
@@ -327,31 +325,28 @@ def validate_project_document(document: Any) -> dict:
     }
     for key, expected in required_settings.items():
         value = settings.get(key)
-        if not isinstance(value, expected) or isinstance(value, bool) and expected != str:
+        if (not isinstance(value, expected)
+                or isinstance(value, bool) and expected != str):
             raise ProjectFileError(f"settings.{key} has an invalid or missing value.")
-    for key in (
-        "diffuser_max_nc",
-        "diffuser_max_dp_inwg",
-        "diffuser_room_width_ft",
-        "diffuser_room_length_ft",
-        "diffuser_ceiling_height_ft",
-    ):
+    for key in ("diffuser_max_nc", "diffuser_max_dp_inwg",
+                "diffuser_room_width_ft", "diffuser_room_length_ft",
+                "diffuser_ceiling_height_ft"):
         if not math.isfinite(float(settings[key])):
             raise ProjectFileError(f"settings.{key} must be finite.")
-    if (
-        settings["diffuser_max_nc"] < 0
-        or settings["diffuser_max_nc"] > 60
-        or settings["diffuser_max_dp_inwg"] < 0.01
-        or settings["diffuser_max_dp_inwg"] > 1.0
-    ):
+    if (settings["diffuser_max_nc"] < 0
+            or settings["diffuser_max_nc"] > 60
+            or settings["diffuser_max_dp_inwg"] < 0.01
+            or settings["diffuser_max_dp_inwg"] > 1.0):
         raise ProjectFileError("Diffuser selection limits are outside valid ranges.")
     if not 100 <= settings["energy_hours_per_year"] <= 8760:
-        raise ProjectFileError("settings.energy_hours_per_year must be between 100 and 8760.")
+        raise ProjectFileError(
+            "settings.energy_hours_per_year must be between 100 and 8760.")
     for key in ("diffuser_room_width_ft", "diffuser_room_length_ft"):
         if not 1 <= settings[key] <= 500:
             raise ProjectFileError(f"settings.{key} must be between 1 and 500 ft.")
     if not 6 <= settings["diffuser_ceiling_height_ft"] <= 40:
-        raise ProjectFileError("settings.diffuser_ceiling_height_ft must be between 6 and 40 ft.")
+        raise ProjectFileError(
+            "settings.diffuser_ceiling_height_ft must be between 6 and 40 ft.")
     cart = document.get("cart")
     if not isinstance(cart, list):
         raise ProjectFileError("cart must be an array.")
@@ -360,11 +355,13 @@ def validate_project_document(document: Any) -> dict:
         record = _require_object(record, f"cart[{index}]")
         name = record.get("system_name")
         if not isinstance(name, str) or not name.strip():
-            raise ProjectFileError(f"cart[{index}].system_name must be a non-empty string.")
+            raise ProjectFileError(
+                f"cart[{index}].system_name must be a non-empty string.")
         if name in seen_names:
             raise ProjectFileError(f"Duplicate cart system {name!r}.")
         seen_names.add(name)
-        equipment = _require_object(record.get("equipment"), f"cart[{index}].equipment")
+        equipment = _require_object(
+            record.get("equipment"), f"cart[{index}].equipment")
         required_equipment = {
             "model": str,
             "catalog": str,
@@ -379,80 +376,74 @@ def validate_project_document(document: Any) -> dict:
         }
         for key, expected in required_equipment.items():
             value = equipment.get(key)
-            if not isinstance(value, expected) or isinstance(value, bool) and expected != str:
+            if (not isinstance(value, expected)
+                    or isinstance(value, bool) and expected != str):
                 raise ProjectFileError(
-                    f"cart[{index}].equipment.{key} has an invalid or missing value."
-                )
+                    f"cart[{index}].equipment.{key} has an invalid or missing value.")
             if isinstance(value, (int, float)) and not math.isfinite(value):
-                raise ProjectFileError(f"cart[{index}].equipment.{key} must be finite.")
+                raise ProjectFileError(
+                    f"cart[{index}].equipment.{key} must be finite.")
         optional_airflow_numbers = (
-            "required_cfm",
-            "design_cfm",
-            "available_unit_cfm",
-            "equipment_airflow_cfm",
-            "room_required_airflow_cfm",
-            "room_design_airflow_cfm",
-            "diffuser_design_airflow_cfm",
-            "airflow_esp_inwg",
-            "requested_esp_inwg",
+            "required_cfm", "design_cfm", "available_unit_cfm",
+            "equipment_airflow_cfm", "room_required_airflow_cfm",
+            "room_design_airflow_cfm", "diffuser_design_airflow_cfm",
+            "airflow_esp_inwg", "requested_esp_inwg",
         )
         for key in optional_airflow_numbers:
             value = equipment.get(key)
             if value is not None and (
-                not isinstance(value, (int, float))
-                or isinstance(value, bool)
-                or not math.isfinite(value)
-            ):
+                    not isinstance(value, (int, float))
+                    or isinstance(value, bool)
+                    or not math.isfinite(value)):
                 raise ProjectFileError(
-                    f"cart[{index}].equipment.{key} must be a finite number or null."
-                )
-        for key in ("available_unit_cfm_status", "airflow_source", "airflow_provenance"):
+                    f"cart[{index}].equipment.{key} must be a finite number or null.")
+        for key in ("available_unit_cfm_status", "airflow_source",
+                    "airflow_provenance"):
             if key in equipment and not isinstance(equipment[key], str):
-                raise ProjectFileError(f"cart[{index}].equipment.{key} must be a string.")
+                raise ProjectFileError(
+                    f"cart[{index}].equipment.{key} must be a string.")
         served_systems = equipment.get("equipment_served_systems")
         if served_systems is not None:
-            if not isinstance(served_systems, list) or any(
-                not isinstance(room_id, str) or not room_id.strip() for room_id in served_systems
-            ):
+            if (not isinstance(served_systems, list)
+                    or any(not isinstance(room_id, str) or not room_id.strip()
+                           for room_id in served_systems)):
                 raise ProjectFileError(
-                    f"cart[{index}].equipment.equipment_served_systems must be a list of non-empty strings."
-                )
+                    f"cart[{index}].equipment.equipment_served_systems must be a list of non-empty strings.")
         allocations = equipment.get("room_airflow_allocations")
         if allocations is not None:
             if not isinstance(allocations, dict):
                 raise ProjectFileError(
-                    f"cart[{index}].equipment.room_airflow_allocations must be an object."
-                )
+                    f"cart[{index}].equipment.room_airflow_allocations must be an object.")
             for room_id, value in allocations.items():
-                if (
-                    not isinstance(room_id, str)
-                    or not room_id.strip()
-                    or not isinstance(value, (int, float))
-                    or isinstance(value, bool)
-                    or not math.isfinite(float(value))
-                    or float(value) <= 0
-                ):
+                if (not isinstance(room_id, str) or not room_id.strip()
+                        or not isinstance(value, (int, float))
+                        or isinstance(value, bool) or not math.isfinite(float(value))
+                        or float(value) <= 0):
                     raise ProjectFileError(
-                        f"cart[{index}].equipment.room_airflow_allocations contains an invalid entry."
-                    )
+                        f"cart[{index}].equipment.room_airflow_allocations contains an invalid entry.")
         if "room" not in record or "diffuser_selection_snapshot" not in record:
             raise ProjectFileError(
-                f"cart[{index}] requires room and diffuser_selection_snapshot fields."
-            )
+                f"cart[{index}] requires room and diffuser_selection_snapshot fields.")
         room = record.get("room")
         _validate_room(room, f"cart[{index}].room")
         snapshot = record.get("diffuser_selection_snapshot")
         if snapshot is not None:
-            _require_object(snapshot, f"cart[{index}].diffuser_selection_snapshot")
+            _require_object(
+                snapshot, f"cart[{index}].diffuser_selection_snapshot")
         layout = _require_object(record.get("layout"), f"cart[{index}].layout")
-        if layout.get("state") not in {"not_present", "valid", "stale", "invalid"}:
-            raise ProjectFileError(f"cart[{index}].layout.state is unsupported.")
-        errors = layout.get("validation_errors", [])
-        if not isinstance(errors, list) or any(not isinstance(error, str) for error in errors):
+        if layout.get("state") not in {
+                "not_present", "valid", "stale", "invalid"}:
             raise ProjectFileError(
-                f"cart[{index}].layout.validation_errors must be an array of strings."
-            )
-    room_payloads = [record.get("room") for record in cart if isinstance(record.get("room"), dict)]
+                f"cart[{index}].layout.state is unsupported.")
+        errors = layout.get("validation_errors", [])
+        if (not isinstance(errors, list)
+                or any(not isinstance(error, str) for error in errors)):
+            raise ProjectFileError(
+                f"cart[{index}].layout.validation_errors must be an array of strings.")
+    room_payloads = [
+        record.get("room") for record in cart
+        if isinstance(record.get("room"), dict)
+    ]
     all_indoor_unit_ids = [
         str(item.get("indoor_unit_id", item.get("id")))
         for room in room_payloads
@@ -463,7 +454,8 @@ def validate_project_document(document: Any) -> dict:
     if len(all_indoor_unit_ids) != len(set(all_indoor_unit_ids)):
         raise ProjectFileError("Indoor Unit IDs must be unique across the project.")
     systems = document.get("systems")
-    if not isinstance(systems, list) or any(not isinstance(system, dict) for system in systems):
+    if not isinstance(systems, list) or any(
+            not isinstance(system, dict) for system in systems):
         raise ProjectFileError("systems must be an array of objects.")
     _validate_system_references(document, systems, cart)
     engineering_data = document.get("engineering_data")
@@ -471,10 +463,10 @@ def validate_project_document(document: Any) -> dict:
         engineering_data = _require_object(engineering_data, "engineering_data")
         if "duct_design" in engineering_data:
             duct_design = _require_object(
-                engineering_data["duct_design"], "engineering_data.duct_design"
-            )
+                engineering_data["duct_design"], "engineering_data.duct_design")
             if not isinstance(duct_design.get("input_json"), str):
-                raise ProjectFileError("engineering_data.duct_design.input_json must be a string.")
+                raise ProjectFileError(
+                    "engineering_data.duct_design.input_json must be a string.")
             snapshot = duct_design.get("result_snapshot")
             if snapshot is not None:
                 _require_object(snapshot, "engineering_data.duct_design.result_snapshot")
@@ -483,7 +475,8 @@ def validate_project_document(document: Any) -> dict:
         if "project_components" in engineering_data:
             try:
                 rooms = [
-                    record.get("room") for record in cart if isinstance(record.get("room"), dict)
+                    record.get("room") for record in cart
+                    if isinstance(record.get("room"), dict)
                 ]
                 indoor_ids, declared = indoor_unit_ids_from_rooms(rooms)
                 normalize_project_components(
@@ -493,116 +486,99 @@ def validate_project_document(document: Any) -> dict:
                 )
             except (TypeError, ValueError, KeyError) as exc:
                 raise ProjectFileError(
-                    f"engineering_data.project_components is invalid: {exc}"
-                ) from exc
+                    f"engineering_data.project_components is invalid: {exc}") from exc
         if "room_engineering" in engineering_data:
             room_engineering = _require_object(
-                engineering_data["room_engineering"], "engineering_data.room_engineering"
-            )
+                engineering_data["room_engineering"],
+                "engineering_data.room_engineering")
             if room_engineering.get("contract") != "room-engineering/v1":
-                raise ProjectFileError("engineering_data.room_engineering.contract is unsupported.")
+                raise ProjectFileError(
+                    "engineering_data.room_engineering.contract is unsupported.")
             if not isinstance(room_engineering.get("rooms"), list):
-                raise ProjectFileError("engineering_data.room_engineering.rooms must be an array.")
+                raise ProjectFileError(
+                    "engineering_data.room_engineering.rooms must be an array.")
             if not isinstance(room_engineering.get("validation_messages", []), list):
                 raise ProjectFileError(
-                    "engineering_data.room_engineering.validation_messages must be an array."
-                )
+                    "engineering_data.room_engineering.validation_messages must be an array.")
         registry = engineering_data.get("unified_room_registry")
         if registry is not None:
             registry = _require_object(registry, "engineering_data.unified_room_registry")
             if registry.get("contract") != "project-room-registry/v1":
-                raise ProjectFileError(
-                    "engineering_data.unified_room_registry.contract is unsupported."
-                )
+                raise ProjectFileError("engineering_data.unified_room_registry.contract is unsupported.")
             rooms = registry.get("rooms")
             if not isinstance(rooms, list):
-                raise ProjectFileError(
-                    "engineering_data.unified_room_registry.rooms must be an array."
-                )
+                raise ProjectFileError("engineering_data.unified_room_registry.rooms must be an array.")
             seen_room_ids = set()
             from room_engineering.matching import is_valid_english_name
-
             for index, room in enumerate(rooms):
                 room = _require_object(room, f"unified_room_registry.rooms[{index}]")
                 room_id = room.get("project_room_id")
                 system_id = room.get("system_id")
                 name = room.get("name")
                 if not isinstance(room_id, str) or not room_id.strip() or room_id in seen_room_ids:
-                    raise ProjectFileError(
-                        "unified room registry IDs must be unique non-empty strings."
-                    )
+                    raise ProjectFileError("unified room registry IDs must be unique non-empty strings.")
                 seen_room_ids.add(room_id)
                 if not isinstance(system_id, str) or not system_id.strip():
-                    raise ProjectFileError(
-                        f"unified_room_registry.rooms[{index}].system_id is required."
-                    )
+                    raise ProjectFileError(f"unified_room_registry.rooms[{index}].system_id is required.")
                 if not isinstance(name, str) or not is_valid_english_name(name):
-                    raise ProjectFileError(
-                        f"unified_room_registry.rooms[{index}] has INVALID_NAME; an English room name is required."
-                    )
+                    raise ProjectFileError(f"unified_room_registry.rooms[{index}] has INVALID_NAME; an English room name is required.")
                 relationship = room.get("relationship", {})
                 if not isinstance(relationship, dict):
-                    raise ProjectFileError(
-                        f"unified_room_registry.rooms[{index}].relationship must be an object."
-                    )
+                    raise ProjectFileError(f"unified_room_registry.rooms[{index}].relationship must be an object.")
         relationships = engineering_data.get("project_relationships")
         if relationships is not None:
             try:
                 ProjectRelationshipRegistry.from_dict(relationships)
             except (RelationshipContractError, TypeError, ValueError) as exc:
                 raise ProjectFileError(
-                    f"engineering_data.project_relationships is invalid: {exc}"
-                ) from exc
-    selection_inputs = _require_object(document.get("selection_inputs"), "selection_inputs")
+                    f"engineering_data.project_relationships is invalid: {exc}") from exc
+    selection_inputs = _require_object(
+        document.get("selection_inputs"), "selection_inputs")
     text_inputs = (
-        "total_btu",
-        "sensible_btu",
-        "cfm",
-        "heating_btu",
-        "esp",
-        "max_sound",
-        "ceiling_void_mm",
-        "ceiling_allowance_mm",
-        "drain_run_m",
-        "catalog_family",
-        "phase",
-        "outdoor_temperature",
+        "total_btu", "sensible_btu", "cfm", "heating_btu", "esp",
+        "max_sound", "ceiling_void_mm", "ceiling_allowance_mm",
+        "drain_run_m", "catalog_family", "phase", "outdoor_temperature",
         "fan_speed",
     )
-    if any(not isinstance(selection_inputs.get(key), str) for key in text_inputs):
-        raise ProjectFileError("selection_inputs must contain all required text values.")
+    if any(not isinstance(selection_inputs.get(key), str)
+           for key in text_inputs):
+        raise ProjectFileError(
+            "selection_inputs must contain all required text values.")
     if not isinstance(selection_inputs.get("ceiling_enforce"), bool):
-        raise ProjectFileError("selection_inputs.ceiling_enforce must be a boolean.")
+        raise ProjectFileError(
+            "selection_inputs.ceiling_enforce must be a boolean.")
     validation_status = selection_inputs.get("validation_status", "VALID")
-    if validation_status not in {"VALID", "VALID_WITH_WARNINGS", "INVALID", "MANUALLY_OVERRIDDEN"}:
-        raise ProjectFileError("selection_inputs.validation_status is unsupported.")
+    if validation_status not in {
+            "VALID", "VALID_WITH_WARNINGS", "INVALID",
+            "MANUALLY_OVERRIDDEN"}:
+        raise ProjectFileError(
+            "selection_inputs.validation_status is unsupported.")
     for key in ("validation_warnings", "validation_critical_errors"):
         issues = selection_inputs.get(key, [])
-        if not isinstance(issues, list) or any(not isinstance(issue, str) for issue in issues):
-            raise ProjectFileError(f"selection_inputs.{key} must be an array of strings.")
+        if (not isinstance(issues, list)
+                or any(not isinstance(issue, str) for issue in issues)):
+            raise ProjectFileError(
+                f"selection_inputs.{key} must be an array of strings.")
     override_reason = selection_inputs.get("validation_override_reason")
-    if override_reason is not None and not isinstance(override_reason, str):
+    if (override_reason is not None
+            and not isinstance(override_reason, str)):
         raise ProjectFileError(
-            "selection_inputs.validation_override_reason must be a string or null."
-        )
-    for key in (
-        "capacity_margin_percent",
-        "airflow_margin_percent",
-        "sensible_margin_percent",
-        "floor_area_ft2",
-    ):
+            "selection_inputs.validation_override_reason must be a string or null.")
+    for key in ("capacity_margin_percent", "airflow_margin_percent",
+                "sensible_margin_percent", "floor_area_ft2"):
         value = selection_inputs.get(key)
-        if (
-            not isinstance(value, (int, float))
-            or isinstance(value, bool)
-            or not math.isfinite(value)
-        ):
-            raise ProjectFileError(f"selection_inputs.{key} must be a finite number.")
-    for key in ("capacity_margin_percent", "airflow_margin_percent", "sensible_margin_percent"):
+        if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                or not math.isfinite(value)):
+            raise ProjectFileError(
+                f"selection_inputs.{key} must be a finite number.")
+    for key in ("capacity_margin_percent", "airflow_margin_percent",
+                "sensible_margin_percent"):
         if not 0 <= selection_inputs[key] <= 50:
-            raise ProjectFileError(f"selection_inputs.{key} must be between 0 and 50.")
+            raise ProjectFileError(
+                f"selection_inputs.{key} must be between 0 and 50.")
     if selection_inputs["floor_area_ft2"] < 0:
-        raise ProjectFileError("selection_inputs.floor_area_ft2 cannot be negative.")
+        raise ProjectFileError(
+            "selection_inputs.floor_area_ft2 cannot be negative.")
     selections = document.get("selections")
     if selections is not None:
         if not isinstance(selections, list):
@@ -620,14 +596,11 @@ def validate_project_document(document: Any) -> dict:
 
 
 def create_project_document(
-    cart: Mapping[str, Mapping[str, Any]],
-    settings: Mapping[str, Any],
-    systems: list[dict] | None = None,
-    project_name: str = "Untitled",
-    selection_inputs: Mapping[str, Any] | None = None,
-    engineering_data: Mapping[str, Any] | None = None,
-    selections: list[Any] | None = None,
-) -> dict:
+        cart: Mapping[str, Mapping[str, Any]], settings: Mapping[str, Any],
+        systems: list[dict] | None = None, project_name: str = "Untitled",
+        selection_inputs: Mapping[str, Any] | None = None,
+        engineering_data: Mapping[str, Any] | None = None,
+        selections: list[Any] | None = None) -> dict:
     """Build the versioned document from runtime cart and settings values."""
     records = []
     for name, item_value in cart.items():
@@ -639,20 +612,16 @@ def create_project_document(
         stale = bool((room or {}).get("layout_stale", False))
         errors = list((room or {}).get("layout_validation_errors", []) or [])
         diffusers = (room or {}).get("diffusers", []) or []
-        state = (
-            "invalid" if errors else "stale" if stale else "valid" if diffusers else "not_present"
-        )
-        records.append(
-            {
-                "system_name": str(name),
-                "equipment": item,
-                "room": room,
-                "diffuser_selection_snapshot": (
-                    deepcopy(snapshot) if snapshot is not None else None
-                ),
-                "layout": {"state": state, "validation_errors": errors},
-            }
-        )
+        state = ("invalid" if errors else "stale" if stale else
+                 "valid" if diffusers else "not_present")
+        records.append({
+            "system_name": str(name),
+            "equipment": item,
+            "room": room,
+            "diffuser_selection_snapshot": (
+                deepcopy(snapshot) if snapshot is not None else None),
+            "layout": {"state": state, "validation_errors": errors},
+        })
     document = {
         "format": PROJECT_FORMAT,
         "schema_version": PROJECT_SCHEMA_VERSION,
@@ -663,42 +632,36 @@ def create_project_document(
         },
         "settings": deepcopy(dict(settings)),
         "systems": deepcopy(systems or []),
-        "selection_inputs": deepcopy(
-            dict(
-                selection_inputs
-                or {
-                    "total_btu": "",
-                    "sensible_btu": "",
-                    "cfm": "",
-                    "heating_btu": "",
-                    "esp": "0",
-                    "max_sound": "0",
-                    "ceiling_void_mm": "0",
-                    "ceiling_allowance_mm": "100",
-                    "drain_run_m": "0",
-                    "catalog_family": "All Catalogs",
-                    "phase": "Any",
-                    "outdoor_temperature": "43",
-                    "fan_speed": "High",
-                    "ceiling_enforce": False,
-                    "capacity_margin_percent": 10.0,
-                    "airflow_margin_percent": 10.0,
-                    "sensible_margin_percent": 10.0,
-                    "floor_area_ft2": 0.0,
-                    "validation_status": "VALID",
-                    "validation_warnings": [],
-                    "validation_critical_errors": [],
-                    "validation_override_reason": None,
-                }
-            )
-        ),
+        "selection_inputs": deepcopy(dict(selection_inputs or {
+            "total_btu": "",
+            "sensible_btu": "",
+            "cfm": "",
+            "heating_btu": "",
+            "esp": "0",
+            "max_sound": "0",
+            "ceiling_void_mm": "0",
+            "ceiling_allowance_mm": "100",
+            "drain_run_m": "0",
+            "catalog_family": "All Catalogs",
+            "phase": "Any",
+            "outdoor_temperature": "43",
+            "fan_speed": "High",
+            "ceiling_enforce": False,
+            "capacity_margin_percent": 10.0,
+            "airflow_margin_percent": 10.0,
+            "sensible_margin_percent": 10.0,
+            "floor_area_ft2": 0.0,
+            "validation_status": "VALID",
+            "validation_warnings": [],
+            "validation_critical_errors": [],
+            "validation_override_reason": None,
+        })),
         "cart": records,
     }
     if engineering_data is not None:
         data = deepcopy(dict(engineering_data))
-        data.setdefault(
-            "unified_room_registry", {"contract": "project-room-registry/v1", "rooms": []}
-        )
+        data.setdefault("unified_room_registry", {
+            "contract": "project-room-registry/v1", "rooms": []})
         document["engineering_data"] = data
     if selections is not None:
         document["selections"] = [
@@ -723,7 +686,10 @@ def restore_selections(document: Mapping[str, Any]) -> list:
     validated = validate_project_document(document)
     from equipment_selection.persistence import selection_from_dict
 
-    return [selection_from_dict(payload) for payload in validated.get("selections", []) or []]
+    return [
+        selection_from_dict(payload)
+        for payload in validated.get("selections", []) or []
+    ]
 
 
 def restore_room_engineering(document: Mapping[str, Any]) -> dict:
@@ -733,10 +699,8 @@ def restore_room_engineering(document: Mapping[str, Any]) -> dict:
 
 def restore_room_registry(document: Mapping[str, Any]) -> dict:
     """Return the persisted unified room registry, or an empty registry for legacy files."""
-    return deepcopy(
-        restore_engineering_data(document).get("unified_room_registry")
-        or {"contract": "project-room-registry/v1", "rooms": []}
-    )
+    return deepcopy(restore_engineering_data(document).get("unified_room_registry") or {
+        "contract": "project-room-registry/v1", "rooms": []})
 
 
 def restore_project_components(document: Mapping[str, Any]) -> dict:
@@ -759,7 +723,8 @@ def restore_project_relationships(document: Mapping[str, Any]) -> ProjectRelatio
         raise ProjectFileError(f"Invalid project relationships: {exc}") from exc
 
 
-def restore_project_state(document: Mapping[str, Any]) -> tuple[dict, list, dict, dict]:
+def restore_project_state(
+        document: Mapping[str, Any]) -> tuple[dict, list, dict, dict]:
     """Rebuild runtime state without recalculation or diffuser relocation."""
     validated = validate_project_document(document)
     cart = {}
@@ -771,11 +736,12 @@ def restore_project_state(document: Mapping[str, Any]) -> tuple[dict, list, dict
         if room is not None:
             layout = record["layout"]
             room["layout_stale"] = layout["state"] in ("stale", "invalid")
-            room["layout_validation_errors"] = list(layout["validation_errors"])
-            if layout["state"] == "stale" and not room["layout_validation_errors"]:
+            room["layout_validation_errors"] = list(
+                layout["validation_errors"])
+            if layout["state"] == "stale" and not room[
+                    "layout_validation_errors"]:
                 room["layout_validation_errors"].append(
-                    "Saved diffuser layout is marked stale and requires review."
-                )
+                    "Saved diffuser layout is marked stale and requires review.")
             if room.get("diffusers"):
                 from placement_engine import validate_diffuser_layout
                 from room_geometry import RoomGeometry
@@ -783,7 +749,8 @@ def restore_project_state(document: Mapping[str, Any]) -> tuple[dict, list, dict
                 try:
                     geometry = RoomGeometry.from_dict(room)
                     positions = [
-                        (diffuser["x_m"], diffuser["y_m"]) for diffuser in room["diffusers"]
+                        (diffuser["x_m"], diffuser["y_m"])
+                        for diffuser in room["diffusers"]
                     ]
                     result = validate_diffuser_layout(geometry, positions)
                 except (KeyError, TypeError, ValueError, IndexError) as exc:
@@ -793,20 +760,18 @@ def restore_project_state(document: Mapping[str, Any]) -> tuple[dict, list, dict
                     reason = result.reason
                 if result is None or not result.valid:
                     room["layout_stale"] = True
-                    room["layout_validation_errors"] = list(
-                        dict.fromkeys(room["layout_validation_errors"] + [reason])
-                    )
+                    room["layout_validation_errors"] = list(dict.fromkeys(
+                        room["layout_validation_errors"] + [reason]))
                     layout["state"] = "invalid"
-                    layout["validation_errors"] = list(room["layout_validation_errors"])
+                    layout["validation_errors"] = list(
+                        room["layout_validation_errors"])
         if room is not None:
             item["cad_room_data"] = room
         snapshot = record["diffuser_selection_snapshot"]
         if snapshot is not None:
             item["diffuser_selection"] = deepcopy(snapshot)
-            item["diffuser_selection"]["layout_stale"] = record["layout"]["state"] in (
-                "stale",
-                "invalid",
-            )
+            item["diffuser_selection"]["layout_stale"] = (
+                record["layout"]["state"] in ("stale", "invalid"))
             if record["layout"]["state"] == "invalid":
                 item["diffuser_selection"]["success"] = False
                 item["diffuser_selection"]["status"] = "invalid_saved_layout"
@@ -829,15 +794,15 @@ def migrate_project_document(document: Any) -> dict:
     """
     document = deepcopy(_require_object(document, "Project document"))
     if document.get("format") != PROJECT_FORMAT:
-        raise ProjectFileError(f"Unsupported project format {document.get('format')!r}.")
+        raise ProjectFileError(
+            f"Unsupported project format {document.get('format')!r}.")
     version = document.get("schema_version")
     if not isinstance(version, int) or isinstance(version, bool):
         raise ProjectFileError("schema_version must be an integer.")
     if version > PROJECT_SCHEMA_VERSION:
         raise ProjectFileError(
             f"Project schema version {version} is newer than supported "
-            f"version {PROJECT_SCHEMA_VERSION}."
-        )
+            f"version {PROJECT_SCHEMA_VERSION}.")
     if version < 1:
         raise ProjectFileError(f"Unsupported project schema version {version}.")
 
@@ -875,9 +840,8 @@ def migrate_project_document(document: Any) -> dict:
             data = document.setdefault("engineering_data", {})
             if not isinstance(data, dict):
                 raise ProjectFileError("engineering_data must be an object.")
-            data.setdefault(
-                "unified_room_registry", {"contract": "project-room-registry/v1", "rooms": []}
-            )
+            data.setdefault("unified_room_registry", {
+                "contract": "project-room-registry/v1", "rooms": []})
         migration_history.append({"from": version, "to": next_version})
         version = next_version
         document["schema_version"] = version
@@ -889,8 +853,8 @@ def load_project(path: str | os.PathLike[str]) -> dict:
     try:
         with open(path, "r", encoding="utf-8") as source:
             document = json.load(
-                source, object_pairs_hook=_unique_object, parse_constant=_reject_constant
-            )
+                source, object_pairs_hook=_unique_object,
+                parse_constant=_reject_constant)
     except ProjectFileError:
         raise
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
@@ -910,13 +874,9 @@ def save_project(path: str | os.PathLike[str], document: Mapping[str, Any]) -> N
     temp_name = None
     try:
         with tempfile.NamedTemporaryFile(
-            "w",
-            encoding="utf-8",
-            dir=destination.parent,
-            prefix=f".{destination.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as target:
+                "w", encoding="utf-8", dir=destination.parent,
+                prefix=f".{destination.name}.", suffix=".tmp",
+                delete=False) as target:
             temp_name = target.name
             json.dump(encoded, target, ensure_ascii=False, indent=2, allow_nan=False)
             target.flush()
