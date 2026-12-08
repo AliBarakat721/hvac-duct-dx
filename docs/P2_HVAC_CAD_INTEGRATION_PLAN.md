@@ -252,20 +252,25 @@ and a follow-up formatting cleanup was published in
 relationship, referential-integrity, network, and migration command passed 173
 tests. Ruff, compilation, and `git diff --check` passed.
 
-Known limitation: Slice 4 provides persistence validation and restoration but
-does not yet connect the restored registry to the application shell or expose
-relationship diagnostics in the Qt UI. Those are Slice 5 work.
+Known limitation: Slice 4 provided persistence validation and restoration but
+did not yet connect the restored registry to the application shell or expose
+relationship diagnostics in the Qt UI. Slice 5 adds that integration.
 
-### Slice 5 — Relationship review and diagnostics UI
+### Slice 5 — Relationship review and diagnostics UI — implemented
 
-Extend the existing CAD page with a compact review surface, such as a read-only relationship summary and diagnostics panel. It should show:
+The existing `CadIntegrationPage` now contains a compact, read-only relationship health panel. It shows:
 
 - counts of resolved, stale, unresolved, ambiguous, and invalid relationships;
 - canonical room, Indoor Unit, Outdoor Unit, terminal, network, and CAD handle references for selected findings;
-- geometry-signature and endpoint/tolerance review messages;
-- explicit actions or guidance to edit the existing mapping inputs and re-run validation.
+- severity and category counts with filters;
+- the validator's machine-readable diagnostic code, message, canonical IDs, provenance, and remediation;
+- an explicit Validate / Refresh action that re-runs the existing validator without repair.
 
-The UI should not duplicate room geometry, equipment placement, or network editing. It should not claim that a drawing symbol itself proves airflow, connectivity, or engineering approval.
+`App` now owns the canonical `ProjectRelationshipRegistry`, persists it through the existing additive `engineering_data.project_relationships` payload, restores it inside the staged project-open transaction, and restores it during rollback. The panel receives validator inputs from `ProjectRoomService`, existing project components, cart room snapshots, and the current CAD-owned network. It does not create a second relationship model or mutate the registry, status history, identities, CAD mappings, or persistence data.
+
+The UI does not duplicate room geometry, equipment placement, or network editing. It does not claim that a drawing symbol itself proves airflow, connectivity, or engineering approval. When a persisted relationship references a CAD drawing that is not currently loaded, the validator reports the existing CAD-scope diagnostic; the UI does not fabricate a drawing context.
+
+Focused coverage is in `tests/test_p2_relationship_diagnostics.py` for category mapping, canonical codes/IDs, empty clean state, read-only table behavior, and registry immutability. The focused diagnostics, validator, and persistence command passed 26 tests with Qt enabled offscreen. The selected P2 regression suite passed 129 tests. A complete repository collection was attempted but stopped at 23 unrelated missing-dependency errors for PySide6, ezdxf, and networkx. Ruff lint, new-file formatting checks, compilation, and `git diff --check` passed; legacy formatting drift in `main.py` and `duct_design/cad/qt_page.py` was left untouched.
 
 ### Slice 6 — End-to-end tests and regression verification
 

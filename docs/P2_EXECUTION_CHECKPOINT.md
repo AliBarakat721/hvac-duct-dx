@@ -97,3 +97,26 @@ git fetch origin && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/featu
 
 Then inspect the existing CAD page and application-shell lifecycle and begin
 Slice 5 in its own test/commit/push/verification checkpoint.
+
+
+## Slice 5 implementation checkpoint — working tree
+
+Scope: integrate the existing referential-integrity validator into the existing `CadIntegrationPage` as a read-only Project Relationship Health panel, and connect the canonical `ProjectRelationshipRegistry` to the App save/open/rollback lifecycle.
+
+Architecture decisions:
+
+- `integration/referential_integrity.py` remains the only detection owner.
+- `integration/relationship_diagnostics.py` is a Qt-free presentation helper that maps actual validator codes to non-overlapping display categories while preserving the original code and diagnostic fields.
+- `duct_design/cad/qt_page.py` owns the read-only table, severity/category filters, relationship-status counts, and selected-diagnostic details. It has no relationship mutation controls.
+- `main.py` owns the canonical registry, persists/restores it through `engineering_data.project_relationships`, and clears/replaces diagnostics context on project switching.
+- Validation inputs are assembled from `ProjectRoomService`, project components, cart room snapshots, and the current CAD-owned network. No drawing context is fabricated when a live `CadImport` is unavailable.
+
+Supported diagnostic categories: Missing Relationships, Stale Relationships, Invalid Entity References, Duplicate IDs, Ownership Mismatches, Entity Type Mismatches, and Other. Actual validator codes, canonical relationship/entity IDs, severity, provenance, and remediation remain visible.
+
+Read-only guarantees: opening/refreshing/filtering/selecting diagnostics only reads immutable registry records and validator snapshots. No relationship, identity, status history, CAD mapping, persistence payload, or engineering result is changed. No automatic correction workflow was added.
+
+Tests added: `tests/test_p2_relationship_diagnostics.py` covers category mapping, empty clean validation, canonical code/ID rendering, table read-only configuration, and registry immutability.
+
+Verification status before publication: `QT_QPA_PLATFORM=offscreen python3 -m pytest -q tests/test_p2_relationship_diagnostics.py tests/test_p2_referential_integrity.py tests/test_project_persistence_migrations.py` passed with 26 tests. The selected P2 regression suite passed with 129 tests. The complete repository suite was attempted but collection stopped at 23 unrelated missing-dependency errors for PySide6, ezdxf, and networkx; the new UI dependency was then installed and the focused UI test passed. `ruff check` passed on all changed Python files. Ruff formatting was applied and checked for both new files; the legacy `main.py` and `duct_design/cad/qt_page.py` retain unrelated pre-existing formatting drift and were not broadly reformatted. Compilation and `git diff --check` passed. This checkpoint is not yet published; commit, push, and remote SHA verification remain pending.
+
+Known limitations: the current application does not persist a live `CadImport` drawing context, so persisted CAD-handle relationships may correctly produce explicit CAD-scope diagnostics until the drawing is reloaded. The panel does not invent a correction action; users must use the existing mapping/room workflows.

@@ -92,6 +92,7 @@ from project_persistence import (
     create_project_document,
     restore_engineering_data,
     restore_project_components,
+    restore_project_relationships,
     restore_room_registry,
     restore_project_state,
     restore_selections,
@@ -105,6 +106,7 @@ from project_persistence import (
 from report_builder import generate_detailed_report
 from room_engineering import import_hap_text
 from integration import ProjectRoomService
+from integration.project_relationships import ProjectRelationshipRegistry
 from integration.hap_import_lifecycle import reconcile_hap_import, source_identity
 from integration.cad_workspace_dialog import CADWorkspaceDialog
 
@@ -1003,6 +1005,7 @@ class App(QMainWindow):
         self._project_dirty = False
         self._project_loading = False
         self.project_components = {"outdoor_units": []}
+        self.project_relationships = ProjectRelationshipRegistry.empty()
         # ── [NEW] Batch systems state ──
         self.systems = []  # list of dicts from parse_all_systems()
         # Additive Phase 2 contract; legacy system dictionaries remain the UI boundary.
@@ -1014,6 +1017,7 @@ class App(QMainWindow):
         # cart, diffuser workers, and project persistence payloads.
         self.project_room_service = ProjectRoomService()
         self.build()
+        self._refresh_relationship_diagnostics()
         startup_warnings = startup_diagnostics()
         if startup_warnings:
             self.debug.setPlainText(
@@ -1568,6 +1572,40 @@ class App(QMainWindow):
         self._mark_project_dirty()
         self._recompute_cart_costs()
 
+    def _relationship_validation_context(self):
+        """Build validator inputs from current authoritative project owners."""
+        layouts = {}
+        for system_id, item in (self.cart or {}).items():
+            if not isinstance(item, dict):
+                continue
+            room_data = item.get("cad_room_data")
+            if isinstance(room_data, dict):
+                layouts[str(system_id)] = (room_data,)
+        network = getattr(self.cad_page, "_network", None)
+        return {
+            "relationships": self.project_relationships,
+            "project_key": (
+                str(Path(self._project_path).resolve()) if self._project_path else None
+            ),
+            "project_rooms": self.project_room_service,
+            "room_layouts_by_system": layouts,
+            "project_components": self.project_components,
+            "networks": (network,) if network is not None else (),
+        }
+
+    def _refresh_relationship_diagnostics(self, *, validate=False):
+        """Refresh the existing CAD page's read-only relationship context."""
+        page = getattr(self, "cad_page", None)
+        if page is None:
+            return None
+        page.set_relationship_diagnostics_context(
+            self._relationship_validation_context(),
+            project_token=(
+                str(Path(self._project_path).resolve()) if self._project_path else None
+            ),
+        )
+        return page.refresh_relationship_diagnostics() if validate else None
+
     def _confirm_project_discard(self):
         if not self._project_dirty:
             return True
@@ -1670,6 +1708,7 @@ class App(QMainWindow):
                     "hap_import_lifecycle": self._hap_import_lifecycle,
                     "unified_room_registry": self.project_room_service.to_dict(),
                     "project_components": self.project_components,
+                    "project_relationships": self.project_relationships.to_dict(),
                 })
             write_project_file(target, document)
         except (ProjectFileError, OSError) as exc:
@@ -1679,6 +1718,7 @@ class App(QMainWindow):
         self.project_room_service.rebind_project_context(str(target.resolve()))
         self._project_dirty = False
         self.setWindowTitle(f"{target.name} — Duct DX Equipment Selector")
+        self._refresh_relationship_diagnostics()
         self.status.setText(f"Project saved: {target}")
         self.status.setStyleSheet("color: #34d399;")
         return True
@@ -1700,6 +1740,7 @@ class App(QMainWindow):
             engineering_data = restore_engineering_data(document)
             room_registry = restore_room_registry(document)
             project_components = restore_project_components(document)
+            project_relationships = restore_project_relationships(document)
             staged_registry = ProjectRoomService()
             staged_registry.restore_dict(
                 room_registry, project_key=str(Path(source).resolve()))
@@ -1729,6 +1770,7 @@ class App(QMainWindow):
             "selection_inputs": self._project_selection_inputs(),
             "selections": dict(self._confirmed_selections),
             "project_components": self.project_components,
+            "project_relationships": self.project_relationships,
             "engineering_data": {
                 "duct_design": self.duct_design_page.to_project_data(),
                 "cad": self.cad_page.to_project_data(),
@@ -1755,6 +1797,7 @@ class App(QMainWindow):
             self._hap_import_lifecycle = engineering_data.get(
                 "hap_import_lifecycle", {"current": None, "history": []})
             self.project_components = project_components
+            self.project_relationships = project_relationships
             self._project_dirty = False
             self._render_systems_table()
             self._render_cart()
@@ -1771,6 +1814,7 @@ class App(QMainWindow):
             self.systems = previous["systems"]
             self._confirmed_selections = dict(previous["selections"])
             self.project_components = previous["project_components"]
+            self.project_relationships = previous["project_relationships"]
             self.raw = previous["raw"]
             self._loaded_path = previous["loaded_path"]
             self._project_path = previous["path"]
@@ -1810,6 +1854,7 @@ class App(QMainWindow):
         self.project_room_service.set_project_context(str(Path(source).resolve()))
         self.project_room_service.restore_dict(
             room_registry, project_key=str(Path(source).resolve()))
+        self._refresh_relationship_diagnostics(validate=True)
         self._render_project_rooms()
         self.setWindowTitle(f"{Path(source).name} — Duct DX Equipment Selector")
         warnings = [

@@ -9,7 +9,9 @@ from pathlib import Path
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
-    QComboBox, QFileDialog, QGroupBox, QLabel, QListWidget, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QListWidget,
+    QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QWidget,
 )
 
 from ..engine import DuctDesignOptions
@@ -27,9 +29,152 @@ from .workflow import (
     AssignmentSource, AssignmentStatus, CadDiffuserAssignment,
     match_cad_rooms, merge_cad_assignments,
 )
+from integration.referential_integrity import validate_project_relationships
+from integration.project_relationships import RelationshipStatus
+from integration.relationship_diagnostics import (
+    DiagnosticCategory,
+    category_for_code,
+    diagnostic_detail_lines,
+    summarize_report,
+)
 
 logger = logging.getLogger(__name__)
 _TARGET_TO_METERS = {"feet": 0.3048, "inches": 0.0254, "millimeters": 0.001, "centimeters": 0.01, "meters": 1.0}
+
+
+class RelationshipDiagnosticsPanel(QGroupBox):
+    """Read-only presentation of one canonical relationship validation report."""
+
+    HEADERS = ("Category", "Severity", "Code", "Relationship", "Entity", "Message")
+
+    def __init__(self, parent=None):
+        super().__init__("Project Relationship Health", parent)
+        self._context = None
+        self._report = None
+        self._summary = None
+        root = QVBoxLayout(self)
+        self.state = QLabel("Not validated. Validation is read-only and never repairs relationships.")
+        self.state.setWordWrap(True)
+        root.addWidget(self.state)
+        self.counts = QLabel()
+        self.counts.setWordWrap(True)
+        root.addWidget(self.counts)
+        filters = QHBoxLayout()
+        self.severity_filter = QComboBox()
+        self.severity_filter.addItems(["All severities", "INFO", "WARNING", "ERROR"])
+        self.category_filter = QComboBox()
+        self.category_filter.addItem("All categories", "")
+        for category in DiagnosticCategory:
+            self.category_filter.addItem(category.value, category.value)
+        self.refresh_button = QPushButton("Validate / Refresh")
+        filters.addWidget(QLabel("Severity"))
+        filters.addWidget(self.severity_filter)
+        filters.addWidget(QLabel("Category"))
+        filters.addWidget(self.category_filter)
+        filters.addStretch()
+        filters.addWidget(self.refresh_button)
+        root.addLayout(filters)
+        self.table = QTableWidget(0, len(self.HEADERS))
+        self.table.setHorizontalHeaderLabels(self.HEADERS)
+        self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        self.table.setMinimumHeight(170)
+        root.addWidget(self.table)
+        self.details = QPlainTextEdit()
+        self.details.setReadOnly(True)
+        self.details.setPlaceholderText("Select a diagnostic to inspect its canonical IDs and remediation.")
+        self.details.setMaximumHeight(120)
+        root.addWidget(self.details)
+        self.refresh_button.clicked.connect(self.validate_now)
+        self.severity_filter.currentTextChanged.connect(self._render_rows)
+        self.category_filter.currentTextChanged.connect(self._render_rows)
+        self.table.itemSelectionChanged.connect(self._render_details)
+
+    def set_context(self, context: dict, *, project_token: str | None) -> None:
+        """Replace validation inputs and clear results when the project changes."""
+        token = (project_token, id(context.get("relationships")))
+        self._context = (token, context)
+        self._report = None
+        self._summary = None
+        self.table.setRowCount(0)
+        self.details.clear()
+        self.counts.setText("")
+        self.state.setText("Project context changed. Select Validate / Refresh to inspect current relationships.")
+        self.state.setStyleSheet("")
+
+    def validate_now(self):
+        if self._context is None:
+            self.state.setText("Validation unavailable: no active project context.")
+            return None
+        try:
+            report = validate_project_relationships(**self._context[1])
+        except Exception as exc:  # validator failures must never look clean
+            self._report = None
+            self._summary = None
+            self.table.setRowCount(0)
+            self.counts.setText("")
+            self.details.clear()
+            self.state.setText(f"Validation failed: {exc}")
+            self.state.setStyleSheet("color: #fbbf24;")
+            return None
+        self._report = report
+        self._summary = summarize_report(report)
+        self.state.setStyleSheet("color: #34d399;" if report.is_valid else "color: #fbbf24;")
+        self.state.setText(
+            "Validation succeeded: no integrity diagnostics."
+            if report.is_valid else
+            f"Validation succeeded with {len(report.diagnostics)} diagnostic(s); review required."
+        )
+        self.counts.setText(
+            f"Total: {self._summary.total} | "
+            + " | ".join(f"{key}: {value}" for key, value in self._summary.by_severity.items())
+            + "\nRelationship status: "
+            + " | ".join(
+                f"{status.value}: {sum(item.status is status for item in self._context[1]['relationships'].relationships)}"
+                for status in RelationshipStatus
+            )
+            + "\nBy category: "
+            + (" | ".join(f"{key}: {value}" for key, value in self._summary.by_category.items()) or "none")
+        )
+        self._render_rows()
+        return report
+
+    def _visible_diagnostics(self):
+        if self._summary is None:
+            return ()
+        severity = self.severity_filter.currentText()
+        category = self.category_filter.currentData()
+        return tuple(
+            item for item in self._summary.diagnostics
+            if (severity == "All severities" or item.severity.value == severity)
+            and (not category or category_for_code(item.code).value == category)
+        )
+
+    def _render_rows(self):
+        rows = self._visible_diagnostics()
+        self.table.setRowCount(len(rows))
+        for row, item in enumerate(rows):
+            values = (
+                category_for_code(item.code).value,
+                item.severity.value,
+                item.code,
+                item.relationship_id or "—",
+                item.entity_id or "—",
+                item.message,
+            )
+            for column, value in enumerate(values):
+                self.table.setItem(row, column, QTableWidgetItem(str(value)))
+        self.table.resizeColumnsToContents()
+        self._render_details()
+
+    def _render_details(self):
+        row = self.table.currentRow()
+        rows = self._visible_diagnostics()
+        if 0 <= row < len(rows):
+            self.details.setPlainText("\n".join(diagnostic_detail_lines(rows[row])))
+        else:
+            self.details.clear()
 
 
 def _entity_signature(entity: dict) -> str:
@@ -304,7 +449,19 @@ class CadIntegrationPage(QWidget):
         self.results.setReadOnly(True)
         self.results.setMaximumHeight(230)
         layout.addWidget(self.results)
+        self.relationship_diagnostics = RelationshipDiagnosticsPanel(self)
+        layout.addWidget(self.relationship_diagnostics)
         self.mapping_json.textChanged.connect(self._mapping_changed)
+
+    def set_relationship_diagnostics_context(
+        self, context: dict, *, project_token: str | None,
+    ) -> None:
+        """Provide canonical project inputs without creating a UI-owned model."""
+        self.relationship_diagnostics.set_context(context, project_token=project_token)
+
+    def refresh_relationship_diagnostics(self):
+        """Run one explicit, read-only validation snapshot."""
+        return self.relationship_diagnostics.validate_now()
 
     def import_file(self, path: str | None = None) -> None:
         if path is None:
