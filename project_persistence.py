@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from airflow_utils import normalize_airflow_fields
+from entity_identity import ensure_indoor_unit_ids, indoor_unit_ids_from_rooms
 from project_components import normalize_project_components
 
 PROJECT_FORMAT = "duct-dx-project"
@@ -163,6 +164,30 @@ def _validate_room(room: Any, label: str) -> None:
                     f"{label}.diffusers contains duplicate diffuser id "
                     f"{diffuser_id!r}.")
             diffuser_ids.add(diffuser_id)
+    indoor_units = room.get("indoor_units", [])
+    if not isinstance(indoor_units, list):
+        raise ProjectFileError(f"{label}.indoor_units must be an array.")
+    indoor_unit_ids = set()
+    for index, indoor_unit in enumerate(indoor_units):
+        indoor_unit = _require_object(
+            indoor_unit, f"{label}.indoor_units[{index}]")
+        if "x_m" not in indoor_unit or "y_m" not in indoor_unit:
+            raise ProjectFileError(
+                f"{label}.indoor_units[{index}] requires x_m and y_m.")
+        if any(not isinstance(indoor_unit[key], (int, float))
+               or isinstance(indoor_unit[key], bool)
+               for key in ("x_m", "y_m")):
+            raise ProjectFileError(
+                f"{label}.indoor_units[{index}] coordinates must be numbers.")
+        indoor_unit_id = indoor_unit.get("indoor_unit_id", indoor_unit.get("id"))
+        if not isinstance(indoor_unit_id, str) or not indoor_unit_id.strip():
+            raise ProjectFileError(
+                f"{label}.indoor_units[{index}].indoor_unit_id must be a non-empty string.")
+        if indoor_unit_id in indoor_unit_ids:
+            raise ProjectFileError(
+                f"{label}.indoor_units contains duplicate indoor unit id "
+                f"{indoor_unit_id!r}.")
+        indoor_unit_ids.add(indoor_unit_id)
     stale = room.get("layout_stale", False)
     if not isinstance(stale, bool):
         raise ProjectFileError(f"{label}.layout_stale must be a boolean.")
@@ -411,6 +436,19 @@ def validate_project_document(document: Any) -> dict:
                 or any(not isinstance(error, str) for error in errors)):
             raise ProjectFileError(
                 f"cart[{index}].layout.validation_errors must be an array of strings.")
+    room_payloads = [
+        record.get("room") for record in cart
+        if isinstance(record.get("room"), dict)
+    ]
+    all_indoor_unit_ids = [
+        str(item.get("indoor_unit_id", item.get("id")))
+        for room in room_payloads
+        for item in room.get("indoor_units", [])
+        if isinstance(item, dict)
+        and (item.get("indoor_unit_id") is not None or item.get("id") is not None)
+    ]
+    if len(all_indoor_unit_ids) != len(set(all_indoor_unit_ids)):
+        raise ProjectFileError("Indoor Unit IDs must be unique across the project.")
     systems = document.get("systems")
     if not isinstance(systems, list) or any(
             not isinstance(system, dict) for system in systems):
@@ -432,7 +470,16 @@ def validate_project_document(document: Any) -> dict:
             _require_object(engineering_data["cad"], "engineering_data.cad")
         if "project_components" in engineering_data:
             try:
-                normalize_project_components(engineering_data["project_components"])
+                rooms = [
+                    record.get("room") for record in cart
+                    if isinstance(record.get("room"), dict)
+                ]
+                indoor_ids, declared = indoor_unit_ids_from_rooms(rooms)
+                normalize_project_components(
+                    engineering_data["project_components"],
+                    indoor_ids,
+                    validate_indoor_references=declared,
+                )
             except (TypeError, ValueError, KeyError) as exc:
                 raise ProjectFileError(
                     f"engineering_data.project_components is invalid: {exc}") from exc
@@ -550,7 +597,7 @@ def create_project_document(
         room = item.pop("cad_room_data", None)
         snapshot = item.pop("diffuser_selection", None)
         if room is not None:
-            room = deepcopy(room)
+            room = ensure_indoor_unit_ids(deepcopy(room))
         stale = bool((room or {}).get("layout_stale", False))
         errors = list((room or {}).get("layout_validation_errors", []) or [])
         diffusers = (room or {}).get("diffusers", []) or []
@@ -736,6 +783,13 @@ def migrate_project_document(document: Any) -> dict:
             f"version {PROJECT_SCHEMA_VERSION}.")
     if version < 1:
         raise ProjectFileError(f"Unsupported project schema version {version}.")
+
+    # Pre-P1 room payloads omitted Indoor Unit identity. Normalize them before
+    # validation so loading is idempotent even when the schema version is 8.
+    for record in document.get("cart", []):
+        if isinstance(record, dict) and isinstance(record.get("room"), dict):
+            record["room"] = ensure_indoor_unit_ids(record["room"])
+
     if version == PROJECT_SCHEMA_VERSION:
         return document
 

@@ -72,6 +72,7 @@ from diffuser_calculator import (
     return_face_half_extent_m,
     room_layout_from_cad,
 )
+from entity_identity import ensure_indoor_unit_ids, new_entity_id
 from placement_engine import (
     DEFAULT_MIN_SPACING_M,
     DEFAULT_WALL_CLEARANCE_M,
@@ -192,6 +193,12 @@ class IndoorUnitPlacement:
     x_m: float
     y_m: float
     rotation_deg: float = 0.0
+    indoor_unit_id: str = field(default_factory=new_entity_id, compare=False)
+
+    def __post_init__(self):
+        self.indoor_unit_id = str(self.indoor_unit_id).strip()
+        if not self.indoor_unit_id:
+            raise ValueError("Indoor Unit indoor_unit_id must be non-empty")
 
 
 def _center_saved_component(item, kind):
@@ -364,7 +371,8 @@ class Room:
                 for item in self.dampers
             ],
             "indoor_units": [
-                {"x_m": item.x_m, "y_m": item.y_m,
+                {"indoor_unit_id": item.indoor_unit_id,
+                 "x_m": item.x_m, "y_m": item.y_m,
                  "rotation_deg": item.rotation_deg, "anchor": "center"}
                 for item in self.indoor_units
             ],
@@ -375,6 +383,7 @@ class Room:
 
     @staticmethod
     def from_dict(d):
+        d = ensure_indoor_unit_ids(d)
         r = Room(
             name=d.get("name", "Room"),
             canonical_room_id=d.get("canonical_room_id"),
@@ -440,6 +449,7 @@ class Room:
                 x_m=_center_saved_component(item, "indoor_unit")[0],
                 y_m=_center_saved_component(item, "indoor_unit")[1],
                 rotation_deg=float(item.get("rotation_deg", 0.0)),
+                indoor_unit_id=str(item["indoor_unit_id"]),
             )
             for item in d.get("indoor_units", [])
         ]

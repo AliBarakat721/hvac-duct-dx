@@ -59,7 +59,12 @@ class OutdoorUnitPlacement:
         )
 
 
-def normalize_project_components(data: Mapping[str, Any] | None) -> dict[str, list[dict[str, Any]]]:
+def normalize_project_components(
+        data: Mapping[str, Any] | None,
+        indoor_unit_ids: set[str] | None = None,
+        *,
+        validate_indoor_references: bool = False,
+    ) -> dict[str, list[dict[str, Any]]]:
     """Validate and detach project-level component payloads."""
     source = data or {}
     raw = source.get("outdoor_units", [])
@@ -73,6 +78,16 @@ def normalize_project_components(data: Mapping[str, Any] | None) -> dict[str, li
         placement = OutdoorUnitPlacement.from_dict(item)
         if placement.component_id in seen:
             raise ValueError(f"Duplicate outdoor unit id {placement.component_id!r}")
+        if validate_indoor_references:
+            unknown = sorted(
+                set(placement.connected_indoor_unit_ids)
+                - set(indoor_unit_ids or ())
+            )
+            if unknown:
+                raise ValueError(
+                    f"Outdoor unit {placement.component_id!r} references "
+                    f"unknown indoor unit id(s): {', '.join(unknown)}"
+                )
         seen.add(placement.component_id)
         result.append(placement.to_dict())
     return {"outdoor_units": result}
