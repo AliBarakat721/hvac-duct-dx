@@ -11,6 +11,7 @@ only the system claimed by an imported source and is provenance, not scope.
 The contract remains ``project-relationships/v1`` because nothing has been
 persisted yet and this correction amends the pre-persistence contract.
 """
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
@@ -26,6 +27,7 @@ PROJECT_RELATIONSHIPS_CONTRACT = "project-relationships/v1"
 
 class RelationshipType(StrEnum):
     """Supported explicit relationships between project entities."""
+
     ROOM_INDOOR_UNIT = "room_indoor_unit"
     OUTDOOR_INDOOR_UNIT = "outdoor_indoor_unit"
     ROOM_TERMINAL = "room_terminal"
@@ -37,12 +39,14 @@ class RelationshipType(StrEnum):
 
 class AirTerminalKind(StrEnum):
     """Physical air-terminal category represented by Room Designer."""
+
     DIFFUSER = "diffuser"
     RETURN_GRILLE = "return_grille"
 
 
 class RelationshipStatus(StrEnum):
     """Review state of a relationship."""
+
     RESOLVED = "resolved"
     STALE = "stale"
     UNRESOLVED = "unresolved"
@@ -52,6 +56,7 @@ class RelationshipStatus(StrEnum):
 
 class RelationshipSource(StrEnum):
     """Origin of a relationship decision."""
+
     AUTOMATIC = "automatic"
     MANUAL = "manual"
     IMPORTED = "imported"
@@ -59,6 +64,7 @@ class RelationshipSource(StrEnum):
 
 class RelationshipSeverity(StrEnum):
     """Severity used by relationship review diagnostics."""
+
     INFO = "INFO"
     WARNING = "WARNING"
     ERROR = "ERROR"
@@ -71,6 +77,7 @@ class RelationshipContractError(ValueError):
 @dataclass(frozen=True)
 class RelationshipDiagnostic:
     """Stable, serializable diagnostic attached to a relationship registry."""
+
     code: str
     severity: RelationshipSeverity
     message: str
@@ -89,18 +96,28 @@ class RelationshipDiagnostic:
         _optional_id(self.entity_id, "entity_id")
 
     def to_dict(self) -> dict[str, Any]:
-        return {"code": self.code, "severity": self.severity.value,
-                "message": self.message, "relationship_id": self.relationship_id,
-                "entity_id": self.entity_id, "requires_review": self.requires_review}
+        return {
+            "code": self.code,
+            "severity": self.severity.value,
+            "message": self.message,
+            "relationship_id": self.relationship_id,
+            "entity_id": self.entity_id,
+            "requires_review": self.requires_review,
+        }
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> "RelationshipDiagnostic":
         if not isinstance(payload, Mapping):
             raise RelationshipContractError("Relationship diagnostic must be an object.")
         try:
-            return cls(str(payload["code"]), RelationshipSeverity(str(payload["severity"])),
-                       str(payload["message"]), _optional_id(payload.get("relationship_id")),
-                       _optional_id(payload.get("entity_id")), payload.get("requires_review", True))
+            return cls(
+                str(payload["code"]),
+                RelationshipSeverity(str(payload["severity"])),
+                str(payload["message"]),
+                _optional_id(payload.get("relationship_id")),
+                _optional_id(payload.get("entity_id")),
+                payload.get("requires_review", True),
+            )
         except (KeyError, TypeError, ValueError) as exc:
             if isinstance(exc, RelationshipContractError):
                 raise
@@ -110,6 +127,7 @@ class RelationshipDiagnostic:
 @dataclass(frozen=True)
 class ProjectRelationship:
     """One explicit relationship between canonical and source entities."""
+
     relationship_id: str
     relationship_type: RelationshipType
     status: RelationshipStatus = RelationshipStatus.RESOLVED
@@ -141,7 +159,9 @@ class ProjectRelationship:
             segments = tuple(self.segment_ids)
             stale = tuple(self.stale_reasons)
         except TypeError as exc:
-            raise RelationshipContractError("segment_ids and stale_reasons must be arrays.") from exc
+            raise RelationshipContractError(
+                "segment_ids and stale_reasons must be arrays."
+            ) from exc
         object.__setattr__(self, "segment_ids", segments)
         object.__setattr__(self, "stale_reasons", stale)
         if not isinstance(self.metadata, Mapping):
@@ -152,7 +172,9 @@ class ProjectRelationship:
         try:
             json.dumps(copied, allow_nan=False)
         except (TypeError, ValueError) as exc:
-            raise RelationshipContractError("metadata must contain JSON-compatible values.") from exc
+            raise RelationshipContractError(
+                "metadata must contain JSON-compatible values."
+            ) from exc
         object.__setattr__(self, "metadata", copied)
         self.validate()
 
@@ -166,43 +188,80 @@ class ProjectRelationship:
 
     def validate(self) -> None:
         _require_id(self.relationship_id, "relationship_id")
-        for enum_type, value, name in ((RelationshipType, self.relationship_type, "relationship_type"),
-                                       (RelationshipStatus, self.status, "status"),
-                                       (RelationshipSource, self.source, "source")):
+        for enum_type, value, name in (
+            (RelationshipType, self.relationship_type, "relationship_type"),
+            (RelationshipStatus, self.status, "status"),
+            (RelationshipSource, self.source, "source"),
+        ):
             if not isinstance(value, enum_type):
                 raise RelationshipContractError(f"{name} must be a supported {enum_type.__name__}.")
-        if self.air_terminal_kind is not None and not isinstance(self.air_terminal_kind, AirTerminalKind):
-            raise RelationshipContractError("air_terminal_kind must be a supported AirTerminalKind or null.")
-        id_fields = ("room_id", "indoor_unit_id", "component_id", "cad_handle", "imported_room_id",
-                     "source_system_id", "system_id", "network_id", "terminal_id", "air_terminal_id",
-                     "node_id", "geometry_signature", "import_fingerprint", "actor", "reason")
+        if self.air_terminal_kind is not None and not isinstance(
+            self.air_terminal_kind, AirTerminalKind
+        ):
+            raise RelationshipContractError(
+                "air_terminal_kind must be a supported AirTerminalKind or null."
+            )
+        id_fields = (
+            "room_id",
+            "indoor_unit_id",
+            "component_id",
+            "cad_handle",
+            "imported_room_id",
+            "source_system_id",
+            "system_id",
+            "network_id",
+            "terminal_id",
+            "air_terminal_id",
+            "node_id",
+            "geometry_signature",
+            "import_fingerprint",
+            "actor",
+            "reason",
+        )
         for name in id_fields:
             _optional_id(getattr(self, name), name)
         if (self.air_terminal_id is None) != (self.air_terminal_kind is None):
-            raise RelationshipContractError("air_terminal_id and air_terminal_kind must both be set or both be null.")
+            raise RelationshipContractError(
+                "air_terminal_id and air_terminal_kind must both be set or both be null."
+            )
         if len(self.segment_ids) != len(set(self.segment_ids)):
             raise RelationshipContractError("segment_ids must be unique within a relationship.")
         for value in self.segment_ids:
             _require_id(value, "segment_ids entry")
         for name in ("room_geometry_revision", "mapping_revision"):
             value = getattr(self, name)
-            if value is not None and (not isinstance(value, int) or isinstance(value, bool) or value < 0):
+            if value is not None and (
+                not isinstance(value, int) or isinstance(value, bool) or value < 0
+            ):
                 raise RelationshipContractError(f"{name} must be a non-negative integer or null.")
         if self.status is RelationshipStatus.STALE and not self.stale_reasons:
-            raise RelationshipContractError("Stale relationships require at least one stale reason.")
+            raise RelationshipContractError(
+                "Stale relationships require at least one stale reason."
+            )
         if any(not isinstance(item, str) or not item.strip() for item in self.stale_reasons):
             raise RelationshipContractError("stale_reasons must contain non-empty strings.")
         if self.status is RelationshipStatus.RESOLVED and self.stale_reasons:
             raise RelationshipContractError("Resolved relationships cannot contain stale reasons.")
         if self.source is RelationshipSource.MANUAL and (
-                not isinstance(self.actor, str) or not self.actor.strip()
-                or not isinstance(self.reason, str) or not self.reason.strip()):
-            raise RelationshipContractError("Manual relationships require non-empty actor and reason.")
+            not isinstance(self.actor, str)
+            or not self.actor.strip()
+            or not isinstance(self.reason, str)
+            or not self.reason.strip()
+        ):
+            raise RelationshipContractError(
+                "Manual relationships require non-empty actor and reason."
+            )
 
         required = {
             RelationshipType.ROOM_INDOOR_UNIT: ("room_id", "indoor_unit_id", "system_id"),
             RelationshipType.OUTDOOR_INDOOR_UNIT: ("component_id", "indoor_unit_id", "system_id"),
-            RelationshipType.ROOM_TERMINAL: ("room_id", "system_id", "terminal_id", "air_terminal_id", "air_terminal_kind"),
+            RelationshipType.ROOM_TERMINAL: (
+                "room_id",
+                "system_id",
+                "terminal_id",
+                "air_terminal_id",
+                "air_terminal_kind",
+            ),
             RelationshipType.TERMINAL_NETWORK: ("terminal_id", "network_id", "node_id"),
             RelationshipType.CAD_SEGMENT_NETWORK: ("network_id", "cad_handle"),
             RelationshipType.ROOM_NETWORK: ("room_id", "network_id", "system_id"),
@@ -210,28 +269,53 @@ class ProjectRelationship:
         for name in required.get(self.relationship_type, ()):
             _require_id(getattr(self, name), name)
         if self.relationship_type is RelationshipType.CAD_SEGMENT_NETWORK and not self.segment_ids:
-            raise RelationshipContractError("cad_segment_network relationships require at least one segment_id.")
+            raise RelationshipContractError(
+                "cad_segment_network relationships require at least one segment_id."
+            )
         if self.relationship_type is RelationshipType.CAD_ENTITY_ASSIGNMENT:
             if not self.cad_handle:
-                raise RelationshipContractError("cad_entity_assignment relationships require cad_handle.")
-            targets = (self.room_id is not None) + (self.terminal_id is not None) + (self.node_id is not None) + bool(self.segment_ids)
+                raise RelationshipContractError(
+                    "cad_entity_assignment relationships require cad_handle."
+                )
+            targets = (
+                (self.room_id is not None)
+                + (self.terminal_id is not None)
+                + (self.node_id is not None)
+                + bool(self.segment_ids)
+            )
             if targets != 1:
-                raise RelationshipContractError("cad_entity_assignment relationships require exactly one target entity.")
+                raise RelationshipContractError(
+                    "cad_entity_assignment relationships require exactly one target entity."
+                )
 
     def to_dict(self) -> dict[str, Any]:
-        return {"relationship_id": self.relationship_id, "relationship_type": self.relationship_type.value,
-                "status": self.status.value, "source": self.source.value,
-                "room_id": self.room_id, "indoor_unit_id": self.indoor_unit_id,
-                "component_id": self.component_id, "cad_handle": self.cad_handle,
-                "imported_room_id": self.imported_room_id, "source_system_id": self.source_system_id,
-                "system_id": self.system_id, "network_id": self.network_id, "terminal_id": self.terminal_id,
-                "air_terminal_id": self.air_terminal_id,
-                "air_terminal_kind": self.air_terminal_kind.value if self.air_terminal_kind else None,
-                "node_id": self.node_id, "segment_ids": list(self.segment_ids),
-                "geometry_signature": self.geometry_signature,
-                "room_geometry_revision": self.room_geometry_revision, "mapping_revision": self.mapping_revision,
-                "import_fingerprint": self.import_fingerprint, "actor": self.actor, "reason": self.reason,
-                "stale_reasons": list(self.stale_reasons), "metadata": deepcopy(dict(self.metadata))}
+        return {
+            "relationship_id": self.relationship_id,
+            "relationship_type": self.relationship_type.value,
+            "status": self.status.value,
+            "source": self.source.value,
+            "room_id": self.room_id,
+            "indoor_unit_id": self.indoor_unit_id,
+            "component_id": self.component_id,
+            "cad_handle": self.cad_handle,
+            "imported_room_id": self.imported_room_id,
+            "source_system_id": self.source_system_id,
+            "system_id": self.system_id,
+            "network_id": self.network_id,
+            "terminal_id": self.terminal_id,
+            "air_terminal_id": self.air_terminal_id,
+            "air_terminal_kind": self.air_terminal_kind.value if self.air_terminal_kind else None,
+            "node_id": self.node_id,
+            "segment_ids": list(self.segment_ids),
+            "geometry_signature": self.geometry_signature,
+            "room_geometry_revision": self.room_geometry_revision,
+            "mapping_revision": self.mapping_revision,
+            "import_fingerprint": self.import_fingerprint,
+            "actor": self.actor,
+            "reason": self.reason,
+            "stale_reasons": list(self.stale_reasons),
+            "metadata": deepcopy(dict(self.metadata)),
+        }
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> "ProjectRelationship":
@@ -247,17 +331,28 @@ class ProjectRelationship:
                 relationship_type=RelationshipType(payload["relationship_type"]),
                 status=RelationshipStatus(payload.get("status", "resolved")),
                 source=RelationshipSource(payload.get("source", "manual")),
-                room_id=payload.get("room_id"), indoor_unit_id=payload.get("indoor_unit_id"),
-                component_id=payload.get("component_id"), cad_handle=payload.get("cad_handle"),
-                imported_room_id=payload.get("imported_room_id"), source_system_id=payload.get("source_system_id"),
-                system_id=payload.get("system_id"), network_id=payload.get("network_id"),
-                terminal_id=payload.get("terminal_id"), air_terminal_id=payload.get("air_terminal_id"),
+                room_id=payload.get("room_id"),
+                indoor_unit_id=payload.get("indoor_unit_id"),
+                component_id=payload.get("component_id"),
+                cad_handle=payload.get("cad_handle"),
+                imported_room_id=payload.get("imported_room_id"),
+                source_system_id=payload.get("source_system_id"),
+                system_id=payload.get("system_id"),
+                network_id=payload.get("network_id"),
+                terminal_id=payload.get("terminal_id"),
+                air_terminal_id=payload.get("air_terminal_id"),
                 air_terminal_kind=AirTerminalKind(kind) if kind is not None else None,
-                node_id=payload.get("node_id"), segment_ids=tuple(segments),
+                node_id=payload.get("node_id"),
+                segment_ids=tuple(segments),
                 geometry_signature=payload.get("geometry_signature"),
-                room_geometry_revision=payload.get("room_geometry_revision"), mapping_revision=payload.get("mapping_revision"),
-                import_fingerprint=payload.get("import_fingerprint"), actor=payload.get("actor"), reason=payload.get("reason"),
-                stale_reasons=tuple(stale), metadata=payload.get("metadata", {}))
+                room_geometry_revision=payload.get("room_geometry_revision"),
+                mapping_revision=payload.get("mapping_revision"),
+                import_fingerprint=payload.get("import_fingerprint"),
+                actor=payload.get("actor"),
+                reason=payload.get("reason"),
+                stale_reasons=tuple(stale),
+                metadata=payload.get("metadata", {}),
+            )
         except (KeyError, TypeError, ValueError) as exc:
             if isinstance(exc, RelationshipContractError):
                 raise
@@ -266,8 +361,14 @@ class ProjectRelationship:
 
 class ProjectRelationshipRegistry:
     """Immutable-style relationship collection with deterministic indexes."""
-    def __init__(self, relationships: Iterable[ProjectRelationship] = (), *, project_key: str | None = None,
-                 diagnostics: Iterable[RelationshipDiagnostic] = ()) -> None:
+
+    def __init__(
+        self,
+        relationships: Iterable[ProjectRelationship] = (),
+        *,
+        project_key: str | None = None,
+        diagnostics: Iterable[RelationshipDiagnostic] = (),
+    ) -> None:
         normalized = tuple(sorted(relationships, key=lambda item: item.relationship_id))
         self._validate_unique(normalized)
         self._relationships = normalized
@@ -285,9 +386,22 @@ class ProjectRelationshipRegistry:
         self._project_key = str(project_key).strip() if project_key is not None else None
         if self._project_key == "":
             raise RelationshipContractError("project_key must be non-empty when supplied.")
-        severity_rank = {RelationshipSeverity.ERROR: 0, RelationshipSeverity.WARNING: 1, RelationshipSeverity.INFO: 2}
-        self._diagnostics = tuple(sorted(diagnostics, key=lambda x: (
-            severity_rank[x.severity], x.code, x.relationship_id or "", x.entity_id or "")))
+        severity_rank = {
+            RelationshipSeverity.ERROR: 0,
+            RelationshipSeverity.WARNING: 1,
+            RelationshipSeverity.INFO: 2,
+        }
+        self._diagnostics = tuple(
+            sorted(
+                diagnostics,
+                key=lambda x: (
+                    severity_rank[x.severity],
+                    x.code,
+                    x.relationship_id or "",
+                    x.entity_id or "",
+                ),
+            )
+        )
 
     @staticmethod
     def _validate_unique(relationships: tuple[ProjectRelationship, ...]) -> None:
@@ -296,82 +410,151 @@ class ProjectRelationshipRegistry:
         for rel in relationships:
             previous = seen_ids.get(rel.relationship_id)
             if previous:
-                raise RelationshipContractError(f"Duplicate relationship ID {previous.relationship_id!r} and {rel.relationship_id!r}.")
+                raise RelationshipContractError(
+                    f"Duplicate relationship ID {previous.relationship_id!r} and {rel.relationship_id!r}."
+                )
             seen_ids[rel.relationship_id] = rel
             for key in _semantic_keys(rel):
                 previous = identities.get(key)
                 if previous:
                     raise RelationshipContractError(
-                        f"Conflicting relationships {previous.relationship_id!r} and {rel.relationship_id!r} for key {key!r}.")
+                        f"Conflicting relationships {previous.relationship_id!r} and {rel.relationship_id!r} for key {key!r}."
+                    )
                 identities[key] = rel
 
     @property
-    def project_key(self) -> str | None: return self._project_key
-    @property
-    def relationships(self) -> tuple[ProjectRelationship, ...]: return self._relationships
-    @property
-    def diagnostics(self) -> tuple[RelationshipDiagnostic, ...]: return self._diagnostics
+    def project_key(self) -> str | None:
+        return self._project_key
 
-    def get(self, relationship_id: str) -> ProjectRelationship | None: return self._by_id.get(str(relationship_id))
-    def for_room(self, value: str) -> tuple[ProjectRelationship, ...]: return self._by_room.get(str(value), ())
-    def for_system(self, value: str) -> tuple[ProjectRelationship, ...]: return self._by_system.get(str(value), ())
-    def for_indoor_unit(self, value: str) -> tuple[ProjectRelationship, ...]: return self._by_indoor_unit.get(str(value), ())
-    def for_component(self, value: str) -> tuple[ProjectRelationship, ...]: return self._by_component.get(str(value), ())
-    def for_air_terminal(self, value: str) -> tuple[ProjectRelationship, ...]: return self._by_air_terminal.get(str(value), ())
-    def for_cad_handle(self, value: str) -> tuple[ProjectRelationship, ...]: return self._by_cad_handle.get(str(value), ())
-    def for_network(self, value: str) -> tuple[ProjectRelationship, ...]: return self._by_network.get(str(value), ())
-    def for_terminal(self, value: str) -> tuple[ProjectRelationship, ...]: return self._by_terminal.get(str(value), ())
-    def for_node(self, value: str) -> tuple[ProjectRelationship, ...]: return self._by_node.get(str(value), ())
-    def for_segment(self, value: str) -> tuple[ProjectRelationship, ...]: return self._by_segment.get(str(value), ())
+    @property
+    def relationships(self) -> tuple[ProjectRelationship, ...]:
+        return self._relationships
+
+    @property
+    def diagnostics(self) -> tuple[RelationshipDiagnostic, ...]:
+        return self._diagnostics
+
+    def get(self, relationship_id: str) -> ProjectRelationship | None:
+        return self._by_id.get(str(relationship_id))
+
+    def for_room(self, value: str) -> tuple[ProjectRelationship, ...]:
+        return self._by_room.get(str(value), ())
+
+    def for_system(self, value: str) -> tuple[ProjectRelationship, ...]:
+        return self._by_system.get(str(value), ())
+
+    def for_indoor_unit(self, value: str) -> tuple[ProjectRelationship, ...]:
+        return self._by_indoor_unit.get(str(value), ())
+
+    def for_component(self, value: str) -> tuple[ProjectRelationship, ...]:
+        return self._by_component.get(str(value), ())
+
+    def for_air_terminal(self, value: str) -> tuple[ProjectRelationship, ...]:
+        return self._by_air_terminal.get(str(value), ())
+
+    def for_cad_handle(self, value: str) -> tuple[ProjectRelationship, ...]:
+        return self._by_cad_handle.get(str(value), ())
+
+    def for_network(self, value: str) -> tuple[ProjectRelationship, ...]:
+        return self._by_network.get(str(value), ())
+
+    def for_terminal(self, value: str) -> tuple[ProjectRelationship, ...]:
+        return self._by_terminal.get(str(value), ())
+
+    def for_node(self, value: str) -> tuple[ProjectRelationship, ...]:
+        return self._by_node.get(str(value), ())
+
+    def for_segment(self, value: str) -> tuple[ProjectRelationship, ...]:
+        return self._by_segment.get(str(value), ())
 
     def with_relationship(self, rel: ProjectRelationship) -> "ProjectRelationshipRegistry":
         if rel.relationship_id in self._by_id:
-            raise RelationshipContractError(f"Relationship ID {rel.relationship_id!r} already exists; use with_replaced().")
+            raise RelationshipContractError(
+                f"Relationship ID {rel.relationship_id!r} already exists; use with_replaced()."
+            )
         return self._new((*self._relationships, rel))
 
     def with_replaced(self, rel: ProjectRelationship) -> "ProjectRelationshipRegistry":
         if rel.relationship_id not in self._by_id:
             raise RelationshipContractError(f"Unknown relationship ID {rel.relationship_id!r}.")
-        return self._new(tuple(rel if x.relationship_id == rel.relationship_id else x for x in self._relationships))
+        return self._new(
+            tuple(
+                rel if x.relationship_id == rel.relationship_id else x for x in self._relationships
+            )
+        )
 
     def without(self, relationship_id: str) -> "ProjectRelationshipRegistry":
         if relationship_id not in self._by_id:
             raise RelationshipContractError(f"Unknown relationship ID {relationship_id!r}.")
-        return self._new(tuple(x for x in self._relationships if x.relationship_id != relationship_id))
+        return self._new(
+            tuple(x for x in self._relationships if x.relationship_id != relationship_id)
+        )
 
-    def with_status(self, relationship_id: str, status: RelationshipStatus, *, stale_reasons: Iterable[str] = (),
-                    actor: str | None = None, reason: str | None = None) -> "ProjectRelationshipRegistry":
+    def with_status(
+        self,
+        relationship_id: str,
+        status: RelationshipStatus,
+        *,
+        stale_reasons: Iterable[str] = (),
+        actor: str | None = None,
+        reason: str | None = None,
+    ) -> "ProjectRelationshipRegistry":
         rel = self._by_id.get(relationship_id)
         if rel is None:
             raise RelationshipContractError(f"Unknown relationship ID {relationship_id!r}.")
-        if status is RelationshipStatus.RESOLVED and rel.status is not RelationshipStatus.RESOLVED and (
-                not actor or not actor.strip() or not reason or not reason.strip()):
-            raise RelationshipContractError("Resolving a relationship requires non-empty actor and reason.")
+        if (
+            status is RelationshipStatus.RESOLVED
+            and rel.status is not RelationshipStatus.RESOLVED
+            and (not actor or not actor.strip() or not reason or not reason.strip())
+        ):
+            raise RelationshipContractError(
+                "Resolving a relationship requires non-empty actor and reason."
+            )
         updates: dict[str, Any] = {"status": status, "stale_reasons": tuple(stale_reasons)}
-        if actor is not None: updates["actor"] = actor
-        if reason is not None: updates["reason"] = reason
+        if actor is not None:
+            updates["actor"] = actor
+        if reason is not None:
+            updates["reason"] = reason
         return self.with_replaced(replace(rel, **updates))
 
-    def with_diagnostics(self, diagnostics: Iterable[RelationshipDiagnostic]) -> "ProjectRelationshipRegistry":
-        return ProjectRelationshipRegistry(self._relationships, project_key=self._project_key, diagnostics=diagnostics)
+    def with_diagnostics(
+        self, diagnostics: Iterable[RelationshipDiagnostic]
+    ) -> "ProjectRelationshipRegistry":
+        return ProjectRelationshipRegistry(
+            self._relationships, project_key=self._project_key, diagnostics=diagnostics
+        )
 
     def _new(self, relationships: Iterable[ProjectRelationship]) -> "ProjectRelationshipRegistry":
-        return ProjectRelationshipRegistry(relationships, project_key=self._project_key, diagnostics=self._diagnostics)
+        return ProjectRelationshipRegistry(
+            relationships, project_key=self._project_key, diagnostics=self._diagnostics
+        )
 
     def to_dict(self) -> dict[str, Any]:
-        return {"contract": PROJECT_RELATIONSHIPS_CONTRACT, "project_key": self._project_key,
-                "relationships": [x.to_dict() for x in self._relationships],
-                "diagnostics": [x.to_dict() for x in self._diagnostics]}
+        return {
+            "contract": PROJECT_RELATIONSHIPS_CONTRACT,
+            "project_key": self._project_key,
+            "relationships": [x.to_dict() for x in self._relationships],
+            "diagnostics": [x.to_dict() for x in self._diagnostics],
+        }
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> "ProjectRelationshipRegistry":
-        if not isinstance(payload, Mapping) or payload.get("contract") != PROJECT_RELATIONSHIPS_CONTRACT:
+        if (
+            not isinstance(payload, Mapping)
+            or payload.get("contract") != PROJECT_RELATIONSHIPS_CONTRACT
+        ):
             raise RelationshipContractError("Unsupported project relationship contract.")
-        relationships, diagnostics = payload.get("relationships", []), payload.get("diagnostics", [])
+        relationships, diagnostics = (
+            payload.get("relationships", []),
+            payload.get("diagnostics", []),
+        )
         if not isinstance(relationships, list) or not isinstance(diagnostics, list):
             raise RelationshipContractError("relationships and diagnostics must be arrays.")
-        return cls((ProjectRelationship.from_dict(x) for x in relationships), project_key=payload.get("project_key"),
-                   diagnostics=(RelationshipDiagnostic.from_dict(x) for x in diagnostics))
+        return cls(
+            (ProjectRelationship.from_dict(x) for x in relationships),
+            project_key=payload.get("project_key"),
+            diagnostics=(RelationshipDiagnostic.from_dict(x) for x in diagnostics),
+        )
 
     @classmethod
     def empty(cls, *, project_key: str | None = None) -> "ProjectRelationshipRegistry":
@@ -382,7 +565,9 @@ def derive_relationship_id(relationship_type: RelationshipType, **identity_field
     """Derive a stable ID from relationship type and canonical identity fields."""
     rel_type = _enum(RelationshipType, relationship_type, "relationship_type")
     normalized = _canonical(identity_fields)
-    encoded = json.dumps(normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    encoded = json.dumps(
+        normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    )
     return f"{rel_type.value}:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:16]
 
 
@@ -400,61 +585,98 @@ def _identity_field_names(relationship_type: RelationshipType) -> tuple[str, ...
 
 
 def _canonical(value: Any) -> Any:
-    if isinstance(value, StrEnum): return value.value
-    if isinstance(value, Mapping): return {str(k): _canonical(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)): return [_canonical(v) for v in value]
+    """Normalize nested identity values for canonical JSON encoding."""
+    if isinstance(value, StrEnum):
+        return value.value
+    if isinstance(value, Mapping):
+        return {str(k): _canonical(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_canonical(v) for v in value]
     return value
 
 
 def _semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
+    """Return semantic exclusivity keys for a relationship."""
     t = rel.relationship_type
     keys: list[tuple[Any, ...]] = []
-    if t is RelationshipType.ROOM_INDOOR_UNIT: keys.append((t, "indoor_unit_id", rel.indoor_unit_id))
-    elif t is RelationshipType.OUTDOOR_INDOOR_UNIT: keys.append((t, "indoor_unit_id", rel.indoor_unit_id))
+    if t is RelationshipType.ROOM_INDOOR_UNIT:
+        keys.append((t, "indoor_unit_id", rel.indoor_unit_id))
+    elif t is RelationshipType.OUTDOOR_INDOOR_UNIT:
+        keys.append((t, "indoor_unit_id", rel.indoor_unit_id))
     elif t is RelationshipType.ROOM_TERMINAL:
-        keys.extend(((t, "air_terminal", rel.air_terminal_id, rel.air_terminal_kind), (t, "terminal_id", rel.terminal_id)))
-    elif t is RelationshipType.TERMINAL_NETWORK: keys.append((t, "terminal_id", rel.terminal_id))
+        keys.extend(
+            (
+                (t, "air_terminal", rel.air_terminal_id, rel.air_terminal_kind),
+                (t, "terminal_id", rel.terminal_id),
+            )
+        )
+    elif t is RelationshipType.TERMINAL_NETWORK:
+        keys.append((t, "terminal_id", rel.terminal_id))
     elif t is RelationshipType.CAD_SEGMENT_NETWORK:
         keys.extend((t, "segment_id", rel.network_id, segment) for segment in rel.segment_ids)
         keys.append((t, "cad_handle", rel.cad_handle))
-    elif t is RelationshipType.ROOM_NETWORK: keys.append((t, "room_network", rel.room_id, rel.network_id))
-    elif t is RelationshipType.CAD_ENTITY_ASSIGNMENT: keys.append((t, "cad_handle", rel.cad_handle))
+    elif t is RelationshipType.ROOM_NETWORK:
+        keys.append((t, "room_network", rel.room_id, rel.network_id))
+    elif t is RelationshipType.CAD_ENTITY_ASSIGNMENT:
+        keys.append((t, "cad_handle", rel.cad_handle))
     return tuple(keys)
 
 
 def _enum(enum_type, value, name):
-    if isinstance(value, enum_type): return value
-    try: return enum_type(value)
-    except (TypeError, ValueError) as exc: raise RelationshipContractError(f"{name} is invalid.") from exc
+    """Coerce an enum value or raise a contract error."""
+    if isinstance(value, enum_type):
+        return value
+    try:
+        return enum_type(value)
+    except (TypeError, ValueError) as exc:
+        raise RelationshipContractError(f"{name} is invalid.") from exc
 
 
 def _require_id(value: Any, label: str) -> str:
-    if not isinstance(value, str) or not value.strip(): raise RelationshipContractError(f"{label} must be a non-empty string.")
+    """Validate and return a required non-empty identifier."""
+    if not isinstance(value, str) or not value.strip():
+        raise RelationshipContractError(f"{label} must be a non-empty string.")
     return value
 
 
 def _optional_id(value: Any, label: str = "identifier") -> str | None:
-    if value is None: return None
-    if not isinstance(value, str) or not value.strip(): raise RelationshipContractError(f"{label} must be a non-empty string or null.")
+    """Validate and return an optional non-empty identifier."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise RelationshipContractError(f"{label} must be a non-empty string or null.")
     return value
 
 
 def _index(relationships, key):
+    """Build an index from one optional identity value per relationship."""
     values: dict[str, list[ProjectRelationship]] = {}
     for rel in relationships:
         value = key(rel)
-        if value is not None: values.setdefault(value, []).append(rel)
+        if value is not None:
+            values.setdefault(value, []).append(rel)
     return {k: tuple(v) for k, v in values.items()}
 
 
 def _index_many(relationships, key):
+    """Build an index from multiple identity values per relationship."""
     values: dict[str, list[ProjectRelationship]] = {}
     for rel in relationships:
-        for value in key(rel): values.setdefault(value, []).append(rel)
+        for value in key(rel):
+            values.setdefault(value, []).append(rel)
     return {k: tuple(v) for k, v in values.items()}
 
 
-__all__ = ["PROJECT_RELATIONSHIPS_CONTRACT", "AirTerminalKind", "ProjectRelationship",
-           "ProjectRelationshipRegistry", "RelationshipContractError", "RelationshipDiagnostic",
-           "RelationshipSeverity", "RelationshipSource", "RelationshipStatus", "RelationshipType",
-           "derive_relationship_id"]
+__all__ = [
+    "PROJECT_RELATIONSHIPS_CONTRACT",
+    "AirTerminalKind",
+    "ProjectRelationship",
+    "ProjectRelationshipRegistry",
+    "RelationshipContractError",
+    "RelationshipDiagnostic",
+    "RelationshipSeverity",
+    "RelationshipSource",
+    "RelationshipStatus",
+    "RelationshipType",
+    "derive_relationship_id",
+]
