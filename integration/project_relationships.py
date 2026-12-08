@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
 from enum import StrEnum
 import hashlib
 import json
@@ -126,6 +127,92 @@ class RelationshipDiagnostic:
 
 
 @dataclass(frozen=True)
+class RelationshipStatusEvent:
+    """Immutable audit record for one actual relationship status transition."""
+
+    relationship_id: str
+    previous_status: RelationshipStatus
+    new_status: RelationshipStatus
+    timestamp: datetime
+    actor: str | None = None
+    reason: str | None = None
+    stale_reasons: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        _require_id(self.relationship_id, "relationship_id")
+        if not isinstance(self.previous_status, RelationshipStatus) or not isinstance(
+            self.new_status, RelationshipStatus
+        ):
+            raise RelationshipContractError("Status event statuses must be supported values.")
+        if self.previous_status is self.new_status:
+            raise RelationshipContractError("Status events must represent an actual transition.")
+        if not isinstance(self.timestamp, datetime):
+            raise RelationshipContractError("Status event timestamp must be a datetime.")
+        if self.timestamp.tzinfo is None or self.timestamp.utcoffset() is None:
+            raise RelationshipContractError("Status event timestamp must be timezone-aware.")
+        object.__setattr__(self, "timestamp", self.timestamp.astimezone(timezone.utc))
+        _optional_id(self.actor, "actor")
+        _optional_id(self.reason, "reason")
+        if not isinstance(self.stale_reasons, (list, tuple)) or isinstance(
+            self.stale_reasons, (str, bytes)
+        ):
+            raise RelationshipContractError("Status event stale_reasons must be an array.")
+        reasons = tuple(self.stale_reasons)
+        if any(not isinstance(item, str) or not item.strip() for item in reasons):
+            raise RelationshipContractError(
+                "Status event stale_reasons must contain non-empty strings."
+            )
+        object.__setattr__(self, "stale_reasons", reasons)
+        if self.new_status is RelationshipStatus.STALE and not reasons:
+            raise RelationshipContractError(
+                "Stale status events require at least one stale reason."
+            )
+        if self.new_status is RelationshipStatus.RESOLVED and (not self.actor or not self.reason):
+            raise RelationshipContractError(
+                "Resolving a relationship requires non-empty actor and reason."
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "relationship_id": self.relationship_id,
+            "previous_status": self.previous_status.value,
+            "new_status": self.new_status.value,
+            "timestamp": self.timestamp.isoformat(timespec="microseconds").replace("+00:00", "Z"),
+            "actor": self.actor,
+            "reason": self.reason,
+            "stale_reasons": list(self.stale_reasons),
+        }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> "RelationshipStatusEvent":
+        if not isinstance(payload, Mapping):
+            raise RelationshipContractError("Relationship status event must be an object.")
+        try:
+            timestamp_value = payload["timestamp"]
+            if not isinstance(timestamp_value, str):
+                raise RelationshipContractError("Status event timestamp must be an ISO string.")
+            timestamp = datetime.fromisoformat(timestamp_value.replace("Z", "+00:00"))
+            stale_reasons = payload.get("stale_reasons", [])
+            if not isinstance(stale_reasons, (list, tuple)) or isinstance(
+                stale_reasons, (str, bytes)
+            ):
+                raise RelationshipContractError("Status event stale_reasons must be an array.")
+            return cls(
+                relationship_id=payload["relationship_id"],
+                previous_status=RelationshipStatus(payload["previous_status"]),
+                new_status=RelationshipStatus(payload["new_status"]),
+                timestamp=timestamp,
+                actor=payload.get("actor"),
+                reason=payload.get("reason"),
+                stale_reasons=tuple(stale_reasons),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            if isinstance(exc, RelationshipContractError):
+                raise
+            raise RelationshipContractError("Invalid relationship status event.") from exc
+
+
+@dataclass(frozen=True)
 class ProjectRelationship:
     """One explicit relationship between canonical and source entities."""
 
@@ -153,6 +240,7 @@ class ProjectRelationship:
     actor: str | None = None
     reason: str | None = None
     stale_reasons: tuple[str, ...] = ()
+    status_history: tuple[RelationshipStatusEvent, ...] = ()
     metadata: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -173,6 +261,16 @@ class ProjectRelationship:
             ) from exc
         object.__setattr__(self, "segment_ids", segments)
         object.__setattr__(self, "stale_reasons", stale)
+        if not isinstance(self.status_history, (list, tuple)) or isinstance(
+            self.status_history, (str, bytes)
+        ):
+            raise RelationshipContractError("status_history must be an array.")
+        history = tuple(self.status_history)
+        if any(not isinstance(event, RelationshipStatusEvent) for event in history):
+            raise RelationshipContractError(
+                "status_history entries must be RelationshipStatusEvent values."
+            )
+        object.__setattr__(self, "status_history", history)
         if not isinstance(self.metadata, Mapping):
             raise RelationshipContractError("metadata must be a mapping.")
         object.__setattr__(self, "metadata", _freeze_json(self.metadata, "metadata"))
@@ -242,6 +340,24 @@ class ProjectRelationship:
             raise RelationshipContractError("stale_reasons must contain non-empty strings.")
         if self.status is RelationshipStatus.RESOLVED and self.stale_reasons:
             raise RelationshipContractError("Resolved relationships cannot contain stale reasons.")
+        previous_event: RelationshipStatusEvent | None = None
+        for event in self.status_history:
+            if event.relationship_id != self.relationship_id:
+                raise RelationshipContractError(
+                    "Status history relationship_id must match its relationship."
+                )
+            if previous_event is not None:
+                if event.previous_status is not previous_event.new_status:
+                    raise RelationshipContractError(
+                        "Status history transitions must be contiguous."
+                    )
+                if event.timestamp < previous_event.timestamp:
+                    raise RelationshipContractError("Status history timestamps must be ordered.")
+            previous_event = event
+        if self.status_history and self.status_history[-1].new_status is not self.status:
+            raise RelationshipContractError(
+                "The last status history event must match the relationship status."
+            )
         if self.source is RelationshipSource.MANUAL and (
             not isinstance(self.actor, str)
             or not self.actor.strip()
@@ -314,6 +430,7 @@ class ProjectRelationship:
             "actor": self.actor,
             "reason": self.reason,
             "stale_reasons": list(self.stale_reasons),
+            "status_history": [event.to_dict() for event in self.status_history],
             "metadata": _thaw_json(self.metadata),
         }
 
@@ -323,6 +440,7 @@ class ProjectRelationship:
             raise RelationshipContractError("Project relationship must be an object.")
         try:
             segments, stale = payload.get("segment_ids", []), payload.get("stale_reasons", [])
+            history = payload.get("status_history", [])
             if (
                 not isinstance(segments, (list, tuple))
                 or isinstance(segments, (str, bytes))
@@ -330,6 +448,8 @@ class ProjectRelationship:
                 or isinstance(stale, (str, bytes))
             ):
                 raise RelationshipContractError("segment_ids and stale_reasons must be arrays.")
+            if not isinstance(history, (list, tuple)) or isinstance(history, (str, bytes)):
+                raise RelationshipContractError("status_history must be an array.")
             kind = payload.get("air_terminal_kind")
             return cls(
                 relationship_id=payload["relationship_id"],
@@ -356,6 +476,7 @@ class ProjectRelationship:
                 actor=payload.get("actor"),
                 reason=payload.get("reason"),
                 stale_reasons=tuple(stale),
+                status_history=tuple(RelationshipStatusEvent.from_dict(item) for item in history),
                 metadata=payload.get("metadata", {}),
             )
         except (KeyError, TypeError, ValueError) as exc:
@@ -517,10 +638,21 @@ class ProjectRelationshipRegistry:
         stale_reasons: Iterable[str] = (),
         actor: str | None = None,
         reason: str | None = None,
+        timestamp: datetime | None = None,
     ) -> "ProjectRelationshipRegistry":
+        """Return a validated copy, appending an event only for a real transition.
+
+        Repeating the current status is idempotent and does not add history. The
+        optional timestamp is useful for deterministic imports and tests; every
+        stored event normalizes it to UTC. Transition actor/reason values belong
+        to the event and do not overwrite the relationship's original provenance.
+        """
         rel = self._by_id.get(relationship_id)
         if rel is None:
             raise RelationshipContractError(f"Unknown relationship ID {relationship_id!r}.")
+        next_stale_reasons = tuple(stale_reasons)
+        if status is rel.status and status is RelationshipStatus.STALE and not next_stale_reasons:
+            next_stale_reasons = rel.stale_reasons
         if (
             status is RelationshipStatus.RESOLVED
             and rel.status is not RelationshipStatus.RESOLVED
@@ -529,12 +661,23 @@ class ProjectRelationshipRegistry:
             raise RelationshipContractError(
                 "Resolving a relationship requires non-empty actor and reason."
             )
-        updates: dict[str, Any] = {"status": status, "stale_reasons": tuple(stale_reasons)}
-        if actor is not None:
-            updates["actor"] = actor
-        if reason is not None:
-            updates["reason"] = reason
-        return self.with_replaced(replace(rel, **updates))
+        updates: dict[str, Any] = {"status": status, "stale_reasons": next_stale_reasons}
+        if status is not rel.status:
+            event_stale_reasons = next_stale_reasons or rel.stale_reasons
+            event = RelationshipStatusEvent(
+                relationship_id=rel.relationship_id,
+                previous_status=rel.status,
+                new_status=status,
+                timestamp=timestamp if timestamp is not None else datetime.now(timezone.utc),
+                actor=actor,
+                reason=reason,
+                stale_reasons=event_stale_reasons,
+            )
+            updates["status_history"] = (*rel.status_history, event)
+        updated = replace(rel, **updates)
+        if updated == rel:
+            return self
+        return self.with_replaced(updated)
 
     def with_diagnostics(
         self, diagnostics: Iterable[RelationshipDiagnostic]
@@ -783,6 +926,7 @@ __all__ = [
     "RelationshipSeverity",
     "RelationshipSource",
     "RelationshipStatus",
+    "RelationshipStatusEvent",
     "RelationshipType",
     "derive_relationship_id",
 ]

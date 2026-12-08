@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -13,6 +14,7 @@ from integration.project_relationships import (
     RelationshipSeverity,
     RelationshipSource,
     RelationshipStatus,
+    RelationshipStatusEvent,
     RelationshipType,
     derive_relationship_id,
 )
@@ -519,6 +521,163 @@ def test_registry_mutations_are_immutable_and_validate():
         base.without("missing")
     with pytest.raises(RelationshipContractError, match="Unknown"):
         base.with_status("missing", RelationshipStatus.INVALID)
+
+
+def test_status_history_records_utc_events_and_survives_registry_round_trip():
+    initial = ProjectRelationship(
+        "history",
+        RelationshipType.ROOM_NETWORK,
+        source=RelationshipSource.MANUAL,
+        room_id="R",
+        network_id="N",
+        system_id="S",
+        actor="Creator",
+        reason="Initial assignment",
+    )
+    registry = ProjectRelationshipRegistry((initial,))
+    local_time = datetime(2026, 12, 8, 17, 30, tzinfo=timezone(timedelta(hours=2)))
+    stale = registry.with_status(
+        "history",
+        RelationshipStatus.STALE,
+        stale_reasons=("CAD geometry changed",),
+        actor="cad-import",
+        reason="Reimport changed the source signature.",
+        timestamp=local_time,
+    )
+    first_event = stale.get("history").status_history[0]
+    assert first_event.previous_status is RelationshipStatus.RESOLVED
+    assert first_event.new_status is RelationshipStatus.STALE
+    assert first_event.timestamp == datetime(2026, 12, 8, 15, 30, tzinfo=timezone.utc)
+    assert first_event.actor == "cad-import"
+    assert first_event.reason == "Reimport changed the source signature."
+    assert first_event.stale_reasons == ("CAD geometry changed",)
+
+    resolved = stale.with_status(
+        "history",
+        RelationshipStatus.RESOLVED,
+        actor="Ali",
+        reason="Reviewed and accepted the updated geometry.",
+        timestamp=datetime(2026, 12, 8, 16, 0, tzinfo=timezone.utc),
+    )
+    second_event = resolved.get("history").status_history[1]
+    assert second_event.stale_reasons == ("CAD geometry changed",)
+    changed_again = resolved.with_status(
+        "history",
+        RelationshipStatus.STALE,
+        stale_reasons=("CAD geometry changed again",),
+        timestamp=datetime(2026, 12, 8, 16, 30, tzinfo=timezone.utc),
+    )
+    assert len(changed_again.get("history").status_history) == 3
+    assert changed_again.get("history").status_history[-1].previous_status is (
+        RelationshipStatus.RESOLVED
+    )
+    restored = ProjectRelationshipRegistry.from_dict(changed_again.to_dict())
+    assert restored.to_dict() == changed_again.to_dict()
+    assert len(restored.get("history").status_history) == 3
+    assert restored.get("history").actor == "Creator"
+    assert restored.get("history").reason == "Initial assignment"
+
+
+def test_status_history_events_are_immutable_and_same_status_calls_are_idempotent():
+    initial = rel(
+        "repeat",
+        RelationshipType.ROOM_NETWORK,
+        room_id="R",
+        network_id="N",
+        system_id="S",
+    )
+    registry = ProjectRelationshipRegistry((initial,))
+    timestamp = datetime(2026, 12, 8, 15, 0, tzinfo=timezone.utc)
+    stale = registry.with_status(
+        "repeat",
+        RelationshipStatus.STALE,
+        stale_reasons=["deleted in source"],
+        timestamp=timestamp,
+    )
+    event = stale.get("repeat").status_history[0]
+    with pytest.raises((AttributeError, TypeError)):
+        event.reason = "mutated"
+    with pytest.raises(AttributeError):
+        event.stale_reasons.append("mutated")
+
+    repeated = stale.with_status("repeat", RelationshipStatus.STALE, timestamp=timestamp)
+    assert repeated is stale
+    assert len(repeated.get("repeat").status_history) == 1
+
+
+@pytest.mark.parametrize("missing", ["actor", "reason"])
+def test_resolving_transition_requires_both_actor_and_reason(missing):
+    initial = rel(
+        "resolve-required",
+        RelationshipType.ROOM_NETWORK,
+        room_id="R",
+        network_id="N",
+        system_id="S",
+    )
+    stale = ProjectRelationshipRegistry((initial,)).with_status(
+        "resolve-required", RelationshipStatus.STALE, stale_reasons=("review",)
+    )
+    values = {"actor": "Ali", "reason": "Reviewed"}
+    values.pop(missing)
+    with pytest.raises(RelationshipContractError, match="actor and reason"):
+        stale.with_status("resolve-required", RelationshipStatus.RESOLVED, **values)
+
+
+def test_status_history_rejects_naive_timestamps_and_same_status_events():
+    with pytest.raises(RelationshipContractError, match="timezone-aware"):
+        RelationshipStatusEvent(
+            relationship_id="invalid-time",
+            previous_status=RelationshipStatus.RESOLVED,
+            new_status=RelationshipStatus.STALE,
+            timestamp=datetime(2026, 12, 8, 15, 0),
+            stale_reasons=("changed",),
+        )
+    with pytest.raises(RelationshipContractError, match="actual transition"):
+        RelationshipStatusEvent(
+            relationship_id="no-transition",
+            previous_status=RelationshipStatus.STALE,
+            new_status=RelationshipStatus.STALE,
+            timestamp=datetime(2026, 12, 8, 15, 0, tzinfo=timezone.utc),
+            stale_reasons=("changed",),
+        )
+
+
+def test_legacy_relationship_payload_without_history_loads_with_empty_history():
+    payload = examples()[0].to_dict()
+    payload.pop("status_history")
+    legacy = ProjectRelationship.from_dict(payload)
+    assert legacy.status_history == ()
+    assert legacy.to_dict()["status_history"] == []
+
+
+def test_invalid_status_history_payloads_are_rejected_without_silent_loss():
+    payload = examples()[0].to_dict()
+    payload["status_history"] = None
+    with pytest.raises(RelationshipContractError, match="status_history must be an array"):
+        ProjectRelationship.from_dict(payload)
+
+    payload = examples()[0].to_dict()
+    payload["status_history"] = [
+        {
+            "relationship_id": payload["relationship_id"],
+            "previous_status": "resolved",
+            "new_status": "stale",
+            "timestamp": "2026-12-08T15:00:00",
+            "stale_reasons": ["changed"],
+        }
+    ]
+    with pytest.raises(RelationshipContractError, match="timezone-aware"):
+        ProjectRelationship.from_dict(payload)
+
+    registry = ProjectRelationshipRegistry((examples()[0],))
+    stale = registry.with_status("room-unit", RelationshipStatus.STALE, stale_reasons=("changed",))
+    resolved = stale.with_status(
+        "room-unit", RelationshipStatus.RESOLVED, actor="Ali", reason="Reviewed"
+    )
+    payload = resolved.get("room-unit").to_dict()
+    payload["status_history"][1]["previous_status"] = "unresolved"
+    with pytest.raises(RelationshipContractError, match="contiguous"):
+        ProjectRelationship.from_dict(payload)
 
 
 def test_metadata_validation_copy_and_nonmapping_contract_error():

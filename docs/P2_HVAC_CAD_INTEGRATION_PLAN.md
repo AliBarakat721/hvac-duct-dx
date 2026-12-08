@@ -1,6 +1,6 @@
 # P2 HVAC CAD Integration Plan
 
-**Status:** Slice 1.3 complete and published at `ce5af30ab3afba153ec03e0ddefcc222d3a35449`. Validator, CAD/network adapters, persistence wiring, and UI integration remain future slices.
+**Status:** Slice 1.3 is complete and published; slice 1.4 status-history implementation and focused tests are complete, with publication pending. Validator, CAD/network adapters, persistence wiring, and UI integration remain future slices.
 
 **Baseline:** P1 Persistent Entity Identity is complete on `feature/unified-hvac-project` at commit `5eb9f7c871d02717809deb9cfdc49fda5a2dc64e`. The branch is clean and matches its remote.
 
@@ -139,9 +139,13 @@ This follow-up hardens the pre-persistence contract without changing its version
 
 The typed contract now recursively freezes JSON metadata mappings and arrays, rejects cyclic, unsupported, and non-finite values, and returns detached JSON-compatible data from `to_dict()`. Deterministic relationship IDs require the explicit identity fields defined for their relationship type; incomplete or extra keys and blank identifiers are rejected. Segment-set identity is independent of input order. Focused regression coverage passes (85 tests). Commit `ce5af30ab3afba153ec03e0ddefcc222d3a35449` was pushed to `origin/feature/unified-hvac-project`, and the remote branch SHA was verified to match.
 
-#### Open items before persistence (Slice 4 prerequisite)
+### Slice 1.4 — Relationship status history — publication pending
 
-Relationship status history is not implemented in Slice 1.2. `with_status` currently overwrites `actor` and `reason`, so the original creator's provenance is lost. Design and implement an explicit history field before relationship data is written to `project_persistence.py`.
+Each actual transition appends an immutable event with relationship ID, prior/new status, UTC-aware timestamp, optional actor/reason, and relevant stale reasons. Same-status calls are idempotent and append no event; leaving a status and later returning to it records each real transition. Existing resolution actor/reason requirements remain enforced. Transition provenance is stored in history while the relationship's original actor/reason remain unchanged. History chains and timestamps are validated, serialization is deterministic, missing legacy history defaults to empty, and malformed supplied history is rejected. Focused contract coverage passes (92 tests); publication is pending.
+
+#### Persistence prerequisite
+
+Slice 4 must persist and restore each relationship's immutable status-history array alongside the current status and provenance.
 
 Define the typed relationship records, relationship status/source enums, serialization/deserialization, contract version, and deterministic ordering rules. This slice defines the payload for later additive persistence under `engineering_data`; it does not yet wire the registry into project save/load, preserving the existing CAD, room-engineering, unified-room-registry, and project-components payloads.
 
