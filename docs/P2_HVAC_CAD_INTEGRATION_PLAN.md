@@ -1,6 +1,6 @@
 # P2 HVAC CAD Integration Plan
 
-**Status:** Slices 1.3, 1.4, and 2 are complete and published. Slice 2 implementation commit `abf7b3941e16693c06c72fabf8b5bf62b8181424` was pushed to `origin/feature/unified-hvac-project`, and the remote branch SHA was verified to match. CAD adapters, persistence wiring, UI integration, and end-to-end acceptance remain.
+**Status:** Slices 1.3, 1.4, 2, and 3 are complete and published. Slice 3 implementation commit `176a85cb05696075daadae8624f19c57d6bfa76e` was pushed to `origin/feature/unified-hvac-project`, and the local, tracking, and GitHub branch SHAs were verified to match. Persistence wiring, UI integration, and end-to-end acceptance remain.
 
 **Baseline:** P1 Persistent Entity Identity is complete on `feature/unified-hvac-project` at commit `5eb9f7c871d02717809deb9cfdc49fda5a2dc64e`. Subsequent P2 work remains on this feature branch.
 
@@ -198,6 +198,28 @@ The adapter should:
 
 No proximity search, nearest-room inference, implicit root selection, or automatic direction inference is permitted.
 
+#### Slice 3 implementation checkpoint
+
+`integration/cad_relationship_adapters.py` now provides a Qt-independent,
+atomic adapter around `build_network_from_cad()`. It requires explicit drawing,
+session, revision, source-handle, canonical room, terminal, and terminal-
+placement identities; emits canonical room-terminal, terminal-network, and
+CAD-segment-network relationships; preserves the generated `DuctNetwork` as
+the existing network owner; and rejects invalid or ambiguous mappings before
+returning a registry. Repeated imports are deterministic and idempotent.
+
+Source fingerprint and geometry changes produce stale relationships with
+immutable status-history transitions. Missing source mappings remain in the
+registry as stale records rather than being silently deleted. Commit
+`176a85cb05696075daadae8624f19c57d6bfa76e` published the adapter and focused
+tests. The focused adapter and selected P2/CAD/network/persistence regression
+command passed 170 tests. Ruff, formatting, compilation, and `git diff --check`
+also passed.
+
+Known limitation: Slice 3 exposes the pure adapter API but does not yet wire
+the relationship registry into save/reload, the Qt review surface, or the
+application's existing CAD page lifecycle. Those are Slice 4 and Slice 5 work.
+
 ### Slice 4 — Save/reload reconstruction, migration, and idempotence
 
 Integrate relationship persistence with `project_persistence.py` using the existing validate → migrate → restore boundary. Prefer an additive relationship contract that can be absent from legacy files; do not require old projects to invent relationships from names or geometry.
@@ -296,4 +318,4 @@ P2 will not:
 
 Implement in the following order: contract/types, validator, pure adapters, persistence integration/migration, UI diagnostics, then end-to-end and regression tests. Each slice should remain independently testable and should preserve the existing CAD/network behavior.
 
-**Slices 1.2, 1.3, and 1.4 are complete and published.** The current execution is authorized to implement slices 2–6 in order, publishing each separately. The next slice after slice 2 is the CAD relationship adapters; persistence, UI, and end-to-end work must not begin until slice 2 is remotely verified.
+**Slices 1.2, 1.3, 1.4, 2, and 3 are complete and published.** The current execution is authorized to implement slices 4–6 in order, publishing each separately. The next slice is persistence integration; UI and end-to-end work must not begin until Slice 4 is remotely verified.

@@ -4,11 +4,11 @@
 
 - Repository: `AliBarakat721/hvac-duct-dx`
 - Branch: `feature/unified-hvac-project` (base `main`; do not merge)
-- Verified slice 2 implementation commit: `abf7b3941e16693c06c72fabf8b5bf62b8181424`
-- After pushing that commit, `git fetch origin`, local `HEAD`, `origin/feature/unified-hvac-project`, and `git ls-remote` all reported the exact SHA `abf7b3941e16693c06c72fabf8b5bf62b8181424`.
-- Last completed and published slice: 2 — referential integrity validator. The slice commit includes implementation, tests, and plan/checkpoint documentation.
-- Current slice: 3 — CAD relationship adapters; not started. Begin only after the final documentation-only slice 2 update has been pushed and the branch head is reverified.
-- Remaining slices: 3 CAD relationship adapters; 4 persistence and migration; 5 UI diagnostics/workflow integration; 6 end-to-end acceptance and regression.
+- Verified slice 3 implementation commit: `176a85cb05696075daadae8624f19c57d6bfa76e`
+- After pushing that commit, `git fetch origin`, local `HEAD`, `origin/feature/unified-hvac-project`, and `git ls-remote` all reported the exact SHA `176a85cb05696075daadae8624f19c57d6bfa76e`.
+- Last completed and published slice: 3 — CAD relationship adapters. The implementation commit includes the adapter and focused tests; the documentation checkpoint is published separately below.
+- Current slice: 4 — persistence integration and migration. Do not begin Slice 5 until Slice 4 implementation and its separate documentation checkpoint are published and remotely verified.
+- Remaining slices: 4 persistence and migration; 5 UI diagnostics/workflow integration; 6 end-to-end acceptance and regression.
 - Earlier published slice commits: 1.3 `ce5af30ab3afba153ec03e0ddefcc222d3a35449`; 1.4 code `70e4a0021e9a145e055daa3d9192bcb2641fdf8f`, followed by documentation commit `9e1e98609991d8cfd22e12f0067853dff47601f6`.
 
 ## Slice 2 implementation
@@ -19,7 +19,35 @@ Validation covers room and system ownership, diffuser/return kind and placement 
 
 `tests/test_p2_referential_integrity.py` contains 15 tests covering complete valid graphs, missing and cross-system references, equipment ownership, CAD scope and stale geometry, network-scoped identities, topology diagnostics, duplicate semantics, deterministic output, scoped validation, and read-only behavior.
 
-The validator remains a pure API. Slice 3 will connect CAD workflows to it; persistence, migration, UI integration, and full lifecycle acceptance remain for slices 4–6.
+The validator remains a pure API. Slice 3 now provides the CAD adapter that
+feeds canonical relationship records into it; persistence, migration, UI
+integration, and full lifecycle acceptance remain for slices 4–6.
+
+## Slice 3 implementation
+
+`integration/cad_relationship_adapters.py` requires explicit CAD drawing/session
+identity, revision/fingerprint, canonical room identity, source handles, and
+terminal-placement identity. It delegates directed network construction to the
+existing CAD mapping service and emits room-terminal, terminal-network, and
+CAD-segment-network relationship records. Imports are atomic and idempotent;
+changed fingerprints or geometry and missing source mappings become stale
+records with preserved status history. No source-of-truth network or room
+registry is duplicated.
+
+Implementation commit: `176a85cb05696075daadae8624f19c57d6bfa76e`.
+
+Focused and selected regression command:
+
+```sh
+pytest -q tests/test_p2_cad_relationship_adapters.py tests/test_p2_relationship_contract.py tests/test_p2_referential_integrity.py tests/test_phase6_cad_workflow.py tests/test_duct_network.py tests/test_project_persistence_migrations.py
+```
+
+Result: 170 passed, 0 failed, 0 skipped. Ruff check, Ruff format check,
+Python compilation, and `git diff --check` passed for the changed files.
+
+Known limitation: the adapter is not yet connected to project save/reload or
+the Qt relationship review surface. The next action is Slice 4 persistence
+integration using the existing validate → migrate → restore boundary.
 
 ## Verification
 
@@ -37,9 +65,11 @@ Changed-file checks passed: `ruff check integration/referential_integrity.py tes
 
 ## Publication and recovery
 
-Slice 2 commit `abf7b3941e16693c06c72fabf8b5bf62b8181424` was pushed normally to `origin feature/unified-hvac-project`. Remote verification confirmed an exact SHA match. No work was pushed to `main`.
+Slice 3 commit `176a85cb05696075daadae8624f19c57d6bfa76e` was pushed normally to `origin feature/unified-hvac-project`. Remote verification confirmed an exact SHA match. No work was pushed to `main`.
 
-At the time this checkpoint update was prepared, only a documentation-only slice 2 status update remained unpublished. Publish that update, fetch, and confirm that local `HEAD` matches `origin/feature/unified-hvac-project` before beginning slice 3. The branch head after the documentation update is a follow-up commit; identify its exact SHA with `git rev-parse HEAD` and verify it against the tracking ref.
+This documentation update is the separate Slice 3 checkpoint commit. Publish it,
+fetch, and confirm that local `HEAD`, `origin/feature/unified-hvac-project`,
+and `git ls-remote` match before beginning Slice 4.
 
 Next safe action after that publication check:
 
@@ -47,4 +77,5 @@ Next safe action after that publication check:
 git fetch origin && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/feature/unified-hvac-project)" && git status --short --branch
 ```
 
-Then inspect the CAD workflow and relationship code and begin slice 3 in its own test/commit/push/verification checkpoint.
+Then inspect the current persistence schema and migrations and begin Slice 4 in
+its own test/commit/push/verification checkpoint.
