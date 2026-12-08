@@ -240,10 +240,21 @@ class ProjectRoomService:
         record["approval"] = {"state": "STALE", "history": list(
             record.get("approval", {}).get("history", []))}
         from integration.dependency_invalidation import (
-            graph_for_persistence, invalidate_downstream,
+            graph_for_persistence, invalidate_downstream, mark_current,
+        )
+        geometry_value = {
+            "project_room_id": updated.project_room_id,
+            "system_id": updated.system_id,
+            "exterior_polygon_m": updated.exterior_polygon_m,
+            "interior_holes_m": updated.interior_holes_m,
+        }
+        graph = mark_current(
+            graph_for_persistence(record.get("unified_dependencies")),
+            "geometry", revision=updated.geometry_revision,
+            input_value=geometry_value, result_value=geometry_value,
         )
         record["unified_dependencies"] = invalidate_downstream(
-            graph_for_persistence(record.get("unified_dependencies")), "geometry",
+            graph, "geometry",
             source_revision=updated.geometry_revision,
             reason=f"Canonical geometry changed to revision {updated.geometry_revision}.",
         )
@@ -282,7 +293,8 @@ class ProjectRoomService:
         return copy.deepcopy(graph[kind])
 
     def invalidate_dependencies(self, room_id: str, *, source: str,
-                                reason: str, source_revision: int | None = None) -> dict[str, dict[str, Any]]:
+                                reason: str, source_revision: int | None = None,
+                                source_status: str | None = None) -> dict[str, dict[str, Any]]:
         """Invalidate a dependency and downstream results without deleting snapshots."""
         import copy
         from integration.dependency_invalidation import graph_for_persistence, invalidate_downstream
@@ -291,6 +303,12 @@ class ProjectRoomService:
             graph_for_persistence(record.get("unified_dependencies")), source,
             reason=reason, source_revision=source_revision,
         )
+        if source_status is not None:
+            from integration.dependency_invalidation import DEPENDENCY_STATUSES
+            if source_status not in DEPENDENCY_STATUSES:
+                raise ValueError("Unsupported dependency source status.")
+            graph[source]["status"] = source_status
+            graph[source]["reason"] = str(reason)
         self._relationships[str(room_id)]["unified_dependencies"] = graph
         return copy.deepcopy(graph)
 
@@ -316,16 +334,28 @@ class ProjectRoomService:
                       if key not in {"stale_reasons"})
         record.update(copy.deepcopy(updates))
         if changed:
+            from integration.dependency_invalidation import (
+                graph_for_persistence, invalidate_downstream,
+            )
+            reason = "Room engineering or linked source data changed."
+            graph = graph_for_persistence(
+                record.get("unified_dependencies"))
+            graph = invalidate_downstream(
+                graph, "approval", source_revision=(
+                    graph["approval"]["revision"] + 1), reason=reason)
+            graph["approval"]["status"] = "STALE"
+            graph["approval"]["reason"] = reason
+            record["unified_dependencies"] = graph
             record["approval"] = {"state": "STALE", "history": list(
                 record.get("approval", {}).get("history", []))}
             record["stale_reasons"] = list(dict.fromkeys(
                 list(record.get("stale_reasons", [])) + [
-                    "Room engineering or linked source data changed."]))
+                    reason]))
         return copy.deepcopy(record)
 
     def invalidate_source_dependency(
             self, room_id: str, *, reason: str, source_identity: str,
-            import_revision: int) -> dict[str, Any]:
+            import_revision: int, source_status: str = "CURRENT") -> dict[str, Any]:
         """Invalidate approval and all downstream engineering results.
 
         HAP re-imports are upstream dependency changes. Keep the mapping and
@@ -357,10 +387,22 @@ class ProjectRoomService:
             "import_revision": int(import_revision),
         }
         from integration.dependency_invalidation import graph_for_persistence, invalidate_downstream
-        record["unified_dependencies"] = invalidate_downstream(
+        from integration.dependency_invalidation import fingerprint
+        graph = invalidate_downstream(
             graph_for_persistence(record.get("unified_dependencies")), "hap",
             source_revision=int(import_revision), reason=str(reason),
         )
+        graph["hap"]["input_fingerprint"] = fingerprint({
+            "source_identity": str(source_identity),
+            "import_revision": int(import_revision),
+        })
+        if source_status != "CURRENT":
+            from integration.dependency_invalidation import DEPENDENCY_STATUSES
+            if source_status not in DEPENDENCY_STATUSES:
+                raise ValueError("Unsupported HAP dependency source status.")
+            graph["hap"]["status"] = source_status
+            graph["hap"]["reason"] = str(reason)
+        record["unified_dependencies"] = graph
         designer = record.get("designer")
         if isinstance(designer, dict):
             designer["stale"] = True
@@ -495,6 +537,43 @@ class ProjectRoomService:
         history.append({"state": "VALIDATED", "actor": actor, "reason": reason,
                         "geometry_revision": room.geometry_revision,
                         "at_utc": datetime.now(timezone.utc).isoformat()})
+        from integration.dependency_invalidation import (
+            graph_for_persistence, invalidate_downstream, mark_current,
+        )
+        graph = graph_for_persistence(record.get("unified_dependencies"))
+        geometry_value = {
+            "project_room_id": room.project_room_id,
+            "system_id": room.system_id,
+            "exterior_polygon_m": room.exterior_polygon_m,
+            "interior_holes_m": room.interior_holes_m,
+        }
+        graph = mark_current(
+            graph, "geometry", revision=room.geometry_revision,
+            input_value=geometry_value, result_value=geometry_value)
+        extraction_metadata = engineering.get("extraction_metadata") or {}
+        hap_revision = hap.get(
+            "source_revision", extraction_metadata.get(
+                "import_revision", graph["hap"]["revision"]))
+        if (not isinstance(hap_revision, int) or isinstance(hap_revision, bool)
+                or hap_revision < 0):
+            hap_revision = graph["hap"]["revision"]
+        graph = mark_current(
+            graph, "hap", revision=hap_revision,
+            input_value={"mapping": hap, "engineering": engineering},
+            result_value=engineering,
+            upstream={"geometry": room.geometry_revision})
+        approval_revision = graph["approval"]["revision"] + 1
+        graph = invalidate_downstream(
+            graph, "approval", source_revision=approval_revision,
+            reason="Room approval revalidated; dependent results require recalculation.")
+        graph = mark_current(
+            graph, "approval", revision=approval_revision,
+            input_value={"geometry_revision": room.geometry_revision,
+                         "hap": hap, "engineering": engineering},
+            result_value={"state": "VALIDATED"},
+            upstream={"geometry": room.geometry_revision,
+                      "hap": hap_revision})
+        record["unified_dependencies"] = graph
         record["stale_reasons"] = []
         record["approval"] = {"state": "VALIDATED", "history": history}
         self._relationships[str(room_id)] = copy.deepcopy(record)
@@ -538,14 +617,41 @@ class ProjectRoomService:
                         "reason": str(reason),
                         "at_utc": datetime.now(timezone.utc).isoformat()})
         record["approval"] = {"state": "APPROVED", "history": history}
-        from integration.dependency_invalidation import graph_for_persistence, mark_current
+        from integration.dependency_invalidation import (
+            graph_for_persistence, invalidate_downstream, mark_current,
+        )
+        graph = graph_for_persistence(record.get("unified_dependencies"))
+        geometry_value = {
+            "project_room_id": room.project_room_id,
+            "system_id": room.system_id,
+            "exterior_polygon_m": room.exterior_polygon_m,
+            "interior_holes_m": room.interior_holes_m,
+        }
+        graph = mark_current(
+            graph, "geometry", revision=room.geometry_revision,
+            input_value=geometry_value, result_value=geometry_value)
+        hap_revision = hap_mapping.get(
+            "source_revision", (engineering.get("extraction_metadata") or {}).get(
+                "import_revision", graph["hap"]["revision"]))
+        if (not isinstance(hap_revision, int) or isinstance(hap_revision, bool)
+                or hap_revision < 0):
+            hap_revision = graph["hap"]["revision"]
+        graph = mark_current(
+            graph, "hap", revision=hap_revision,
+            input_value={"mapping": hap_mapping, "engineering": engineering},
+            result_value=engineering,
+            upstream={"geometry": room.geometry_revision})
+        approval_revision = graph["approval"]["revision"] + 1
+        graph = invalidate_downstream(
+            graph, "approval", source_revision=approval_revision,
+            reason="Approval changed; dependent results require recalculation.")
         record["unified_dependencies"] = mark_current(
-            graph_for_persistence(record.get("unified_dependencies")), "approval",
-            revision=room.geometry_revision,
+            graph, "approval", revision=approval_revision,
             input_value={"geometry_revision": room.geometry_revision,
                          "hap": hap_mapping, "engineering": engineering},
             result_value={"state": "APPROVED"},
-            upstream={"geometry": room.geometry_revision},
+            upstream={"geometry": room.geometry_revision,
+                      "hap": hap_revision},
         )
         return copy.deepcopy(record["approval"])
 
@@ -577,11 +683,17 @@ class ProjectRoomService:
         return copy.deepcopy(record["approval"])
 
     def is_ready_for_calculation(self, room_id: str) -> bool:
+        from integration.dependency_invalidation import effective_dependency_graph
         room = self._find(room_id)
         record = self._relationships.get(str(room_id), {})
         approval = record.get("approval", {})
         engineering = record.get("engineering") or {}
         hap = (record.get("source_mappings") or {}).get("hap", {})
+        try:
+            graph = effective_dependency_graph(
+                record.get("unified_dependencies"))
+        except (AttributeError, TypeError, ValueError):
+            return False
         return bool(room and room.validation_status in {"valid", "passed"}
                     and approval.get("state") == "APPROVED"
                     and not record.get("stale_reasons")
@@ -592,7 +704,9 @@ class ProjectRoomService:
                     and engineering.get("geometry_revision", room.geometry_revision)
                     == room.geometry_revision
                     and str(hap.get("source_system_id") or room.system_id)
-                    == room.system_id)
+                    == room.system_id
+                    and all(graph[kind]["status"] == "CURRENT"
+                            for kind in ("geometry", "hap", "approval")))
 
     def require_ready_for_calculation(
             self, room_id: str, *, expected_system_id: str | None = None,
@@ -730,6 +844,38 @@ class ProjectRoomService:
             relation = raw.get("relationship", {})
             if not isinstance(relation, Mapping):
                 raise ValueError("Room relationship must be an object.")
+            relation = copy.deepcopy(dict(relation))
+            if "unified_dependencies" in relation:
+                from integration.dependency_invalidation import (
+                    fingerprint, validate_dependency_graph,
+                )
+                try:
+                    relation["unified_dependencies"] = validate_dependency_graph(
+                        relation["unified_dependencies"])
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(
+                        f"Persisted unified dependencies for room {room_id!r} "
+                        f"are invalid: {exc}") from exc
+                geometry_dependency = relation["unified_dependencies"]["geometry"]
+                if (geometry_dependency["status"] == "CURRENT"
+                        and geometry_dependency["revision"] != room.geometry_revision):
+                    raise ValueError(
+                        f"Persisted geometry dependency revision for room {room_id!r} "
+                        "does not match its canonical geometry revision.")
+                if geometry_dependency["status"] == "CURRENT":
+                    geometry_value = {
+                        "project_room_id": room.project_room_id,
+                        "system_id": room.system_id,
+                        "exterior_polygon_m": room.exterior_polygon_m,
+                        "interior_holes_m": room.interior_holes_m,
+                    }
+                    expected_fingerprint = fingerprint(geometry_value)
+                    if (geometry_dependency["input_fingerprint"] is not None
+                            and geometry_dependency["input_fingerprint"]
+                            != expected_fingerprint):
+                        raise ValueError(
+                            f"Persisted geometry dependency fingerprint for room "
+                            f"{room_id!r} does not match its canonical geometry.")
             source_mappings = relation.get("source_mappings") or {}
             if not isinstance(source_mappings, Mapping):
                 raise ValueError("Room source_mappings must be an object.")
@@ -751,7 +897,7 @@ class ProjectRoomService:
                 if (source_project_id is not None and project_key is not None
                         and str(source_project_id) != str(project_key)):
                     raise ValueError("Persisted HAP mapping belongs to another project.")
-            relationships[room_id] = copy.deepcopy(dict(relation))
+            relationships[room_id] = relation
         self._rooms = rooms_by_system
         self._fingerprints = fingerprints
         self._relationships = relationships
@@ -834,6 +980,20 @@ class ProjectRoomService:
                 "stale_reasons": [], "engineering_revision": 0,
                 "designer_revision": 0,
             }
+            from integration.dependency_invalidation import (
+                default_dependency_graph, mark_current,
+            )
+            geometry_value = {
+                "project_room_id": project_room.project_room_id,
+                "system_id": project_room.system_id,
+                "exterior_polygon_m": project_room.exterior_polygon_m,
+                "interior_holes_m": project_room.interior_holes_m,
+            }
+            self._relationships[project_room.project_room_id][
+                "unified_dependencies"] = mark_current(
+                    default_dependency_graph(), "geometry", revision=0,
+                    input_value=geometry_value, result_value=geometry_value,
+                )
             accepted.append(project_room)
         return AcceptanceResult(tuple(accepted), (), tuple(duplicate_ids))
 
@@ -895,6 +1055,17 @@ class ProjectRoomService:
             "stale_reasons": [], "engineering_revision": 0,
             "designer_revision": 0,
         }
+        from integration.dependency_invalidation import default_dependency_graph, mark_current
+        geometry_value = {
+            "project_room_id": room.project_room_id,
+            "system_id": room.system_id,
+            "exterior_polygon_m": room.exterior_polygon_m,
+            "interior_holes_m": room.interior_holes_m,
+        }
+        self._relationships[project_room_id]["unified_dependencies"] = mark_current(
+            default_dependency_graph(), "geometry", revision=0,
+            input_value=geometry_value, result_value=geometry_value,
+        )
         return room
 
     @staticmethod

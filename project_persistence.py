@@ -461,6 +461,13 @@ def validate_project_document(document: Any) -> dict:
     engineering_data = document.get("engineering_data")
     if engineering_data is not None:
         engineering_data = _require_object(engineering_data, "engineering_data")
+        if "unified_dependencies" in engineering_data:
+            from integration.dependency_invalidation import validate_dependency_graph
+            try:
+                validate_dependency_graph(engineering_data["unified_dependencies"])
+            except (TypeError, ValueError) as exc:
+                raise ProjectFileError(
+                    f"engineering_data.unified_dependencies is invalid: {exc}") from exc
         if "duct_design" in engineering_data:
             duct_design = _require_object(
                 engineering_data["duct_design"], "engineering_data.duct_design")
@@ -525,6 +532,39 @@ def validate_project_document(document: Any) -> dict:
                 relationship = room.get("relationship", {})
                 if not isinstance(relationship, dict):
                     raise ProjectFileError(f"unified_room_registry.rooms[{index}].relationship must be an object.")
+                if "unified_dependencies" in relationship:
+                    from integration.dependency_invalidation import (
+                        fingerprint, validate_dependency_graph,
+                    )
+                    try:
+                        graph = validate_dependency_graph(
+                            relationship["unified_dependencies"])
+                    except (TypeError, ValueError) as exc:
+                        raise ProjectFileError(
+                            f"unified_room_registry.rooms[{index}].relationship."
+                            f"unified_dependencies is invalid: {exc}") from exc
+                    geometry = graph["geometry"]
+                    if geometry["status"] == "CURRENT":
+                        geometry_revision = room.get("geometry_revision", 0)
+                        if geometry["revision"] != geometry_revision:
+                            raise ProjectFileError(
+                                f"unified_room_registry.rooms[{index}] geometry "
+                                "dependency revision does not match its canonical "
+                                "geometry revision.")
+                        geometry_value = {
+                            "project_room_id": room_id,
+                            "system_id": system_id,
+                            "exterior_polygon_m": room.get("exterior_polygon_m"),
+                            "interior_holes_m": room.get("interior_holes_m", ()),
+                        }
+                        expected_fingerprint = fingerprint(geometry_value)
+                        if (geometry["input_fingerprint"] is not None
+                                and geometry["input_fingerprint"]
+                                != expected_fingerprint):
+                            raise ProjectFileError(
+                                f"unified_room_registry.rooms[{index}] geometry "
+                                "dependency fingerprint does not match its "
+                                "canonical geometry.")
         relationships = engineering_data.get("project_relationships")
         if relationships is not None:
             try:
@@ -675,6 +715,17 @@ def restore_engineering_data(document: Mapping[str, Any]) -> dict:
     """Return validated, detached engineering state; legacy projects return empty state."""
     validated = validate_project_document(document)
     return deepcopy(validated.get("engineering_data", {}))
+
+
+def restore_dependency_state(document: Mapping[str, Any]) -> dict:
+    """Restore the existing project graph, defaulting only for legacy files."""
+    from integration.dependency_invalidation import (
+        default_dependency_graph, validate_dependency_graph,
+    )
+    data = restore_engineering_data(document)
+    if "unified_dependencies" not in data:
+        return default_dependency_graph()
+    return validate_dependency_graph(data["unified_dependencies"])
 
 
 def restore_selections(document: Mapping[str, Any]) -> list:
@@ -906,6 +957,7 @@ __all__ = [
     "restore_project_components",
     "restore_project_relationships",
     "restore_engineering_data",
+    "restore_dependency_state",
     "restore_room_engineering",
     "restore_room_registry",
     "restore_selections",

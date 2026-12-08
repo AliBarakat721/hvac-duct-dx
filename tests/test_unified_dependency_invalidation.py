@@ -72,12 +72,59 @@ def test_approval_rejection_is_invalid_and_blocks_calculation_chain():
                ("equipment", "diffuser", "duct", "report"))
 
 
+def test_changed_hap_mapping_stales_approval_until_explicit_revalidation():
+    service, room = _room_service()
+    first_engineering = {
+        "validation_status": "passed",
+        "geometry_revision": room.geometry_revision,
+        "extraction_metadata": {"import_revision": 1},
+    }
+    service.confirm_source_mapping(
+        room.project_room_id, "hap", "HAP-1", source_name="Main Office",
+        actor="reviewer", reason="Initial mapping",
+        engineering=first_engineering,
+    )
+    service.approve(room.project_room_id, actor="reviewer", reason="Approved")
+    service.record_dependency(
+        room.project_room_id, "equipment", revision=1,
+        input_value={"selection": "unit-1"}, result_value={"selected": True},
+    )
+
+    changed_engineering = {
+        **first_engineering,
+        "extraction_metadata": {"import_revision": 2},
+    }
+    service.confirm_source_mapping(
+        room.project_room_id, "hap", "HAP-2", source_name="Main Office",
+        actor="reviewer", reason="Updated mapping",
+        engineering=changed_engineering,
+    )
+
+    stale_graph = service.dependency_state(room.project_room_id)
+    assert stale_graph["hap"]["status"] == "CURRENT"
+    assert stale_graph["approval"]["status"] == "STALE"
+    assert stale_graph["equipment"]["status"] == "STALE"
+    assert not service.is_ready_for_calculation(room.project_room_id)
+
+    validated = service.validate_current(
+        room.project_room_id, actor="reviewer", reason="Reviewed updated HAP data",
+    )
+    current_graph = validated["unified_dependencies"]
+    assert current_graph["approval"]["status"] == "CURRENT"
+    assert current_graph["equipment"]["status"] == "STALE"
+    assert current_graph["equipment"]["reason"]
+
+
 def test_registry_roundtrip_shape_preserves_unified_dependency_records():
     service, room = _room_service()
+    service.record_dependency(
+        room.room_id, "approval", revision=3,
+        input_value={"review": "approved"}, result_value={"ok": True},
+    )
     saved = service.record_dependency(
         room.room_id, "duct", revision=4,
         input_value={"network": "N1"}, result_value={"pressure": 0.4},
-        upstream={"geometry": 2, "approval": 3},
+        upstream={"geometry": room.geometry_revision, "approval": 3},
     )
     restored = ProjectRoomService()
     restored.restore_dict(service.to_dict(), project_key="project.ductdx")

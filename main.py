@@ -90,6 +90,7 @@ from manual_input import ManualInputDialog
 from project_persistence import (
     ProjectFileError,
     create_project_document,
+    restore_dependency_state,
     restore_engineering_data,
     restore_project_components,
     restore_project_relationships,
@@ -106,6 +107,10 @@ from project_persistence import (
 from report_builder import generate_detailed_report
 from room_engineering import import_hap_text
 from integration import ProjectRoomService
+from integration.dependency_invalidation import (
+    default_dependency_graph, graph_for_persistence, invalidate_downstream,
+    mark_current,
+)
 from integration.project_relationships import ProjectRelationshipRegistry
 from integration.hap_import_lifecycle import reconcile_hap_import, source_identity
 from integration.cad_workspace_dialog import CADWorkspaceDialog
@@ -1006,6 +1011,7 @@ class App(QMainWindow):
         self._project_loading = False
         self.project_components = {"outdoor_units": []}
         self.project_relationships = ProjectRelationshipRegistry.empty()
+        self._unified_dependencies = default_dependency_graph()
         # ── [NEW] Batch systems state ──
         self.systems = []  # list of dicts from parse_all_systems()
         # Additive Phase 2 contract; legacy system dictionaries remain the UI boundary.
@@ -1116,6 +1122,18 @@ class App(QMainWindow):
             "validation_override_reason": getattr(
                 self, "_hap_validation_override_reason", None),
         }
+
+    def _invalidate_project_dependency(self, kind, reason, *, source_value=None):
+        """Advance one source in the existing project dependency graph."""
+        graph = graph_for_persistence(self._unified_dependencies)
+        revision = int(graph[kind].get("revision", 0)) + 1
+        graph = mark_current(
+            graph, kind, revision=revision,
+            input_value=source_value, result_value=source_value,
+        )
+        self._unified_dependencies = invalidate_downstream(
+            graph, kind, source_revision=revision, reason=str(reason))
+        return self._unified_dependencies
 
     # ══════════════════════════════════════════════════════════════════
     #  Phase 3 — engineering selection integration
@@ -1706,6 +1724,7 @@ class App(QMainWindow):
                     **({"room_engineering": self.room_engineering_result}
                        if self.room_engineering_result is not None else {}),
                     "hap_import_lifecycle": self._hap_import_lifecycle,
+                    "unified_dependencies": self._unified_dependencies,
                     "unified_room_registry": self.project_room_service.to_dict(),
                     "project_components": self.project_components,
                     "project_relationships": self.project_relationships.to_dict(),
@@ -1738,6 +1757,7 @@ class App(QMainWindow):
                 restore_project_state(document))
             selections = restore_selections(document)
             engineering_data = restore_engineering_data(document)
+            unified_dependencies = restore_dependency_state(document)
             room_registry = restore_room_registry(document)
             project_components = restore_project_components(document)
             project_relationships = restore_project_relationships(document)
@@ -1771,6 +1791,7 @@ class App(QMainWindow):
             "selections": dict(self._confirmed_selections),
             "project_components": self.project_components,
             "project_relationships": self.project_relationships,
+            "unified_dependencies": self._unified_dependencies,
             "engineering_data": {
                 "duct_design": self.duct_design_page.to_project_data(),
                 "cad": self.cad_page.to_project_data(),
@@ -1798,6 +1819,7 @@ class App(QMainWindow):
                 "hap_import_lifecycle", {"current": None, "history": []})
             self.project_components = project_components
             self.project_relationships = project_relationships
+            self._unified_dependencies = unified_dependencies
             self._project_dirty = False
             self._render_systems_table()
             self._render_cart()
@@ -1815,6 +1837,7 @@ class App(QMainWindow):
             self._confirmed_selections = dict(previous["selections"])
             self.project_components = previous["project_components"]
             self.project_relationships = previous["project_relationships"]
+            self._unified_dependencies = previous["unified_dependencies"]
             self.raw = previous["raw"]
             self._loaded_path = previous["loaded_path"]
             self._project_path = previous["path"]
@@ -2258,7 +2281,7 @@ class App(QMainWindow):
                 self.project_room_service.invalidate_source_dependency(
                     canonical.room_id, reason=reason,
                     source_identity=f"{filename}#{digest}",
-                    import_revision=import_revision)
+                    import_revision=import_revision, source_status="INVALID")
                 invalidated.append(canonical.room_id)
             failure_event = {
                 "import_revision": import_revision,
@@ -2280,6 +2303,16 @@ class App(QMainWindow):
             self._hap_import_lifecycle = {
                 "current": failure_event, "history": history,
             }
+        lifecycle = self._hap_import_lifecycle.get("current") or {}
+        hap_reason = (
+            f"HAP source changed to revision {import_revision}."
+            if lifecycle.get("validation_status") != "error"
+            else f"HAP source revision {import_revision} failed validation.")
+        self._invalidate_project_dependency(
+            "hap", hap_reason, source_value=lifecycle)
+        if lifecycle.get("validation_status") == "error":
+            self._unified_dependencies["hap"]["status"] = "INVALID"
+            self._unified_dependencies["hap"]["reason"] = hap_reason
         self._mark_project_dirty()
 
     def _on_extract_done(self, text, result):
@@ -2973,6 +3006,26 @@ class App(QMainWindow):
                      if key not in equipment_fields}
         preserved.update(replacement)
         self.cart[name] = preserved
+        changed = {
+            key: replacement[key] for key in replacement
+            if previous.get(key) != replacement[key]
+        }
+        if changed:
+            reason = "Equipment selection changed."
+            self._invalidate_project_dependency(
+                "equipment", reason, source_value={"system_id": str(name), "values": changed})
+            room_data = previous.get("cad_room_data") or {}
+            room_id = (room_data.get("canonical_room_id")
+                       or previous.get("canonical_room_id"))
+            if room_id and self.project_room_service.get(name, room_id):
+                current = self.project_room_service.dependency_state(room_id)["equipment"]
+                revision = int(current["revision"]) + 1
+                self.project_room_service.record_dependency(
+                    room_id, "equipment", revision=revision,
+                    input_value=changed, result_value=replacement)
+                self.project_room_service.invalidate_dependencies(
+                    room_id, source="equipment", source_revision=revision,
+                    reason=reason)
         return preserved
 
     def _add_to_selection(self):
@@ -5797,6 +5850,17 @@ class App(QMainWindow):
             detail = "\n".join(f"{error.candidate_id}: {error.message}" for error in result.errors)
             QMessageBox.warning(self, "CAD rooms rejected", "No rooms were applied:\n\n" + detail)
             return
+        if result.accepted:
+            self._invalidate_project_dependency(
+                "geometry", "CAD source geometry changed.",
+                source_value=[{
+                    "project_room_id": room.project_room_id,
+                    "geometry_revision": room.geometry_revision,
+                    "exterior_polygon_m": room.exterior_polygon_m,
+                    "interior_holes_m": room.interior_holes_m,
+                } for room in result.accepted],
+            )
+            self._mark_project_dirty()
         self._render_project_rooms()
         duplicate_note = (
             f"; {len(result.duplicate_ids)} duplicate room(s) ignored"
@@ -5974,6 +6038,8 @@ class App(QMainWindow):
 
         if dlg.exec():
             res = dlg.get_result_data()
+            geometry_changed = False
+            previous_room_data = item.get("cad_room_data") or {}
             if canonical_room is not None:
                 from room_geometry import RoomGeometry
                 try:
@@ -5994,6 +6060,16 @@ class App(QMainWindow):
                         updated_room = self.project_room_service.update_geometry(
                             sys_name, canonical_room.room_id,
                             designer_geometry.vertices)
+                        geometry_changed = True
+                        self._invalidate_project_dependency(
+                            "geometry", "Canonical room geometry changed.",
+                            source_value={
+                                "project_room_id": canonical_room.room_id,
+                                "geometry_revision": updated_room.geometry_revision,
+                                "exterior_polygon_m": updated_room.exterior_polygon_m,
+                                "interior_holes_m": updated_room.interior_holes_m,
+                            },
+                        )
                     reason, ok = QInputDialog.getText(
                         self, "Confirm Designer association",
                         "Reason for associating this Designer layout with the selected canonical room:")
@@ -6040,6 +6116,37 @@ class App(QMainWindow):
             item["cad_room_data"]["layout_stale"] = bool(res["layout_stale"])
             item["cad_room_data"]["layout_validation_errors"] = list(
                 res.get("layout_validation_errors", []))
+            placement_changed = any(
+                previous_room_data.get(key, []) != item["cad_room_data"].get(key, [])
+                for key in ("diffusers", "returns")
+            )
+            if placement_changed and not geometry_changed:
+                reason = "Diffuser or return placement changed."
+                placement_value = {
+                    "system_id": str(sys_name),
+                    "canonical_room_id": (
+                        canonical_room.room_id if canonical_room is not None else None),
+                    "diffusers": item["cad_room_data"].get("diffusers", []),
+                    "returns": item["cad_room_data"].get("returns", []),
+                }
+                self._invalidate_project_dependency(
+                    "diffuser", reason, source_value=placement_value)
+                if canonical_room is not None:
+                    current = self.project_room_service.dependency_state(
+                        canonical_room.room_id)["diffuser"]
+                    revision = int(current["revision"]) + 1
+                    self.project_room_service.record_dependency(
+                        canonical_room.room_id, "diffuser", revision=revision,
+                        input_value=placement_value, result_value=placement_value)
+                    self.project_room_service.invalidate_dependencies(
+                        canonical_room.room_id, source="diffuser",
+                        source_revision=revision, reason=reason,
+                        source_status=("INVALID" if item["cad_room_data"][
+                            "layout_stale"] else None))
+                if item["cad_room_data"]["layout_stale"]:
+                    self._unified_dependencies["diffuser"]["status"] = "INVALID"
+                    self._unified_dependencies["diffuser"]["reason"] = (
+                        "Saved placement is stale or failed validation.")
             self._mark_project_dirty()
             item["floor_area_ft2"] = res["area_sqft"]
 

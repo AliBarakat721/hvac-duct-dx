@@ -6,6 +6,7 @@ shown as provenance; it never recalculates engineering results.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -19,12 +20,60 @@ PROJECT_REPORT_TITLE = "Duct DX Unified Engineering Project Report"
 
 def report_dependency_status(document: dict) -> dict[str, Any]:
     """Summarize unified dependency states without recalculating results."""
-    from integration.dependency_invalidation import graph_for_persistence
+    from integration.dependency_invalidation import (
+        default_dependency_graph, effective_dependency_graph,
+        graph_for_persistence,
+        validate_dependency_graph,
+    )
+
+    def summarize(graph):
+        invalid = False
+        try:
+            if graph is not None:
+                validate_dependency_graph(graph)
+            records = effective_dependency_graph(graph)
+        except (TypeError, ValueError) as exc:
+            invalid = True
+            records = (graph_for_persistence(graph)
+                       if isinstance(graph, Mapping)
+                       else default_dependency_graph())
+            for kind in records:
+                if isinstance(graph, Mapping) and kind not in graph:
+                    continue
+                records[kind]["status"] = "INVALID"
+                records[kind]["reason"] = f"Dependency graph is invalid: {exc}"
+        stale = [kind for kind, item in records.items()
+                 if item["status"] != "CURRENT"]
+        status = "INVALID" if invalid else "STALE" if stale else "CURRENT"
+        return {"status": status, "records": records, "stale_kinds": stale}
+
     engineering = document.get("engineering_data") or {}
-    graph = graph_for_persistence(engineering.get("unified_dependencies"))
-    stale_kinds = [kind for kind, item in graph.items() if item["status"] != "CURRENT"]
-    return {"status": "CURRENT" if not stale_kinds else "STALE",
-            "records": graph, "stale_kinds": stale_kinds}
+    root = summarize(engineering.get("unified_dependencies"))
+    room_summaries = {}
+    registry = engineering.get("unified_room_registry") or {}
+    rooms = registry.get("rooms", []) if isinstance(registry, dict) else ()
+    for room in rooms:
+        if not isinstance(room, dict):
+            continue
+        room_id = room.get("project_room_id")
+        if not isinstance(room_id, str) or not room_id:
+            continue
+        relationship = room.get("relationship") or {}
+        graph = (relationship.get("unified_dependencies")
+                 if isinstance(relationship, dict) else None)
+        room_summaries[room_id] = summarize(graph)
+
+    invalid = root["status"] == "INVALID" or any(
+        item["status"] == "INVALID" for item in room_summaries.values())
+    stale = (root["status"] != "CURRENT"
+             or any(item["status"] != "CURRENT" for item in room_summaries.values()))
+    status = "INVALID" if invalid else "STALE" if stale else "CURRENT"
+    return {
+        "status": status,
+        "records": root["records"],
+        "stale_kinds": root["stale_kinds"],
+        "rooms": room_summaries,
+    }
 
 
 def _flatten(value: Any, prefix: str = ""):
@@ -130,7 +179,7 @@ def project_report_table(document: dict) -> tuple[tuple[str, ...], list[tuple[An
         "Values are taken from the validated project model; no engineering "
         "calculations are performed during report generation. "
         f"Dependency status: {dependency_status['status']}; "
-        f"stale/blocked records: {len(dependency_status['stale_kinds'])}."
+        f"stale/blocked records: {len(dependency_status['stale_kinds']) + sum(len(item['stale_kinds']) for item in dependency_status['rooms'].values())}."
     )
     return PROJECT_REPORT_HEADERS, rows, summary
 
