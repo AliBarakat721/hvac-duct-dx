@@ -1,0 +1,252 @@
+# P2 HVAC CAD Integration Plan
+
+**Status:** Slice 1 implemented — typed relationship contract and deterministic registry only. Validator, CAD/network adapters, persistence wiring, and UI integration remain future slices.
+
+**Baseline:** P1 Persistent Entity Identity is complete on `feature/unified-hvac-project` at commit `5eb9f7c871d02717809deb9cfdc49fda5a2dc64e`. The branch is clean and matches its remote.
+
+## 1. Phase naming and intent
+
+This repository uses “Phase 2” in two different ways:
+
+1. **Engineering Phase 2 — Connected duct network.** This is already implemented in `duct_design/network/`, including typed nodes, directed segments, terminals, topology, validation, airflow aggregation, and sizing integration.
+2. **Master-plan P2 — Unified project model and relationships.** This is the intended next phase. It formalizes relationships among canonical rooms, Indoor Units, Outdoor Units, terminals, duct networks, and imported CAD entities, then makes those relationships persistent, validated, reconstructible, and reviewable.
+
+P2 therefore extends the existing integration architecture. It must not rebuild, fork, or rename the connected network engine.
+
+## 2. Objectives
+
+P2 will provide one explicit, project-level relationship contract that connects existing entities without merging their ownership responsibilities. It will:
+
+- represent relationships between canonical project rooms, Indoor Units, Outdoor Units, CAD terminals, duct terminals, network nodes, network segments, networks, and source CAD handles;
+- persist explicit CAD assignments, terminal mappings, network references, geometry signatures, and relationship provenance;
+- validate referential integrity and cross-entity consistency before engineering calculation;
+- reconstruct the same relationship state after save/reload without creating duplicate rooms, equipment, CAD entities, or network objects;
+- integrate the existing CAD mapping output with the canonical `ProjectRoomService` registry and existing network topology;
+- expose relationship state and diagnostics in the existing CAD workflow, without introducing a second drawing editor or a new source of truth.
+
+## 3. Ownership boundaries and invariants
+
+The following boundaries remain authoritative:
+
+| Concern | Existing owner | P2 rule |
+|---|---|---|
+| Room geometry and room-local placements | Room Designer / `Room` | Reference rooms by canonical `project_room_id`; do not copy room geometry into the relationship registry as an editable parallel model. |
+| Canonical project room identity and readiness | `ProjectRoomService` | Relationship validation consumes registry IDs and current geometry revisions; names and source handles are never positional keys. |
+| Indoor Unit identity | P1 entity identity and room payload | Use stable `indoor_unit_id`; never identify a unit by list position or display label. |
+| Outdoor Units | `project_components.py` | Keep project-level placement and Indoor Unit references; P2 adds cross-domain relationship checks but does not move Outdoor Units into rooms. |
+| CAD geometry and source handles | `duct_design.cad` import models | Preserve source handles and geometry signatures; CAD entities remain geometry/provenance records, not inferred engineering objects. |
+| CAD-to-network conversion | `duct_design.cad.mapping` | Continue requiring explicit direction, explicit terminal coordinates, explicit root, and endpoint-tolerance validation. |
+| Duct network topology and calculations | `duct_design/network` | Reuse `DuctNetwork`, topology indexes, validation, and calculation results. Do not duplicate sizing or topology logic. |
+| UI presentation | `CadIntegrationPage` and existing project shell | Add relationship review and diagnostics only; do not create a new CAD drawing canvas. |
+
+Core invariants:
+
+- A relationship is valid only when every referenced entity exists in the same project context and has the expected type/system.
+- Visual touching, proximity, matching display names, or list position never establishes engineering connectivity.
+- A CAD handle is a source reference, not a canonical project identity.
+- A geometry signature change makes affected assignments stale and blocks calculation until explicitly reviewed or resolved.
+- Relationship refresh is deterministic and idempotent: repeating import/merge/reload must not duplicate entities or reorder canonical IDs.
+- Legacy files without P2 relationship data remain loadable and retain their existing behavior.
+
+## 4. Proposed relationship contract
+
+Introduce a typed, serializable relationship payload under the existing `engineering_data` container. The exact module and field names should be finalized during implementation, but the contract should be versioned independently from the outer project schema where practical.
+
+Suggested shape:
+
+```json
+{
+  "contract": "project-relationships/v1",
+  "project_key": "...",
+  "relationships": [
+    {
+      "relationship_id": "...",
+      "relationship_type": "room_terminal",
+      "room_id": "ROOM-1",
+      "indoor_unit_id": "IU-1",
+      "cad_handle": "2A1",
+      "network_id": "CAD-NETWORK-1",
+      "terminal_id": "T1",
+      "node_id": "CAD-N-3",
+      "segment_ids": ["H12"],
+      "system_id": "System A",
+      "geometry_signature": "...",
+      "source": "manual",
+      "status": "resolved",
+      "stale_reasons": []
+    }
+  ],
+  "diagnostics": []
+}
+```
+
+The implementation should use typed records rather than passing unvalidated dictionaries between services. A relationship record should support only the applicable identifiers for its relationship type, with explicit validation for required and mutually exclusive fields. At minimum, relationship types should cover:
+
+- `room_indoor_unit` — canonical room to stable Indoor Unit;
+- `outdoor_indoor_unit` — Outdoor Unit component to stable Indoor Unit;
+- `room_terminal` — canonical room to a diffuser/return terminal and its CAD source assignment;
+- `terminal_network` — CAD terminal to `DuctTerminal`, network, and node;
+- `cad_segment_network` — CAD source handles to directed network segments;
+- `room_network` — room-level participation in a specific network, derived only from explicit terminal relationships;
+- `cad_entity_assignment` — source-handle assignment/provenance for terminals, rooms, or duct segments.
+
+A relationship registry/index should provide deterministic lookup by each stable key, while retaining the original records for persistence and audit. Index construction must reject duplicate relationship IDs and conflicting ownership rather than silently selecting one row.
+
+### Contract fields and provenance
+
+Each persisted relationship should distinguish:
+
+- canonical IDs: `project_room_id`, `indoor_unit_id`, `component_id`, `network_id`, `terminal_id`, `node_id`, `segment_id`;
+- source identifiers: CAD `handle`, imported room ID, source path, source system ID;
+- geometry/revision data: entity geometry signature, room geometry revision, mapping revision, and optional import fingerprint;
+- relationship provenance: manual/automatic source, actor/reason where available, creation/update metadata, and current status;
+- diagnostics/staleness: stable diagnostic code, severity, affected identifier, and whether explicit user review is required.
+
+The contract must not turn a calculation snapshot into the editable source model. Existing `CadImport`, mapping JSON, network snapshots, room registry, and project components remain separate persisted artifacts; the relationship payload references them.
+
+## 5. Implementation slices
+
+### Slice 1 — Relationship contract and typed persistence payload — implemented
+
+Define the typed relationship records, relationship status/source enums, serialization/deserialization, contract version, and deterministic ordering rules. This slice defines the payload for later additive persistence under `engineering_data`; it does not yet wire the registry into project save/load, preserving the existing CAD, room-engineering, unified-room-registry, and project-components payloads.
+
+Deliverables:
+
+- typed relationship model and registry/index;
+- strict validation for IDs, relationship types, status, provenance, signatures, and project/system scope;
+- `to_dict()`/`from_dict()` round-trip behavior;
+- explicit empty/default behavior for legacy documents.
+
+### Slice 2 — Referential-integrity and cross-entity validator
+
+Build a pure-Python validator that consumes the canonical room registry, project components, CAD import/mapping state, and existing `DuctNetwork` objects. It should return structured diagnostics rather than raising for ordinary review findings; malformed persistence payloads may continue to raise `ProjectFileError` at the document boundary.
+
+Validation should cover:
+
+- unknown room, Indoor Unit, Outdoor Unit, network, terminal, node, segment, or CAD handle;
+- duplicate IDs and duplicate/conflicting relationships;
+- room/system/project mismatches;
+- terminal room IDs that are absent, ambiguous, stale, or not ready for calculation;
+- CAD assignment geometry signatures that no longer match the imported entity;
+- CAD terminal category/network-type mismatches;
+- endpoint/root/tolerance failures delegated to or normalized from existing CAD diagnostics;
+- terminal-to-node and node-to-segment inconsistencies against existing topology;
+- disconnected networks, missing terminal paths, invalid direction, and other existing network validation failures;
+- Indoor/Outdoor Unit references that violate the P1 project-wide identity rules.
+
+The validator must not infer a missing relationship. It should report `unresolved`, `ambiguous`, `stale`, or `invalid` states with actionable codes.
+
+### Slice 3 — CAD assignment and network integration adapters
+
+Adapt the current `CadIntegrationPage`/CAD workflow output into the relationship contract. Reuse `CadDiffuserAssignment`, `CadRoomMatch`, `CadNetworkMapping`, `build_network_from_cad()`, and existing geometry-signature behavior.
+
+The adapter should:
+
+- map explicit CAD terminal assignments to canonical room IDs only after an explicit room match;
+- associate generated `DuctTerminal` records with their source terminal mapping and CAD handle;
+- associate network segments with the source CAD segment handles without treating handles as new entity IDs;
+- retain manual assignments when automatic re-import changes suggestions;
+- mark missing or changed source entities stale and block calculation until reviewed;
+- produce one canonical relationship set for the current project state.
+
+No proximity search, nearest-room inference, implicit root selection, or automatic direction inference is permitted.
+
+### Slice 4 — Save/reload reconstruction, migration, and idempotence
+
+Integrate relationship persistence with `project_persistence.py` using the existing validate → migrate → restore boundary. Prefer an additive relationship contract that can be absent from legacy files; do not require old projects to invent relationships from names or geometry.
+
+Migration rules:
+
+- legacy projects without the relationship key restore an empty/unresolved relationship registry and retain current CAD/network behavior;
+- existing `engineering_data.cad` and room registry data remain unchanged unless a relationship payload is explicitly present;
+- P1 Indoor Unit IDs and Outdoor Unit references continue to be normalized and validated first;
+- migration is deterministic and idempotent; a second migration produces the same relationship payload and diagnostics;
+- save/reload reconstructs indexes from persisted records rather than appending to existing runtime collections;
+- repeated CAD refresh/re-import merges by stable IDs/handles and signatures, never by list position;
+- stale geometry or missing source entities remain visible as review findings rather than being silently deleted.
+
+A project-load rollback boundary must remain intact: if the relationship payload is malformed or violates document-level requirements, opening the project must fail without partially mutating application state.
+
+### Slice 5 — Relationship review and diagnostics UI
+
+Extend the existing CAD page with a compact review surface, such as a read-only relationship summary and diagnostics panel. It should show:
+
+- counts of resolved, stale, unresolved, ambiguous, and invalid relationships;
+- canonical room, Indoor Unit, Outdoor Unit, terminal, network, and CAD handle references for selected findings;
+- geometry-signature and endpoint/tolerance review messages;
+- explicit actions or guidance to edit the existing mapping inputs and re-run validation.
+
+The UI should not duplicate room geometry, equipment placement, or network editing. It should not claim that a drawing symbol itself proves airflow, connectivity, or engineering approval.
+
+### Slice 6 — End-to-end tests and regression verification
+
+Add focused pure-Python tests first, then application persistence/integration tests. Preserve existing test fixtures and test the adapter independently from Qt where possible.
+
+## 6. Acceptance test matrix
+
+### Valid relationship paths
+
+- Canonical room → explicit CAD diffuser/return assignment → `DuctTerminal` → terminal node → directed segment path resolves successfully.
+- Canonical room → stable Indoor Unit → valid Outdoor Unit reference resolves successfully.
+- Supply network uses source-to-terminal direction; return network uses explicit grille-to-sink direction.
+- Multiple terminals in one room remain separate relationships and preserve their individual CAD handles and terminal IDs.
+- Reconstructed indexes return the same records in deterministic order after save/reload.
+
+### Rejection and diagnostic cases
+
+- Unknown room, Indoor Unit, Outdoor Unit, network, terminal, node, segment, or CAD handle.
+- Duplicate relationship IDs, duplicate canonical IDs, and two incompatible relationships claiming the same exclusive assignment.
+- CAD room match is ambiguous, unmatched, or based only on a display name without explicit confirmation.
+- Terminal has no room when a room relationship is required, or references a room from another system/project.
+- CAD entity is missing after re-import.
+- CAD geometry signature changed since a manual assignment was saved.
+- Invalid CAD units, invalid endpoint tolerance, unconnected root, ambiguous endpoint cluster, or terminal outside endpoint tolerance.
+- Terminal category does not match the network type or mapped layer.
+- Network topology is disconnected, cyclic, has unknown references, or fails existing validation.
+- Existing P1-invalid Outdoor Unit references and project-wide duplicate Indoor Unit IDs.
+
+### Persistence and compatibility
+
+- P2 relationship data survives save/reload with stable IDs, signatures, status, and diagnostics.
+- Migrating the same document twice is idempotent.
+- Repeated CAD refresh/re-import is idempotent and does not duplicate relationships or entities.
+- Legacy schema-v8 projects with no relationship data still load and preserve their prior room, component, CAD, and network behavior.
+- A malformed relationship payload fails within the existing project validation boundary without leaving partial runtime state.
+- Unknown optional fields remain tolerated according to current persistence policy.
+
+### Quality gates
+
+Run the focused P2 tests, the existing CAD/network/project persistence suites, and the complete pytest suite. Also run Ruff with the repository configuration, Python compilation, and `git diff --check`. The implementation is not ready for acceptance if existing P1 or legacy persistence behavior regresses.
+
+## 7. Non-goals
+
+P2 will not:
+
+- replace or redesign `duct_design/network`;
+- reimplement duct sizing, airflow aggregation, pressure analysis, balancing, or fitting-loss formulas;
+- add native DWG parsing;
+- infer connectivity from proximity, visual touching, nearest-neighbor matching, display names, or list positions;
+- create a second room/equipment/network model;
+- build a full Outdoor Unit drag canvas;
+- make CAD symbols or geometry imply engineering approval;
+- introduce a general automatic dependency graph for every derived calculation;
+- change the existing single-source-of-truth project workflow;
+- claim construction, commissioning, ADPI, manufacturer selection, or field-balancing compliance.
+
+## 8. Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| A new registry becomes a parallel source of truth | Store references and provenance only; reconstruct indexes from authoritative room, component, CAD, and network payloads. |
+| Legacy projects are forced into guessed relationships | Treat absent relationships as empty/unresolved; require explicit user confirmation for new links. |
+| CAD re-import silently moves manual assignments | Reuse existing merge/signature logic and preserve missing/changed manual rows as blocking diagnostics. |
+| Network model is duplicated in integration code | Use adapters around `DuctNetwork`, topology, and validation; do not define replacement node/segment classes. |
+| Display names appear to work in simple fixtures | Test renamed, reordered, duplicate, ambiguous, and cross-system rooms; require canonical IDs. |
+| UI review becomes a hidden editor | Make the P2 surface read-only/diagnostic and direct changes back to existing mapping and room workflows. |
+| Persistence migration mutates runtime state partially | Keep validation and reconstruction detached until the whole document passes, matching the current load rollback boundary. |
+
+## 9. Recommended implementation order and approval gate
+
+Implement in the following order: contract/types, validator, pure adapters, persistence integration/migration, UI diagnostics, then end-to-end and regression tests. Each slice should remain independently testable and should preserve the existing CAD/network behavior.
+
+**Slice 1 is complete after review and publication of its focused contract/tests.** Slice 2 and later implementation must remain separately authorized; the next coding checkpoint is the referential-integrity validator and additive persistence integration, followed by review before CAD/UI integration.
