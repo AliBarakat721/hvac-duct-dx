@@ -4,31 +4,24 @@
 
 - Repository: `AliBarakat721/hvac-duct-dx`
 - Branch: `feature/unified-hvac-project` (base `main`; do not merge)
-- Last verified remote branch head: `20bb4c0569262505394ae17300b4cefe5733acea`
-- Last completed and published slice: 1.3 — relationship contract hardening (code commit `ce5af30ab3afba153ec03e0ddefcc222d3a35449`)
-- Current slice: 1.4 — relationship status history; implementation and focused tests are complete, publication pending
+- Last verified remote branch head: `70e4a0021e9a145e055daa3d9192bcb2641fdf8f`
+- Last completed and published slice: 1.4 — relationship status history
+- Current slice: 2 — referential integrity validator (not started)
 - Remaining slices: 2 referential integrity validator; 3 CAD relationship adapters; 4 persistence and migration; 5 UI diagnostics/workflow integration; 6 end-to-end acceptance and regression
+- Slice 1.4 commit `70e4a0021e9a145e055daa3d9192bcb2641fdf8f` was pushed to `origin/feature/unified-hvac-project`; after fetching, local `HEAD` exactly matched the remote branch.
 
-## Slice 1.4 implementation
+## Completed work
 
-Each actual status change appends an immutable `RelationshipStatusEvent` containing the relationship ID, previous and new status, UTC-aware timestamp, actor, reason, and relevant stale reasons. Timestamps are normalized to UTC. Same-status calls are no-ops and create no duplicate event; a later transition back to a prior state creates a new event. Existing resolution actor/reason requirements remain in force. Transition metadata is recorded on the event while the relationship's original actor/reason remain unchanged. History must be contiguous, timestamps ordered, and the last event status must match the relationship. Missing history in legacy records safely defaults to an empty tuple; malformed supplied history raises `RelationshipContractError` rather than being discarded.
+Slice 1.3 added recursive immutability for JSON metadata, strict metadata validation, detached serialization, and explicit deterministic identity keys. Slice 1.4 added immutable `RelationshipStatusEvent` history with UTC timestamps, transition actor/reason and stale context, stable creator provenance, idempotent repeated same-status operations, ordered/contiguous history validation, deterministic serialization, empty-history defaults for legacy records, and rejection of malformed supplied history.
 
 ## Verification
 
-Before slice 1.4, the published slice 1.3 focused suite passed 85 tests. Current slice 1.4 verification:
-
-- `pytest -q tests/test_p2_relationship_contract.py` — 92 passed.
-- `ruff check integration/project_relationships.py tests/test_p2_relationship_contract.py` — passed.
-- `ruff format --check integration/project_relationships.py tests/test_p2_relationship_contract.py` — passed.
-- `python3 -m compileall -q integration/project_relationships.py tests/test_p2_relationship_contract.py` — passed.
-- `git diff --check` — passed.
-
-The full test suite has not yet been run. The sandbox initially lacked pytest and Ruff; the project's declared development tools were installed locally for this run.
+Slice 1.3 focused tests: `pytest -q tests/test_p2_relationship_contract.py` — 85 passed. Slice 1.4 focused tests: `pytest -q tests/test_p2_relationship_contract.py` — 92 passed. The following checks passed on slice 1.4: `ruff check integration/project_relationships.py tests/test_p2_relationship_contract.py`; `ruff format --check integration/project_relationships.py tests/test_p2_relationship_contract.py`; `python3 -m compileall -q integration/project_relationships.py tests/test_p2_relationship_contract.py`; and `git diff --check`. The full test suite has not yet been run. Pytest and Ruff were installed locally because they were initially absent from the sandbox; these are declared project development tools.
 
 ## Git state and limitations
 
-Unpublished slice 1.4 changes are limited to `integration/project_relationships.py`, `tests/test_p2_relationship_contract.py`, `docs/P2_HVAC_CAD_INTEGRATION_PLAN.md`, and this checkpoint file. At the start of slice 1.4, the tree was clean and local `HEAD` matched remote branch head `20bb4c0569262505394ae17300b4cefe5733acea`. The current implementation commit has not yet been created or pushed. Persistence, validator, CAD adapter, and UI integration remain unimplemented.
+The slice 1.4 commit and plan/checkpoint updates have been pushed and SHA-verified. The working tree was clean immediately after the slice 1.4 code push; the current documentation-only checkpoint update is being prepared for publication. The relationship contract and history are implemented but are not yet wired into project persistence. Referential validation, CAD adapters, persistence migrations, UI diagnostics, and end-to-end acceptance remain unfinished.
 
 ## Next safe action
 
-Review the four-file diff and stage only those files. Commit the code/tests/docs as `feat(p2): add relationship status history`, push normally to `origin feature/unified-hvac-project`, fetch `origin`, and verify local `HEAD` exactly matches `origin/feature/unified-hvac-project`. Then update this checkpoint with the verified slice 1.4 SHA, publish that documentation update, verify remote synchronization again, and only then begin slice 2.
+Resume with `cd /home/ubuntu/hvac-duct-dx && git status --short && git rev-parse HEAD`. Confirm the feature branch is clean and matches its remote, then inspect the authoritative room registry, project components, CAD import/mapping state, and duct-network data structures before designing the read-only slice 2 validator. Keep slice 2 in its own checkpoint and publish it before starting slice 3.

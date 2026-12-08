@@ -1,6 +1,6 @@
 # P2 HVAC CAD Integration Plan
 
-**Status:** Slice 1.3 is complete and published; slice 1.4 status-history implementation and focused tests are complete, with publication pending. Validator, CAD/network adapters, persistence wiring, and UI integration remain future slices.
+**Status:** Slices 1.3 and 1.4 are complete and published. Slice 1.4 is at `70e4a0021e9a145e055daa3d9192bcb2641fdf8f`; validator, CAD/network adapters, persistence wiring, and UI integration remain future slices.
 
 **Baseline:** P1 Persistent Entity Identity is complete on `feature/unified-hvac-project` at commit `5eb9f7c871d02717809deb9cfdc49fda5a2dc64e`. The branch is clean and matches its remote.
 
@@ -139,9 +139,9 @@ This follow-up hardens the pre-persistence contract without changing its version
 
 The typed contract now recursively freezes JSON metadata mappings and arrays, rejects cyclic, unsupported, and non-finite values, and returns detached JSON-compatible data from `to_dict()`. Deterministic relationship IDs require the explicit identity fields defined for their relationship type; incomplete or extra keys and blank identifiers are rejected. Segment-set identity is independent of input order. Focused regression coverage passes (85 tests). Commit `ce5af30ab3afba153ec03e0ddefcc222d3a35449` was pushed to `origin/feature/unified-hvac-project`, and the remote branch SHA was verified to match.
 
-### Slice 1.4 — Relationship status history — publication pending
+### Slice 1.4 — Relationship status history — complete
 
-Each actual transition appends an immutable event with relationship ID, prior/new status, UTC-aware timestamp, optional actor/reason, and relevant stale reasons. Same-status calls are idempotent and append no event; leaving a status and later returning to it records each real transition. Existing resolution actor/reason requirements remain enforced. Transition provenance is stored in history while the relationship's original actor/reason remain unchanged. History chains and timestamps are validated, serialization is deterministic, missing legacy history defaults to empty, and malformed supplied history is rejected. Focused contract coverage passes (92 tests); publication is pending.
+Each actual transition appends an immutable event with relationship ID, prior/new status, UTC-aware timestamp, optional actor/reason, and relevant stale reasons. Same-status calls are idempotent and append no event; leaving a status and later returning to it records each real transition. Existing resolution actor/reason requirements remain enforced. Transition provenance is stored in history while the relationship's original actor/reason remain unchanged. History chains and timestamps are validated, serialization is deterministic, missing legacy history defaults to empty, and malformed supplied history is rejected. Focused contract coverage passes (92 tests). Commit `70e4a0021e9a145e055daa3d9192bcb2641fdf8f` was pushed to `origin/feature/unified-hvac-project`, and the remote SHA was verified to match.
 
 #### Persistence prerequisite
 
