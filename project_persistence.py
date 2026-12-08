@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from airflow_utils import normalize_airflow_fields
+from airflow_utils import normalize_airflow_fields, normalize_airflow_unit
 from entity_identity import ensure_indoor_unit_ids, indoor_unit_ids_from_rooms
 from integration.project_relationships import (
     ProjectRelationshipRegistry,
@@ -402,6 +402,29 @@ def validate_project_document(document: Any) -> dict:
             if key in equipment and not isinstance(equipment[key], str):
                 raise ProjectFileError(
                     f"cart[{index}].equipment.{key} must be a string.")
+        if "selection_confirmed" in equipment and not isinstance(
+                equipment["selection_confirmed"], bool):
+            raise ProjectFileError(
+                f"cart[{index}].equipment.selection_confirmed must be a boolean.")
+        if equipment.get("airflow_unit") is not None:
+            try:
+                normalize_airflow_unit(equipment["airflow_unit"])
+            except ValueError as exc:
+                raise ProjectFileError(
+                    f"cart[{index}].equipment.airflow_unit is invalid: {exc}") from exc
+        alloc_records = equipment.get("room_allocation_records")
+        if alloc_records is not None:
+            if not isinstance(alloc_records, list):
+                raise ProjectFileError(
+                    f"cart[{index}].equipment.room_allocation_records must be an array.")
+            from integration.airflow_allocation import AirflowAllocationRecord
+            for rec_idx, rec_payload in enumerate(alloc_records):
+                try:
+                    AirflowAllocationRecord.from_dict(rec_payload)
+                except ValueError as exc:
+                    raise ProjectFileError(
+                        f"cart[{index}].equipment.room_allocation_records[{rec_idx}] is invalid: {exc}"
+                    ) from exc
         served_systems = equipment.get("equipment_served_systems")
         if served_systems is not None:
             if (not isinstance(served_systems, list)
@@ -486,6 +509,11 @@ def validate_project_document(document: Any) -> dict:
                     if isinstance(record.get("room"), dict)
                 ]
                 indoor_ids, declared = indoor_unit_ids_from_rooms(rooms)
+                for record in cart:
+                    iu_id = record["equipment"].get("indoor_unit_id")
+                    if isinstance(iu_id, str) and iu_id.strip():
+                        indoor_ids.add(iu_id.strip())
+                        declared = True
                 normalize_project_components(
                     engineering_data["project_components"],
                     indoor_ids,
@@ -572,6 +600,12 @@ def validate_project_document(document: Any) -> dict:
             except (RelationshipContractError, TypeError, ValueError) as exc:
                 raise ProjectFileError(
                     f"engineering_data.project_relationships is invalid: {exc}") from exc
+        if "p4_state" in engineering_data:
+            _validate_p4_state(
+                engineering_data["p4_state"],
+                systems=systems,
+                relationships=relationships,
+            )
     selection_inputs = _require_object(
         document.get("selection_inputs"), "selection_inputs")
     text_inputs = (
@@ -774,6 +808,156 @@ def restore_project_relationships(document: Mapping[str, Any]) -> ProjectRelatio
         raise ProjectFileError(f"Invalid project relationships: {exc}") from exc
 
 
+def _validate_p4_state(
+        raw: Any,
+        *,
+        systems: list[dict] | None = None,
+        relationships: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Validate persisted P4 allocations, return terminals, diffuser results, and networks."""
+    from duct_design.orchestrator import network_from_mapping
+    from integration.airflow_allocation import AirflowAllocationRecord
+    from integration.dependency_invalidation import DEPENDENCY_STATUSES
+    from integration.duct_network_integration import (
+        DuctNetworkIntegrationError,
+        ReturnAirTerminalRecord,
+    )
+
+    state = _require_object(raw, "engineering_data.p4_state")
+    allowed_keys = {
+        "airflow_allocations", "return_terminals", "diffuser_results", "networks",
+    }
+    unknown = set(state) - allowed_keys
+    if unknown:
+        raise ProjectFileError(
+            f"engineering_data.p4_state contains unsupported section(s): {sorted(unknown)!r}.")
+
+    declared_systems = {
+        _system_reference(sys_item, f"systems[{idx}]")
+        for idx, sys_item in enumerate(systems or ())
+    }
+
+    allocations = state.get("airflow_allocations", [])
+    if not isinstance(allocations, list):
+        raise ProjectFileError("p4_state.airflow_allocations must be an array.")
+    seen_allocs: set[tuple[str, str]] = set()
+    for index, payload in enumerate(allocations):
+        try:
+            rec = AirflowAllocationRecord.from_dict(payload)
+        except ValueError as exc:
+            raise ProjectFileError(
+                f"p4_state.airflow_allocations[{index}] is invalid: {exc}") from exc
+        pair = (rec.equipment_id, rec.project_room_id)
+        if pair in seen_allocs:
+            raise ProjectFileError(
+                f"p4_state.airflow_allocations contains duplicate entry for {pair!r}.")
+        seen_allocs.add(pair)
+        if declared_systems and rec.system_id and rec.system_id not in declared_systems:
+            raise ProjectFileError(
+                f"p4_state.airflow_allocations[{index}].system_id {rec.system_id!r} is not declared in systems.")
+
+    returns = state.get("return_terminals", [])
+    if not isinstance(returns, list):
+        raise ProjectFileError("p4_state.return_terminals must be an array.")
+    seen_grilles: set[str] = set()
+    for index, payload in enumerate(returns):
+        try:
+            rec = ReturnAirTerminalRecord.from_dict(payload)
+        except DuctNetworkIntegrationError as exc:
+            raise ProjectFileError(
+                f"p4_state.return_terminals[{index}] is invalid: {exc}") from exc
+        if rec.return_grille_id in seen_grilles:
+            raise ProjectFileError(
+                f"p4_state.return_terminals contains duplicate return_grille_id {rec.return_grille_id!r}.")
+        seen_grilles.add(rec.return_grille_id)
+        if declared_systems and rec.system_id not in declared_systems:
+            raise ProjectFileError(
+                f"p4_state.return_terminals[{index}].system_id {rec.system_id!r} is not declared in systems.")
+
+    diff_results = state.get("diffuser_results", {})
+    if not isinstance(diff_results, dict):
+        raise ProjectFileError("p4_state.diffuser_results must be an object.")
+    for room_id, result in diff_results.items():
+        if not isinstance(room_id, str) or not room_id.strip():
+            raise ProjectFileError("p4_state.diffuser_results keys must be non-empty room IDs.")
+        obj = _require_object(result, f"p4_state.diffuser_results[{room_id!r}]")
+        if obj.get("project_room_id") != room_id:
+            raise ProjectFileError(
+                f"p4_state.diffuser_results[{room_id!r}].project_room_id mismatch.")
+        status = obj.get("dependency_status", "CURRENT")
+        if status not in DEPENDENCY_STATUSES:
+            raise ProjectFileError(
+                f"p4_state.diffuser_results[{room_id!r}] has invalid dependency_status {status!r}.")
+        if declared_systems and obj.get("system_id") and obj["system_id"] not in declared_systems:
+            raise ProjectFileError(
+                f"p4_state.diffuser_results[{room_id!r}].system_id {obj['system_id']!r} is not declared in systems.")
+
+    networks = state.get("networks", {})
+    if not isinstance(networks, dict):
+        raise ProjectFileError("p4_state.networks must be an object.")
+    parsed_networks = {}
+    for net_id, entry in networks.items():
+        if not isinstance(net_id, str) or not net_id.strip():
+            raise ProjectFileError("p4_state.networks keys must be non-empty network IDs.")
+        obj = _require_object(entry, f"p4_state.networks[{net_id!r}]")
+        sys_id = obj.get("system_id")
+        if not isinstance(sys_id, str) or not sys_id.strip():
+            raise ProjectFileError(f"p4_state.networks[{net_id!r}].system_id is required.")
+        if declared_systems and sys_id.strip() not in declared_systems:
+            raise ProjectFileError(
+                f"p4_state.networks[{net_id!r}].system_id {sys_id!r} is not declared in systems.")
+        net_payload = _require_object(obj.get("network"), f"p4_state.networks[{net_id!r}].network")
+        try:
+            net_obj = network_from_mapping(net_payload)
+        except ValueError as exc:
+            raise ProjectFileError(
+                f"p4_state.networks[{net_id!r}].network is invalid: {exc}") from exc
+        if net_obj.network_id != net_id:
+            raise ProjectFileError(
+                f"p4_state.networks[{net_id!r}].network.network_id mismatch.")
+        parsed_networks[net_id] = net_obj
+        snap = obj.get("result_snapshot")
+        if snap is not None:
+            snap_obj = _require_object(snap, f"p4_state.networks[{net_id!r}].result_snapshot")
+            status = snap_obj.get("dependency_status", "CURRENT")
+            if status not in DEPENDENCY_STATUSES:
+                raise ProjectFileError(
+                    f"p4_state.networks[{net_id!r}].result_snapshot has invalid dependency_status {status!r}.")
+            for fp_key in ("input_fingerprint", "result_fingerprint"):
+                fp_val = snap_obj.get(fp_key)
+                if not isinstance(fp_val, str) or not fp_val.strip():
+                    raise ProjectFileError(
+                        f"p4_state.networks[{net_id!r}].result_snapshot.{fp_key} is required.")
+
+    if relationships is not None and parsed_networks:
+        reg = ProjectRelationshipRegistry.from_dict(relationships)
+        from integration.project_relationships import AirTerminalKind, RelationshipType
+        for rel in reg.relationships:
+            if rel.relationship_type is RelationshipType.TERMINAL_NETWORK and rel.network_id in parsed_networks:
+                net_obj = parsed_networks[rel.network_id]
+                for room_link in reg.for_terminal(rel.terminal_id or ""):
+                    if room_link.relationship_type is RelationshipType.ROOM_TERMINAL:
+                        expected_type = "SUPPLY" if room_link.air_terminal_kind is AirTerminalKind.DIFFUSER else "RETURN"
+                        if net_obj.network_type.value != expected_type:
+                            raise ProjectFileError(
+                                f"Supply/return mismatch in persisted relationships: {room_link.air_terminal_id!r} "
+                                f"targets {net_obj.network_type.value} network {net_obj.network_id!r}."
+                            )
+    return deepcopy(dict(state))
+
+
+def restore_p4_state(document: Mapping[str, Any]) -> dict[str, Any]:
+    """Restore validated P4 state; legacy projects return an empty P4 state."""
+    from integration.p4_dependency_coordinator import empty_p4_state
+
+    raw = restore_engineering_data(document).get("p4_state")
+    if raw is None:
+        return empty_p4_state()
+    validated = _validate_p4_state(raw)
+    base = empty_p4_state()
+    base.update(validated)
+    return base
+
+
 def restore_project_state(
         document: Mapping[str, Any]) -> tuple[dict, list, dict, dict]:
     """Rebuild runtime state without recalculation or diffuser relocation."""
@@ -958,6 +1142,7 @@ __all__ = [
     "restore_project_relationships",
     "restore_engineering_data",
     "restore_dependency_state",
+    "restore_p4_state",
     "restore_room_engineering",
     "restore_room_registry",
     "restore_selections",

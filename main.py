@@ -92,6 +92,7 @@ from project_persistence import (
     create_project_document,
     restore_dependency_state,
     restore_engineering_data,
+    restore_p4_state,
     restore_project_components,
     restore_project_relationships,
     restore_room_registry,
@@ -1012,6 +1013,8 @@ class App(QMainWindow):
         self.project_components = {"outdoor_units": []}
         self.project_relationships = ProjectRelationshipRegistry.empty()
         self._unified_dependencies = default_dependency_graph()
+        from integration.p4_dependency_coordinator import empty_p4_state
+        self._p4_state = empty_p4_state()
         # ── [NEW] Batch systems state ──
         self.systems = []  # list of dicts from parse_all_systems()
         # Additive Phase 2 contract; legacy system dictionaries remain the UI boundary.
@@ -1482,6 +1485,21 @@ class App(QMainWindow):
         self.p3_detail.setText("<br>".join(parts))
         self.p3_confirm_btn.setEnabled(evaluation.is_acceptable)
 
+    def _equipment_context(self):
+        from integration.equipment_cart_integration import ProjectEquipmentContext
+
+        return ProjectEquipmentContext(
+            cart=self.cart,
+            confirmed_selections=self._confirmed_selections,
+            project_components=self.project_components,
+            project_relationships=self.project_relationships,
+            project_room_service=self.project_room_service,
+            unified_dependencies=self._unified_dependencies,
+            project_key=(
+                str(Path(self._project_path).resolve()) if self._project_path else None
+            ),
+        )
+
     def _p3_confirm(self):
         row = self.p3_table.currentRow() if hasattr(self, "p3_table") else -1
         rows = self._p3_rows
@@ -1494,16 +1512,31 @@ class App(QMainWindow):
                 self, "Not Compatible",
                 "Only a compatible candidate can be confirmed.")
             return
+        from integration.equipment_cart_integration import (
+            EquipmentCartError,
+            confirm_equipment_selection,
+        )
+
+        ctx = self._equipment_context()
         try:
             selection = self.selection_service.confirm(
                 requirement, evaluation, confirmed_by="user")
-        except (TypeError, ValueError) as exc:
+            confirm_equipment_selection(
+                ctx,
+                selection,
+                replace_existing=(selection.key in self._confirmed_selections),
+                actor="user",
+                reason="Confirmed equipment selection",
+            )
+        except (TypeError, ValueError, EquipmentCartError) as exc:
             QMessageBox.critical(self, "Confirmation Failed", str(exc))
             return
-        self._confirmed_selections[selection.key] = selection
+        self.project_relationships = ctx.project_relationships
         self._p3_revalidations.pop(selection.selection_id, None)
         self._mark_project_dirty()
         self._p3_render_saved()
+        self._render_cart()
+        self._refresh_relationship_diagnostics()
         self.p3_status.setText(
             f"Confirmed {selection.model} for {selection.room_name} "
             f"({selection.catalog_id}).")
@@ -1728,6 +1761,8 @@ class App(QMainWindow):
                     "unified_room_registry": self.project_room_service.to_dict(),
                     "project_components": self.project_components,
                     "project_relationships": self.project_relationships.to_dict(),
+                    **({"p4_state": self._p4_state}
+                       if any(self._p4_state.values()) else {}),
                 })
             write_project_file(target, document)
         except (ProjectFileError, OSError) as exc:
@@ -1761,6 +1796,7 @@ class App(QMainWindow):
             room_registry = restore_room_registry(document)
             project_components = restore_project_components(document)
             project_relationships = restore_project_relationships(document)
+            p4_state = restore_p4_state(document)
             staged_registry = ProjectRoomService()
             staged_registry.restore_dict(
                 room_registry, project_key=str(Path(source).resolve()))
@@ -1792,6 +1828,7 @@ class App(QMainWindow):
             "project_components": self.project_components,
             "project_relationships": self.project_relationships,
             "unified_dependencies": self._unified_dependencies,
+            "p4_state": self._p4_state,
             "engineering_data": {
                 "duct_design": self.duct_design_page.to_project_data(),
                 "cad": self.cad_page.to_project_data(),
@@ -1820,6 +1857,7 @@ class App(QMainWindow):
             self.project_components = project_components
             self.project_relationships = project_relationships
             self._unified_dependencies = unified_dependencies
+            self._p4_state = p4_state
             self._project_dirty = False
             self._render_systems_table()
             self._render_cart()
@@ -1838,6 +1876,7 @@ class App(QMainWindow):
             self.project_components = previous["project_components"]
             self.project_relationships = previous["project_relationships"]
             self._unified_dependencies = previous["unified_dependencies"]
+            self._p4_state = previous["p4_state"]
             self.raw = previous["raw"]
             self._loaded_path = previous["loaded_path"]
             self._project_path = previous["path"]
@@ -3152,7 +3191,13 @@ class App(QMainWindow):
             "room_design_airflow_cfm": _num(self.cfm),
             "available_unit_cfm": available_unit_cfm,
             "equipment_airflow_cfm": available_unit_cfm,
-            "diffuser_design_airflow_cfm": available_unit_cfm,
+            "catalog_airflow_cfm": available_unit_cfm,
+            "selected_operating_airflow_cfm": available_unit_cfm,
+            "airflow_unit": "CFM",
+            "diffuser_design_airflow_cfm": None,
+            "selection_confirmed": False,
+            "equipment_confirmation_status": "unconfirmed",
+            "confirmed_selection_id": None,
             "equipment_served_systems": [name],
             "available_unit_cfm_status": airflow_status,
             "airflow_source": airflow_metadata.get(
@@ -3319,7 +3364,13 @@ class App(QMainWindow):
             "room_design_airflow_cfm": _num(self.cfm),
             "available_unit_cfm": combined_airflow["available_unit_cfm"],
             "equipment_airflow_cfm": combined_airflow["available_unit_cfm"],
-            "diffuser_design_airflow_cfm": combined_airflow["available_unit_cfm"],
+            "catalog_airflow_cfm": combined_airflow["available_unit_cfm"],
+            "selected_operating_airflow_cfm": combined_airflow["available_unit_cfm"],
+            "airflow_unit": "CFM",
+            "diffuser_design_airflow_cfm": None,
+            "selection_confirmed": False,
+            "equipment_confirmation_status": "unconfirmed",
+            "confirmed_selection_id": None,
             "equipment_served_systems": [name],
             "available_unit_cfm_status": combined_airflow["status"],
             "airflow_source": "combined selected catalog airflow points",
@@ -3562,14 +3613,25 @@ class App(QMainWindow):
         rows = {it.row() for it in self.cart_table.selectedItems()}
         if not rows:
             return
+        from integration.equipment_cart_integration import remove_equipment_selection
+
         keys = list(self.cart.keys())
         removed = 0
+        ctx = self._equipment_context()
         for r in sorted(rows, reverse=True):
             if 0 <= r < len(keys):
-                self.cart.pop(keys[r], None)
+                sys_key = keys[r]
+                item = self.cart.get(sys_key) or {}
+                if item.get("selection_confirmed") or any(k[0] == sys_key for k in self._confirmed_selections):
+                    remove_equipment_selection(ctx, sys_key, reason="Removed equipment from cart.")
+                    self.project_relationships = ctx.project_relationships
+                else:
+                    self.cart.pop(sys_key, None)
                 removed += 1
         if removed:
             self._mark_project_dirty()
+            self._p3_render_saved()
+            self._refresh_relationship_diagnostics()
         self._render_cart()
         self.status.setText(f"🗑  Removed {removed} item(s) from cart.")
         self.status.setStyleSheet("color: #9ca3af;")
@@ -3586,8 +3648,19 @@ class App(QMainWindow):
         )
         if reply != QMessageBox.Yes:
             return
-        self.cart.clear()
+        from integration.equipment_cart_integration import remove_equipment_selection
+
+        ctx = self._equipment_context()
+        for sys_key in list(self.cart.keys()):
+            item = self.cart.get(sys_key) or {}
+            if item.get("selection_confirmed") or any(k[0] == sys_key for k in self._confirmed_selections):
+                remove_equipment_selection(ctx, sys_key, reason="Cart cleared.")
+                self.project_relationships = ctx.project_relationships
+            else:
+                self.cart.pop(sys_key, None)
         self._mark_project_dirty()
+        self._p3_render_saved()
+        self._refresh_relationship_diagnostics()
         self._render_cart()
         self.status.setText("Cart cleared.")
         self.status.setStyleSheet("color: #9ca3af;")

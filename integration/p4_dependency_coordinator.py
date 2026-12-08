@@ -1,0 +1,411 @@
+"""P4.4 Dependency-aware invalidation, provenance, and P4 project state coordinator.
+
+Reuses the existing P3 dependency graph (``integration/dependency_invalidation.py``)
+and ``ProjectRoomService`` room graphs without creating a parallel invalidation engine.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from copy import deepcopy
+from typing import Any
+
+from duct_design.network import DuctNetwork, NetworkType
+from duct_design.orchestrator import to_primitive
+from integration.airflow_allocation import AirflowAllocationRecord
+from integration.dependency_invalidation import (
+    DEPENDENCY_STATUSES,
+    graph_for_persistence,
+    invalidate_downstream,
+    mark_current,
+)
+from integration.duct_network_integration import (
+    P4NetworkCalculationOutcome,
+    ReturnAirTerminalRecord,
+    RoomDiffuserIntegrationResult,
+)
+from integration.equipment_cart_integration import ProjectEquipmentContext
+from integration.project_relationships import (
+    AirTerminalKind,
+    RelationshipStatus,
+    RelationshipType,
+)
+
+
+def empty_p4_state() -> dict[str, Any]:
+    return {
+        "airflow_allocations": [],
+        "return_terminals": [],
+        "diffuser_results": {},
+        "networks": {},
+    }
+
+
+def _affected_networks_for_rooms(
+    ctx: ProjectEquipmentContext,
+    p4_state: Mapping[str, Any],
+    room_ids: Iterable[str],
+    *,
+    network_types: set[str] | None = None,
+) -> set[str]:
+    rooms = {str(r) for r in room_ids if r}
+    affected: set[str] = set()
+    for rel in ctx.project_relationships.relationships:
+        if rel.relationship_type is RelationshipType.ROOM_NETWORK and rel.room_id in rooms and rel.network_id:
+            affected.add(rel.network_id)
+    terminal_ids = {
+        rel.terminal_id
+        for rel in ctx.project_relationships.relationships
+        if rel.relationship_type is RelationshipType.ROOM_TERMINAL
+        and rel.room_id in rooms
+        and rel.terminal_id
+    }
+    for rel in ctx.project_relationships.relationships:
+        if (
+            rel.relationship_type is RelationshipType.TERMINAL_NETWORK
+            and rel.terminal_id in terminal_ids
+            and rel.network_id
+        ):
+            affected.add(rel.network_id)
+
+    for net_id, entry in (p4_state.get("networks") or {}).items():
+        if not isinstance(entry, Mapping):
+            continue
+        snap = entry.get("result_snapshot") or {}
+        mapped = set(snap.get("mapped_room_ids") or ())
+        if mapped.intersection(rooms):
+            affected.add(net_id)
+
+    if network_types is not None:
+        filtered: set[str] = set()
+        for net_id in affected:
+            entry = (p4_state.get("networks") or {}).get(net_id) or {}
+            net = entry.get("network") or {}
+            ntype = str(net.get("network_type") or "")
+            if not ntype or ntype in network_types:
+                filtered.add(net_id)
+        return filtered
+    return affected
+
+
+def _stale_p4_results(
+    p4_state: dict[str, Any],
+    *,
+    room_ids: Iterable[str],
+    network_ids: Iterable[str],
+    stale_diffuser: bool,
+    stale_duct: bool,
+    reason: str,
+) -> None:
+    if stale_diffuser:
+        diff_results = p4_state.setdefault("diffuser_results", {})
+        for room_id in room_ids:
+            rec = diff_results.get(room_id)
+            if isinstance(rec, dict):
+                rec["dependency_status"] = "STALE"
+                rec["stale_reason"] = reason
+                if isinstance(rec.get("diffuser_result"), dict):
+                    rec["diffuser_result"]["dependency_status"] = "STALE"
+                    rec["diffuser_result"]["dependency_reason"] = reason
+    if stale_duct:
+        networks = p4_state.setdefault("networks", {})
+        for net_id in network_ids:
+            entry = networks.get(net_id)
+            if isinstance(entry, dict) and isinstance(entry.get("result_snapshot"), dict):
+                entry["result_snapshot"]["dependency_status"] = "STALE"
+                entry["result_snapshot"]["stale_reason"] = reason
+
+
+def _invalidate_room_nodes(
+    ctx: ProjectEquipmentContext,
+    room_ids: Iterable[str],
+    *,
+    source: str,
+    reason: str,
+    source_status: str | None = None,
+) -> None:
+    for room_id in sorted({str(r) for r in room_ids if r}):
+        if ctx.project_room_service.find_room(room_id) is None:
+            continue
+        state = ctx.project_room_service.dependency_state(room_id)
+        rev = int(state[source].get("revision", 0)) + 1
+        ctx.project_room_service.invalidate_dependencies(
+            room_id,
+            source=source,
+            source_revision=rev,
+            reason=reason,
+            source_status=source_status,
+        )
+
+
+def _invalidate_project_node(
+    ctx: ProjectEquipmentContext,
+    *,
+    source: str,
+    reason: str,
+    source_value: Any = None,
+    source_status: str | None = None,
+) -> None:
+    graph = graph_for_persistence(ctx.unified_dependencies)
+    rev = int(graph[source].get("revision", 0)) + 1
+    graph = mark_current(
+        graph, source, revision=rev, input_value=source_value, result_value=source_value,
+    )
+    graph = invalidate_downstream(graph, source, source_revision=rev, reason=reason)
+    if source_status is not None:
+        if source_status not in DEPENDENCY_STATUSES:
+            raise ValueError(f"Unsupported dependency status: {source_status!r}")
+        graph[source]["status"] = source_status
+        graph[source]["reason"] = reason
+    ctx.unified_dependencies.clear()
+    ctx.unified_dependencies.update(graph)
+
+
+def record_p4_diffuser_result(
+    p4_state: dict[str, Any],
+    result: RoomDiffuserIntegrationResult,
+) -> None:
+    p4_state.setdefault("diffuser_results", {})[result.project_room_id] = result.to_dict()
+
+
+def record_p4_network_outcome(
+    p4_state: dict[str, Any],
+    network: DuctNetwork,
+    outcome: P4NetworkCalculationOutcome,
+) -> None:
+    calc = outcome.engineering_result
+    snapshot = {
+        "network_id": outcome.network_id,
+        "network_type": outcome.network_type,
+        "system_id": outcome.system_id,
+        "input_fingerprint": outcome.input_fingerprint,
+        "input_fingerprint_schema": calc.input_fingerprint_schema,
+        "result_fingerprint": outcome.result_fingerprint,
+        "result_fingerprint_schema": calc.result_fingerprint_schema,
+        "dependency_status": outcome.dependency_status,
+        "stale_reason": outcome.stale_reason,
+        "mapped_room_ids": list(outcome.mapped_room_ids),
+        "terminal_mappings": deepcopy(list(outcome.terminal_mappings)),
+        "provenance": deepcopy(dict(outcome.provenance)),
+        "esp_verification": to_primitive(outcome.esp_verification) if outcome.esp_verification else None,
+        "network_result": to_primitive(calc.network_result),
+        "critical_path": to_primitive(calc.critical_path) if calc.critical_path else None,
+        "pressure_balancing": to_primitive(calc.pressure_balancing) if calc.pressure_balancing else None,
+        "fitting_results": to_primitive(calc.fitting_results),
+        "fan_result": to_primitive(calc.fan_result) if calc.fan_result else None,
+    }
+    p4_state.setdefault("networks", {})[network.network_id] = {
+        "system_id": outcome.system_id,
+        "network": to_primitive(network),
+        "result_snapshot": snapshot,
+    }
+
+
+def set_p4_allocations(
+    p4_state: dict[str, Any],
+    allocations: Sequence[AirflowAllocationRecord],
+) -> None:
+    p4_state["airflow_allocations"] = [rec.to_dict() for rec in allocations]
+
+
+def set_p4_return_terminals(
+    p4_state: dict[str, Any],
+    return_terminals: Sequence[ReturnAirTerminalRecord],
+) -> None:
+    p4_state["return_terminals"] = [rec.to_dict() for rec in return_terminals]
+
+
+# ---------------------------------------------------------------------------
+# Dependency-aware invalidation handlers covering all 15 P4.4 events
+# ---------------------------------------------------------------------------
+
+def invalidate_for_equipment_change(
+    ctx: ProjectEquipmentContext,
+    p4_state: dict[str, Any],
+    *,
+    affected_room_ids: Sequence[str],
+    reason: str,
+    source_value: Any = None,
+    source_status: str | None = None,
+) -> set[str]:
+    """Events 1-5: Indoor/Outdoor replacement, airflow change, confirmation/removal, allocation change."""
+    rooms = {str(r) for r in affected_room_ids if r}
+    nets = _affected_networks_for_rooms(ctx, p4_state, rooms, network_types={NetworkType.SUPPLY.value})
+    _invalidate_project_node(ctx, source="equipment", reason=reason, source_value=source_value, source_status=source_status)
+    _invalidate_room_nodes(ctx, rooms, source="equipment", reason=reason, source_status=source_status)
+    _stale_p4_results(
+        p4_state, room_ids=rooms, network_ids=nets,
+        stale_diffuser=True, stale_duct=True, reason=reason,
+    )
+    return nets
+
+
+def invalidate_for_room_change(
+    ctx: ProjectEquipmentContext,
+    p4_state: dict[str, Any],
+    *,
+    room_id: str,
+    source: str,
+    reason: str,
+) -> set[str]:
+    """Events 6-7: Room geometry change or canonical room/HAP mapping change."""
+    assert source in {"geometry", "hap", "approval"}
+    nets = _affected_networks_for_rooms(ctx, p4_state, (room_id,))
+    _invalidate_project_node(ctx, source=source, reason=reason, source_value={"room_id": room_id})
+    _stale_p4_results(
+        p4_state, room_ids=(room_id,), network_ids=nets,
+        stale_diffuser=True, stale_duct=True, reason=reason,
+    )
+    return nets
+
+
+def invalidate_for_diffuser_change(
+    ctx: ProjectEquipmentContext,
+    p4_state: dict[str, Any],
+    *,
+    room_id: str,
+    reason: str,
+    source_value: Any = None,
+) -> set[str]:
+    """Events 8-9: Diffuser placement change or diffuser selection change."""
+    nets = _affected_networks_for_rooms(ctx, p4_state, (room_id,), network_types={NetworkType.SUPPLY.value})
+    _invalidate_project_node(ctx, source="diffuser", reason=reason, source_value=source_value)
+    _invalidate_room_nodes(ctx, (room_id,), source="diffuser", reason=reason)
+    _stale_p4_results(
+        p4_state, room_ids=(room_id,), network_ids=nets,
+        stale_diffuser=True, stale_duct=True, reason=reason,
+    )
+    return nets
+
+
+def invalidate_for_return_change(
+    ctx: ProjectEquipmentContext,
+    p4_state: dict[str, Any],
+    *,
+    room_id: str,
+    reason: str,
+    network_ids: Sequence[str] = (),
+    source_value: Any = None,
+) -> set[str]:
+    """Events 10-11: Return grille placement change or return airflow change (supply diffusers stay current!)."""
+    nets = set(network_ids) or _affected_networks_for_rooms(
+        ctx, p4_state, (room_id,), network_types={NetworkType.RETURN.value},
+    )
+    _invalidate_project_node(ctx, source="duct", reason=reason, source_value=source_value, source_status="STALE")
+    _invalidate_room_nodes(ctx, (room_id,), source="duct", reason=reason, source_status="STALE")
+    _stale_p4_results(
+        p4_state, room_ids=(room_id,), network_ids=nets,
+        stale_diffuser=False, stale_duct=True, reason=reason,
+    )
+    return nets
+
+
+def invalidate_for_network_change(
+    ctx: ProjectEquipmentContext,
+    p4_state: dict[str, Any],
+    *,
+    network_id: str,
+    affected_room_ids: Sequence[str] = (),
+    reason: str,
+    source_value: Any = None,
+) -> set[str]:
+    """Events 12-13: Terminal-to-network mapping change or network topology change."""
+    rooms = set(affected_room_ids)
+    entry = (p4_state.get("networks") or {}).get(network_id) or {}
+    snap = entry.get("result_snapshot") or {}
+    rooms.update(str(r) for r in (snap.get("mapped_room_ids") or ()) if r)
+    for rel in ctx.project_relationships.for_network(network_id):
+        if rel.room_id:
+            rooms.add(rel.room_id)
+    _invalidate_project_node(ctx, source="duct", reason=reason, source_value=source_value, source_status="STALE")
+    _invalidate_room_nodes(ctx, rooms, source="duct", reason=reason, source_status="STALE")
+    _stale_p4_results(
+        p4_state, room_ids=rooms, network_ids=(network_id,),
+        stale_diffuser=False, stale_duct=True, reason=reason,
+    )
+    return {network_id}
+
+
+def invalidate_for_cad_change(
+    ctx: ProjectEquipmentContext,
+    p4_state: dict[str, Any],
+    *,
+    affected_cad_handles: Sequence[str] = (),
+    affected_room_ids: Sequence[str] = (),
+    reason: str,
+    actor: str = "cad-sync",
+) -> dict[str, set[str]]:
+    """Events 14-15: CAD source mapping change or CAD geometry/revision change."""
+    handles = {str(h) for h in affected_cad_handles if h}
+    rooms = {str(r) for r in affected_room_ids if r}
+    nets: set[str] = set()
+    stale_diffuser_rooms: set[str] = set()
+    stale_return_rooms: set[str] = set()
+
+    for rel in ctx.project_relationships.relationships:
+        touches = (
+            (rel.cad_handle is not None and rel.cad_handle in handles)
+            or (rel.room_id is not None and rel.room_id in rooms)
+        )
+        if not touches:
+            continue
+        if rel.status is not RelationshipStatus.STALE:
+            ctx.project_relationships = ctx.project_relationships.with_status(
+                rel.relationship_id,
+                RelationshipStatus.STALE,
+                stale_reasons=(reason,),
+                actor=actor,
+                reason=reason,
+            )
+        if rel.room_id:
+            rooms.add(rel.room_id)
+            if rel.air_terminal_kind is AirTerminalKind.DIFFUSER:
+                stale_diffuser_rooms.add(rel.room_id)
+            elif rel.air_terminal_kind is AirTerminalKind.RETURN_GRILLE:
+                stale_return_rooms.add(rel.room_id)
+        if rel.network_id:
+            nets.add(rel.network_id)
+        if rel.terminal_id:
+            for net_rel in ctx.project_relationships.for_terminal(rel.terminal_id):
+                if net_rel.network_id:
+                    nets.add(net_rel.network_id)
+                    if net_rel.status is not RelationshipStatus.STALE:
+                        ctx.project_relationships = ctx.project_relationships.with_status(
+                            net_rel.relationship_id,
+                            RelationshipStatus.STALE,
+                            stale_reasons=(reason,),
+                            actor=actor,
+                            reason=reason,
+                        )
+
+    nets.update(_affected_networks_for_rooms(ctx, p4_state, rooms))
+    if stale_diffuser_rooms or (rooms and not stale_return_rooms):
+        target_rooms = stale_diffuser_rooms or rooms
+        _invalidate_project_node(ctx, source="diffuser", reason=reason, source_status="STALE")
+        _invalidate_room_nodes(ctx, target_rooms, source="diffuser", reason=reason, source_status="STALE")
+        _stale_p4_results(
+            p4_state, room_ids=target_rooms, network_ids=nets,
+            stale_diffuser=True, stale_duct=True, reason=reason,
+        )
+    if stale_return_rooms:
+        _invalidate_project_node(ctx, source="duct", reason=reason, source_status="STALE")
+        _invalidate_room_nodes(ctx, stale_return_rooms, source="duct", reason=reason, source_status="STALE")
+        _stale_p4_results(
+            p4_state, room_ids=stale_return_rooms, network_ids=nets,
+            stale_diffuser=False, stale_duct=True, reason=reason,
+        )
+    return {"rooms": rooms, "networks": nets}
+
+
+__all__ = [
+    "empty_p4_state",
+    "invalidate_for_cad_change",
+    "invalidate_for_diffuser_change",
+    "invalidate_for_equipment_change",
+    "invalidate_for_network_change",
+    "invalidate_for_return_change",
+    "invalidate_for_room_change",
+    "record_p4_diffuser_result",
+    "record_p4_network_outcome",
+    "set_p4_allocations",
+    "set_p4_return_terminals",
+]

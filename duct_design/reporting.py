@@ -67,6 +67,11 @@ def engineering_report_table(result: EngineeringCalculationResult) -> tuple[tupl
 
 def export_engineering_report(result: EngineeringCalculationResult, path: str | Path) -> Path:
     """Export the same result model to PDF, XLSX, Markdown, or JSON."""
+    if getattr(result, "dependency_status", "CURRENT") != "CURRENT":
+        reason = getattr(result, "dependency_reason", None) or "upstream inputs changed; recalculate before exporting."
+        raise ValueError(
+            f"Cannot export {result.dependency_status} engineering result: {reason}"
+        )
     destination = Path(path)
     extension = destination.suffix.lower().lstrip(".")
     if extension == "json":
