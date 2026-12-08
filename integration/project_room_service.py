@@ -671,6 +671,7 @@ class ProjectRoomService:
             raise ValueError("Project room registry rooms must be a list.")
         rooms_by_system: dict[str, dict[str, ProjectRoom]] = {}
         fingerprints: dict[str, dict[str, str]] = {}
+        geometry_fingerprints: dict[tuple[str, str, str], str] = {}
         relationships = {}
         seen_ids = set()
         for raw in raw_rooms:
@@ -713,6 +714,16 @@ class ProjectRoomService:
                     or not math.isclose(perimeter, expected_perimeter,
                                         rel_tol=1e-9, abs_tol=1e-9)):
                 raise ValueError("Persisted room metrics do not match its geometry.")
+            geometry_key = (
+                system_id, room.source_drawing,
+                self._geometry_fingerprint(room),
+            )
+            duplicate_room_id = geometry_fingerprints.get(geometry_key)
+            if duplicate_room_id is not None:
+                raise ValueError(
+                    "Persisted room geometry duplicates canonical room "
+                    f"{duplicate_room_id!r} within the same system/drawing scope.")
+            geometry_fingerprints[geometry_key] = room_id
             rooms_by_system.setdefault(system_id, {})[room_id] = room
             fingerprints.setdefault(system_id, {})[self._fingerprint(room)] = room_id
             relation = raw.get("relationship", {})
@@ -908,3 +919,11 @@ class ProjectRoomService:
             room.source, room.source_drawing, room.source_identifiers, room.source_layers,
             room.ceiling_height_m, room.validation_status, room.metadata)
         return ProjectRoomService._candidate_fingerprint(room.system_id, candidate)
+
+    @staticmethod
+    def _geometry_fingerprint(room: ProjectRoom) -> str:
+        payload = {
+            "exterior": room.exterior_polygon_m,
+            "holes": room.interior_holes_m,
+        }
+        return sha256(json.dumps(payload, sort_keys=True, default=list).encode()).hexdigest()

@@ -6017,6 +6017,20 @@ class App(QMainWindow):
                         diffuser["canonical_room_id"] = canonical_room.room_id
                         if same_geometry:
                             diffuser["geometry_revision"] = updated_room.geometry_revision
+                        else:
+                            diffuser["stale"] = True
+                            diffuser["stale_reason"] = (
+                                f"Canonical room geometry changed to revision "
+                                f"{updated_room.geometry_revision}.")
+                    for return_placement in res["room_dict"].get("returns", []):
+                        return_placement["canonical_room_id"] = canonical_room.room_id
+                        if same_geometry:
+                            return_placement["geometry_revision"] = updated_room.geometry_revision
+                        else:
+                            return_placement["stale"] = True
+                            return_placement["stale_reason"] = (
+                                f"Canonical room geometry changed to revision "
+                                f"{updated_room.geometry_revision}.")
                     item["canonical_room_id"] = canonical_room.room_id
                 except (KeyError, TypeError, ValueError) as exc:
                     QMessageBox.warning(

@@ -169,6 +169,8 @@ class DiffuserPlacement:
     blank_side_deg: int | None = None
     canonical_room_id: str | None = None
     geometry_revision: int | None = None
+    stale: bool = False
+    stale_reason: str | None = None
 
 
 @dataclass
@@ -178,6 +180,11 @@ class ReturnPlacement:
     y_m: float
     size_in: int = 0
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    airflow_cfm: float | None = None
+    canonical_room_id: str | None = None
+    geometry_revision: int | None = None
+    stale: bool = False
+    stale_reason: str | None = None
 
 
 @dataclass
@@ -356,12 +363,18 @@ class Room:
                  "canonical_room_id": d.canonical_room_id or self.canonical_room_id,
                  "geometry_revision": (
                      d.geometry_revision if d.geometry_revision is not None
-                     else self.geometry_revision)}
+                     else self.geometry_revision),
+                 "stale": d.stale, "stale_reason": d.stale_reason}
                 for d in self.diffusers
             ],
             "returns": [
                 {"id": r.id, "tag": r.tag, "x_m": r.x_m, "y_m": r.y_m,
-                 "size_in": r.size_in}
+                 "size_in": r.size_in, "airflow_cfm": r.airflow_cfm,
+                 "canonical_room_id": r.canonical_room_id or self.canonical_room_id,
+                 "geometry_revision": (
+                     r.geometry_revision if r.geometry_revision is not None
+                     else self.geometry_revision),
+                 "stale": r.stale, "stale_reason": r.stale_reason}
                 for r in self.returns
             ],
             "dampers": [
@@ -396,6 +409,15 @@ class Room:
             layout_validation_errors=list(
                 d.get("layout_validation_errors", [])),
         )
+        if r.canonical_room_id:
+            for kind in ("diffusers", "returns"):
+                for item in d.get(kind, []):
+                    if "canonical_room_id" not in item:
+                        raise ValueError(
+                            f"Canonical {kind[:-1]} placements must include canonical_room_id.")
+                    if "geometry_revision" not in item:
+                        raise ValueError(
+                            f"Canonical {kind[:-1]} placements must include geometry_revision.")
         r.openings = [
             Opening(
                 kind=op["kind"],
@@ -422,6 +444,8 @@ class Room:
                     "canonical_room_id", r.canonical_room_id),
                 geometry_revision=df.get(
                     "geometry_revision", r.geometry_revision),
+                stale=bool(df.get("stale", False)),
+                stale_reason=df.get("stale_reason"),
             )
             for index, df in enumerate(d.get("diffusers", []))
         ]
@@ -432,6 +456,15 @@ class Room:
                 y_m=float(rf["y_m"]),
                 size_in=int(rf.get("size_in", 0) or 0),
                 id=str(rf.get("id") or uuid.uuid4().hex),
+                airflow_cfm=(
+                    None if rf.get("airflow_cfm") is None
+                    else float(rf["airflow_cfm"])),
+                canonical_room_id=rf.get(
+                    "canonical_room_id", r.canonical_room_id),
+                geometry_revision=rf.get(
+                    "geometry_revision", r.geometry_revision),
+                stale=bool(rf.get("stale", False)),
+                stale_reason=rf.get("stale_reason"),
             )
             for index, rf in enumerate(d.get("returns", []))
         ]
@@ -461,6 +494,21 @@ class Room:
         r.next_diffuser_tag_number = max(
             int(d.get("next_diffuser_tag_number", 1)),
             max(existing_tag_numbers, default=0) + 1)
+        if r.canonical_room_id:
+            expected_revision = r.geometry_revision
+            for placement in (*r.diffusers, *r.returns):
+                if not placement.canonical_room_id:
+                    raise ValueError(
+                        "Canonical room placements must include canonical_room_id.")
+                if placement.canonical_room_id != r.canonical_room_id:
+                    raise ValueError(
+                        "Placement canonical_room_id does not match its Room.")
+                if expected_revision is None or placement.geometry_revision is None:
+                    raise ValueError(
+                        "Canonical room placements must include geometry_revision.")
+                if placement.geometry_revision != expected_revision:
+                    raise ValueError(
+                        "Placement geometry_revision does not match its Room.")
         return r
 
 
@@ -1789,6 +1837,15 @@ class RoomDesignerDialog(QDialog):
         geometry = self.room.geometry
         return geometry.vertices, geometry.height_m
 
+    def _mark_canonical_placements_stale(self, reason):
+        if not self.room.canonical_room_id:
+            return
+        for placement in (*self.room.diffusers, *self.room.returns):
+            if placement.canonical_room_id in (None, self.room.canonical_room_id):
+                placement.canonical_room_id = self.room.canonical_room_id
+                placement.stale = True
+                placement.stale_reason = str(reason)
+
     def _invalidate_layout_if_geometry_changed(self):
         signature = self._geometry_signature()
         if signature != self._last_geometry_signature:
@@ -1799,6 +1856,8 @@ class RoomDesignerDialog(QDialog):
             if self.room.canonical_room_id:
                 self.room.geometry_revision = int(
                     self.room.geometry_revision or 0) + 1
+                self._mark_canonical_placements_stale(
+                    f"Canonical room geometry changed to revision {self.room.geometry_revision}.")
             self._last_geometry_signature = signature
 
     def build_ui(self):
@@ -2070,7 +2129,12 @@ class RoomDesignerDialog(QDialog):
             self.return_warnings = list(result.errors)
             return
         self.room.returns = [
-            ReturnPlacement(f"R{i + 1}", x, y, int(spec.size_in))
+            ReturnPlacement(
+                f"R{i + 1}", x, y, int(spec.size_in),
+                airflow_cfm=float(getattr(spec, "cfm_each", 0.0) or 0.0),
+                canonical_room_id=self.room.canonical_room_id,
+                geometry_revision=self.room.geometry_revision,
+            )
             for i, (x, y) in enumerate(result.positions_m)
         ]
         self.return_warnings = list(result.warnings)
@@ -2381,7 +2445,15 @@ class RoomDesignerDialog(QDialog):
             ],
             "returns": [
                 {"id": ret.id, "tag": ret.tag, "x_m": ret.x_m,
-                 "y_m": ret.y_m, "size_in": ret.size_in}
+                 "y_m": ret.y_m, "size_in": ret.size_in,
+                 "airflow_cfm": ret.airflow_cfm,
+                 "canonical_room_id": (
+                     ret.canonical_room_id or self.room.canonical_room_id),
+                 "geometry_revision": (
+                     ret.geometry_revision
+                     if ret.geometry_revision is not None
+                     else self.room.geometry_revision),
+                 "stale": ret.stale, "stale_reason": ret.stale_reason}
                 for ret in self.room.returns
             ],
         }
