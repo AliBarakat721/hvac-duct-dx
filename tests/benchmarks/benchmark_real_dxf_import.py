@@ -41,6 +41,8 @@ def main() -> int:
     parser.add_argument("--mode", choices=("sync", "async"), default="async")
     parser.add_argument("--units", choices=("mm", "cm", "inch", "ft", "m"))
     parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--max-gui-gap", type=float, default=2.0,
+                         help="fail async mode if the event loop stalls longer than this")
     args = parser.parse_args()
     path = Path(args.dxf).resolve()
     if not path.is_file():
@@ -155,6 +157,13 @@ def main() -> int:
     print(json.dumps(result, indent=2, sort_keys=True))
     adapter.close()
     app.processEvents()
+    if args.mode == "async" and result["gui_timer"]["max_gap_seconds"] > args.max_gui_gap:
+        print(
+            f"GUI event-loop gap {result['gui_timer']['max_gap_seconds']:.3f}s "
+            f"exceeded {args.max_gui_gap:.3f}s",
+            file=sys.stderr,
+        )
+        return 2
     return 0
 
 
