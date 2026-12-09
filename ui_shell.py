@@ -204,8 +204,22 @@ def diffuser_summary_values(name, selection):
             "—", "—", "—", "—", "—",
             f"No feasible layout ({selection.get('status', 'unknown')})",
         ]
+    if selection.get("calculation_source") == "P4":
+        return [
+            name,
+            selection.get("model", "P4 selection"),
+            "—",
+            selection.get("size", "—"),
+            str(selection.get("qty", "—")),
+            f"{selection.get('cfm_each', 0):,.0f}",
+            "—", "—", "—", "—", "—", "Unverified",
+            "Not screened by P4",
+            "P4 catalogue only - layout review required",
+        ]
     delta_t = selection.get("delta_t_f")
+    is_p4 = selection.get("calculation_source") == "P4"
     screening = (
+        "Not screened by P4" if is_p4 else
         "Within band" if selection.get("adpi_pass") else "Review")
     ratio_min = selection.get("adpi_val_min")
     ratio_max = selection.get("adpi_val")
@@ -214,6 +228,7 @@ def diffuser_summary_values(name, selection):
     elif ratio_max is not None:
         screening += f" ({ratio_max:.2f})"
     status = (
+        "P4 catalogue only - layout review required" if is_p4 else
         "Fallback Accepted - Review Required" if selection.get("fallback_accepted")
         else "Fallback - Review Required" if not success
         else "Valid")

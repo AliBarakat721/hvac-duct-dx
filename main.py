@@ -5417,6 +5417,187 @@ class App(QMainWindow):
                 "The saved diffuser layout is stale or references a different canonical room/revision. Revalidate and redesign it before calculation.")
         return room
 
+    def _calculate_p4_diffuser_for_system(self, sys_name):
+        """Use the P4 allocation-based selector when this system has P4 inputs.
+
+        Return ``(handled, result)`` so the legacy cart/geometry selector is
+        retained only as a compatibility path for systems with no P4 allocations.
+        """
+        raw_allocations = (getattr(self, "_p4_state", {}) or {}).get(
+            "airflow_allocations", [])
+        if not raw_allocations:
+            return False, None
+
+        from integration.airflow_allocation import AirflowAllocationRecord
+
+        confirmed = tuple((getattr(self, "_confirmed_selections", {}) or {}).values())
+        equipment_ids = {
+            str(selection.equipment_id)
+            for selection in confirmed
+            if str(getattr(selection, "system_id", "")) == str(sys_name)
+        }
+        cart_item = self.cart.get(sys_name, {})
+        for key in ("equipment_id", "selected_equipment_id"):
+            value = cart_item.get(key)
+            if value:
+                equipment_ids.add(str(value))
+
+        try:
+            allocations = tuple(
+                AirflowAllocationRecord.from_dict(record)
+                for record in raw_allocations
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            # A malformed P4 record must not silently fall back to an unrelated
+            # legacy airflow calculation for the selected system.
+            matching_payload = any(
+                isinstance(record, dict)
+                and (
+                    str(record.get("system_id") or "") == str(sys_name)
+                    or str(record.get("equipment_id") or "") in equipment_ids
+                )
+                for record in raw_allocations
+            )
+            if matching_payload:
+                self._show_p4_diffuser_error(sys_name, str(exc))
+                return True, None
+            return False, None
+
+        target_allocations = tuple(
+            allocation for allocation in allocations
+            if allocation.system_id == str(sys_name)
+            or (not allocation.system_id
+                and allocation.equipment_id in equipment_ids)
+        )
+        if not target_allocations:
+            return False, None
+
+        self._cancel_diffuser_worker()
+        self._invalidate_diffuser_fallback()
+        try:
+            from integration.duct_network_integration import run_room_diffuser_selection
+
+            all_allocations = allocations
+            context = self._equipment_context()
+            family = {
+                "Circular (CCD)": "CCD-supply",
+                "Square 4-way (4SCD)": "4SCD",
+                "Square 3-way (3SCD)": "3SCD",
+            }.get(self.diff_type_combo.currentText())
+            if family is None:
+                raise ValueError(
+                    f"No P4 diffuser family maps to {self.diff_type_combo.currentText()!r}.")
+            max_nc_value = float(self.diff_max_nc.value())
+            max_nc = max_nc_value if max_nc_value > 0 else None
+            results = []
+            for allocation in target_allocations:
+                results.append(run_room_diffuser_selection(
+                    context,
+                    allocation,
+                    all_allocations=all_allocations,
+                    room_required_airflow_cfm=(
+                        allocation.room_required_airflow_cfm),
+                    family=family,
+                    max_nc=max_nc,
+                    max_pressure_drop_inwg=float(self.diff_max_dp.value()),
+                ))
+        except (KeyError, TypeError, ValueError, IndexError, RuntimeError) as exc:
+            self._show_p4_diffuser_error(sys_name, str(exc))
+            return True, None
+
+        from integration.p4_dependency_coordinator import record_p4_diffuser_result
+
+        for result in results:
+            record_p4_diffuser_result(self._p4_state, result)
+        total_quantity = sum(result.diffuser_result.quantity for result in results)
+        total_allocated = sum(result.allocated_room_airflow_cfm for result in results)
+        models = {result.diffuser_result.model_id for result in results}
+        sizes = {result.diffuser_result.neck_size for result in results}
+        pressure_drops = {
+            result.diffuser_result.pressure_drop_inwg for result in results
+        }
+        nc_values = {result.diffuser_result.nc_numeric for result in results}
+        model_summary = next(iter(models)) if len(models) == 1 else "Multiple P4 selections"
+        size_summary = next(iter(sizes)) if len(sizes) == 1 else "Multiple sizes"
+        room_lines = [
+            f"{result.project_room_id}: {result.diffuser_result.quantity} × "
+            f"{result.diffuser_result.model_id} at "
+            f"{result.allocated_room_airflow_cfm:,.0f} allocated CFM; "
+            f"catalog ΔP {result.diffuser_result.pressure_drop_inwg if result.diffuser_result.pressure_drop_inwg is not None else '—'} "
+            f"in.wg; NC {result.diffuser_result.nc_numeric if result.diffuser_result.nc_numeric is not None else '—'}"
+            for result in results
+        ]
+        item = self.cart[sys_name]
+        item["diffuser_selection"] = {
+            "success": True,
+            "status": "p4_catalog_selected",
+            "calculation_source": "P4",
+            "engineering_compliant": None,
+            "model": model_summary,
+            "size": size_summary or "—",
+            "qty": total_quantity,
+            "cfm_each": total_allocated / total_quantity if total_quantity else 0.0,
+            "v_fpm": 0.0,
+            "dp_inwg": next(iter(pressure_drops)) if len(pressure_drops) == 1 else None,
+            "nc": next(iter(nc_values)) if len(nc_values) == 1 else None,
+            "t50_ft": 0.0,
+            "positions": [],
+            "warnings": [
+                "P4 catalog selection does not calculate spatial placement, throw, "
+                "or ADPI; complete and verify diffuser placement separately."
+            ] + [warning for result in results
+                 for warning in result.diffuser_result.warnings],
+            "errors": [],
+            "p4_room_results": [result.to_dict() for result in results],
+            "room_w_ft": float(self.diff_width.value()),
+            "room_l_ft": float(self.diff_length.value()),
+            "room_h_ft": float(self.diff_height.value()),
+            "type_label": self.diff_type_combo.currentText(),
+            "max_nc": max_nc,
+            "max_dp": float(self.diff_max_dp.value()),
+        }
+        self.diff_model_name.setText(
+            f"P4 catalog selection: {total_quantity} diffuser(s) across "
+            f"{len(results)} room(s)")
+        self.diff_metrics_lbl.setText(
+            "<b>P4 allocation-based diffuser selection</b><br>"
+            + "<br>".join(room_lines)
+            + "<br><b>Spatial layout, throw and ADPI are not calculated by P4.</b>")
+        self._populate_diffuser_candidate_choices([], 0)
+        for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
+            button = getattr(self, name, None)
+            if button is not None:
+                button.setEnabled(False)
+        self.diff_apply_fallback_btn.setEnabled(False)
+        self._set_diffuser_canvas_data(
+            max(float(self.diff_width.value()), 1.0),
+            max(float(self.diff_length.value()), 1.0), [], 0.0,
+            "P4 catalog selection")
+        self._mark_project_dirty()
+        self._render_diffusers_summary_table()
+        self.status.setText(
+            f"P4 diffuser selection saved for {sys_name}; spatial layout review remains required.")
+        return True, results
+
+    def _show_p4_diffuser_error(self, sys_name, message):
+        item = self.cart.get(sys_name)
+        if item is not None:
+            item["diffuser_selection"] = {
+                "success": False,
+                "status": "p4_calculation_error",
+                "calculation_source": "P4",
+                "errors": [message],
+            }
+        if hasattr(self, "diff_model_name"):
+            self.diff_model_name.setText("P4 diffuser selection failed")
+        if hasattr(self, "diff_metrics_lbl"):
+            self.diff_metrics_lbl.setText(message)
+        if hasattr(self, "diff_apply_fallback_btn"):
+            self.diff_apply_fallback_btn.setEnabled(False)
+        self.status.setText(f"P4 diffuser calculation blocked for {sys_name}: {message}")
+        if hasattr(self, "_render_diffusers_summary_table"):
+            self._render_diffusers_summary_table()
+
     def _calculate_current_diffuser(self, *, replace_invalid_saved_layout=False,
                                     _from_worker=False):
         """Schedule expensive diffuser work, then apply results on the GUI thread."""
@@ -5433,6 +5614,9 @@ class App(QMainWindow):
         if not sys_name or sys_name not in self.cart:
             self._diffuser_calculation_pending = False
             return
+        p4_handled, p4_result = self._calculate_p4_diffuser_for_system(sys_name)
+        if p4_handled:
+            return p4_result
         item = self.cart[sys_name]
         try:
             self._require_project_room_for_calculation(sys_name, item)
@@ -5574,6 +5758,9 @@ class App(QMainWindow):
             if hasattr(self, "diff_apply_fallback_btn"):
                 self.diff_apply_fallback_btn.setEnabled(False)
             return
+        p4_handled, p4_result = self._calculate_p4_diffuser_for_system(sys_name)
+        if p4_handled:
+            return p4_result
         item = self.cart[sys_name]
         try:
             self._require_project_room_for_calculation(sys_name, item)

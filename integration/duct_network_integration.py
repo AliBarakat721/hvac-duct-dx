@@ -291,6 +291,18 @@ def run_room_diffuser_selection(
             + "; ".join(diag.message for diag in report.diagnostics)
         )
 
+    normalized_matches = [
+        record for record in report.normalized_records
+        if record.equipment_id == allocation.equipment_id
+        and record.project_room_id == allocation.project_room_id
+        and record.allocation_revision == allocation.allocation_revision
+    ]
+    if len(normalized_matches) != 1:
+        raise DuctNetworkIntegrationError(
+            "Validated airflow allocation could not be uniquely resolved."
+        )
+    allocation = normalized_matches[0]
+
     room_id = allocation.project_room_id
     system_id = allocation.system_id
     canonical_room = ctx.project_room_service.find_room(room_id)

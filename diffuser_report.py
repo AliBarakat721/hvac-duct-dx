@@ -73,13 +73,37 @@ def _solve_supply_diffuser(item: dict[str, Any],
     manual-input dialog).
     """
     name = item.get("system", "?")
+    ds = item.get("diffuser_selection") or {}
+    if ds.get("calculation_source") == "P4":
+        room_results = list(ds.get("p4_room_results") or [])
+        if not room_results:
+            return {"system": name, "error": "P4 diffuser result is missing."}
+        return {
+            "system": name,
+            "status": "P4 catalogue selection - spatial layout review required",
+            "calculation_source": "P4",
+            "model": ds.get("model", "—"),
+            "size": ds.get("size", "—"),
+            "qty": ds.get("qty", 0),
+            "cfm_each": ds.get("cfm_each", 0.0),
+            "v_fpm": 0.0,
+            "dp_inwg": ds.get("dp_inwg", 0.0),
+            "nc": ds.get("nc", 0.0),
+            "t50_ft": 0.0,
+            "ach": 0.0,
+            "adpi_ok": False,
+            "positions": [],
+            "orientations": [],
+            "warnings": list(ds.get("warnings", [])),
+            "rationale": {},
+            "p4_room_results": room_results,
+        }
     from airflow_utils import design_airflow_cfm
     cfm = design_airflow_cfm(item)
     if cfm <= 0:
         return {"system": name, "error": "Airflow CFM is 0 or missing"}
     sensible_load = float(item.get("sensible_btu", 0) or 0)
     sensible_load_btuh = sensible_load if sensible_load > 0 else None
-    ds = item.get("diffuser_selection") or {}
     cad_room = item.get("cad_room_data")
     area_ft2 = float(item.get("floor_area_ft2", 0) or 0)
     side = (max(area_ft2, 1.0) ** 0.5) if area_ft2 > 0 else 20.0
@@ -493,10 +517,12 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
         from airflow_utils import design_airflow_cfm
         cfm = design_airflow_cfm(item)
         area = float(item.get("floor_area_ft2", 0) or 0)
-        has_custom = bool(item.get("diffuser_selection"))
+        selection = item.get("diffuser_selection") or {}
+        has_p4 = selection.get("calculation_source") == "P4"
+        has_custom = bool(selection)
         # A manual room (no HAP floor area) is still valid if the GUI
         # tab has stored a diffuser_selection with positions.
-        if cfm <= 0 or (area <= 0 and not has_custom):
+        if (cfm <= 0 and not has_p4) or (area <= 0 and not has_custom):
             skipped.append(item.get("system", "?"))
             continue
         results.append(_solve_system_diffuser(item, application))
@@ -566,6 +592,27 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
             cells[2].text = r["error"]
             for i in range(3, len(headers)):
                 cells[i].text = "—"
+            continue
+        if r.get("calculation_source") == "P4":
+            return_data = r.get("return_diffuser", {})
+            vcd_data = r.get("vcd_estimate", {})
+            values = [
+                r["system"], r["status"], r["model"], r["size"], str(r["qty"]),
+                f"{r['cfm_each']:,.0f}", "—",
+                f"{r['dp_inwg']:.4f}" if r["dp_inwg"] is not None else "—",
+                f"{r['nc']:.0f}" if r["nc"] is not None else "—",
+                str(return_data.get("quantity", "—")),
+                return_data.get("size", r.get("return_error", "—")),
+                f"{return_data['cfm_each']:,.0f}" if return_data else "—",
+                f"{return_data['velocity_fpm']:,.0f}" if return_data else "—",
+                f"{return_data['dp_inwg']:.3f}" if return_data else "—",
+                return_data.get("nc_label", "—"),
+                f"{vcd_data['dp_inwg']:.3f}" if vcd_data else "—",
+                f"{vcd_data['branch_dp_inwg']:.3f}" if vcd_data else "—",
+                "—", "—", "Not calculated", "Not calculated",
+            ]
+            for index, value in enumerate(values):
+                cells[index].text = value
             continue
         ach_level, _ = _ach_warning(r["ach"])
         ach_marker = {"ok": "OK",
@@ -685,6 +732,22 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
 
     for r in results:
         if "error" in r:
+            continue
+        if r.get("calculation_source") == "P4":
+            room_summary = "; ".join(
+                f"{room.get('project_room_id', '?')}: "
+                f"{room.get('diffuser_result', {}).get('quantity', 0)} × "
+                f"{room.get('diffuser_result', {}).get('model_id', '—')} "
+                f"at {room.get('allocated_room_airflow_cfm', 0):,.0f} CFM"
+                for room in r.get("p4_room_results", [])
+            )
+            p = doc.add_paragraph(
+                f"{r['system']}: P4 catalogue selection only; spatial layout, "
+                f"throw and ADPI are not calculated. {room_summary}")
+            for run in p.runs:
+                run.italic = True
+                run.font.size = Pt(9)
+                run.font.color.rgb = RGBColor(0xB4, 0x53, 0x09)
             continue
         p = doc.add_paragraph()
         returned = r.get("return_diffuser")
@@ -822,8 +885,10 @@ def add_diffuser_sheet_to_excel(wb, cart_items, application="office_priv"):
         from airflow_utils import design_airflow_cfm
         cfm = design_airflow_cfm(item)
         area = float(item.get("floor_area_ft2", 0) or 0)
-        has_custom = bool(item.get("diffuser_selection"))
-        if cfm <= 0 or (area <= 0 and not has_custom):
+        selection = item.get("diffuser_selection") or {}
+        has_p4 = selection.get("calculation_source") == "P4"
+        has_custom = bool(selection)
+        if (cfm <= 0 and not has_p4) or (area <= 0 and not has_custom):
             skipped.append(item.get("system", "?"))
             continue
         results.append(_solve_system_diffuser(item, application))
@@ -853,6 +918,28 @@ def add_diffuser_sheet_to_excel(wb, cart_items, application="office_priv"):
             ws.cell(row=row, column=1, value=r["system"])
             ws.cell(row=row, column=2, value="Not feasible")
             ws.cell(row=row, column=3, value=r["error"])
+            row += 1
+            continue
+        if r.get("calculation_source") == "P4":
+            return_data = r.get("return_diffuser", {})
+            vcd_data = r.get("vcd_estimate", {})
+            values = [
+                r["system"], r["status"], r["model"], "—", r["size"],
+                r["qty"], round(r["cfm_each"], 0), None,
+                round(r["dp_inwg"], 4) if r["dp_inwg"] is not None else None,
+                round(r["nc"], 0) if r["nc"] is not None else None,
+                return_data.get("quantity"),
+                return_data.get("size", r.get("return_error")),
+                round(return_data["cfm_each"], 0) if return_data else None,
+                round(return_data["velocity_fpm"], 0) if return_data else None,
+                round(return_data["dp_inwg"], 3) if return_data else None,
+                return_data.get("nc_label"),
+                round(vcd_data["dp_inwg"], 3) if vcd_data else None,
+                round(vcd_data["branch_dp_inwg"], 3) if vcd_data else None,
+                None, None, "Not calculated", "Not calculated",
+            ]
+            for col, value in enumerate(values, start=1):
+                ws.cell(row=row, column=col, value=value).alignment = CENTER
             row += 1
             continue
         ach_level, _ = _ach_warning(r["ach"])
@@ -906,6 +993,21 @@ def add_diffuser_sheet_to_excel(wb, cart_items, application="office_priv"):
 
     for r in results:
         if "error" in r:
+            continue
+        if r.get("calculation_source") == "P4":
+            room_summary = "; ".join(
+                f"{room.get('project_room_id', '?')}: "
+                f"{room.get('diffuser_result', {}).get('quantity', 0)} × "
+                f"{room.get('diffuser_result', {}).get('model_id', '—')} "
+                f"at {room.get('allocated_room_airflow_cfm', 0):,.0f} CFM"
+                for room in r.get("p4_room_results", [])
+            )
+            ws.cell(
+                row=row, column=1,
+                value=(f"{r['system']}: P4 catalogue selection only; spatial "
+                       f"layout, throw and ADPI are not calculated. {room_summary}"),
+            ).font = Font(italic=True, color="B45309")
+            row += 2
             continue
         ws.cell(row=row, column=1,
                 value=(f"{r['system']}: {r['qty']} x {r['model']} "

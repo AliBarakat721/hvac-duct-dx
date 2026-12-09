@@ -1,6 +1,8 @@
 """P4.3 tests: Diffuser, independent return, terminal identity, and duct network integration."""
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from duct_design.cad.models import (
@@ -268,6 +270,113 @@ def test_confirmed_equipment_to_diffuser_to_supply_and_independent_return_networ
     assert "supply-side pressure has not been combined" in " ".join(
         ret_out.esp_verification.reasons
     )
+
+
+def test_diffuser_selection_uses_normalized_allocation_system_identity():
+    service, ctx, room_a, room_b, allocs = _setup()
+    allocation_without_system = AirflowAllocationRecord(
+        equipment_id=allocs[0].equipment_id,
+        project_room_id=allocs[0].project_room_id,
+        allocated_airflow=allocs[0].allocated_airflow,
+        airflow_unit=allocs[0].airflow_unit,
+        system_id="",
+        room_required_airflow_cfm=allocs[0].room_required_airflow_cfm,
+    )
+    allocations = (allocation_without_system, allocs[1])
+
+    result = run_room_diffuser_selection(
+        ctx, allocation_without_system, all_allocations=allocations,
+        family="CCD-supply",
+    )
+
+    assert result.system_id == "SYS-1"
+    assert result.confirmed_selection_id == "SEL-1"
+    assert result.project_room_id == room_a.room_id
+    assert ctx.project_room_service.dependency_state(room_a.room_id)[
+        "diffuser"]["status"] == "CURRENT"
+
+
+def test_main_dispatches_p4_allocations_without_starting_legacy_selector():
+    import main
+    from integration.p4_dependency_coordinator import (
+        empty_p4_state,
+        set_p4_allocations,
+    )
+
+    _, ctx, _, _, allocations = _setup()
+    app = main.App.__new__(main.App)
+    app.cart = {"SYS-1": {"system": "SYS-1"}}
+    app._confirmed_selections = ctx.confirmed_selections
+    app._p4_state = empty_p4_state()
+    set_p4_allocations(app._p4_state, allocations)
+    app.diff_sys_combo = SimpleNamespace(currentText=lambda: "SYS-1")
+    app.diff_type_combo = SimpleNamespace(currentText=lambda: "Circular (CCD)")
+    app.diff_max_nc = SimpleNamespace(value=lambda: 0)
+    app.diff_max_dp = SimpleNamespace(value=lambda: 0.5)
+    app.diff_width = SimpleNamespace(value=lambda: 20.0)
+    app.diff_length = SimpleNamespace(value=lambda: 20.0)
+    app.diff_height = SimpleNamespace(value=lambda: 10.0)
+    app.diff_apply_fallback_btn = SimpleNamespace(setEnabled=lambda _value: None)
+    app.diff_model_name = SimpleNamespace(setText=lambda value: setattr(app, "model_text", value))
+    app.diff_metrics_lbl = SimpleNamespace(setText=lambda value: setattr(app, "metrics_text", value))
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app._equipment_context = lambda: ctx
+    app._cancel_diffuser_worker = lambda: None
+    app._invalidate_diffuser_fallback = lambda: None
+    app._populate_diffuser_candidate_choices = lambda *_args: None
+    app._set_diffuser_canvas_data = lambda *_args, **_kwargs: None
+    app._mark_project_dirty = lambda: None
+    app._render_diffusers_summary_table = lambda: None
+    app._start_diffuser_worker = lambda *_args, **_kwargs: pytest.fail(
+        "P4 allocations must not enter the legacy diffuser worker")
+
+    app._calculate_current_diffuser()
+
+    selection = app.cart["SYS-1"]["diffuser_selection"]
+    assert selection["calculation_source"] == "P4"
+    assert selection["status"] == "p4_catalog_selected"
+    assert len(selection["p4_room_results"]) == 2
+    assert set(app._p4_state["diffuser_results"]) == {
+        allocation.project_room_id for allocation in allocations
+    }
+
+
+def test_p4_report_handles_missing_pressure_and_nc_without_legacy_layout(monkeypatch):
+    import diffuser_report
+    from openpyxl import Workbook
+
+    def legacy_layout_must_not_run(*_args, **_kwargs):
+        pytest.fail("P4 report must reuse the saved selection, not calculate legacy layout")
+
+    monkeypatch.setattr(
+        diffuser_report, "select_layout_for_geometry", legacy_layout_must_not_run)
+    item = {
+        "system": "SYS-1",
+        "required_airflow_cfm": 800.0,
+        "floor_area_ft2": 400.0,
+        "diffuser_selection": {
+            "calculation_source": "P4",
+            "status": "p4_catalog_selected",
+            "model": "CCD-24",
+            "size": "24x24",
+            "qty": 2,
+            "cfm_each": 400.0,
+            "dp_inwg": None,
+            "nc": None,
+            "p4_room_results": [{"room_id": "ROOM-A"}],
+        },
+    }
+
+    result = diffuser_report._solve_supply_diffuser(item)
+    assert result["calculation_source"] == "P4"
+    assert result["dp_inwg"] is None
+    assert result["nc"] is None
+
+    wb = Workbook()
+    diffuser_report.add_diffuser_sheet_to_excel(wb, [item])
+    ws = wb["Diffusers"]
+    assert ws.cell(row=5, column=9).value is None
+    assert ws.cell(row=5, column=10).value is None
 
 
 def test_p43_negative_controls():
