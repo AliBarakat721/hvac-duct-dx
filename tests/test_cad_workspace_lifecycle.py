@@ -195,7 +195,7 @@ def test_unitless_drawing_uses_preselected_explicit_units(dialog, qapp, tmp_path
     assert dialog.adapter.source_units is None
     assert dialog.adapter.resolved_units == "m"
     assert dialog.adapter.preferred_units == "m"
-    assert dialog.adapter.viewer.unit_scale == pytest.approx(1.0)
+    assert dialog.adapter.viewer.drawing.unit_scale == pytest.approx(1.0)
 
 
 def test_clearing_the_override_restores_the_drawing_metadata(dialog, qapp, tmp_path):
