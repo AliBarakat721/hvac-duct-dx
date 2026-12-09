@@ -13,7 +13,13 @@ from duct_design import (
 from duct_design.target_friction import (
     TargetFrictionSearchRequest,
     TargetFrictionSearchResult,
+    _candidate_dimensions as target_candidate_dimensions,
 )
+from duct_design.engine import _candidate_dimensions as engine_candidate_dimensions
+
+
+def test_target_friction_reuses_engine_candidate_grid():
+    assert target_candidate_dimensions is engine_candidate_dimensions
 
 
 def _request(*, target=0.08, airflow=1000, fitting_k=0, options=None):

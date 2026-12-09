@@ -5,6 +5,7 @@ import math
 from dataclasses import dataclass
 
 from .engine import (
+    _candidate_dimensions,
     DuctDesignCalculationError,
     DuctDesignOptions,
     DuctSegmentInput,
@@ -82,27 +83,6 @@ class TargetFrictionSearchResult:
     @property
     def warnings(self) -> tuple[str, ...]:
         return self.sizing_result.warnings
-
-
-def _candidate_indices(minimum: float, maximum: float, step: float) -> range:
-    """Return the same zero-based increment grid convention used by ``size_rect``."""
-    start = math.ceil(minimum / step - 1e-10)
-    end = math.floor(maximum / step + 1e-10)
-    return range(start, end + 1)
-
-
-def _candidate_dimensions(options: DuctDesignOptions):
-    for height_index in _candidate_indices(
-        options.min_height_in, options.max_height_in, options.size_step_in
-    ):
-        height = height_index * options.size_step_in
-        for width_index in _candidate_indices(
-            options.min_width_in, options.max_width_in, options.size_step_in
-        ):
-            width = width_index * options.size_step_in
-            aspect_ratio = max(width, height) / min(width, height)
-            if aspect_ratio <= options.max_aspect_ratio:
-                yield width, height
 
 
 def search_target_friction(request: TargetFrictionSearchRequest) -> TargetFrictionSearchResult:

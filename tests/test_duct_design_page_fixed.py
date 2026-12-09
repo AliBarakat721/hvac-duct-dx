@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from duct_design import DuctDesignCalculationError
 from duct_design.duct_design_page_fixed import (
     DuctDesignInputError,
     DuctDesignPageFixed,
@@ -57,6 +58,7 @@ def test_euclidean_edge_length_and_diagonal_label_position():
 
 
 def test_height_range_rejects_inverted_or_physically_impossible_limits():
+    assert issubclass(DuctDesignInputError, DuctDesignCalculationError)
     with pytest.raises(DuctDesignInputError, match="below the requested minimum"):
         validate_height_limits(500, 150, 1.0)
     with pytest.raises(DuctDesignInputError, match="below the requested minimum"):

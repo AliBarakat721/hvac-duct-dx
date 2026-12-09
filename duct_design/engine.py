@@ -260,28 +260,32 @@ def evaluate_rectangular_duct(
     )
 
 
-def size_rect(segment: DuctSegmentInput, options: DuctDesignOptions) -> DuctSizingResult:
-    """Choose the smallest-area grid size meeting both velocity and friction limits."""
-    validate_design_inputs((segment,), options)
+def _candidate_dimensions(options: DuctDesignOptions):
+    """Yield the canonical width/height grid permitted by design options."""
     step = options.size_step_in
     width_start = math.ceil(options.min_width_in / step - 1e-10)
     width_end = math.floor(options.max_width_in / step + 1e-10)
     height_start = math.ceil(options.min_height_in / step - 1e-10)
     height_end = math.floor(options.max_height_in / step + 1e-10)
-    candidates: list[DuctSizingResult] = []
     for height_index in range(height_start, height_end + 1):
         height = height_index * step
         for width_index in range(width_start, width_end + 1):
             width = width_index * step
-            aspect = max(width, height) / min(width, height)
-            if aspect > options.max_aspect_ratio:
-                continue
-            result = evaluate_rectangular_duct(segment, width, height, options)
-            if (
-                result.velocity_fpm <= options.max_velocity_fpm
-                and result.friction_rate_inwg_100ft <= options.max_friction_inwg_100ft
-            ):
-                candidates.append(result)
+            if max(width, height) / min(width, height) <= options.max_aspect_ratio:
+                yield width, height
+
+
+def size_rect(segment: DuctSegmentInput, options: DuctDesignOptions) -> DuctSizingResult:
+    """Choose the smallest-area grid size meeting both velocity and friction limits."""
+    validate_design_inputs((segment,), options)
+    candidates: list[DuctSizingResult] = []
+    for width, height in _candidate_dimensions(options):
+        result = evaluate_rectangular_duct(segment, width, height, options)
+        if (
+            result.velocity_fpm <= options.max_velocity_fpm
+            and result.friction_rate_inwg_100ft <= options.max_friction_inwg_100ft
+        ):
+            candidates.append(result)
     if not candidates:
         raise DuctDesignCalculationError(
             f"No size within {options.min_width_in:g}–{options.max_width_in:g} in width and "

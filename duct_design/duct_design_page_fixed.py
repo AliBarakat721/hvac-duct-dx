@@ -1,9 +1,10 @@
-"""Safe duct-design page primitives for integration with the desktop UI.
+"""Legacy headless helpers retained for duct-design UI workflows.
 
-The repository has no ``duct_design_page.py`` or duct-sizing engine. This module
-therefore implements the six requested fixes as reusable, tested workflow
-primitives; it is not a drop-in replacement for an absent page and does not
-claim to provide SMACNA-compliant sizing.
+The package includes the active sizing engine in :mod:`duct_design.engine` and
+the Qt page in :mod:`duct_design.qt_page`. This module keeps independently
+testable geometry, validation, and export helpers used by existing tests and
+potential adapters; it is not the active sizing engine and does not claim to
+provide SMACNA-compliant sizing.
 """
 from __future__ import annotations
 
@@ -12,11 +13,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, TypeVar
 
+from .engine import DuctDesignCalculationError
+
 T = TypeVar("T")
 ErrorHandler = Callable[[str, str], None]
 
 
-class DuctDesignInputError(ValueError):
+class DuctDesignInputError(DuctDesignCalculationError):
     """Raised when user-supplied duct sizing bounds are physically inconsistent."""
 
 
