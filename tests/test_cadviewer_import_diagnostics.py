@@ -170,7 +170,9 @@ def test_report_large_dxf_import_phase_timings(monkeypatch):
     def load_details(_result):
         return {
             "scene_item_count": len(adapter.viewer.view.scene().items()),
-            "layer_item_count": sum(len(items) for items in adapter.viewer.view.layer_items.values()),
+            "layer_item_count": sum(
+                len(items) for items in adapter.viewer.view.layer_items.values()
+            ),
         }
 
     monkeypatch.setattr(cad, "open_drawing",
@@ -212,6 +214,10 @@ def test_report_large_dxf_import_phase_timings(monkeypatch):
     timeout.setSingleShot(True)
     timeout.timeout.connect(loop.quit)
     timeout.start(180000)
+    poll_timer = QTimer()
+    poll_timer.setInterval(25)
+    poll_timer.timeout.connect(loop.quit)
+    poll_timer.start()
 
     mark("diagnostic", "start", details={
         "drawing_path": str(drawing_path),
@@ -225,6 +231,7 @@ def test_report_large_dxf_import_phase_timings(monkeypatch):
 
     timer.stop()
     timeout.stop()
+    poll_timer.stop()
     mark("diagnostic", "end", details={
         "completed": bool(completed),
         "errors": errors,
