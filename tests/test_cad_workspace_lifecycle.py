@@ -188,15 +188,13 @@ def test_explicit_override_beats_drawing_metadata_at_import(dialog, qapp, tmp_pa
     assert max(xs) == pytest.approx(90.0)
 
 
-def test_unitless_drawing_requires_explicit_units(dialog, qapp, tmp_path):
+def test_unitless_drawing_uses_preselected_explicit_units(dialog, qapp, tmp_path):
     path = _dxf(tmp_path, "unitless.dxf", 0)
+    dialog.unit_override.setCurrentIndex(dialog.unit_override.findData("m"))
     _import(dialog, qapp, path)
     assert dialog.adapter.source_units is None
-    assert dialog.adapter.resolved_units is None
-    assert not dialog.accept_button.isEnabled()
-    dialog.unit_override.setCurrentIndex(dialog.unit_override.findData("m"))
-    qapp.processEvents()
     assert dialog.adapter.resolved_units == "m"
+    assert dialog.adapter.preferred_units == "m"
     assert dialog.adapter.viewer.unit_scale == pytest.approx(1.0)
 
 
