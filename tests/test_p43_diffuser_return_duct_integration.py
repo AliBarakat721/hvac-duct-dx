@@ -270,7 +270,7 @@ def test_confirmed_equipment_to_diffuser_to_supply_and_independent_return_networ
     assert sup_out.engineering_result.network_result.calculated_airflow_cfm == pytest.approx(896.0)
     assert ret_out.engineering_result.network_result.calculated_airflow_cfm == pytest.approx(770.0)
     assert sup_out.esp_verification is not None
-    assert sup_out.esp_verification.status.value == "pass"
+    assert sup_out.esp_verification.status.value == "pass", sup_out.esp_verification
     assert ret_out.esp_verification is not None
     assert ret_out.esp_verification.status.value == "unverified"
     assert ret_out.esp_verification.critical_path_pressure_inwg == pytest.approx(
