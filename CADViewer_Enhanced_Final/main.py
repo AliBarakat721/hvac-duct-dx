@@ -147,7 +147,7 @@ def prepare_render_data(drawing, snap_data=None):
 
     paths = {}
     for pl in drawing.polylines:
-        if not pl.points:
+        if len(pl.points) == 0:
             continue
         x0, y0 = pl.points[0]
         key = (pl.layer, pl.color, int(x0 // tile), int(y0 // tile))
