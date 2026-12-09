@@ -177,6 +177,7 @@ def test_explicit_override_beats_drawing_metadata_at_import(dialog, qapp, tmp_pa
     _import(dialog, qapp, path)
     assert dialog.adapter.source_units == "inch"
     assert dialog.adapter.resolved_units == "m"
+    assert dialog.adapter.viewer.drawing.unit_scale == pytest.approx(1.0)
     assert dialog.adapter.preferred_units == "m"
     _room(dialog)
     dialog.adapter.viewer.table.selectRow(0)
