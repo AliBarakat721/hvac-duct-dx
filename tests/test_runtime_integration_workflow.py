@@ -145,7 +145,7 @@ def test_qt_network_button_calculates_fan_pressure_from_critical_path(qt_app):
     assert result is not None, page.engineering_status.text()
     assert result.critical_path is not None
     assert result.fan_result is not None
-    assert result.fan_result.status.value == "COMPLETE_MODELLED"
+    assert result.fan_result.status.value == "COMPLETE_MODELLED", result.fan_result
     assert result.fan_result.component_pressure_loss_inwg == pytest.approx(
         result.critical_path.critical_path_pressure_loss_inwg)
     assert result.fan_result.design_airflow_cfm == pytest.approx(2500)
