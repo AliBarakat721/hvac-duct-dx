@@ -214,6 +214,7 @@ def test_confirmed_equipment_to_diffuser_to_supply_and_independent_return_networ
     assert diff_a.diffuser_design_airflow_cfm == pytest.approx(396.0)
     assert diff_a.selected_diffuser_rated_airflow_cfm is not None
     assert diff_a.selected_diffuser_rated_airflow_cfm + 1.0 >= 396.0
+    assert diff_a.placement_quantity_status == "matched"
 
     sup_net = _supply_network(room_a.room_id, room_b.room_id)
     map_terminal_to_network(
@@ -294,6 +295,40 @@ def test_diffuser_selection_uses_normalized_allocation_system_identity():
     assert result.project_room_id == room_a.room_id
     assert ctx.project_room_service.dependency_state(room_a.room_id)[
         "diffuser"]["status"] == "CURRENT"
+
+
+def test_auto_increased_quantity_is_rejected_when_physical_placement_count_differs():
+    _, ctx, room_a, _, allocations = _setup()
+
+    with pytest.raises(
+        DuctNetworkIntegrationError,
+        match=r"requires 2 physical placement\(s\), but 1 placement ID\(s\) were supplied",
+    ):
+        run_room_diffuser_selection(
+            ctx,
+            allocations[0],
+            all_allocations=allocations,
+            diffuser_placements=[{
+                "id": "DIFF-A1",
+                "canonical_room_id": room_a.room_id,
+                "geometry_revision": room_a.geometry_revision,
+            }],
+            family="CCD-supply",
+            neck_size="6 in diameter",
+        )
+
+
+def test_selection_without_physical_placements_is_explicitly_unverified():
+    _, ctx, _, _, allocations = _setup()
+    result = run_room_diffuser_selection(
+        ctx, allocations[0], all_allocations=allocations,
+        family="CCD-supply", neck_size="6 in diameter",
+    )
+
+    assert result.diffuser_result.quantity == 2
+    assert result.placement_quantity_status == "unverified"
+    assert result.to_dict()["physical_placement_count"] == 0
+    assert result.to_dict()["placement_quantity_status"] == "unverified"
 
 
 def test_main_dispatches_p4_allocations_without_starting_legacy_selector():

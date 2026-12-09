@@ -93,6 +93,16 @@ class RoomDiffuserIntegrationResult:
     dependency_status: str = "CURRENT"
     stale_reason: str | None = None
 
+    @property
+    def placement_quantity_status(self) -> str:
+        if not self.placement_ids:
+            return "unverified"
+        return (
+            "matched"
+            if len(self.placement_ids) == self.diffuser_result.quantity
+            else "mismatch"
+        )
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "project_room_id": self.project_room_id,
@@ -110,6 +120,8 @@ class RoomDiffuserIntegrationResult:
             "airflow_source": self.airflow_source,
             "airflow_provenance": self.airflow_provenance,
             "placement_ids": list(self.placement_ids),
+            "physical_placement_count": len(self.placement_ids),
+            "placement_quantity_status": self.placement_quantity_status,
             "diffuser_result": self.diffuser_result.as_dict(),
             "input_fingerprint": self.input_fingerprint,
             "result_fingerprint": self.result_fingerprint,
@@ -367,6 +379,7 @@ def run_room_diffuser_selection(
             "equipment_available_airflow_cfm": equipment_airflow_cfm,
             "allocated_room_airflow_cfm": allocated_cfm,
             "airflow_source": allocation.allocation_source,
+            "placement_ids": list(placement_ids),
         },
     )
     service = diffuser_service or DiffuserSelectionService()
@@ -380,6 +393,13 @@ def run_room_diffuser_selection(
         raise DuctNetworkIntegrationError(
             f"Diffuser selection failed for room {room_id!r}: "
             + "; ".join(result.rejection_reasons)
+        )
+    if placement_ids and result.quantity != len(placement_ids):
+        raise DuctNetworkIntegrationError(
+            f"Diffuser selection for room {room_id!r} requires {result.quantity} physical "
+            f"placement(s), but {len(placement_ids)} placement ID(s) were supplied. "
+            "Add and geometrically validate the missing placements, or recalculate with "
+            "a diffuser quantity that matches the existing placements."
         )
 
     rated_total_cfm = (
