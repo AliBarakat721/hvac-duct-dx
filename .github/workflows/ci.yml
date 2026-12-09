@@ -4,9 +4,6 @@ on:
   push:
     branches:
       - main
-      - feature/duct-network-engine-implementation
-      - feature/supply-return-network-engine
-      - feature/cad-integration
   pull_request:
   workflow_dispatch:
 
