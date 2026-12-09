@@ -234,7 +234,7 @@ def test_orchestrator_integrates_return_critical_path_into_fan_budget():
         NetworkType.RETURN,
         (DuctNode("GRILLE", NodeType.TERMINAL), DuctNode("FAN", NodeType.END)),
         (DuctNetworkSegment("RETURN-DUCT", "GRILLE", "FAN", 20, width_in=12, height_in=12),),
-        (DuctTerminal("RG1", "GRILLE", 500),),
+        (DuctTerminal("RG1", "GRILLE", 500, pressure_loss_inwg=0.0),),
         "FAN",
         sink_node_id="FAN",
     )

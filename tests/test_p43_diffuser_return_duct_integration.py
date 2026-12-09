@@ -269,6 +269,11 @@ def test_confirmed_equipment_to_diffuser_to_supply_and_independent_return_networ
 
     assert sup_out.engineering_result.network_result.calculated_airflow_cfm == pytest.approx(896.0)
     assert ret_out.engineering_result.network_result.calculated_airflow_cfm == pytest.approx(770.0)
+    assert sup_out.engineering_result.critical_path.pressure_budget_complete is True
+    assert any(
+        path.terminal_pressure_loss_inwg is not None
+        for path in sup_out.engineering_result.critical_path.terminal_paths
+    )
     assert sup_out.esp_verification is not None
     assert sup_out.esp_verification.status.value == "pass"
     assert ret_out.esp_verification is not None

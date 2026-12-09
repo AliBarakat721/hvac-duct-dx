@@ -248,7 +248,10 @@ class EngineeringOrchestrator:
                     inlet_velocity_fpm=fan_boundary.inlet_velocity_fpm,
                     outlet_velocity_fpm=fan_boundary.outlet_velocity_fpm,
                     boundaries_defined=fan_boundary.boundaries_defined,
-                    known_components_complete=fan_boundary.known_components_complete,
+                    known_components_complete=(
+                        fan_boundary.known_components_complete
+                        and critical_path.pressure_budget_complete
+                    ),
                 )
                 fan_result = calculate_fan_pressure(fan_input)
                 preliminary_fittings = tuple(

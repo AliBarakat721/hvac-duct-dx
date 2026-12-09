@@ -74,6 +74,7 @@ class FanPressurePath:
     network_id: str | None
     design_airflow_cfm: float
     contributions: tuple[PressureContribution, ...]
+    pressure_budget_complete: bool = True
 
 
 @dataclass(frozen=True)

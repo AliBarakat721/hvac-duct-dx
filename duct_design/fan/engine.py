@@ -60,7 +60,10 @@ def pressure_path_from_critical_path(
     path_id: str | None = None,
 ) -> FanPressurePath:
     """Adapt the verified Phase 3 critical path without duplicating losses."""
-    if analysis.status is not PressureAnalysisStatus.COMPLETE or not analysis.critical_terminal_id:
+    if (
+        analysis.status is not PressureAnalysisStatus.COMPLETE
+        or not analysis.critical_terminal_id
+    ):
         raise FanPressureCalculationError(
             "A complete critical SUPPLY path is required; no pressure path was fabricated."
         )
@@ -100,12 +103,35 @@ def pressure_path_from_critical_path(
                 segment_id=segment.segment_id,
             ),
         ))
+    terminal_path = next(
+        (
+            item for item in analysis.terminal_paths
+            if item.terminal_id == analysis.critical_terminal_id
+        ),
+        None,
+    )
+    if (
+        terminal_path is not None
+        and terminal_path.terminal_pressure_loss_inwg is not None
+        and terminal_path.terminal_pressure_loss_inwg > 0
+    ):
+        contributions.append(PressureContribution(
+            component_id=f"{analysis.critical_terminal_id}:terminal",
+            component_type=PressureComponentType.TERMINAL,
+            pressure_loss=terminal_path.terminal_pressure_loss_inwg,
+            pressure_unit=PressureUnit.IN_WG,
+            airflow_cfm=airflow_cfm,
+            data_source=PressureDataSource.MANUFACTURER,
+            boundary=boundary,
+            network_id=analysis.network_id,
+        ))
     return FanPressurePath(
         path_id=path_id or f"{analysis.network_id}:{analysis.critical_terminal_id}",
         system_type=system_type,
         network_id=analysis.network_id,
         design_airflow_cfm=airflow_cfm,
         contributions=tuple(contributions),
+        pressure_budget_complete=analysis.pressure_budget_complete,
     )
 
 
@@ -196,6 +222,9 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
     component_ids: set[str] = set()
     lines: list[PressureBudgetLine] = []
     path_totals: dict[FanSystemType, list[float]] = {FanSystemType.SUPPLY: [], FanSystemType.RETURN: []}
+    pressure_budget_complete = all(
+        path.pressure_budget_complete for path in selected_paths
+    )
     external_total = 0.0
     component_total = 0.0
     for path in selected_paths:
@@ -203,6 +232,12 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         if not isinstance(path.path_id, str) or not path.path_id.strip() or path.path_id in path_ids:
             diagnostics.append(_component_diagnostic("duplicate_or_invalid_path_id", f"Invalid or duplicate path ID {path.path_id!r}." , path_id=path.path_id))
         path_ids.add(path.path_id)
+        if not path.pressure_budget_complete:
+            diagnostics.append(_component_diagnostic(
+                "incomplete_terminal_pressure_budget",
+                "Terminal/diffuser pressure loss is missing from the pressure budget.",
+                path_id=path.path_id,
+            ))
         if not path.contributions:
             diagnostics.append(_component_diagnostic(
                 "missing_pressure_contribution",
@@ -294,10 +329,12 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
     if _finite_positive(fan_input.air_density_kg_m3) and _finite_nonnegative(fan_input.inlet_velocity_fpm) and _finite_nonnegative(fan_input.outlet_velocity_fpm):
         inlet_vp = velocity_pressure_inwg(fan_input.air_density_kg_m3, fan_input.inlet_velocity_fpm)
         outlet_vp = velocity_pressure_inwg(fan_input.air_density_kg_m3, fan_input.outlet_velocity_fpm)
-        if not has_blocking_diagnostics and math.isfinite(component_total):
+        if pressure_budget_complete and not has_blocking_diagnostics and math.isfinite(component_total):
             total_pressure = component_total + outlet_vp - inlet_vp
-    if fan_input.boundaries_defined and fan_input.fan_inlet_reference and fan_input.fan_outlet_reference and not has_blocking_diagnostics:
+    if pressure_budget_complete and fan_input.boundaries_defined and fan_input.fan_inlet_reference and fan_input.fan_outlet_reference and not has_blocking_diagnostics:
         external_static = external_total
+    elif not pressure_budget_complete:
+        external_static = None
     elif fan_input.boundaries_defined:
         diagnostics.append(_component_diagnostic("incomplete_fan_reference_planes", "Both fan inlet and outlet reference planes are required for external static pressure."))
     else:
@@ -307,6 +344,7 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         status = FanCalculationStatus.INCOMPLETE
     elif (
         not fan_input.known_components_complete
+        or not pressure_budget_complete
         or not fan_input.boundaries_defined
         or not fan_input.fan_inlet_reference
         or not fan_input.fan_outlet_reference
