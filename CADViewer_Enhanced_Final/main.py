@@ -313,7 +313,7 @@ class CadView(QGraphicsView):
     def _add_render_batch(self, generation, on_finished=None):
         if generation != self._render_generation:
             return
-        stop = min(self._render_index + 64, len(self._render_items))
+        stop = min(self._render_index + self._render_chunk_size, len(self._render_items))
         while self._render_index < stop:
             spec = self._render_items[self._render_index]
             self._render_index += 1
@@ -359,7 +359,7 @@ class CadView(QGraphicsView):
         if on_finished is not None:
             on_finished()
 
-    def load_incremental(self, drawing, prepared, on_finished=None):
+    def load_incremental(self, drawing, prepared, chunk_size=64, on_finished=None):
         """Populate the scene in short GUI-thread batches; stale loads are cancelled."""
         self._render_generation = getattr(self, "_render_generation", 0) + 1
         generation = self._render_generation
@@ -378,6 +378,7 @@ class CadView(QGraphicsView):
         self._prepared_fit_rect = prepared["fit_rect"]
         self._render_items = prepared["render_items"]
         self._render_index = 0
+        self._render_chunk_size = max(1, int(chunk_size))
         self._rendering = True
         self._add_render_batch(generation, on_finished)
         return generation
@@ -398,7 +399,8 @@ class CadView(QGraphicsView):
         self.layer_pts = prepared["layer_pts"]
         self.layer_vis = prepared["layer_vis"]
         self.snap_segments, self.snap_index = prepared["snap_data"]
-        self.snap_arr = None
+        self.snap_arr = prepared["snap_arr"]
+        self._prepared_fit_rect = prepared["fit_rect"]
         self._render_items = prepared["render_items"]
         self._render_index = 0
         self._rendering = True
