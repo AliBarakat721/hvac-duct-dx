@@ -73,3 +73,83 @@ def test_production_cad_page_uses_typed_room_matching_and_assignment_merge(qapp)
     assert merged["terminal_mappings"][0]["terminal_id"] == "MANUAL-T1"
     assert merged["terminal_mappings"][0]["assignment_source"] == "manual"
     page.close()
+
+
+def test_cad_import_build_synchronizes_canonical_room_and_revisions(qapp, tmp_path):
+    import json
+
+    import ezdxf
+
+    from duct_design.cad.qt_page import CadIntegrationPage
+    from integration.project_room_service import ProjectRoomService
+
+    source = tmp_path / "canonical-room.dxf"
+
+    def write_drawing(width):
+        document = ezdxf.new("R2013")
+        document.header["$INSUNITS"] = 6  # metres
+        document.layers.new("ROOM")
+        document.layers.new("SUPPLY-DUCT")
+        document.layers.new("SUPPLY-DIFFUSER")
+        modelspace = document.modelspace()
+        room = modelspace.add_lwpolyline(
+            [(0, 0), (width, 0), (width, 5), (0, 5)],
+            close=True, dxfattribs={"layer": "ROOM"},
+        )
+        duct = modelspace.add_line((0, 2.5), (10, 2.5), dxfattribs={"layer": "SUPPLY-DUCT"})
+        diffuser = modelspace.add_circle(
+            (10, 2.5), 0.1, dxfattribs={"layer": "SUPPLY-DIFFUSER"},
+        )
+        document.saveas(source)
+        return room.dxf.handle, duct.dxf.handle, diffuser.dxf.handle
+
+    room_handle, duct_handle, diffuser_handle = write_drawing(10)
+    service = ProjectRoomService()
+    page = CadIntegrationPage()
+    page.set_canonical_room_context(service, system_id_provider=lambda: "SYS-1")
+    page.unit_combo.setCurrentIndex(page.unit_combo.findData("meters"))
+    page.import_file(str(source))
+    mapping = json.loads(page.mapping_json.toPlainText())
+    mapping.update({
+        "network_id": "CAD-CANONICAL-1",
+        "source_or_sink_coordinate": [0, 2.5],
+        "segment_handles": [duct_handle],
+        "terminal_mappings": [{
+            "handle": diffuser_handle, "terminal_id": "T-CANONICAL-1",
+            "airflow_cfm": 100, "node_coordinate": [10, 2.5],
+            "category": "diffuser", "room_id": "ROOM-1",
+            "assignment_source": "manual", "assignment_status": "resolved",
+        }],
+        "rooms": [{
+            "handle": room_handle, "room_id": "ROOM-1", "cad_room_id": "ROOM-1",
+            "canonical_room_id": None, "name": "Office 1", "height_m": 3.0,
+            "assignment_source": "manual", "assignment_status": "resolved",
+        }],
+    })
+    page.mapping_json.setPlainText(json.dumps(mapping))
+    assert page.build_and_calculate()
+
+    first = service.get("SYS-1", mapping["rooms"][0]["canonical_room_id"] or "")
+    if first is None:
+        first = service.list_rooms("SYS-1")[0]
+    first_id = first.project_room_id
+    assert first.geometry_revision == 0
+    assert page.to_project_data()["room_assignments"][first_id]["canonical_room_id"] == first_id
+
+    changed_document = ezdxf.readfile(source)
+    changed_room = changed_document.entitydb[room_handle]
+    changed_room.set_points([(0, 0), (12, 0), (12, 5), (0, 5)])
+    changed_document.saveas(source)
+    page.import_file(str(source))
+    revised = json.loads(page.mapping_json.toPlainText())
+    revised["mapping_diagnostics"] = []
+    for room in revised["rooms"]:
+        room["assignment_status"] = "resolved"
+    page.mapping_json.setPlainText(json.dumps(revised))
+    assert page.build_and_calculate(), page.status.text()
+    second = service.get("SYS-1", first_id)
+    assert second is not None
+    assert second.project_room_id == first_id
+    assert second.geometry_revision == 1
+    assert service.relationship(first_id)["approval"]["state"] == "STALE"
+    page.close()

@@ -6,6 +6,7 @@ import hashlib
 import logging
 import math
 from pathlib import Path
+from uuid import NAMESPACE_URL, uuid5
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
@@ -31,6 +32,7 @@ from .workflow import (
 )
 from integration.referential_integrity import validate_project_relationships
 from integration.project_relationships import RelationshipStatus
+from integration.project_room_service import ProjectRoomService
 from integration.relationship_diagnostics import (
     DiagnosticCategory,
     category_for_code,
@@ -399,6 +401,8 @@ class CadIntegrationPage(QWidget):
         self._engineering_result: EngineeringCalculationResult | None = None
         self._controller = EngineeringWorkflowController()
         self._automatic_assignment_defaults: dict = {}
+        self._project_room_service: ProjectRoomService | None = None
+        self._system_id_provider = None
 
         layout = QVBoxLayout(self)
         title = QLabel("CAD Geometry → Engineering Network")
@@ -459,6 +463,144 @@ class CadIntegrationPage(QWidget):
     ) -> None:
         """Provide canonical project inputs without creating a UI-owned model."""
         self.relationship_diagnostics.set_context(context, project_token=project_token)
+
+    def set_canonical_room_context(
+        self, service: ProjectRoomService, *, system_id_provider,
+    ) -> None:
+        """Bind CAD imports to the application's canonical room registry.
+
+        The page remains usable as a standalone CAD/network editor when no
+        context is supplied.  In the application, ``Build`` is the explicit
+        user confirmation boundary: validated room rows are synchronized
+        before the network is calculated.
+        """
+        if not isinstance(service, ProjectRoomService):
+            raise TypeError("service must be a ProjectRoomService.")
+        if not callable(system_id_provider):
+            raise TypeError("system_id_provider must be callable.")
+        self._project_room_service = service
+        self._system_id_provider = system_id_provider
+
+    def _canonical_room_identity(self, source_room_id: str, drawing_id: str) -> str:
+        """Return a stable canonical ID, reusing an existing CAD mapping."""
+        service = self._project_room_service
+        if service is not None:
+            for room in service.list_all_rooms():
+                cad = (service.relationship(room.project_room_id)
+                        .get("source_mappings", {}).get("cad") or {})
+                if (str(cad.get("source_id", "")) == source_room_id
+                        and str(cad.get("source_drawing", "")) == drawing_id):
+                    return room.project_room_id
+        project_key = service.project_key if service is not None else None
+        seed = "|".join((str(project_key or "unsaved"), drawing_id, source_room_id))
+        return uuid5(NAMESPACE_URL, f"hvac-duct-dx:cad-room:{seed}").hex
+
+    def _cad_identity(self):
+        """Build a reproducible drawing/session identity from the imported file."""
+        if self._cad is None or not self._cad.path:
+            raise ValueError("CAD source path is unavailable.")
+        from integration.cad_relationship_adapters import CadDrawingIdentity
+
+        source = Path(self._cad.path).resolve()
+        try:
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        except OSError as exc:
+            raise ValueError(f"CAD source cannot be fingerprinted: {exc}") from exc
+        path_key = hashlib.sha256(str(source).encode("utf-8")).hexdigest()
+        return CadDrawingIdentity(
+            drawing_id=f"path:{path_key[:24]}",
+            session_id=f"session:{path_key[:24]}",
+            revision=f"sha256:{digest}",
+            import_fingerprint=digest,
+        )
+
+    def _synchronize_canonical_rooms(self, raw: dict, assignments: dict) -> dict[str, str]:
+        """Synchronize every validated CAD room and return source-ID aliases."""
+        service = self._project_room_service
+        if service is None:
+            return {}
+        rows = raw.get("rooms", [])
+        if not isinstance(rows, list):
+            raise ValueError("CAD rooms must be a list.")
+        # CAD network-only drawings are valid and do not have a room source to
+        # synchronize.  Keep those legacy/imported network workflows intact.
+        if not rows:
+            return {}
+        system_id = str(self._system_id_provider() or "").strip()
+        if not system_id:
+            raise ValueError("Select a system before synchronizing CAD rooms.")
+        identity = self._cad_identity()
+        from integration.cad_room_synchronization import (
+            CadRoomMapping, CadRoomSynchronization, synchronize_cad_rooms,
+        )
+
+        assignment_by_source = {
+            str(value.get("source_room_id", value.get("cad_room_id", key))): value
+            for key, value in assignments.items()
+            if isinstance(value, dict)
+        }
+        mappings = []
+        aliases: dict[str, str] = {}
+        normalized_rows: list[dict] = []
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError("Each CAD room row must be an object.")
+            source_id = str(row.get("cad_room_id") or row.get("room_id") or "").strip()
+            if not source_id:
+                raise ValueError("Each CAD room requires a stable source room ID.")
+            assignment = assignment_by_source.get(source_id)
+            if assignment is None:
+                raise ValueError(f"CAD room {source_id!r} has no validated geometry.")
+            canonical_id = str(
+                row.get("canonical_room_id")
+                or self._canonical_room_identity(source_id, identity.drawing_id)
+            ).strip()
+            if not canonical_id:
+                raise ValueError(f"CAD room {source_id!r} has an empty canonical ID.")
+            aliases[source_id] = canonical_id
+            aliases[str(row.get("room_id") or source_id)] = canonical_id
+            name = str(row.get("name") or f"CAD Room {source_id}").strip()
+            normalized = dict(row)
+            normalized.update({
+                "cad_room_id": source_id,
+                "canonical_room_id": canonical_id,
+                "room_id": canonical_id,
+                "name": name,
+            })
+            normalized_rows.append(normalized)
+            mappings.append(CadRoomMapping(
+                source_room_id=source_id,
+                project_room_id=canonical_id,
+                name=name,
+                exterior_polygon_m=tuple(tuple(point[:2]) for point in assignment["vertices"]),
+                source_entity_handles=(str(row["handle"]),),
+                source_identifiers={"cad_room_handle": str(row["handle"])},
+                source_layers=(),
+                ceiling_height_m=float(row.get("height_m", 3.0)),
+                metadata={"cad_room_area_m2": assignment.get("area_m2")},
+            ))
+        result = synchronize_cad_rooms(
+            CadRoomSynchronization(
+                identity=identity,
+                cad_import=self._cad,
+                system_id=system_id,
+                mappings=tuple(mappings),
+                project_key=service.project_key,
+            ),
+            service,
+            actor="cad-ui",
+            reason="CAD network build confirmed canonical room synchronization",
+        )
+        if set(result.synchronized_room_ids) != {item.project_room_id for item in mappings}:
+            raise ValueError("CAD room synchronization did not return every mapped canonical room.")
+        raw["rooms"] = normalized_rows
+        raw["cad_identity"] = {
+            "drawing_id": identity.drawing_id,
+            "session_id": identity.session_id,
+            "revision": identity.revision,
+            "import_fingerprint": identity.import_fingerprint,
+        }
+        return aliases
 
     def refresh_relationship_diagnostics(self):
         """Run one explicit, read-only validation snapshot."""
@@ -552,6 +694,9 @@ class CadIntegrationPage(QWidget):
             if entity["closed"] and entity["kind"] in {"LWPOLYLINE", "POLYLINE"}:
                 room_candidates.append({
                     "handle": entity["handle"], "room_id": f"ROOM-{len(room_candidates)+1}",
+                    "cad_room_id": f"ROOM-{len(room_candidates)+1}",
+                    "canonical_room_id": None,
+                    "name": f"CAD Room {len(room_candidates)+1}",
                     "height_m": 3.0, "assignment_source": "automatic",
                     "assignment_status": "resolved",
                 })
@@ -704,8 +849,12 @@ class CadIntegrationPage(QWidget):
                     )
                 resolved_room_ids[match.cad_room_id] = match.engineering_room_id
         for item in raw_rooms:
-            handle, cad_room_id = str(item["handle"]), str(item["room_id"])
-            room_id = resolved_room_ids.get(cad_room_id, cad_room_id)
+            handle = str(item["handle"])
+            cad_room_id = str(item.get("cad_room_id") or item["room_id"])
+            room_id = resolved_room_ids.get(
+                cad_room_id,
+                str(item.get("canonical_room_id") or item.get("room_id") or cad_room_id),
+            )
             entity = by_handle.get(handle)
             if entity is None or not entity.closed or entity.kind.value not in {"LWPOLYLINE", "POLYLINE"}:
                 raise ValueError(f"Room {room_id} must reference an imported closed polyline handle.")
@@ -716,6 +865,7 @@ class CadIntegrationPage(QWidget):
                 raise ValueError(f"CAD room {room_id} is invalid: {'; '.join(errors)}")
             assignments[room_id] = {
                 "handle": handle, "room_id": room_id, "cad_room_id": cad_room_id,
+                "source_room_id": cad_room_id,
                 "vertices": [list(point) for point in geometry.vertices],
                 "height_m": geometry.height_m, "area_m2": geometry.area_m2,
                 "closed": geometry.closed,
@@ -798,6 +948,30 @@ class CadIntegrationPage(QWidget):
                 str(key): EngineeringCategory(value)
                 for key, value in raw["layer_categories"].items()
             })
+            rooms = self._build_room_assignments(
+                raw.get("rooms", []),
+                engineering_rooms=raw.get("engineering_rooms"),
+                manual_matches=raw.get("manual_room_matches"),
+            )
+            room_aliases = self._synchronize_canonical_rooms(raw, rooms)
+            if room_aliases:
+                for item in raw.get("terminal_mappings", []):
+                    room_id = item.get("room_id")
+                    if room_id is not None:
+                        item["room_id"] = room_aliases.get(str(room_id), str(room_id))
+                rooms = {
+                    room_aliases.get(str(value.get("source_room_id", key)), key): {
+                        **value,
+                        "room_id": room_aliases.get(
+                            str(value.get("source_room_id", key)), key),
+                        "canonical_room_id": room_aliases.get(
+                            str(value.get("source_room_id", key)), key),
+                    }
+                    for key, value in rooms.items()
+                }
+                self.mapping_json.blockSignals(True)
+                self.mapping_json.setPlainText(json.dumps(raw, indent=2))
+                self.mapping_json.blockSignals(False)
             terminal_rows_data = []
             for item in raw["terminal_mappings"]:
                 allocated_airflow = self._allocated_terminal_airflow(raw, item)
@@ -820,11 +994,6 @@ class CadIntegrationPage(QWidget):
                 source_or_sink_coordinate=tuple(map(float, raw["source_or_sink_coordinate"])),
                 segment_handles=tuple(map(str, raw["segment_handles"])),
                 terminal_mappings=terminal_rows, tolerance=float(raw.get("tolerance", 1e-6)),
-            )
-            rooms = self._build_room_assignments(
-                raw.get("rooms", []),
-                engineering_rooms=raw.get("engineering_rooms"),
-                manual_matches=raw.get("manual_room_matches"),
             )
             network, diagnostics = build_network_from_cad(self._cad, mapping, layer_mapping)
             if network is None:

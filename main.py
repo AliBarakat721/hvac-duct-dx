@@ -1033,8 +1033,9 @@ class App(QMainWindow):
         self._esp_is_estimate = False
         self._esp_provenance_status = "MISSING"
         self._esp_value_origin = "MISSING"
-        # P2 CAD rooms are session-only and intentionally stay outside the
-        # cart, diffuser workers, and project persistence payloads.
+        # CAD rooms are owned by the canonical project registry.  The CAD
+        # editor remains a capture/mapping surface; diffuser and duct workers
+        # consume the persisted canonical IDs and geometry revisions.
         self.project_room_service = ProjectRoomService()
         self.build()
         self.esp.textChanged.connect(self._on_esp_input_changed)

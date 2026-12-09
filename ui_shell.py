@@ -923,6 +923,10 @@ def build_shell(app):
     app.duct_design_page.project_changed.connect(app._mark_project_dirty)
     app.stack.addWidget(app.duct_design_page)
     app.cad_page = CadIntegrationPage()
+    app.cad_page.set_canonical_room_context(
+        app.project_room_service,
+        system_id_provider=lambda: str(app.diff_sys_combo.currentText() or "").strip(),
+    )
     if hasattr(app.cad_page, "project_changed"):
         app.cad_page.project_changed.connect(app._mark_project_dirty)
     app.stack.addWidget(app.cad_page)
