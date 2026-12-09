@@ -6,6 +6,7 @@ shown as provenance; it never recalculates engineering results.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -19,12 +20,60 @@ PROJECT_REPORT_TITLE = "Duct DX Unified Engineering Project Report"
 
 def report_dependency_status(document: dict) -> dict[str, Any]:
     """Summarize unified dependency states without recalculating results."""
-    from integration.dependency_invalidation import graph_for_persistence
+    from integration.dependency_invalidation import (
+        default_dependency_graph, effective_dependency_graph,
+        graph_for_persistence,
+        validate_dependency_graph,
+    )
+
+    def summarize(graph):
+        invalid = False
+        try:
+            if graph is not None:
+                validate_dependency_graph(graph)
+            records = effective_dependency_graph(graph)
+        except (TypeError, ValueError) as exc:
+            invalid = True
+            records = (graph_for_persistence(graph)
+                       if isinstance(graph, Mapping)
+                       else default_dependency_graph())
+            for kind in records:
+                if isinstance(graph, Mapping) and kind not in graph:
+                    continue
+                records[kind]["status"] = "INVALID"
+                records[kind]["reason"] = f"Dependency graph is invalid: {exc}"
+        stale = [kind for kind, item in records.items()
+                 if item["status"] != "CURRENT"]
+        status = "INVALID" if invalid else "STALE" if stale else "CURRENT"
+        return {"status": status, "records": records, "stale_kinds": stale}
+
     engineering = document.get("engineering_data") or {}
-    graph = graph_for_persistence(engineering.get("unified_dependencies"))
-    stale_kinds = [kind for kind, item in graph.items() if item["status"] != "CURRENT"]
-    return {"status": "CURRENT" if not stale_kinds else "STALE",
-            "records": graph, "stale_kinds": stale_kinds}
+    root = summarize(engineering.get("unified_dependencies"))
+    room_summaries = {}
+    registry = engineering.get("unified_room_registry") or {}
+    rooms = registry.get("rooms", []) if isinstance(registry, dict) else ()
+    for room in rooms:
+        if not isinstance(room, dict):
+            continue
+        room_id = room.get("project_room_id")
+        if not isinstance(room_id, str) or not room_id:
+            continue
+        relationship = room.get("relationship") or {}
+        graph = (relationship.get("unified_dependencies")
+                 if isinstance(relationship, dict) else None)
+        room_summaries[room_id] = summarize(graph)
+
+    invalid = root["status"] == "INVALID" or any(
+        item["status"] == "INVALID" for item in room_summaries.values())
+    stale = (root["status"] != "CURRENT"
+             or any(item["status"] != "CURRENT" for item in room_summaries.values()))
+    status = "INVALID" if invalid else "STALE" if stale else "CURRENT"
+    return {
+        "status": status,
+        "records": root["records"],
+        "stale_kinds": root["stale_kinds"],
+        "rooms": room_summaries,
+    }
 
 
 def _flatten(value: Any, prefix: str = ""):
@@ -116,7 +165,53 @@ def project_report_table(document: dict) -> tuple[tuple[str, ...], list[tuple[An
         add("CAD Geometry & Assignments", "CAD", cad_data,
             "project.engineering_data.cad")
 
-    known = {"room_engineering", "duct_design", "cad"}
+    p4_state = engineering.get("p4_state")
+    stale_p4_issues: list[str] = []
+    if isinstance(p4_state, Mapping):
+        if p4_state.get("airflow_allocations"):
+            add("Multi-Room Airflow Allocations", "Allocations",
+                p4_state["airflow_allocations"],
+                "project.engineering_data.p4_state.airflow_allocations")
+        if p4_state.get("return_terminals"):
+            add("Return Air Terminals", "Return Terminals",
+                p4_state["return_terminals"],
+                "project.engineering_data.p4_state.return_terminals")
+        room_statuses = dependency_status.get("rooms", {})
+        for room_id, diff_res in sorted((p4_state.get("diffuser_results") or {}).items()):
+            dep_stat = str((diff_res or {}).get("dependency_status") or "CURRENT")
+            room_diff_stat = ((room_statuses.get(room_id) or {}).get("records", {}).get("diffuser", {}).get("status"))
+            effective_stat = room_diff_stat if room_diff_stat and room_diff_stat != "CURRENT" else dep_stat
+            if effective_stat != "CURRENT":
+                reason = (diff_res or {}).get("stale_reason") or "diffuser result is stale or blocked"
+                stale_p4_issues.append(f"Diffuser {room_id}: {effective_stat} ({reason})")
+                add("Blocked / Stale Results", f"Diffuser:{room_id}",
+                    {"status": effective_stat, "reason": reason},
+                    f"project.engineering_data.p4_state.diffuser_results.{room_id}")
+            else:
+                add("P4 Diffuser Selection", room_id, diff_res,
+                    f"project.engineering_data.p4_state.diffuser_results.{room_id}")
+        for net_id, net_entry in sorted((p4_state.get("networks") or {}).items()):
+            snap = (net_entry or {}).get("result_snapshot")
+            if snap is None:
+                continue
+            dep_stat = str(snap.get("dependency_status") or "CURRENT")
+            mapped_rooms = snap.get("mapped_room_ids") or ()
+            room_duct_stale = any(
+                ((room_statuses.get(rid) or {}).get("records", {}).get("duct", {}).get("status")) not in (None, "CURRENT")
+                for rid in mapped_rooms
+            )
+            if dep_stat != "CURRENT" or room_duct_stale:
+                effective_stat = dep_stat if dep_stat != "CURRENT" else "STALE"
+                reason = snap.get("stale_reason") or "network result is stale or blocked"
+                stale_p4_issues.append(f"Network {net_id}: {effective_stat} ({reason})")
+                add("Blocked / Stale Results", f"Network:{net_id}",
+                    {"status": effective_stat, "reason": reason},
+                    f"project.engineering_data.p4_state.networks.{net_id}.result_snapshot")
+            else:
+                add("P4 Duct Network Calculations", net_id, snap,
+                    f"project.engineering_data.p4_state.networks.{net_id}.result_snapshot")
+
+    known = {"room_engineering", "duct_design", "cad", "p4_state"}
     for key, payload in engineering.items():
         if key not in known:
             add("Other Engineering Data", str(key), payload,
@@ -130,16 +225,44 @@ def project_report_table(document: dict) -> tuple[tuple[str, ...], list[tuple[An
         "Values are taken from the validated project model; no engineering "
         "calculations are performed during report generation. "
         f"Dependency status: {dependency_status['status']}; "
-        f"stale/blocked records: {len(dependency_status['stale_kinds'])}."
+        f"stale/blocked records: {len(dependency_status['stale_kinds']) + sum(len(item['stale_kinds']) for item in dependency_status['rooms'].values())}; "
+        f"blocked P4 results: {len(stale_p4_issues)}."
     )
     return PROJECT_REPORT_HEADERS, rows, summary
 
 
-def export_project_report(document: dict, path: str | Path) -> Path:
+def export_project_report(document: dict, path: str | Path, *, allow_stale: bool = False) -> Path:
     """Export the unified project report as Word, Excel, PDF, or table format."""
+    current = validate_project_document(migrate_project_document(document))
+    if not allow_stale:
+        engineering = current.get("engineering_data") or {}
+        p4_state = engineering.get("p4_state")
+        if isinstance(p4_state, Mapping):
+            dep_status = report_dependency_status(current)
+            issues: list[str] = []
+            for room_id, diff_res in sorted((p4_state.get("diffuser_results") or {}).items()):
+                stat = str((diff_res or {}).get("dependency_status") or "CURRENT")
+                if stat != "CURRENT":
+                    issues.append(f"Diffuser {room_id} is {stat}")
+            for net_id, net_entry in sorted((p4_state.get("networks") or {}).items()):
+                snap = (net_entry or {}).get("result_snapshot")
+                if isinstance(snap, Mapping):
+                    stat = str(snap.get("dependency_status") or "CURRENT")
+                    if stat != "CURRENT":
+                        issues.append(f"Network {net_id} is {stat}")
+            for room_id, room_dep in sorted(dep_status.get("rooms", {}).items()):
+                for kind in ("geometry", "hap", "approval", "equipment", "diffuser", "duct"):
+                    kstat = room_dep.get("records", {}).get(kind, {}).get("status")
+                    if kstat in {"STALE", "INVALID", "BLOCKED", "REVALIDATION_FAILED"}:
+                        issues.append(f"Room {room_id} {kind} is {kstat}")
+            if issues:
+                raise ValueError(
+                    "Refusing to export project report containing stale or invalid results: "
+                    + "; ".join(issues)
+                )
     destination = Path(path)
     extension = destination.suffix.lower().lstrip(".")
-    headers, rows, summary = project_report_table(document)
+    headers, rows, summary = project_report_table(current)
     if extension == "docx":
         from exporters import export_word
 

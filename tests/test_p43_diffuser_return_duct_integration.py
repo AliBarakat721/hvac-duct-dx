@@ -1,0 +1,370 @@
+"""P4.3 tests: Diffuser, independent return, terminal identity, and duct network integration."""
+from __future__ import annotations
+
+import pytest
+
+from duct_design.cad.models import (
+    CadEntity,
+    CadEntityKind,
+    CadImport,
+)
+from duct_design.engine import DuctDesignOptions
+from duct_design.network import (
+    DuctNetwork,
+    DuctNetworkSegment,
+    DuctNode,
+    DuctTerminal,
+    NetworkType,
+    NodeType,
+)
+from equipment_selection.persistence import ConfirmedSelection
+from integration.airflow_allocation import (
+    AirflowAllocationRecord,
+    apply_room_airflow_allocations,
+)
+from integration.dependency_invalidation import default_dependency_graph
+from integration.duct_network_integration import (
+    DuctNetworkIntegrationError,
+    ReturnAirTerminalRecord,
+    map_terminal_to_network,
+    run_integrated_duct_network,
+    run_room_diffuser_selection,
+    validate_return_air_terminals,
+)
+from integration.equipment_cart_integration import (
+    ProjectEquipmentContext,
+    confirm_equipment_selection,
+)
+from integration.project_relationships import (
+    AirTerminalKind,
+    ProjectRelationshipRegistry,
+)
+from integration.project_room_service import ProjectRoomService, RoomCandidate
+from integration.referential_integrity import CadDrawingContext
+from room_engineering import RoomEngineering
+
+
+SQ_A = ((0.0, 0.0), (5.0, 0.0), (5.0, 5.0), (0.0, 5.0))
+SQ_B = ((8.0, 0.0), (13.0, 0.0), (13.0, 5.0), (8.0, 5.0))
+
+
+def _setup():
+    service = ProjectRoomService()
+    service.set_project_context("PROJ-1")
+    room_a, room_b = service.accept(
+        "SYS-1",
+        [
+            RoomCandidate("CAD-A", "Office A", SQ_A, source_drawing="plan.dxf", source_identifiers={"handle": "RA"}),
+            RoomCandidate("CAD-B", "Office B", SQ_B, source_drawing="plan.dxf", source_identifiers={"handle": "RB"}),
+        ],
+    ).accepted
+    for idx, room in enumerate((room_a, room_b), start=1):
+        hap = RoomEngineering(
+            room_id=f"HAP-{idx}", room_name=room.name, system_id="SYS-1", validation_status="passed",
+        )
+        service.confirm_source_mapping(
+            room.room_id, "hap", hap.room_id, source_name=hap.room_name,
+            source_system_id="SYS-1", actor="Reviewer", reason="Confirmed",
+            engineering=hap.to_dict(),
+        )
+        service.approve(room.room_id, actor="Reviewer", reason="Approved")
+
+    ctx = ProjectEquipmentContext(
+        cart={},
+        confirmed_selections={},
+        project_components={"outdoor_units": []},
+        project_relationships=ProjectRelationshipRegistry.empty(project_key="PROJ-1"),
+        project_room_service=service,
+        unified_dependencies=default_dependency_graph(),
+        project_key="PROJ-1",
+    )
+    sel = ConfirmedSelection(
+        selection_id="SEL-1",
+        room_id=room_a.room_id,
+        room_name="Office A",
+        system_id="SYS-1",
+        quantity=1,
+        catalog_id="qdmt",
+        catalog_version="1",
+        catalog_name="QDMT",
+        catalog_sha256="sha",
+        manufacturer="Carrier",
+        model="53QDMT60-518",
+        equipment_id="EQ-1",
+        category="duct_split",
+        required_total_capacity_btuh=36000.0,
+        required_sensible_capacity_btuh=28000.0,
+        required_heating_capacity_btuh=None,
+        required_airflow_cfm=992.0,
+        catalog_total_capacity_btuh=45920.0,
+        catalog_sensible_capacity_btuh=36075.0,
+        catalog_airflow_cfm=992.0,
+        catalog_max_esp_inwg=0.4,
+        available_esp_inwg=0.25,
+        status="compatible",
+        warnings=(),
+        ranking_explanation="ok",
+        policy_version="phase3-policy-1",
+        confirmed_at_utc="2026-12-08T00:00:00Z",
+        confirmed_by="user",
+    )
+    confirm_equipment_selection(
+        ctx, sel, indoor_unit_id="IDU-1", served_room_ids=(room_a.room_id, room_b.room_id),
+    )
+    allocs = [
+        AirflowAllocationRecord(
+            "EQ-1", room_a.room_id, 396.0, "CFM", system_id="SYS-1",
+            indoor_unit_id="IDU-1", room_required_airflow_cfm=380.0,
+        ),
+        AirflowAllocationRecord(
+            "EQ-1", room_b.room_id, 500.0, "CFM", system_id="SYS-1",
+            indoor_unit_id="IDU-1", room_required_airflow_cfm=500.0,
+        ),
+    ]
+    apply_room_airflow_allocations(ctx, allocs)
+    return service, ctx, room_a, room_b, allocs
+
+
+def _supply_network(room_a_id: str, room_b_id: str, *, flow_a: float = 396.0, flow_b: float = 500.0):
+    return DuctNetwork(
+        "SUP-NET-1",
+        NetworkType.SUPPLY,
+        (
+            DuctNode("SRC", NodeType.SOURCE),
+            DuctNode("J1", NodeType.JUNCTION),
+            DuctNode("NA", NodeType.TERMINAL),
+            DuctNode("NB", NodeType.TERMINAL),
+        ),
+        (
+            DuctNetworkSegment("MAIN", "SRC", "J1", 20.0),
+            DuctNetworkSegment("BR-A", "J1", "NA", 15.0),
+            DuctNetworkSegment("BR-B", "J1", "NB", 18.0),
+        ),
+        (
+            DuctTerminal("TERM-SUP-A", "NA", flow_a, room_a_id),
+            DuctTerminal("TERM-SUP-B", "NB", flow_b, room_b_id),
+        ),
+        "SRC",
+        source_airflow_cfm=flow_a + flow_b,
+    )
+
+
+def _return_network(room_a_id: str, room_b_id: str, *, flow_a: float = 320.0, flow_b: float = 450.0):
+    return DuctNetwork(
+        "RET-NET-1",
+        NetworkType.RETURN,
+        (
+            DuctNode("RGA", NodeType.TERMINAL),
+            DuctNode("RGB", NodeType.TERMINAL),
+            DuctNode("RJ", NodeType.JUNCTION),
+            DuctNode("AHU-RET", NodeType.END),
+        ),
+        (
+            DuctNetworkSegment("RET-BR-A", "RGA", "RJ", 12.0),
+            DuctNetworkSegment("RET-BR-B", "RGB", "RJ", 14.0),
+            DuctNetworkSegment("RET-MAIN", "RJ", "AHU-RET", 20.0),
+        ),
+        (
+            DuctTerminal("TERM-RET-A", "RGA", flow_a, room_a_id),
+            DuctTerminal("TERM-RET-B", "RGB", flow_b, room_b_id),
+        ),
+        "AHU-RET",
+        sink_node_id="AHU-RET",
+    )
+
+
+def _options():
+    return DuctDesignOptions(
+        max_velocity_fpm=1500.0,
+        max_friction_inwg_100ft=0.5,
+        min_width_in=8.0,
+        max_width_in=48.0,
+        min_height_in=8.0,
+        max_height_in=24.0,
+    )
+
+
+def test_confirmed_equipment_to_diffuser_to_supply_and_independent_return_networks():
+    service, ctx, room_a, room_b, allocs = _setup()
+
+    diff_a = run_room_diffuser_selection(
+        ctx, allocs[0], all_allocations=allocs, room_required_airflow_cfm=380.0,
+        diffuser_placements=[{"id": "DIFF-A1", "canonical_room_id": room_a.room_id, "geometry_revision": room_a.geometry_revision}],
+        family="CCD-supply",
+    )
+    diff_b = run_room_diffuser_selection(
+        ctx, allocs[1], all_allocations=allocs, room_required_airflow_cfm=500.0,
+        diffuser_placements=[{"id": "DIFF-B1", "canonical_room_id": room_b.room_id, "geometry_revision": room_b.geometry_revision}],
+        family="CCD-supply",
+    )
+
+    assert diff_a.room_required_airflow_cfm == pytest.approx(380.0)
+    assert diff_a.equipment_available_airflow_cfm == pytest.approx(992.0)
+    assert diff_a.allocated_room_airflow_cfm == pytest.approx(396.0)
+    assert diff_a.diffuser_design_airflow_cfm == pytest.approx(396.0)
+    assert diff_a.selected_diffuser_rated_airflow_cfm is not None
+    assert diff_a.selected_diffuser_rated_airflow_cfm + 1.0 >= 396.0
+
+    sup_net = _supply_network(room_a.room_id, room_b.room_id)
+    map_terminal_to_network(
+        ctx, air_terminal_id="DIFF-A1", air_terminal_kind=AirTerminalKind.DIFFUSER,
+        project_room_id=room_a.room_id, system_id="SYS-1", terminal_id="TERM-SUP-A",
+        network=sup_net, node_id="NA",
+    )
+    map_terminal_to_network(
+        ctx, air_terminal_id="DIFF-B1", air_terminal_kind=AirTerminalKind.DIFFUSER,
+        project_room_id=room_b.room_id, system_id="SYS-1", terminal_id="TERM-SUP-B",
+        network=sup_net, node_id="NB",
+    )
+
+    # Independent return air: 320 + 450 = 770 CFM (intentionally != 896 CFM supply!)
+    ret_net = _return_network(room_a.room_id, room_b.room_id, flow_a=320.0, flow_b=450.0)
+    ret_records = (
+        ReturnAirTerminalRecord("RET-A1", room_a.room_id, "SYS-1", 320.0, "CFM", terminal_id="TERM-RET-A", network_id="RET-NET-1"),
+        ReturnAirTerminalRecord("RET-B1", room_b.room_id, "SYS-1", 450.0, "CFM", terminal_id="TERM-RET-B", network_id="RET-NET-1"),
+    )
+    map_terminal_to_network(
+        ctx, air_terminal_id="RET-A1", air_terminal_kind=AirTerminalKind.RETURN_GRILLE,
+        project_room_id=room_a.room_id, system_id="SYS-1", terminal_id="TERM-RET-A",
+        network=ret_net, node_id="RGA",
+    )
+    map_terminal_to_network(
+        ctx, air_terminal_id="RET-B1", air_terminal_kind=AirTerminalKind.RETURN_GRILLE,
+        project_room_id=room_b.room_id, system_id="SYS-1", terminal_id="TERM-RET-B",
+        network=ret_net, node_id="RGB",
+    )
+
+    sup_out = run_integrated_duct_network(
+        ctx, sup_net, _options(), system_id="SYS-1",
+        allocations=allocs,
+        diffuser_results_by_room={room_a.room_id: diff_a, room_b.room_id: diff_b},
+        all_networks=(sup_net, ret_net),
+        network_system_ids={"SUP-NET-1": "SYS-1", "RET-NET-1": "SYS-1"},
+    )
+    ret_out = run_integrated_duct_network(
+        ctx, ret_net, _options(), system_id="SYS-1",
+        return_terminals=ret_records,
+        all_networks=(sup_net, ret_net),
+        network_system_ids={"SUP-NET-1": "SYS-1", "RET-NET-1": "SYS-1"},
+    )
+
+    assert sup_out.engineering_result.network_result.calculated_airflow_cfm == pytest.approx(896.0)
+    assert ret_out.engineering_result.network_result.calculated_airflow_cfm == pytest.approx(770.0)
+    assert sup_out.esp_verification is not None
+    assert sup_out.esp_verification.status.value == "pass"
+
+
+def test_p43_negative_controls():
+    service, ctx, room_a, room_b, allocs = _setup()
+    sup_net = _supply_network(room_a.room_id, room_b.room_id)
+    ret_net = _return_network(room_a.room_id, room_b.room_id)
+
+    # Supply/return mismatch: diffuser -> return network rejected
+    with pytest.raises(DuctNetworkIntegrationError, match="expected SUPPLY"):
+        map_terminal_to_network(
+            ctx, air_terminal_id="DIFF-A1", air_terminal_kind=AirTerminalKind.DIFFUSER,
+            project_room_id=room_a.room_id, system_id="SYS-1", terminal_id="TERM-RET-A",
+            network=ret_net, node_id="RGA",
+        )
+
+    # Return grille -> supply network rejected
+    with pytest.raises(DuctNetworkIntegrationError, match="expected RETURN"):
+        map_terminal_to_network(
+            ctx, air_terminal_id="RET-A1", air_terminal_kind=AirTerminalKind.RETURN_GRILLE,
+            project_room_id=room_a.room_id, system_id="SYS-1", terminal_id="TERM-SUP-A",
+            network=sup_net, node_id="NA",
+        )
+
+    # Wrong terminal identity
+    with pytest.raises(DuctNetworkIntegrationError, match="does not exist in network"):
+        map_terminal_to_network(
+            ctx, air_terminal_id="DIFF-A1", air_terminal_kind=AirTerminalKind.DIFFUSER,
+            project_room_id=room_a.room_id, system_id="SYS-1", terminal_id="NO-SUCH-TERM",
+            network=sup_net, node_id="NA",
+        )
+
+    # Missing / wrong network node
+    with pytest.raises(DuctNetworkIntegrationError, match="attached to node"):
+        map_terminal_to_network(
+            ctx, air_terminal_id="DIFF-A1", air_terminal_kind=AirTerminalKind.DIFFUSER,
+            project_room_id=room_a.room_id, system_id="SYS-1", terminal_id="TERM-SUP-A",
+            network=sup_net, node_id="BAD-NODE",
+        )
+
+    # Invalid topology rejected
+    bad_net = DuctNetwork(
+        "BAD-NET", NetworkType.SUPPLY,
+        (DuctNode("SRC", NodeType.SOURCE), DuctNode("NA", NodeType.TERMINAL)),
+        (),  # disconnected
+        (DuctTerminal("T1", "NA", 396.0, room_a.room_id),),
+        "SRC", source_airflow_cfm=396.0,
+    )
+    with pytest.raises(DuctNetworkIntegrationError, match="topology is invalid"):
+        map_terminal_to_network(
+            ctx, air_terminal_id="DIFF-A1", air_terminal_kind=AirTerminalKind.DIFFUSER,
+            project_room_id=room_a.room_id, system_id="SYS-1", terminal_id="T1",
+            network=bad_net, node_id="NA",
+        )
+
+    # Duplicate mapping rejected
+    map_terminal_to_network(
+        ctx, air_terminal_id="DIFF-A1", air_terminal_kind=AirTerminalKind.DIFFUSER,
+        project_room_id=room_a.room_id, system_id="SYS-1", terminal_id="TERM-SUP-A",
+        network=sup_net, node_id="NA",
+    )
+    with pytest.raises(DuctNetworkIntegrationError, match="already exists"):
+        map_terminal_to_network(
+            ctx, air_terminal_id="DIFF-A1", air_terminal_kind=AirTerminalKind.DIFFUSER,
+            project_room_id=room_a.room_id, system_id="SYS-1", terminal_id="TERM-SUP-A",
+            network=sup_net, node_id="NA",
+        )
+
+    # Return terminal referencing supply network rejected
+    with pytest.raises(DuctNetworkIntegrationError, match="cannot target SUPPLY"):
+        validate_return_air_terminals(
+            ctx,
+            [ReturnAirTerminalRecord("RET-X", room_a.room_id, "SYS-1", 300.0, "CFM", network_id="SUP-NET-1")],
+            networks=(sup_net, ret_net),
+        )
+
+
+def test_stale_room_stale_equipment_and_cad_change_block_network_calculation():
+    service, ctx, room_a, room_b, allocs = _setup()
+    diff_a = run_room_diffuser_selection(
+        ctx, allocs[0], all_allocations=allocs, family="CCD-supply",
+    )
+    diff_b = run_room_diffuser_selection(
+        ctx, allocs[1], all_allocations=allocs, family="CCD-supply",
+    )
+    sup_net = _supply_network(room_a.room_id, room_b.room_id)
+    cad_v1 = CadImport(
+        path="plan.dxf", version="AC1027", units="feet", scale_to_target=1.0, target_units="feet",
+        entities=(CadEntity("H-A", CadEntityKind.INSERT, "DIFF", ((1.0, 1.0),), block_name="DIFF"),),
+        layers=("DIFF",),
+    )
+    map_terminal_to_network(
+        ctx, air_terminal_id="DIFF-A1", air_terminal_kind=AirTerminalKind.DIFFUSER,
+        project_room_id=room_a.room_id, system_id="SYS-1", terminal_id="TERM-SUP-A",
+        network=sup_net, node_id="NA",
+        cad_handle="H-A", cad_drawing_id="DWG-1", cad_session_id="SESS-1",
+        geometry_signature="orig-sig",
+    )
+    map_terminal_to_network(
+        ctx, air_terminal_id="DIFF-B1", air_terminal_kind=AirTerminalKind.DIFFUSER,
+        project_room_id=room_b.room_id, system_id="SYS-1", terminal_id="TERM-SUP-B",
+        network=sup_net, node_id="NB",
+    )
+
+    # CAD geometry signature mismatch blocks calculation
+    with pytest.raises(DuctNetworkIntegrationError, match="CAD source geometry changed"):
+        run_integrated_duct_network(
+            ctx, sup_net, _options(), system_id="SYS-1",
+            allocations=allocs,
+            diffuser_results_by_room={room_a.room_id: diff_a, room_b.room_id: diff_b},
+            cad_drawings=(CadDrawingContext("DWG-1", cad_v1, "SESS-1"),),
+        )
+
+    # Stale room geometry blocks diffuser & network
+    service.update_geometry("SYS-1", room_a.room_id, ((0.0, 0.0), (6.0, 0.0), (6.0, 5.0), (0.0, 5.0)))
+    with pytest.raises(DuctNetworkIntegrationError, match="Cannot run diffuser selection"):
+        run_room_diffuser_selection(ctx, allocs[0], all_allocations=allocs, family="CCD-supply")

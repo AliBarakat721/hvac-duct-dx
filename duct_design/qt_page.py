@@ -378,6 +378,9 @@ class DuctDesignTab(QWidget):
 
     @staticmethod
     def _cart_network_inputs(name: str, item: dict):
+        from integration.equipment_cart_integration import require_confirmed_cart_item
+
+        rated_airflow = require_confirmed_cart_item(item)
         selection = item.get("diffuser_selection") or {}
         length = item.get("duct_length_ft", item.get("network_terminal_length_ft"))
         try:
@@ -390,13 +393,19 @@ class DuctDesignTab(QWidget):
                 "branch length before calculating the integrated network."
             )
         equipment = {
-            "selected_equipment_id": item.get("indoor_model") or item.get("model") or name,
-            "rated_airflow_cfm": item.get("equipment_airflow_cfm", item.get("available_unit_cfm")),
+            "selected_equipment_id": (
+                item.get("indoor_unit_id")
+                or item.get("equipment_id")
+                or item.get("indoor_model")
+                or item.get("model")
+                or name
+            ),
+            "rated_airflow_cfm": rated_airflow,
             "available_esp_inwg": item.get("airflow_esp_inwg", item.get("esp")),
         }
         terminal = NetworkTerminalInput(
             terminal_id=f"{name}:DIFFUSER",
-            room_id=str(item.get("room_id") or item.get("system") or name),
+            room_id=str(item.get("canonical_room_id") or item.get("room_id") or item.get("system") or name),
             length_ft=length,
             diffuser_selection=selection,
             width_in=item.get("duct_width_in"),

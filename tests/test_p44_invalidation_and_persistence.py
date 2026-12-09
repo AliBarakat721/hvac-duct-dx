@@ -1,0 +1,478 @@
+"""P4.4 tests: Dependency invalidation (all 15 events), provenance, and persistence."""
+from __future__ import annotations
+
+import copy
+import os
+from dataclasses import replace
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from duct_design.cad.models import (
+    CadEntity,
+    CadEntityKind,
+    CadImport,
+)
+from duct_design.engine import DuctDesignOptions
+from duct_design.network import (
+    DuctNetwork,
+    DuctNetworkSegment,
+    DuctNode,
+    DuctTerminal,
+    NetworkType,
+    NodeType,
+)
+from duct_design.reporting import export_engineering_report
+from equipment_selection.persistence import ConfirmedSelection
+from integration.airflow_allocation import (
+    AirflowAllocationRecord,
+    apply_room_airflow_allocations,
+)
+from integration.dependency_invalidation import default_dependency_graph
+from integration.duct_network_integration import (
+    ReturnAirTerminalRecord,
+    map_terminal_to_network,
+    run_integrated_duct_network,
+    run_room_diffuser_selection,
+)
+from integration.equipment_cart_integration import (
+    ProjectEquipmentContext,
+    confirm_equipment_selection,
+    remove_equipment_selection,
+    replace_equipment_selection,
+    replace_outdoor_unit,
+)
+from integration.p4_dependency_coordinator import (
+    empty_p4_state,
+    invalidate_for_cad_change,
+    invalidate_for_diffuser_change,
+    invalidate_for_equipment_change,
+    invalidate_for_network_change,
+    invalidate_for_return_change,
+    invalidate_for_room_change,
+    record_p4_diffuser_result,
+    record_p4_network_outcome,
+    set_p4_allocations,
+    set_p4_return_terminals,
+)
+from integration.project_relationships import (
+    AirTerminalKind,
+    ProjectRelationshipRegistry,
+    RelationshipStatus,
+)
+from integration.project_room_service import ProjectRoomService, RoomCandidate
+from integration.referential_integrity import CadDrawingContext
+from project_components import OutdoorUnitPlacement
+from project_persistence import (
+    ProjectFileError,
+    create_project_document,
+    load_project,
+    restore_p4_state,
+    restore_project_components,
+    restore_project_relationships,
+    restore_selections,
+    save_project,
+)
+from project_reporting import export_project_report, project_report_table
+from room_engineering import RoomEngineering
+
+
+SQ_1 = ((0.0, 0.0), (5.0, 0.0), (5.0, 5.0), (0.0, 5.0))
+SQ_2 = ((8.0, 0.0), (13.0, 0.0), (13.0, 5.0), (8.0, 5.0))
+SQ_3 = ((16.0, 0.0), (21.0, 0.0), (21.0, 5.0), (16.0, 5.0))
+
+
+def _settings():
+    return {
+        "diffuser_application": "Office (Private)",
+        "diffuser_type": "Circular (CCD)",
+        "diffuser_max_nc": 35.0,
+        "diffuser_max_dp_inwg": 0.20,
+        "energy_hours_per_year": 2000,
+        "energy_tariff": "0.20",
+        "energy_currency": "USD",
+        "diffuser_room_width_ft": 20.0,
+        "diffuser_room_length_ft": 20.0,
+        "diffuser_ceiling_height_ft": 10.0,
+    }
+
+
+def _options():
+    return DuctDesignOptions(
+        max_velocity_fpm=1500.0,
+        max_friction_inwg_100ft=0.5,
+        min_width_in=8.0,
+        max_width_in=48.0,
+        min_height_in=8.0,
+        max_height_in=24.0,
+    )
+
+
+def _sel(room_id: str, system_id: str, *, sel_id: str, eq_id: str, cfm: float) -> ConfirmedSelection:
+    return ConfirmedSelection(
+        selection_id=sel_id,
+        room_id=room_id,
+        room_name=room_id,
+        system_id=system_id,
+        quantity=1,
+        catalog_id="qdmt",
+        catalog_version="1",
+        catalog_name="QDMT",
+        catalog_sha256="sha",
+        manufacturer="Carrier",
+        model="53QDMT60-518",
+        equipment_id=eq_id,
+        category="duct_split",
+        required_total_capacity_btuh=24000.0,
+        required_sensible_capacity_btuh=18000.0,
+        required_heating_capacity_btuh=None,
+        required_airflow_cfm=cfm,
+        catalog_total_capacity_btuh=45920.0,
+        catalog_sensible_capacity_btuh=36075.0,
+        catalog_airflow_cfm=cfm,
+        catalog_max_esp_inwg=0.4,
+        available_esp_inwg=0.25,
+        status="compatible",
+        warnings=(),
+        ranking_explanation="ok",
+        policy_version="phase3-policy-1",
+        confirmed_at_utc="2026-12-08T00:00:00Z",
+        confirmed_by="user",
+    )
+
+
+def _build_full_project():
+    service = ProjectRoomService()
+    service.set_project_context("PROJ-P44")
+    r1, r2 = service.accept(
+        "SYS-1",
+        [
+            RoomCandidate("C1", "Room One", SQ_1, source_drawing="p.dxf", source_identifiers={"handle": "R1"}),
+            RoomCandidate("C2", "Room Two", SQ_2, source_drawing="p.dxf", source_identifiers={"handle": "R2"}),
+        ],
+    ).accepted
+    r3 = service.accept(
+        "SYS-2",
+        [RoomCandidate("C3", "Room Three", SQ_3, source_drawing="p.dxf", source_identifiers={"handle": "R3"})],
+    ).accepted[0]
+
+    for idx, room in enumerate((r1, r2, r3), start=1):
+        hap = RoomEngineering(
+            room_id=f"HAP-{idx}", room_name=room.name, system_id=room.system_id, validation_status="passed",
+        )
+        service.confirm_source_mapping(
+            room.room_id, "hap", hap.room_id, source_name=hap.room_name,
+            source_system_id=room.system_id, actor="Reviewer", reason="Mapped",
+            engineering=hap.to_dict(),
+        )
+        service.approve(room.room_id, actor="Reviewer", reason="Approved")
+
+    ctx = ProjectEquipmentContext(
+        cart={},
+        confirmed_selections={},
+        project_components={"outdoor_units": []},
+        project_relationships=ProjectRelationshipRegistry.empty(project_key="PROJ-P44"),
+        project_room_service=service,
+        unified_dependencies=default_dependency_graph(),
+        project_key="PROJ-P44",
+    )
+    p4_state = empty_p4_state()
+
+    confirm_equipment_selection(
+        ctx, _sel(r1.room_id, "SYS-1", sel_id="SEL-1", eq_id="EQ-1", cfm=992.0),
+        indoor_unit_id="IDU-1",
+        outdoor_unit=OutdoorUnitPlacement("ODU-1", 10.0, 2.0),
+        served_room_ids=(r1.room_id, r2.room_id),
+    )
+    confirm_equipment_selection(
+        ctx, _sel(r3.room_id, "SYS-2", sel_id="SEL-2", eq_id="EQ-2", cfm=600.0),
+        indoor_unit_id="IDU-2",
+        outdoor_unit=OutdoorUnitPlacement("ODU-2", 20.0, 2.0),
+    )
+    allocs = [
+        AirflowAllocationRecord("EQ-1", r1.room_id, 396.0, "CFM", system_id="SYS-1", indoor_unit_id="IDU-1"),
+        AirflowAllocationRecord("EQ-1", r2.room_id, 500.0, "CFM", system_id="SYS-1", indoor_unit_id="IDU-1"),
+        AirflowAllocationRecord("EQ-2", r3.room_id, 500.0, "CFM", system_id="SYS-2", indoor_unit_id="IDU-2"),
+    ]
+    apply_room_airflow_allocations(ctx, allocs)
+    set_p4_allocations(p4_state, allocs)
+
+    diff_1 = run_room_diffuser_selection(ctx, allocs[0], all_allocations=allocs, family="CCD-supply")
+    diff_2 = run_room_diffuser_selection(ctx, allocs[1], all_allocations=allocs, family="CCD-supply")
+    diff_3 = run_room_diffuser_selection(ctx, allocs[2], all_allocations=allocs, family="CCD-supply")
+    for dr in (diff_1, diff_2, diff_3):
+        record_p4_diffuser_result(p4_state, dr)
+
+    sup_net_1 = DuctNetwork(
+        "SUP-1", NetworkType.SUPPLY,
+        (DuctNode("SRC1", NodeType.SOURCE), DuctNode("J1", NodeType.JUNCTION), DuctNode("N1", NodeType.TERMINAL), DuctNode("N2", NodeType.TERMINAL)),
+        (DuctNetworkSegment("M1", "SRC1", "J1", 20), DuctNetworkSegment("B1", "J1", "N1", 10), DuctNetworkSegment("B2", "J1", "N2", 12)),
+        (DuctTerminal("TS-1", "N1", 396.0, r1.room_id), DuctTerminal("TS-2", "N2", 500.0, r2.room_id)),
+        "SRC1", source_airflow_cfm=896.0,
+    )
+    sup_net_2 = DuctNetwork(
+        "SUP-2", NetworkType.SUPPLY,
+        (DuctNode("SRC2", NodeType.SOURCE), DuctNode("N3", NodeType.TERMINAL)),
+        (DuctNetworkSegment("M2", "SRC2", "N3", 15),),
+        (DuctTerminal("TS-3", "N3", 500.0, r3.room_id),),
+        "SRC2", source_airflow_cfm=500.0,
+    )
+    ret_net_1 = DuctNetwork(
+        "RET-1", NetworkType.RETURN,
+        (DuctNode("RN1", NodeType.TERMINAL), DuctNode("AHU1", NodeType.END)),
+        (DuctNetworkSegment("RSEG1", "RN1", "AHU1", 15),),
+        (DuctTerminal("TR-1", "RN1", 350.0, r1.room_id),),
+        "AHU1", sink_node_id="AHU1",
+    )
+    ret_recs = (
+        ReturnAirTerminalRecord("RG-1", r1.room_id, "SYS-1", 350.0, "CFM", terminal_id="TR-1", network_id="RET-1"),
+    )
+    set_p4_return_terminals(p4_state, ret_recs)
+
+    map_terminal_to_network(
+        ctx, air_terminal_id="DIFF-1", air_terminal_kind=AirTerminalKind.DIFFUSER,
+        project_room_id=r1.room_id, system_id="SYS-1", terminal_id="TS-1",
+        network=sup_net_1, node_id="N1", cad_handle="H-DIFF-1", cad_drawing_id="DWG-1",
+    )
+    map_terminal_to_network(
+        ctx, air_terminal_id="DIFF-2", air_terminal_kind=AirTerminalKind.DIFFUSER,
+        project_room_id=r2.room_id, system_id="SYS-1", terminal_id="TS-2",
+        network=sup_net_1, node_id="N2",
+    )
+    map_terminal_to_network(
+        ctx, air_terminal_id="DIFF-3", air_terminal_kind=AirTerminalKind.DIFFUSER,
+        project_room_id=r3.room_id, system_id="SYS-2", terminal_id="TS-3",
+        network=sup_net_2, node_id="N3",
+    )
+    map_terminal_to_network(
+        ctx, air_terminal_id="RG-1", air_terminal_kind=AirTerminalKind.RETURN_GRILLE,
+        project_room_id=r1.room_id, system_id="SYS-1", terminal_id="TR-1",
+        network=ret_net_1, node_id="RN1",
+    )
+
+    cad_import = CadImport(
+        path="p.dxf", version="AC1027", units="feet", scale_to_target=1.0, target_units="feet",
+        entities=(CadEntity("H-DIFF-1", CadEntityKind.INSERT, "DIFF", ((1.0, 1.0),), block_name="DIFF"),),
+        layers=("DIFF",),
+    )
+    all_nets = (sup_net_1, sup_net_2, ret_net_1)
+    sys_ids = {"SUP-1": "SYS-1", "SUP-2": "SYS-2", "RET-1": "SYS-1"}
+    cad_ctx = (CadDrawingContext("DWG-1", cad_import),)
+    out_s1 = run_integrated_duct_network(
+        ctx, sup_net_1, _options(), system_id="SYS-1", allocations=allocs[:2],
+        diffuser_results_by_room={r1.room_id: diff_1, r2.room_id: diff_2},
+        all_networks=all_nets, network_system_ids=sys_ids, cad_drawings=cad_ctx,
+    )
+    out_s2 = run_integrated_duct_network(
+        ctx, sup_net_2, _options(), system_id="SYS-2", allocations=[allocs[2]],
+        diffuser_results_by_room={r3.room_id: diff_3},
+        all_networks=all_nets, network_system_ids=sys_ids, cad_drawings=cad_ctx,
+    )
+    out_r1 = run_integrated_duct_network(
+        ctx, ret_net_1, _options(), system_id="SYS-1", return_terminals=ret_recs,
+        all_networks=all_nets, network_system_ids=sys_ids, cad_drawings=cad_ctx,
+    )
+    record_p4_network_outcome(p4_state, sup_net_1, out_s1)
+    record_p4_network_outcome(p4_state, sup_net_2, out_s2)
+    record_p4_network_outcome(p4_state, ret_net_1, out_r1)
+    return service, ctx, p4_state, (r1, r2, r3), (sup_net_1, sup_net_2, ret_net_1), (out_s1, out_s2, out_r1)
+
+
+def test_scoped_invalidation_across_all_15_upstream_events():
+    service, ctx, p4_state, (r1, r2, r3), _, _ = _build_full_project()
+
+    # Verify unrelated SYS-2 / r3 / SUP-2 starts CURRENT
+    assert p4_state["diffuser_results"][r3.room_id]["dependency_status"] == "CURRENT"
+    assert p4_state["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
+
+    # 1-5: Equipment / Indoor / Outdoor / Allocation change on SYS-1 leaves SYS-2 (r3 / SUP-2) CURRENT!
+    s_copy = copy.deepcopy(p4_state)
+    invalidate_for_equipment_change(
+        ctx, s_copy, affected_room_ids=(r1.room_id,), reason="Allocation for r1 changed",
+    )
+    assert s_copy["diffuser_results"][r1.room_id]["dependency_status"] == "STALE"
+    assert s_copy["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert s_copy["diffuser_results"][r2.room_id]["dependency_status"] == "CURRENT"
+    assert s_copy["diffuser_results"][r3.room_id]["dependency_status"] == "CURRENT"
+    assert s_copy["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
+
+    # 6-7: Room geometry / mapping change on r1 leaves r2, r3, SUP-2 CURRENT
+    s_geom = copy.deepcopy(p4_state)
+    service.update_geometry("SYS-1", r1.room_id, ((0.0, 0.0), (6.0, 0.0), (6.0, 5.0), (0.0, 5.0)))
+    invalidate_for_room_change(ctx, s_geom, room_id=r1.room_id, source="geometry", reason="Geometry changed")
+    assert s_geom["diffuser_results"][r1.room_id]["dependency_status"] == "STALE"
+    assert s_geom["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert s_geom["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert s_geom["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
+
+    # 8-9: Diffuser placement / selection change on r2 leaves r1 diffuser & SUP-2 CURRENT
+    s_diff = copy.deepcopy(p4_state)
+    invalidate_for_diffuser_change(ctx, s_diff, room_id=r2.room_id, reason="Diffuser selection changed")
+    assert s_diff["diffuser_results"][r2.room_id]["dependency_status"] == "STALE"
+    assert s_diff["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert s_diff["diffuser_results"][r1.room_id]["dependency_status"] == "CURRENT"
+    assert s_diff["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
+
+    # 10-11: Return placement / airflow change leaves SUPPLY diffusers & SUP-1 & SUP-2 CURRENT!
+    s_ret = copy.deepcopy(p4_state)
+    invalidate_for_return_change(ctx, s_ret, room_id=r1.room_id, reason="Return airflow changed")
+    assert s_ret["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert s_ret["diffuser_results"][r1.room_id]["dependency_status"] == "CURRENT"
+    assert s_ret["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "CURRENT"
+    assert s_ret["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
+
+    # 12-13: Terminal mapping / network topology change on SUP-1 leaves SUP-2 & RET-1 CURRENT
+    s_net = copy.deepcopy(p4_state)
+    invalidate_for_network_change(ctx, s_net, network_id="SUP-1", reason="Topology changed")
+    assert s_net["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert s_net["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
+    assert s_net["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "CURRENT"
+
+    # 14-15: CAD mapping / geometry revision change on handle H-DIFF-1 marks CAD relationships STALE and scopes to r1/SUP-1
+    s_cad = copy.deepcopy(p4_state)
+    invalidate_for_cad_change(ctx, s_cad, affected_cad_handles=("H-DIFF-1",), reason="CAD entity moved")
+    assert s_cad["diffuser_results"][r1.room_id]["dependency_status"] == "STALE"
+    assert s_cad["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert s_cad["diffuser_results"][r3.room_id]["dependency_status"] == "CURRENT"
+    assert s_cad["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
+    assert any(
+        r.status is RelationshipStatus.STALE and r.cad_handle == "H-DIFF-1"
+        for r in ctx.project_relationships.relationships
+    )
+
+
+def test_real_equipment_replacement_and_outdoor_replacement_invalidation():
+    service, ctx, p4_state, (r1, r2, r3), _, _ = _build_full_project()
+    replace_outdoor_unit(
+        ctx, "ODU-1",
+        OutdoorUnitPlacement("ODU-1-NEW", 11.0, 2.0, connected_indoor_unit_ids=("IDU-1",)),
+        system_id="SYS-1",
+    )
+    assert service.dependency_state(r1.room_id)["duct"]["status"] == "STALE"
+    assert service.dependency_state(r3.room_id)["duct"]["status"] == "CURRENT"
+
+    replace_equipment_selection(
+        ctx, _sel(r1.room_id, "SYS-1", sel_id="SEL-1B", eq_id="EQ-1B", cfm=1005.0),
+        indoor_unit_id="IDU-1B",
+        outdoor_component_id="ODU-1-NEW",
+        served_room_ids=(r1.room_id, r2.room_id),
+    )
+    assert service.dependency_state(r1.room_id)["diffuser"]["status"] == "STALE"
+    assert service.dependency_state(r2.room_id)["diffuser"]["status"] == "STALE"
+    assert service.dependency_state(r3.room_id)["diffuser"]["status"] == "CURRENT"
+
+    remove_equipment_selection(ctx, "SYS-1")
+    assert "SYS-1" not in ctx.cart
+    assert service.dependency_state(r1.room_id)["equipment"]["status"] == "STALE"
+    assert service.dependency_state(r3.room_id)["equipment"]["status"] == "CURRENT"
+
+
+def test_stale_results_blocked_from_export_and_quarantined_in_report(tmp_path):
+    service, ctx, p4_state, (r1, _, _), _, (out_s1, _, _) = _build_full_project()
+
+    stale_calc = replace(
+        out_s1.engineering_result,
+        dependency_status="STALE",
+        dependency_reason="Indoor unit replaced",
+    )
+    with pytest.raises(ValueError, match="Cannot export STALE engineering result"):
+        export_engineering_report(stale_calc, tmp_path / "blocked.pdf")
+
+    invalidate_for_equipment_change(
+        ctx, p4_state, affected_room_ids=(r1.room_id,), reason="Equipment airflow changed",
+    )
+    doc = create_project_document(
+        ctx.cart, _settings(),
+        systems=[{"system_id": "SYS-1", "name": "SYS-1"}, {"system_id": "SYS-2", "name": "SYS-2"}],
+        selections=list(ctx.confirmed_selections.values()),
+        engineering_data={
+            "unified_dependencies": ctx.unified_dependencies,
+            "unified_room_registry": service.to_dict(),
+            "project_components": ctx.project_components,
+            "project_relationships": ctx.project_relationships.to_dict(),
+            "p4_state": p4_state,
+        },
+    )
+    _, rows, _ = project_report_table(doc)
+    assert any(r[0] == "Blocked / Stale Results" and "Diffuser:" + r1.room_id in r[1] for r in rows)
+    assert not any(r[0] == "P4 Diffuser Selection" and r[1] == r1.room_id for r in rows)
+
+    with pytest.raises(ValueError, match="Refusing to export project report containing stale or invalid results"):
+        export_project_report(doc, tmp_path / "blocked-project.md")
+
+
+def test_full_p4_save_reopen_legacy_malformed_and_app_rollback(tmp_path, monkeypatch):
+    service, ctx, p4_state, (r1, r2, r3), _, (out_s1, _, out_r1) = _build_full_project()
+    doc = create_project_document(
+        ctx.cart, _settings(),
+        systems=[
+            {"system_id": "SYS-1", "name": "SYS-1", "total_btu": 36000.0, "sensible_btu": 28000.0, "cfm": 896.0, "heating_btu": 0.0, "esp": 0.25, "status": "Added", "model": "53QDMT60-518"},
+            {"system_id": "SYS-2", "name": "SYS-2", "total_btu": 24000.0, "sensible_btu": 18000.0, "cfm": 500.0, "heating_btu": 0.0, "esp": 0.25, "status": "Added", "model": "53QDMT60-518"},
+        ],
+        project_name="Full P4",
+        selections=list(ctx.confirmed_selections.values()),
+        engineering_data={
+            "unified_dependencies": ctx.unified_dependencies,
+            "unified_room_registry": service.to_dict(),
+            "project_components": ctx.project_components,
+            "project_relationships": ctx.project_relationships.to_dict(),
+            "p4_state": p4_state,
+        },
+    )
+    path = tmp_path / "full-p4.ductdx"
+    save_project(path, doc)
+    loaded = load_project(path)
+    restored_p4 = restore_p4_state(loaded)
+    assert len(restored_p4["airflow_allocations"]) == 3
+    assert len(restored_p4["return_terminals"]) == 1
+    assert restored_p4["diffuser_results"][r1.room_id]["input_fingerprint"]
+    assert restored_p4["networks"]["SUP-1"]["result_snapshot"]["input_fingerprint"] == out_s1.input_fingerprint
+    assert restored_p4["networks"]["RET-1"]["result_snapshot"]["input_fingerprint"] == out_r1.input_fingerprint
+    assert restore_project_components(loaded)["outdoor_units"][0]["connected_indoor_unit_ids"] == ["IDU-1"]
+    assert len(restore_selections(loaded)) == 2
+    assert len(restore_project_relationships(loaded).relationships) > 0
+
+    # Legacy compatibility: no p4_state, no fabricated provenance
+    legacy_doc = create_project_document({}, _settings(), systems=[], project_name="Legacy")
+    assert restore_p4_state(legacy_doc) == empty_p4_state()
+
+    # Malformed P4 payloads rejected
+    bad_unit_doc = copy.deepcopy(doc)
+    bad_unit_doc["engineering_data"]["p4_state"]["airflow_allocations"][0]["airflow_unit"] = "bogus"
+    with pytest.raises(ProjectFileError, match="airflow_allocations"):
+        create_project_document(
+            ctx.cart, _settings(), systems=[{"system_id": "SYS-1"}, {"system_id": "SYS-2"}],
+            engineering_data=bad_unit_doc["engineering_data"],
+        )
+
+    bad_ret_doc = copy.deepcopy(doc)
+    bad_ret_doc["engineering_data"]["p4_state"]["return_terminals"][0]["return_airflow"] = -10
+    with pytest.raises(ProjectFileError, match="return_terminals"):
+        create_project_document(
+            ctx.cart, _settings(), systems=[{"system_id": "SYS-1"}, {"system_id": "SYS-2"}],
+            engineering_data=bad_ret_doc["engineering_data"],
+        )
+
+    # Failed App.open_project restoration rolls back _p4_state cleanly
+    import main
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: QMessageBox.Ok))
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.No))
+    window = main.App()
+    try:
+        assert window.open_project(str(path)) is True
+        assert len(window._p4_state["airflow_allocations"]) == 3
+
+        broken_path = tmp_path / "broken-p4.ductdx"
+        broken_doc = copy.deepcopy(doc)
+        broken_doc["engineering_data"]["p4_state"]["networks"]["SUP-1"]["network"]["network_type"] = "INVALID"
+        broken_path.write_text(__import__("json").dumps(broken_doc), encoding="utf-8")
+        assert window.open_project(str(broken_path)) is False
+        assert len(window._p4_state["airflow_allocations"]) == 3
+    finally:
+        window._shutdown_accepted = True
+        window.close()

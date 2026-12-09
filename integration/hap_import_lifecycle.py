@@ -135,33 +135,34 @@ def reconcile_hap_import(
     }
     changed_ids = set(removed) | set(modified) | set(renamed) | duplicate_room_ids
     invalidated = []
-    for canonical in service.list_all_rooms():
-        relationship = service.relationship(canonical.room_id)
-        mapping = (relationship.get("source_mappings") or {}).get("hap", {})
-        source_id = str(mapping.get("source_id") or "")
-        if source_id not in changed_ids:
-            continue
-        if source_id in removed:
-            reason = f"HAP room {source_id} was removed in import revision {import_revision}."
-        elif source_id in renamed:
-            reason = f"HAP room {source_id} was renamed in import revision {import_revision}."
-        elif source_id in duplicate_room_ids:
-            reason = (
-                f"HAP source identity for room {source_id} is duplicated in "
-                f"import revision {import_revision}; resolve the ambiguity.")
-        else:
-            reason = f"HAP engineering inputs changed in import revision {import_revision}."
-        service.invalidate_source_dependency(
-            canonical.room_id, reason=reason, source_identity=f"{filename}#{sha256_digest}",
-            import_revision=import_revision,
-        )
-        invalidated.append(canonical.room_id)
-        conflicts.append({
-            "type": "ORPHANED_MAPPING" if source_id in removed else "STALE_MAPPING",
-            "source_id": source_id,
-            "room_ids": [canonical.room_id],
-            "message": reason,
-        })
+    with service.transaction():
+        for canonical in service.list_all_rooms():
+            relationship = service.relationship(canonical.room_id)
+            mapping = (relationship.get("source_mappings") or {}).get("hap", {})
+            source_id = str(mapping.get("source_id") or "")
+            if source_id not in changed_ids:
+                continue
+            if source_id in removed:
+                reason = f"HAP room {source_id} was removed in import revision {import_revision}."
+            elif source_id in renamed:
+                reason = f"HAP room {source_id} was renamed in import revision {import_revision}."
+            elif source_id in duplicate_room_ids:
+                reason = (
+                    f"HAP source identity for room {source_id} is duplicated in "
+                    f"import revision {import_revision}; resolve the ambiguity.")
+            else:
+                reason = f"HAP engineering inputs changed in import revision {import_revision}."
+            service.invalidate_source_dependency(
+                canonical.room_id, reason=reason, source_identity=f"{filename}#{sha256_digest}",
+                import_revision=import_revision,
+            )
+            invalidated.append(canonical.room_id)
+            conflicts.append({
+                "type": "ORPHANED_MAPPING" if source_id in removed else "STALE_MAPPING",
+                "source_id": source_id,
+                "room_ids": [canonical.room_id],
+                "message": reason,
+            })
 
     return {
         "import_revision": int(import_revision),

@@ -56,6 +56,7 @@ class CadEntity:
     xscale: float = 1.0
     yscale: float = 1.0
     zscale: float = 1.0
+    rotation_verified: bool = False
 
 
 @dataclass(frozen=True)

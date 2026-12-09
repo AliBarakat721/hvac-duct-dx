@@ -21,11 +21,15 @@ class RoomRegistryDialog(QDialog):
         "Validation", "Approval", "Stale",
     )
 
-    def __init__(self, parent, service, hap_rooms=(), *, project_key=None):
+    def __init__(self, parent, service, hap_rooms=(), *, project_key=None,
+                 source_identity=None, source_revision=None):
         super().__init__(parent)
         self.service = service
         self.hap_rooms = tuple(hap_rooms or ())
         self.project_key = project_key
+        self.source_identity = source_identity
+        self.source_revision = source_revision
+        self.last_sync_result = None
         self.setWindowTitle("Project Room Registry")
         self.resize(1320, 820)
         root = QVBoxLayout(self)
@@ -117,7 +121,7 @@ class RoomRegistryDialog(QDialog):
         invalid_hap = [room for room in self.hap_rooms
                        if not self._valid_name(room.room_name)]
         unmatched_hap = [room for room in self.hap_rooms
-                         if not self._mapped_hap_id(room.room_id)]
+                         if not self._mapped_hap_id(self._hap_source_id(room))]
         self.counts.setText(
             f"Canonical rooms: {len(rooms)} | Pending HAP mapping: {pending} | "
             f"Invalid canonical validation: {invalid} | Stale: {stale} | "
@@ -142,6 +146,13 @@ class RoomRegistryDialog(QDialog):
             and (self.service.relationship(room.room_id).get("source_mappings") or {})
             .get("hap", {}).get("status") == "confirmed"
             for room in self.service.list_all_rooms())
+
+    @staticmethod
+    def _hap_source_id(hap):
+        return str(
+            (hap.extraction_metadata or {}).get("hap_source_identity")
+            or hap.room_id or ""
+        ).strip()
 
     def _selected_room(self):
         row = self.table.currentRow()
@@ -217,16 +228,33 @@ class RoomRegistryDialog(QDialog):
         if room is None or hap is None:
             return
         try:
+            if not str(self.source_identity or "").strip():
+                raise ValueError("Current HAP source identity is unavailable; mapping was not saved.")
+            if (not isinstance(self.source_revision, int)
+                    or isinstance(self.source_revision, bool)
+                    or self.source_revision < 0):
+                raise ValueError("Current HAP source revision is unavailable; mapping was not saved.")
             actor, reason = self._audit()
-            target = RoomEngineering(
-                room_id=room.room_id, room_name=room.name,
-                system_id=room.system_id)
-            match = match_rooms([hap], [target])[0]
-            self.service.confirm_source_mapping(
-                room.room_id, "hap", hap.room_id, source_name=hap.room_name,
-                source_system_id=hap.system_id, actor=actor, reason=reason,
-                confidence=match.confidence, reasons=match.reasons,
-                engineering=hap.to_dict())
+            from integration.hap_room_synchronization import (
+                HapRoomMapping, HapRoomSynchronizationRequest,
+                synchronize_hap_rooms,
+            )
+            mapping = HapRoomMapping(
+                source_room_id=self._hap_source_id(hap),
+                project_room_id=room.room_id,
+                source_revision=self.source_revision,
+                actor=actor,
+                reason=reason,
+            )
+            self.last_sync_result = synchronize_hap_rooms(
+                self.service,
+                HapRoomSynchronizationRequest(
+                    rooms=self.hap_rooms, mappings=(mapping,),
+                    source_identity=self.source_identity,
+                    project_key=self.service.project_key,
+                    source_revision=self.source_revision,
+                ),
+            )
         except (KeyError, TypeError, ValueError) as exc:
             QMessageBox.warning(self, "Mapping not saved", str(exc))
             return
@@ -240,7 +268,8 @@ class RoomRegistryDialog(QDialog):
         try:
             actor, reason = self._audit()
             self.service.reject_source_mapping(
-                room.room_id, "hap", hap.room_id, actor=actor, reason=reason)
+                room.room_id, "hap", self._hap_source_id(hap),
+                actor=actor, reason=reason)
         except (KeyError, TypeError, ValueError) as exc:
             QMessageBox.warning(self, "Mapping rejection not saved", str(exc))
             return

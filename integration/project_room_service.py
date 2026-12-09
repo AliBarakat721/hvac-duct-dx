@@ -5,13 +5,92 @@ engineering-facing room identity and validation boundary.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from contextlib import contextmanager
+import copy
+from dataclasses import dataclass, field, fields
 from hashlib import sha256
 import json
+import logging
 import math
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any, Iterator, Mapping
 from uuid import uuid4
+
+_SNAPSHOT_CONTRACT = "project-room-service-snapshot/v1"
+_LOGGER = logging.getLogger(__name__)
+
+
+class ProjectRoomSnapshotError(ValueError):
+    """Raised when a ProjectRoomService snapshot is invalid or incompatible."""
+
+
+class ProjectRoomRollbackError(RuntimeError):
+    """Raised when rolling back a failed ProjectRoomService transaction fails."""
+
+    def __init__(
+        self,
+        original_exception: BaseException,
+        rollback_exception: BaseException,
+    ) -> None:
+        self.original_exception = original_exception
+        self.rollback_exception = rollback_exception
+        super().__init__(
+            "ProjectRoomService transaction rollback failed "
+            f"({type(rollback_exception).__name__}: {rollback_exception}) "
+            f"after operation failure "
+            f"({type(original_exception).__name__}: {original_exception})."
+        )
+
+
+def _clone_state_value(value: Any, memo: dict[int, Any] | None = None) -> Any:
+    """Deeply clone domain state, including MappingProxyType and ProjectRoom."""
+    if value is None or isinstance(value, (bool, int, float, str, bytes)):
+        return value
+    if memo is None:
+        memo = {}
+    obj_id = id(value)
+    if obj_id in memo:
+        return memo[obj_id]
+    if isinstance(value, MappingProxyType):
+        cloned_dict: dict[Any, Any] = {}
+        proxy = MappingProxyType(cloned_dict)
+        memo[obj_id] = proxy
+        for key, item in value.items():
+            cloned_dict[_clone_state_value(key, memo)] = _clone_state_value(item, memo)
+        return proxy
+    if isinstance(value, dict):
+        cloned_dict = {}
+        memo[obj_id] = cloned_dict
+        for key, item in value.items():
+            cloned_dict[_clone_state_value(key, memo)] = _clone_state_value(item, memo)
+        return cloned_dict
+    if isinstance(value, list):
+        cloned_list: list[Any] = []
+        memo[obj_id] = cloned_list
+        for item in value:
+            cloned_list.append(_clone_state_value(item, memo))
+        return cloned_list
+    if isinstance(value, set):
+        cloned_set = {_clone_state_value(item, memo) for item in value}
+        memo[obj_id] = cloned_set
+        return cloned_set
+    if isinstance(value, frozenset):
+        cloned_frozenset = frozenset(_clone_state_value(item, memo) for item in value)
+        memo[obj_id] = cloned_frozenset
+        return cloned_frozenset
+    if isinstance(value, tuple):
+        cloned_tuple = tuple(_clone_state_value(item, memo) for item in value)
+        memo[obj_id] = cloned_tuple
+        return cloned_tuple
+    if isinstance(value, ProjectRoom):
+        cloned_fields = {
+            item.name: _clone_state_value(getattr(value, item.name), memo)
+            for item in fields(ProjectRoom)
+        }
+        cloned_room = ProjectRoom(**cloned_fields)
+        memo[obj_id] = cloned_room
+        return cloned_room
+    return copy.deepcopy(value, memo)
 
 
 def _ring(value: Any) -> tuple[tuple[float, float], ...]:
@@ -153,6 +232,18 @@ class AcceptanceResult:
         return not self.errors
 
 
+@dataclass(frozen=True)
+class ProjectRoomServiceSnapshot:
+    """Isolated, service-instance-specific snapshot of mutable service state."""
+
+    contract: str
+    service_id: int
+    rooms: dict[str, dict[str, ProjectRoom]]
+    fingerprints: dict[str, dict[str, str]]
+    relationships: dict[str, dict[str, Any]]
+    project_key: str | None
+
+
 class ProjectRoomService:
     """Own accepted rooms and their durable source/engineering relationships."""
 
@@ -161,6 +252,97 @@ class ProjectRoomService:
         self._fingerprints: dict[str, dict[str, str]] = {}
         self._relationships: dict[str, dict[str, Any]] = {}
         self._project_key: str | None = None
+        self._transaction_depth: int = 0
+
+    @property
+    def in_transaction(self) -> bool:
+        """Return True while at least one transaction savepoint is active."""
+        return self._transaction_depth > 0
+
+    def create_snapshot(self) -> ProjectRoomServiceSnapshot:
+        """Capture an isolated, exact in-memory snapshot without validation."""
+        memo: dict[int, Any] = {}
+        return ProjectRoomServiceSnapshot(
+            contract=_SNAPSHOT_CONTRACT,
+            service_id=id(self),
+            rooms=_clone_state_value(self._rooms, memo),
+            fingerprints=_clone_state_value(self._fingerprints, memo),
+            relationships=_clone_state_value(self._relationships, memo),
+            project_key=self._project_key,
+        )
+
+    def restore_snapshot(self, snapshot: ProjectRoomServiceSnapshot) -> None:
+        """Directly restore a previously captured in-memory snapshot."""
+        if not isinstance(snapshot, ProjectRoomServiceSnapshot):
+            raise ProjectRoomSnapshotError(
+                "Snapshot must be a ProjectRoomServiceSnapshot."
+            )
+        if snapshot.contract != _SNAPSHOT_CONTRACT:
+            raise ProjectRoomSnapshotError(
+                f"Incompatible snapshot contract {snapshot.contract!r}."
+            )
+        if snapshot.service_id != id(self):
+            raise ProjectRoomSnapshotError(
+                "Snapshot belongs to a different ProjectRoomService instance."
+            )
+        if snapshot.project_key is not None and not isinstance(snapshot.project_key, str):
+            raise ProjectRoomSnapshotError("Snapshot project_key must be a string or None.")
+        if not isinstance(snapshot.rooms, dict):
+            raise ProjectRoomSnapshotError("Snapshot rooms must be a dictionary.")
+        for system_id, rooms_by_id in snapshot.rooms.items():
+            if not isinstance(system_id, str) or not isinstance(rooms_by_id, dict):
+                raise ProjectRoomSnapshotError("Snapshot rooms mapping is malformed.")
+            for room_id, room in rooms_by_id.items():
+                if not isinstance(room_id, str) or not isinstance(room, ProjectRoom):
+                    raise ProjectRoomSnapshotError("Snapshot room entry is malformed.")
+                if room.system_id != system_id or room.project_room_id != room_id:
+                    raise ProjectRoomSnapshotError(
+                        "Snapshot room keys do not match ProjectRoom identity."
+                    )
+        if not isinstance(snapshot.fingerprints, dict):
+            raise ProjectRoomSnapshotError("Snapshot fingerprints must be a dictionary.")
+        for system_id, fp_map in snapshot.fingerprints.items():
+            if not isinstance(system_id, str) or not isinstance(fp_map, dict):
+                raise ProjectRoomSnapshotError("Snapshot fingerprints mapping is malformed.")
+            for fp_key, fp_room_id in fp_map.items():
+                if not isinstance(fp_key, str) or not isinstance(fp_room_id, str):
+                    raise ProjectRoomSnapshotError("Snapshot fingerprint entry is malformed.")
+        if not isinstance(snapshot.relationships, dict):
+            raise ProjectRoomSnapshotError("Snapshot relationships must be a dictionary.")
+        for room_id, relation in snapshot.relationships.items():
+            if not isinstance(room_id, str) or not isinstance(relation, dict):
+                raise ProjectRoomSnapshotError("Snapshot relationship entry is malformed.")
+
+        memo: dict[int, Any] = {}
+        staged_rooms = _clone_state_value(snapshot.rooms, memo)
+        staged_fingerprints = _clone_state_value(snapshot.fingerprints, memo)
+        staged_relationships = _clone_state_value(snapshot.relationships, memo)
+
+        self._rooms = staged_rooms
+        self._fingerprints = staged_fingerprints
+        self._relationships = staged_relationships
+        self._project_key = snapshot.project_key
+
+    @contextmanager
+    def transaction(self) -> Iterator["ProjectRoomService"]:
+        """Execute mutations atomically with savepoint support for nesting."""
+        snapshot = self.create_snapshot()
+        self._transaction_depth += 1
+        try:
+            yield self
+        except Exception as op_exc:
+            try:
+                self.restore_snapshot(snapshot)
+            except Exception as rollback_exc:
+                _LOGGER.exception(
+                    "ProjectRoomService rollback failed after %s: %s",
+                    type(op_exc).__name__,
+                    op_exc,
+                )
+                raise ProjectRoomRollbackError(op_exc, rollback_exc) from op_exc
+            raise
+        finally:
+            self._transaction_depth -= 1
 
     def set_project_context(self, project_key: str | None) -> None:
         """Switch project ownership and discard rooms from another project."""
@@ -197,6 +379,10 @@ class ProjectRoomService:
 
     def get(self, system_id: str, project_room_id: str) -> ProjectRoom | None:
         return self._rooms.get(str(system_id), {}).get(str(project_room_id))
+
+    def find_room(self, project_room_id: str) -> ProjectRoom | None:
+        """Return a canonical room by ID across all systems, if registered."""
+        return self._find(project_room_id)
 
     def remove(self, system_id: str, project_room_id: str) -> bool:
         rooms = self._rooms.get(str(system_id), {})
@@ -240,10 +426,21 @@ class ProjectRoomService:
         record["approval"] = {"state": "STALE", "history": list(
             record.get("approval", {}).get("history", []))}
         from integration.dependency_invalidation import (
-            graph_for_persistence, invalidate_downstream,
+            graph_for_persistence, invalidate_downstream, mark_current,
+        )
+        geometry_value = {
+            "project_room_id": updated.project_room_id,
+            "system_id": updated.system_id,
+            "exterior_polygon_m": updated.exterior_polygon_m,
+            "interior_holes_m": updated.interior_holes_m,
+        }
+        graph = mark_current(
+            graph_for_persistence(record.get("unified_dependencies")),
+            "geometry", revision=updated.geometry_revision,
+            input_value=geometry_value, result_value=geometry_value,
         )
         record["unified_dependencies"] = invalidate_downstream(
-            graph_for_persistence(record.get("unified_dependencies")), "geometry",
+            graph, "geometry",
             source_revision=updated.geometry_revision,
             reason=f"Canonical geometry changed to revision {updated.geometry_revision}.",
         )
@@ -282,7 +479,8 @@ class ProjectRoomService:
         return copy.deepcopy(graph[kind])
 
     def invalidate_dependencies(self, room_id: str, *, source: str,
-                                reason: str, source_revision: int | None = None) -> dict[str, dict[str, Any]]:
+                                reason: str, source_revision: int | None = None,
+                                source_status: str | None = None) -> dict[str, dict[str, Any]]:
         """Invalidate a dependency and downstream results without deleting snapshots."""
         import copy
         from integration.dependency_invalidation import graph_for_persistence, invalidate_downstream
@@ -291,6 +489,12 @@ class ProjectRoomService:
             graph_for_persistence(record.get("unified_dependencies")), source,
             reason=reason, source_revision=source_revision,
         )
+        if source_status is not None:
+            from integration.dependency_invalidation import DEPENDENCY_STATUSES
+            if source_status not in DEPENDENCY_STATUSES:
+                raise ValueError("Unsupported dependency source status.")
+            graph[source]["status"] = source_status
+            graph[source]["reason"] = str(reason)
         self._relationships[str(room_id)]["unified_dependencies"] = graph
         return copy.deepcopy(graph)
 
@@ -316,16 +520,28 @@ class ProjectRoomService:
                       if key not in {"stale_reasons"})
         record.update(copy.deepcopy(updates))
         if changed:
+            from integration.dependency_invalidation import (
+                graph_for_persistence, invalidate_downstream,
+            )
+            reason = "Room engineering or linked source data changed."
+            graph = graph_for_persistence(
+                record.get("unified_dependencies"))
+            graph = invalidate_downstream(
+                graph, "approval", source_revision=(
+                    graph["approval"]["revision"] + 1), reason=reason)
+            graph["approval"]["status"] = "STALE"
+            graph["approval"]["reason"] = reason
+            record["unified_dependencies"] = graph
             record["approval"] = {"state": "STALE", "history": list(
                 record.get("approval", {}).get("history", []))}
             record["stale_reasons"] = list(dict.fromkeys(
                 list(record.get("stale_reasons", [])) + [
-                    "Room engineering or linked source data changed."]))
+                    reason]))
         return copy.deepcopy(record)
 
     def invalidate_source_dependency(
             self, room_id: str, *, reason: str, source_identity: str,
-            import_revision: int) -> dict[str, Any]:
+            import_revision: int, source_status: str = "CURRENT") -> dict[str, Any]:
         """Invalidate approval and all downstream engineering results.
 
         HAP re-imports are upstream dependency changes. Keep the mapping and
@@ -357,10 +573,22 @@ class ProjectRoomService:
             "import_revision": int(import_revision),
         }
         from integration.dependency_invalidation import graph_for_persistence, invalidate_downstream
-        record["unified_dependencies"] = invalidate_downstream(
+        from integration.dependency_invalidation import fingerprint
+        graph = invalidate_downstream(
             graph_for_persistence(record.get("unified_dependencies")), "hap",
             source_revision=int(import_revision), reason=str(reason),
         )
+        graph["hap"]["input_fingerprint"] = fingerprint({
+            "source_identity": str(source_identity),
+            "import_revision": int(import_revision),
+        })
+        if source_status != "CURRENT":
+            from integration.dependency_invalidation import DEPENDENCY_STATUSES
+            if source_status not in DEPENDENCY_STATUSES:
+                raise ValueError("Unsupported HAP dependency source status.")
+            graph["hap"]["status"] = source_status
+            graph["hap"]["reason"] = str(reason)
+        record["unified_dependencies"] = graph
         designer = record.get("designer")
         if isinstance(designer, dict):
             designer["stale"] = True
@@ -495,6 +723,43 @@ class ProjectRoomService:
         history.append({"state": "VALIDATED", "actor": actor, "reason": reason,
                         "geometry_revision": room.geometry_revision,
                         "at_utc": datetime.now(timezone.utc).isoformat()})
+        from integration.dependency_invalidation import (
+            graph_for_persistence, invalidate_downstream, mark_current,
+        )
+        graph = graph_for_persistence(record.get("unified_dependencies"))
+        geometry_value = {
+            "project_room_id": room.project_room_id,
+            "system_id": room.system_id,
+            "exterior_polygon_m": room.exterior_polygon_m,
+            "interior_holes_m": room.interior_holes_m,
+        }
+        graph = mark_current(
+            graph, "geometry", revision=room.geometry_revision,
+            input_value=geometry_value, result_value=geometry_value)
+        extraction_metadata = engineering.get("extraction_metadata") or {}
+        hap_revision = hap.get(
+            "source_revision", extraction_metadata.get(
+                "import_revision", graph["hap"]["revision"]))
+        if (not isinstance(hap_revision, int) or isinstance(hap_revision, bool)
+                or hap_revision < 0):
+            hap_revision = graph["hap"]["revision"]
+        graph = mark_current(
+            graph, "hap", revision=hap_revision,
+            input_value={"mapping": hap, "engineering": engineering},
+            result_value=engineering,
+            upstream={"geometry": room.geometry_revision})
+        approval_revision = graph["approval"]["revision"] + 1
+        graph = invalidate_downstream(
+            graph, "approval", source_revision=approval_revision,
+            reason="Room approval revalidated; dependent results require recalculation.")
+        graph = mark_current(
+            graph, "approval", revision=approval_revision,
+            input_value={"geometry_revision": room.geometry_revision,
+                         "hap": hap, "engineering": engineering},
+            result_value={"state": "VALIDATED"},
+            upstream={"geometry": room.geometry_revision,
+                      "hap": hap_revision})
+        record["unified_dependencies"] = graph
         record["stale_reasons"] = []
         record["approval"] = {"state": "VALIDATED", "history": history}
         self._relationships[str(room_id)] = copy.deepcopy(record)
@@ -538,14 +803,41 @@ class ProjectRoomService:
                         "reason": str(reason),
                         "at_utc": datetime.now(timezone.utc).isoformat()})
         record["approval"] = {"state": "APPROVED", "history": history}
-        from integration.dependency_invalidation import graph_for_persistence, mark_current
+        from integration.dependency_invalidation import (
+            graph_for_persistence, invalidate_downstream, mark_current,
+        )
+        graph = graph_for_persistence(record.get("unified_dependencies"))
+        geometry_value = {
+            "project_room_id": room.project_room_id,
+            "system_id": room.system_id,
+            "exterior_polygon_m": room.exterior_polygon_m,
+            "interior_holes_m": room.interior_holes_m,
+        }
+        graph = mark_current(
+            graph, "geometry", revision=room.geometry_revision,
+            input_value=geometry_value, result_value=geometry_value)
+        hap_revision = hap_mapping.get(
+            "source_revision", (engineering.get("extraction_metadata") or {}).get(
+                "import_revision", graph["hap"]["revision"]))
+        if (not isinstance(hap_revision, int) or isinstance(hap_revision, bool)
+                or hap_revision < 0):
+            hap_revision = graph["hap"]["revision"]
+        graph = mark_current(
+            graph, "hap", revision=hap_revision,
+            input_value={"mapping": hap_mapping, "engineering": engineering},
+            result_value=engineering,
+            upstream={"geometry": room.geometry_revision})
+        approval_revision = graph["approval"]["revision"] + 1
+        graph = invalidate_downstream(
+            graph, "approval", source_revision=approval_revision,
+            reason="Approval changed; dependent results require recalculation.")
         record["unified_dependencies"] = mark_current(
-            graph_for_persistence(record.get("unified_dependencies")), "approval",
-            revision=room.geometry_revision,
+            graph, "approval", revision=approval_revision,
             input_value={"geometry_revision": room.geometry_revision,
                          "hap": hap_mapping, "engineering": engineering},
             result_value={"state": "APPROVED"},
-            upstream={"geometry": room.geometry_revision},
+            upstream={"geometry": room.geometry_revision,
+                      "hap": hap_revision},
         )
         return copy.deepcopy(record["approval"])
 
@@ -577,11 +869,17 @@ class ProjectRoomService:
         return copy.deepcopy(record["approval"])
 
     def is_ready_for_calculation(self, room_id: str) -> bool:
+        from integration.dependency_invalidation import effective_dependency_graph
         room = self._find(room_id)
         record = self._relationships.get(str(room_id), {})
         approval = record.get("approval", {})
         engineering = record.get("engineering") or {}
         hap = (record.get("source_mappings") or {}).get("hap", {})
+        try:
+            graph = effective_dependency_graph(
+                record.get("unified_dependencies"))
+        except (AttributeError, TypeError, ValueError):
+            return False
         return bool(room and room.validation_status in {"valid", "passed"}
                     and approval.get("state") == "APPROVED"
                     and not record.get("stale_reasons")
@@ -592,7 +890,9 @@ class ProjectRoomService:
                     and engineering.get("geometry_revision", room.geometry_revision)
                     == room.geometry_revision
                     and str(hap.get("source_system_id") or room.system_id)
-                    == room.system_id)
+                    == room.system_id
+                    and all(graph[kind]["status"] == "CURRENT"
+                            for kind in ("geometry", "hap", "approval")))
 
     def require_ready_for_calculation(
             self, room_id: str, *, expected_system_id: str | None = None,
@@ -671,8 +971,10 @@ class ProjectRoomService:
             raise ValueError("Project room registry rooms must be a list.")
         rooms_by_system: dict[str, dict[str, ProjectRoom]] = {}
         fingerprints: dict[str, dict[str, str]] = {}
+        geometry_fingerprints: dict[tuple[str, str, str], str] = {}
         relationships = {}
         seen_ids = set()
+        seen_hap_source_ids = set()
         for raw in raw_rooms:
             if not isinstance(raw, Mapping):
                 raise ValueError("Project room registry entries must be objects.")
@@ -713,12 +1015,75 @@ class ProjectRoomService:
                     or not math.isclose(perimeter, expected_perimeter,
                                         rel_tol=1e-9, abs_tol=1e-9)):
                 raise ValueError("Persisted room metrics do not match its geometry.")
+            geometry_key = (
+                system_id, room.source_drawing,
+                self._geometry_fingerprint(room),
+            )
+            duplicate_room_id = geometry_fingerprints.get(geometry_key)
+            if duplicate_room_id is not None:
+                raise ValueError(
+                    "Persisted room geometry duplicates canonical room "
+                    f"{duplicate_room_id!r} within the same system/drawing scope.")
+            geometry_fingerprints[geometry_key] = room_id
             rooms_by_system.setdefault(system_id, {})[room_id] = room
             fingerprints.setdefault(system_id, {})[self._fingerprint(room)] = room_id
             relation = raw.get("relationship", {})
             if not isinstance(relation, Mapping):
                 raise ValueError("Room relationship must be an object.")
-            relationships[room_id] = copy.deepcopy(dict(relation))
+            relation = copy.deepcopy(dict(relation))
+            if "unified_dependencies" in relation:
+                from integration.dependency_invalidation import (
+                    fingerprint, validate_dependency_graph,
+                )
+                try:
+                    relation["unified_dependencies"] = validate_dependency_graph(
+                        relation["unified_dependencies"])
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(
+                        f"Persisted unified dependencies for room {room_id!r} "
+                        f"are invalid: {exc}") from exc
+                geometry_dependency = relation["unified_dependencies"]["geometry"]
+                if (geometry_dependency["status"] == "CURRENT"
+                        and geometry_dependency["revision"] != room.geometry_revision):
+                    raise ValueError(
+                        f"Persisted geometry dependency revision for room {room_id!r} "
+                        "does not match its canonical geometry revision.")
+                if geometry_dependency["status"] == "CURRENT":
+                    geometry_value = {
+                        "project_room_id": room.project_room_id,
+                        "system_id": room.system_id,
+                        "exterior_polygon_m": room.exterior_polygon_m,
+                        "interior_holes_m": room.interior_holes_m,
+                    }
+                    expected_fingerprint = fingerprint(geometry_value)
+                    if (geometry_dependency["input_fingerprint"] is not None
+                            and geometry_dependency["input_fingerprint"]
+                            != expected_fingerprint):
+                        raise ValueError(
+                            f"Persisted geometry dependency fingerprint for room "
+                            f"{room_id!r} does not match its canonical geometry.")
+            source_mappings = relation.get("source_mappings") or {}
+            if not isinstance(source_mappings, Mapping):
+                raise ValueError("Room source_mappings must be an object.")
+            hap_mapping = source_mappings.get("hap")
+            if hap_mapping is not None:
+                if not isinstance(hap_mapping, Mapping):
+                    raise ValueError("Persisted HAP mapping must be an object.")
+                hap_source_id = str(hap_mapping.get("source_id") or "").strip()
+                if not hap_source_id:
+                    raise ValueError("Persisted HAP mapping requires a source_id.")
+                hap_status = str(hap_mapping.get("status") or "")
+                if hap_status not in {"confirmed", "stale", "rejected"}:
+                    raise ValueError("Persisted HAP mapping status is invalid.")
+                if hap_status == "confirmed" and hap_source_id in seen_hap_source_ids:
+                    raise ValueError("A confirmed HAP source room cannot map to multiple canonical rooms.")
+                if hap_status == "confirmed":
+                    seen_hap_source_ids.add(hap_source_id)
+                source_project_id = hap_mapping.get("source_project_id")
+                if (source_project_id is not None and project_key is not None
+                        and str(source_project_id) != str(project_key)):
+                    raise ValueError("Persisted HAP mapping belongs to another project.")
+            relationships[room_id] = relation
         self._rooms = rooms_by_system
         self._fingerprints = fingerprints
         self._relationships = relationships
@@ -801,8 +1166,99 @@ class ProjectRoomService:
                 "stale_reasons": [], "engineering_revision": 0,
                 "designer_revision": 0,
             }
+            from integration.dependency_invalidation import (
+                default_dependency_graph, mark_current,
+            )
+            geometry_value = {
+                "project_room_id": project_room.project_room_id,
+                "system_id": project_room.system_id,
+                "exterior_polygon_m": project_room.exterior_polygon_m,
+                "interior_holes_m": project_room.interior_holes_m,
+            }
+            self._relationships[project_room.project_room_id][
+                "unified_dependencies"] = mark_current(
+                    default_dependency_graph(), "geometry", revision=0,
+                    input_value=geometry_value, result_value=geometry_value,
+                )
             accepted.append(project_room)
         return AcceptanceResult(tuple(accepted), (), tuple(duplicate_ids))
+
+    def register_mapped_room(
+            self, system_id: str, project_room_id: str,
+            candidate: RoomCandidate) -> ProjectRoom | None:
+        """Register a room under an explicitly confirmed canonical ID.
+
+        Normal CAD capture continues to use :meth:`accept`, which generates a
+        new identity.  Synchronization adapters use this method only when the
+        caller has supplied an explicit persisted ``project_room_id``; names,
+        geometry, and source handles never become identity substitutes.
+        """
+        system_id = str(system_id or "").strip()
+        project_room_id = str(project_room_id or "").strip()
+        if not system_id or not project_room_id:
+            raise ValueError("system_id and project_room_id are required.")
+        self._validate(candidate)
+        existing_room = self._find(project_room_id)
+        if existing_room is not None:
+            if existing_room.system_id != system_id:
+                raise ValueError(
+                    f"Canonical room {project_room_id!r} belongs to system "
+                    f"{existing_room.system_id!r}, not {system_id!r}."
+                )
+            return existing_room
+        fingerprint = self._candidate_fingerprint(system_id, candidate)
+        existing_id = self._fingerprints.setdefault(system_id, {}).get(fingerprint)
+        if existing_id is not None and existing_id != project_room_id:
+            raise ValueError(
+                f"Room geometry is already registered as canonical room {existing_id!r}.")
+        area, perimeter = _metric_area_perimeter(
+            candidate.exterior_polygon_m, candidate.interior_holes_m)
+        room = ProjectRoom(
+            project_room_id=project_room_id, system_id=system_id,
+            name=candidate.name or "Unnamed room",
+            exterior_polygon_m=candidate.exterior_polygon_m,
+            interior_holes_m=candidate.interior_holes_m,
+            area_m2=area, perimeter_m=perimeter,
+            ceiling_height_m=candidate.ceiling_height_m,
+            source=candidate.source, source_drawing=candidate.source_drawing,
+            source_identifiers=candidate.source_identifiers,
+            source_layers=candidate.source_layers,
+            metadata=candidate.metadata,
+            validation_status=candidate.validation_status,
+            downstream_placement_supported=not bool(candidate.interior_holes_m),
+        )
+        self._rooms.setdefault(system_id, {})[project_room_id] = room
+        self._fingerprints[system_id][fingerprint] = project_room_id
+        source_id = str(candidate.source_identifiers.get("cad_source_room_id")
+                        or candidate.source_identifiers.get("handle")
+                        or candidate.candidate_id)
+        self._relationships[project_room_id] = {
+            "source_mappings": {"cad": {
+                "source_id": source_id, "source_name": room.name,
+                "status": "accepted", "geometry_revision": room.geometry_revision,
+                "source_drawing": room.source_drawing,
+            }},
+            "engineering": None, "designer": None,
+            "provenance": [{"source": "CAD", "source_id": source_id,
+                            "source_name": room.name,
+                            "drawing": room.source_drawing,
+                            "geometry_revision": room.geometry_revision}],
+            "approval": {"state": "IMPORTED", "history": []},
+            "stale_reasons": [], "engineering_revision": 0,
+            "designer_revision": 0,
+        }
+        from integration.dependency_invalidation import default_dependency_graph, mark_current
+        geometry_value = {
+            "project_room_id": room.project_room_id,
+            "system_id": room.system_id,
+            "exterior_polygon_m": room.exterior_polygon_m,
+            "interior_holes_m": room.interior_holes_m,
+        }
+        self._relationships[project_room_id]["unified_dependencies"] = mark_current(
+            default_dependency_graph(), "geometry", revision=0,
+            input_value=geometry_value, result_value=geometry_value,
+        )
+        return room
 
     @staticmethod
     def _validate(candidate: RoomCandidate) -> None:
@@ -848,3 +1304,11 @@ class ProjectRoomService:
             room.source, room.source_drawing, room.source_identifiers, room.source_layers,
             room.ceiling_height_m, room.validation_status, room.metadata)
         return ProjectRoomService._candidate_fingerprint(room.system_id, candidate)
+
+    @staticmethod
+    def _geometry_fingerprint(room: ProjectRoom) -> str:
+        payload = {
+            "exterior": room.exterior_polygon_m,
+            "holes": room.interior_holes_m,
+        }
+        return sha256(json.dumps(payload, sort_keys=True, default=list).encode()).hexdigest()
