@@ -124,7 +124,8 @@ class CADWorkspaceDialog(QDialog):
                 return
         elif chosen and (
             chosen != self.adapter.resolved_units
-            or getattr(self.adapter.viewer, "unit_scale", None) != UNIT_SCALES[chosen]
+            or getattr(getattr(self.adapter.viewer, "drawing", None), "unit_scale", None)
+            != UNIT_SCALES[chosen]
         ):
             # An explicit choice always wins: it is the only way to correct a
             # drawing whose metadata is missing *or* wrong. Check the viewer's
