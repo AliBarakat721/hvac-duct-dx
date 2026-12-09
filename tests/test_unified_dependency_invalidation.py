@@ -146,3 +146,34 @@ def test_report_labels_stale_dependency_graph_without_recalculation():
     assert status["status"] == "STALE"
     assert "duct" in status["stale_kinds"]
     assert status["records"]["duct"]["reason"] == "geometry changed"
+
+
+def test_report_preserves_blocked_partial_and_not_checked_states():
+    not_checked = report_dependency_status(
+        {"engineering_data": {"unified_dependencies": default_dependency_graph()}}
+    )
+    assert not_checked["status"] == "NOT_CHECKED"
+    assert "geometry" in not_checked["not_checked_kinds"]
+
+    partial_graph = mark_current(
+        default_dependency_graph(), "geometry", revision=1,
+        input_value={"room": "ROOM-1"},
+        result_value={"validated": True},
+    )
+    partial = report_dependency_status(
+        {"engineering_data": {"unified_dependencies": partial_graph}}
+    )
+    assert partial["status"] == "PARTIAL"
+
+    blocked_graph = mark_current(
+        default_dependency_graph(), "geometry", revision=1,
+        input_value={"room": "ROOM-1"},
+        result_value={"validated": True},
+    )
+    blocked_graph["hap"]["status"] = DependencyStatus.BLOCKED
+    blocked_graph["hap"]["reason"] = "Source mapping is unavailable."
+    blocked = report_dependency_status(
+        {"engineering_data": {"unified_dependencies": blocked_graph}}
+    )
+    assert blocked["status"] == "BLOCKED"
+    assert blocked["blocked_kinds"] == ["hap"]

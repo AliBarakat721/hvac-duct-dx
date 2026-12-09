@@ -7,6 +7,7 @@ Run from repository root:
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 import sys
 from pathlib import Path
 
@@ -47,7 +48,7 @@ from integration.project_room_service import RoomCandidate
 from main import App
 from project_components import OutdoorUnitPlacement
 from project_persistence import load_project
-from project_reporting import export_project_report
+from project_reporting import export_project_report, project_report_table
 from room_engineering.models import RoomEngineering
 
 
@@ -60,6 +61,17 @@ def _options() -> DuctDesignOptions:
         min_height_in=8.0,
         max_height_in=24.0,
     )
+
+
+def _report_signature(document: dict) -> tuple[str, int, str]:
+    headers, rows, summary = project_report_table(document)
+    payload = json.dumps(
+        {"headers": headers, "rows": rows, "summary": summary},
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    return sha256(payload.encode("utf-8")).hexdigest(), len(rows), summary
 
 
 def main(mode: str, prefix: Path) -> None:
@@ -202,6 +214,7 @@ def main(mode: str, prefix: Path) -> None:
         }]
         assert window.save_project(str(project))
         doc = load_project(project)
+        report_signature, report_row_count, report_summary = _report_signature(doc)
         export_project_report(doc, report_pdf)
         export_project_report(doc, report_xlsx)
 
@@ -219,6 +232,9 @@ def main(mode: str, prefix: Path) -> None:
             "sup_result_fingerprint": out_sup.result_fingerprint,
             "ret_input_fingerprint": out_ret.input_fingerprint,
             "ret_result_fingerprint": out_ret.result_fingerprint,
+            "report_signature": report_signature,
+            "report_row_count": report_row_count,
+            "report_summary": report_summary,
             "pdf_bytes": report_pdf.stat().st_size,
             "xlsx_bytes": report_xlsx.stat().st_size,
         }
@@ -238,6 +254,11 @@ def main(mode: str, prefix: Path) -> None:
     assert window.cart["G01"]["outdoor_component_id"] == "ODU-RT01"
     assert window._p4_state["networks"]["SUP-P4"]["result_snapshot"]["input_fingerprint"] == evidence["sup_input_fingerprint"]
     assert window._p4_state["networks"]["RET-P4"]["result_snapshot"]["input_fingerprint"] == evidence["ret_input_fingerprint"]
+    reopened_doc = load_project(project)
+    report_signature, report_row_count, report_summary = _report_signature(reopened_doc)
+    assert report_signature == evidence["report_signature"]
+    assert report_row_count == evidence["report_row_count"]
+    assert report_summary == evidence["report_summary"]
 
     # Mutate upstream -> verify stale & report blocking
     ctx2 = window._equipment_context()
@@ -254,6 +275,7 @@ def main(mode: str, prefix: Path) -> None:
         blocked = True
     assert blocked, "Stale project report export should have been rejected"
     evidence["reopen_verified"] = True
+    evidence["report_parity"] = True
     evidence["stale_export_blocked"] = True
     evidence_path.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     window._shutdown_accepted = True

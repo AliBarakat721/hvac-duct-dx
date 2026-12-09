@@ -16,6 +16,7 @@ from integration.project_cad_export import (
     ProjectCadExportSnapshot,
     SpatialPlacement,
     _relationship_matches_cad_ref,
+    _supported_cad_geometry,
     build_project_cad_export_snapshot,
 )
 from integration.project_cad_export_validation import validate_project_cad_export_snapshot
@@ -141,24 +142,14 @@ def _cad_ref_available(
     snapshot: ProjectCadExportSnapshot,
     ref: CadSpatialGeometryRef | None,
 ) -> bool:
-    if ref is None or ref.availability is not DataAvailability.AVAILABLE:
+    if ref is None or not _supported_cad_geometry(ref):
         return False
     if not any(
         _relationship_matches_cad_ref(relationship, ref)
         for relationship in snapshot.relationships
     ):
         return False
-    supported_shape = (
-        ref.entity_kind == "LINE" and len(ref.points_m) == 2 and not ref.bulges
-    ) or (
-        ref.entity_kind in {"LWPOLYLINE", "POLYLINE"}
-        and len(ref.points_m) >= (3 if ref.closed else 2)
-        and (not ref.bulges or len(ref.bulges) == len(ref.points_m))
-    )
-    return supported_shape and all(
-        len(point) == 2 or all(value == 0.0 for value in point[2:])
-        for point in ref.points_m
-    )
+    return True
 
 
 def _object_readiness(snapshot: ProjectCadExportSnapshot) -> tuple[ExportObjectReadiness, ...]:
@@ -256,8 +247,10 @@ def _object_readiness(snapshot: ProjectCadExportSnapshot) -> tuple[ExportObjectR
         for segment in network.segments:
             is_valid = (
                 segment.geometry_availability is DataAvailability.AVAILABLE
-                and _cad_ref_available(snapshot, segment.cad_ref)
                 and segment.cad_ref is not None
+                and _cad_ref_available(snapshot, segment.cad_ref)
+                and _supported_cad_geometry(
+                    segment.cad_ref, polyline_only=True)
                 and any(
                     relationship.relationship_type == "cad_segment_network"
                     and relationship.network_id == network.network_id
@@ -270,7 +263,13 @@ def _object_readiness(snapshot: ProjectCadExportSnapshot) -> tuple[ExportObjectR
                 "duct_segment",
                 segment.segment_id,
                 is_valid,
-                None if is_valid else "P4 topology does not establish a spatial CAD route.",
+                None if is_valid else (
+                    "Duct route geometry requires a supported POLYLINE or "
+                    "LWPOLYLINE; LINE entities are not accepted."
+                    if segment.cad_ref is not None
+                    and segment.cad_ref.entity_kind == "LINE"
+                    else "P4 topology does not establish a spatial CAD route."
+                ),
             ))
     attached_refs = {
         (ref.drawing_id, ref.cad_handle)

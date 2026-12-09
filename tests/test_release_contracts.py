@@ -34,7 +34,7 @@ def _settings():
 
 
 def test_release_metadata_is_available():
-    assert __version__ == "1.0.0"
+    assert __version__ == "1.1.0"
     assert __version__ in version_label()
     assert database_path().name == "hvac_equipment.sqlite"
 

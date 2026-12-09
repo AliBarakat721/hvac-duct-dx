@@ -1101,13 +1101,37 @@ def load_project(path: str | os.PathLike[str]) -> dict:
     return validate_project_document(migrate_project_document(document))
 
 
+def project_backup_path(path: str | os.PathLike[str]) -> Path:
+    """Return the single previous-save backup path for a project."""
+    destination = Path(path)
+    return destination.with_name(f"{destination.name}.bak")
+
+
+def load_project_backup(path: str | os.PathLike[str]) -> dict:
+    """Explicitly load a project's backup; normal loads never recover silently."""
+    backup = project_backup_path(path)
+    if not backup.is_file():
+        raise ProjectFileError(f"No project backup is available at {backup}.")
+    return load_project(backup)
+
+
 def save_project(path: str | os.PathLike[str], document: Mapping[str, Any]) -> None:
-    """Atomically write a validated project, preserving old files on failure."""
+    """Atomically save a validated project and retain the prior valid version."""
     validated = validate_project_document(document)
     encoded = _encode_special_floats(validated)
     destination = Path(path)
     temp_name = None
+    backup_temp_name = None
     try:
+        if destination.exists():
+            try:
+                load_project(destination)
+            except ProjectFileError as exc:
+                raise ProjectFileError(
+                    "Existing project is invalid; refusing to overwrite it: "
+                    f"{exc}"
+                ) from exc
+
         with tempfile.NamedTemporaryFile(
                 "w", encoding="utf-8", dir=destination.parent,
                 prefix=f".{destination.name}.", suffix=".tmp",
@@ -1116,14 +1140,34 @@ def save_project(path: str | os.PathLike[str], document: Mapping[str, Any]) -> N
             json.dump(encoded, target, ensure_ascii=False, indent=2, allow_nan=False)
             target.flush()
             os.fsync(target.fileno())
+
+        load_project(temp_name)
+
+        if destination.exists():
+            backup = project_backup_path(destination)
+            previous_bytes = destination.read_bytes()
+            with tempfile.NamedTemporaryFile(
+                    "wb", dir=destination.parent,
+                    prefix=f".{backup.name}.", suffix=".tmp",
+                    delete=False) as target:
+                backup_temp_name = target.name
+                target.write(previous_bytes)
+                target.flush()
+                os.fsync(target.fileno())
+            load_project(backup_temp_name)
+            os.replace(backup_temp_name, backup)
+            backup_temp_name = None
+
         os.replace(temp_name, destination)
         temp_name = None
     except (OSError, TypeError, ValueError) as exc:
         raise ProjectFileError(f"Could not save project file: {exc}") from exc
     finally:
-        if temp_name is not None:
+        for temp_path in (temp_name, backup_temp_name):
+            if temp_path is None:
+                continue
             try:
-                os.unlink(temp_name)
+                os.unlink(temp_path)
             except FileNotFoundError:
                 pass
 
@@ -1136,7 +1180,9 @@ __all__ = [
     "ProjectFileError",
     "create_project_document",
     "load_project",
+    "load_project_backup",
     "migrate_project_document",
+    "project_backup_path",
     "restore_project_state",
     "restore_project_components",
     "restore_project_relationships",

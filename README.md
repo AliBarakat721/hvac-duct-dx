@@ -6,7 +6,7 @@ HVAC Duct DX is a Python toolkit and desktop application for Carrier HAP report
 import, DX equipment selection, catalog-based diffuser screening, and
 geometry-aware diffuser layout evaluation.
 
-Current application version: **1.0.0**. Reports and the GUI expose this version
+Current application version: **1.1.0**. Reports and the GUI expose this version
 so an engineering output can be traced to a software release.
 
 ## Scope and engineering status
@@ -35,6 +35,26 @@ assumptions and limitations.
 Room Designer, Duct Design CAD, 2D/3D synchronization, project-level outdoor
 units, and DXF compatibility are documented in
 [`docs/INTEGRATION_ARCHITECTURE.md`](docs/INTEGRATION_ARCHITECTURE.md).
+
+## What's included / architecture
+
+- **Catalogs and selection:** a dynamic, provenance-aware catalog registry and
+  transactional import workflow feed the Qt-free equipment selection engine.
+  See [`docs/PHASE1D_DYNAMIC_CATALOG_REGISTRY.md`](docs/PHASE1D_DYNAMIC_CATALOG_REGISTRY.md)
+  and [`docs/PHASE1A_EQUIPMENT_SELECTION.md`](docs/PHASE1A_EQUIPMENT_SELECTION.md).
+- **Rooms and projects:** HAP room engineering and CAD-captured rooms retain
+  explicit canonical project identities, mappings, provenance, dependencies,
+  and persisted state. See
+  [`docs/ROOM_ENGINEERING_INTERFACE_CONTRACT.md`](docs/ROOM_ENGINEERING_INTERFACE_CONTRACT.md),
+  [`docs/P3.1_UNIFIED_ROOM_ENGINEERING.md`](docs/P3.1_UNIFIED_ROOM_ENGINEERING.md),
+  and [`docs/P3.2_CAD_ROOM_SYNCHRONIZATION.md`](docs/P3.2_CAD_ROOM_SYNCHRONIZATION.md).
+- **Duct design and CAD:** typed duct/network contracts connect the existing
+  sizing and analysis tools to the CAD workspace. Unified project CAD export
+  writes verified project geometry and marks unavailable evidence rather than
+  inventing it. See [`docs/DUCT_DESIGN_ENGINE.md`](docs/DUCT_DESIGN_ENGINE.md),
+  [`docs/INTEGRATION_ARCHITECTURE.md`](docs/INTEGRATION_ARCHITECTURE.md),
+  [`docs/P4_EQUIPMENT_DUCT_INTEGRATION_REPORT.md`](docs/P4_EQUIPMENT_DUCT_INTEGRATION_REPORT.md),
+  and [`docs/UNIFIED_PROJECT_CAD_EXPORT.md`](docs/UNIFIED_PROJECT_CAD_EXPORT.md).
 
 ## Installation
 
