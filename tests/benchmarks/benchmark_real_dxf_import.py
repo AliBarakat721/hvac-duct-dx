@@ -53,7 +53,6 @@ def main() -> int:
     app = QApplication.instance() or QApplication([])
     adapter = CadViewerAdapter()
     stages: dict[str, dict] = {}
-    timings: dict[str, float] = {}
     rss: dict[str, float] = {"before_import_mib": peak_rss_mib()}
 
     def instrument(name, original):
