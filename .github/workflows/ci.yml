@@ -64,7 +64,7 @@ jobs:
         run: |
           python tests/benchmarks/benchmark_real_dxf_import.py \
             tests/fixtures/dxf/SchoolProjectEngineersHouse.dxf \
-            --mode async --timeout 300
+            --mode async --units m --timeout 300 --max-gui-gap 2.0
 
       - name: Ruff lint
         run: python -m ruff check .
