@@ -1771,6 +1771,12 @@ class Main(QMainWindow):
         self._worker = w
 
         def cleanup():
+            # QThread.finished is emitted just before the native thread has
+            # completely returned. Join it here (the GUI receives this queued
+            # callback after the signal) before dropping the last application
+            # reference; otherwise closing the parent can destroy a still-
+            # finishing QThread and crash the interpreter.
+            w.wait()
             QApplication.restoreOverrideCursor()
             for act in (self.a_detect, self.a_open):
                 act.setEnabled(True)
