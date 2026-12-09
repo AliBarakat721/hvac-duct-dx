@@ -266,6 +266,7 @@ def test_unitless_drawing_requires_explicit_units_before_accept(dialog, qapp, tm
     dialog.unit_override.setCurrentIndex(index)
     qapp.processEvents()
     assert dialog.adapter.resolved_units == "m"
-    assert dialog.adapter.viewer.unit_scale == pytest.approx(1.0)
+    assert dialog.adapter.viewer.drawing.unit_scale == pytest.approx(1.0)
+    assert dialog.adapter.viewer.rooms[0].unit_scale == pytest.approx(1.0)
     assert "Resolved units: m" in dialog.unit_status.text()
     assert dialog.accept_button.isEnabled()
