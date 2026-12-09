@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Opt-in baseline benchmark for the real CADViewer DXF fixture.
+"""Opt-in benchmark for real CAD import and GUI scene population.
 
 Run from the repository root:
     QT_QPA_PLATFORM=offscreen python tests/benchmarks/benchmark_real_dxf_import.py
+    QT_QPA_PLATFORM=offscreen python tests/benchmarks/benchmark_real_dxf_import.py --mode sync
 
-The script deliberately records the current synchronous GUI-rendering stall.
-It is a measurement harness, not a pass/fail test: compare results on the same
-machine before and after the incremental-rendering implementation.
+Use --mode sync for the pre-fix synchronous path and --mode incremental for the
+responsive renderer. Compare both modes on the same machine and fixture.
 """
 from __future__ import annotations
 
@@ -21,10 +21,14 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
 
-from CADViewer_Enhanced_Final.main import CadView, build_snap_data
+from CADViewer_Enhanced_Final.main import (
+    CadView,
+    build_snap_data,
+    prepare_render_data,
+)
 from CADViewer_Enhanced_Final.readers.dxf_reader import DxfReader
 
 
@@ -46,7 +50,21 @@ def main() -> int:
         default="tests/fixtures/dxf/SchoolProjectEngineersHouse.dxf",
         help="DXF path (defaults to the committed real-world fixture)",
     )
+    parser.add_argument(
+        "--mode",
+        choices=("sync", "incremental"),
+        default="incremental",
+        help="synchronous compatibility path or incremental GUI rendering",
+    )
+    parser.add_argument(
+        "--chunk-size",
+        type=int,
+        default=64,
+        help="number of scene items inserted per GUI event-loop turn",
+    )
     args = parser.parse_args()
+    if args.chunk_size < 1:
+        parser.error("--chunk-size must be at least 1")
     path = Path(args.dxf).resolve()
     if not path.is_file():
         parser.error(f"DXF file does not exist: {path}")
@@ -61,9 +79,16 @@ def main() -> int:
     rss["after_parse_mib"] = peak_rss_mib()
 
     started = time.perf_counter()
-    snap_segments, snap_index = build_snap_data(drawing)
+    snap_data = build_snap_data(drawing)
     timings["snap_index_seconds"] = round(time.perf_counter() - started, 4)
     rss["after_snap_index_mib"] = peak_rss_mib()
+
+    prepared = None
+    if args.mode == "incremental":
+        started = time.perf_counter()
+        prepared = prepare_render_data(drawing, snap_data)
+        timings["render_preparation_seconds"] = round(time.perf_counter() - started, 4)
+        rss["after_render_preparation_mib"] = peak_rss_mib()
 
     app = QApplication.instance() or QApplication([])
     view = CadView(lambda *_: None, lambda *_: None)
@@ -76,13 +101,27 @@ def main() -> int:
     timer.start()
 
     started = time.perf_counter()
-    view.load(drawing, (snap_segments, snap_index))
+    if args.mode == "sync":
+        view.load(drawing, snap_data)
+    else:
+        loop = QEventLoop()
+        view.load_incremental(
+            drawing, prepared, chunk_size=args.chunk_size,
+            on_finished=loop.quit,
+        )
+        if view._rendering:
+            QTimer.singleShot(120000, loop.quit)
+            loop.exec()
+        if view._rendering:
+            timer.stop()
+            raise RuntimeError("incremental scene rendering did not finish within 120 seconds")
     timings["gui_load_call_seconds"] = round(time.perf_counter() - started, 4)
-    rss["after_gui_load_mib"] = peak_rss_mib()
+    timings["render_completion_seconds"] = timings["gui_load_call_seconds"]
+    rss["after_gui_render_mib"] = peak_rss_mib()
 
-    # Let queued timer events run after load so the first interval includes any
-    # synchronous GUI stall caused by the load call.
-    deadline = time.perf_counter() + 0.35
+    # Allow a few timer intervals after the final batch so max-gap reporting
+    # includes the complete GUI population phase, not only its first callback.
+    deadline = time.perf_counter() + 0.12
     while time.perf_counter() < deadline:
         app.processEvents()
         time.sleep(0.002)
@@ -90,15 +129,17 @@ def main() -> int:
 
     gaps = [b - a for a, b in zip(ticks, ticks[1:])]
     result = {
+        "render_mode": args.mode,
+        "chunk_size": args.chunk_size if args.mode == "incremental" else None,
         "fixture": str(path),
         "file_size_bytes": path.stat().st_size,
         "sha256": digest,
         "polylines": len(drawing.polylines),
         "texts": len(drawing.texts),
         "layers": len(drawing.layers),
-        "snap_segments": len(snap_index.segments) if snap_index else 0,
-        "snap_vertices": len(snap_index.vertices) if snap_index else 0,
-        "snap_intersections": len(snap_index.intersections) if snap_index else 0,
+        "snap_segments": len(snap_data[1].segments) if snap_data[1] else 0,
+        "snap_vertices": len(snap_data[1].vertices) if snap_data[1] else 0,
+        "snap_intersections": len(snap_data[1].intersections) if snap_data[1] else 0,
         "rendered_scene_items": len(view.scene().items()),
         "timings": timings,
         "peak_rss": rss,
