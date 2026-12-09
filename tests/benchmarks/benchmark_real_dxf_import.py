@@ -103,20 +103,24 @@ def main() -> int:
     started = time.perf_counter()
     if args.mode == "sync":
         view.load(drawing, snap_data)
+        schedule_seconds = time.perf_counter() - started
+        completion_seconds = schedule_seconds
     else:
         loop = QEventLoop()
         view.load_incremental(
             drawing, prepared, chunk_size=args.chunk_size,
             on_finished=loop.quit,
         )
+        schedule_seconds = time.perf_counter() - started
         if view._rendering:
             QTimer.singleShot(120000, loop.quit)
             loop.exec()
         if view._rendering:
             timer.stop()
             raise RuntimeError("incremental scene rendering did not finish within 120 seconds")
-    timings["gui_load_call_seconds"] = round(time.perf_counter() - started, 4)
-    timings["render_completion_seconds"] = timings["gui_load_call_seconds"]
+        completion_seconds = time.perf_counter() - started
+    timings["gui_load_call_seconds"] = round(schedule_seconds, 4)
+    timings["render_completion_seconds"] = round(completion_seconds, 4)
     rss["after_gui_render_mib"] = peak_rss_mib()
 
     # Allow a few timer intervals after the final batch so max-gap reporting
