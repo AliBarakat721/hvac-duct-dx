@@ -1259,15 +1259,22 @@ def _build_header(app):
 
 # ── workflow bar ──────────────────────────────────────────────
 def _build_workflow(app):
-    f = QFrame()
-    f.setObjectName("workflow")
-    h = QHBoxLayout(f)
+    scroll = QScrollArea()
+    scroll.setObjectName("workflow")
+    scroll.setFrameShape(QFrame.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+    scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    scroll.setWidgetResizable(False)
+
+    content = QWidget()
+    h = QHBoxLayout(content)
     h.setContentsMargins(16, 0, 16, 0)
     h.setSpacing(0)
     app.step_btns = []
     for i, name in enumerate(PAGES):
         b = QPushButton(name)
         b.setObjectName("step")
+        b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
         b.setCursor(Qt.PointingHandCursor)
         b.clicked.connect(lambda _=False, i=i: go_page(app, i))
         app.step_btns.append(b)
@@ -1275,7 +1282,10 @@ def _build_workflow(app):
         if i < len(PAGES) - 1:
             h.addWidget(_label("›", "arrow"))
     h.addStretch()
-    return f
+    content.adjustSize()
+    scroll.setWidget(content)
+    scroll.setMinimumHeight(content.sizeHint().height())
+    return scroll
 
 
 # ── sidebar ───────────────────────────────────────────────────

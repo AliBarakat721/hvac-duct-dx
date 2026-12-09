@@ -1955,11 +1955,11 @@ class RoomDesignerDialog(QDialog):
 
         btn_row = QHBoxLayout()
         b_add_w = QPushButton("+ Add Wall")
-        b_del_sel = QPushButton("🗑️ Delete Selected")
+        self.btn_del_selected = QPushButton("🗑️ Delete Selected")
         b_add_w.clicked.connect(self.add_manual_wall)
-        b_del_sel.clicked.connect(self.action_delete_selected_wall)
+        self.btn_del_selected.clicked.connect(self.action_delete_selected_wall)
         btn_row.addWidget(b_add_w)
-        btn_row.addWidget(b_del_sel)
+        btn_row.addWidget(self.btn_del_selected)
         ll.addLayout(btn_row)
 
         res_box = QGroupBox("Room & HVAC Metrics")
@@ -1974,10 +1974,10 @@ class RoomDesignerDialog(QDialog):
         self.lbl_warn.setStyleSheet("color:#e74c3c; font-weight:bold;")
         ll.addWidget(self.lbl_warn)
 
-        btn_apply = QPushButton("✅ Apply to HVAC Project")
-        btn_apply.setStyleSheet("background-color: #059669; color: white; font-weight: bold; padding: 10px; font-size: 13px;")
-        btn_apply.clicked.connect(self.accept)
-        ll.addWidget(btn_apply)
+        self.btn_apply = QPushButton("✅ Apply to HVAC Project")
+        self.btn_apply.setStyleSheet("background-color: #059669; color: white; font-weight: bold; padding: 10px; font-size: 13px;")
+        self.btn_apply.clicked.connect(self.accept)
+        ll.addWidget(self.btn_apply)
 
         right_container = QWidget()
         right_layout = QVBoxLayout(right_container)
@@ -2215,6 +2215,7 @@ class RoomDesignerDialog(QDialog):
         else:
             self.table.clearSelection()
             self.btn_del_wall.setText("🗑️ Delete Selected Wall (Del)")
+        self._update_action_buttons()
         self._syncing = False
 
     def on_table_row_selected(self):
@@ -2228,6 +2229,7 @@ class RoomDesignerDialog(QDialog):
         else:
             self.plan.selected_wall_idx = -1
             self.btn_del_wall.setText("🗑️ Delete Selected Wall (Del)")
+        self._update_action_buttons()
         self.plan.update()
 
     def action_clear(self):
@@ -2310,6 +2312,7 @@ class RoomDesignerDialog(QDialog):
             return
         self._invalidate_layout_if_geometry_changed()
         self._refresh_diffuser_patterns()
+        self._update_action_buttons()
         self._canvas_refresh_timer.start()
 
     def _flush_canvas_refresh(self):
@@ -2320,6 +2323,7 @@ class RoomDesignerDialog(QDialog):
             self.populate_table()
             self.refresh_metrics()
             self._update_3d()
+            self._update_action_buttons()
         finally:
             self._syncing = False
 
@@ -2340,6 +2344,7 @@ class RoomDesignerDialog(QDialog):
         self.plan.set_room(self.room)
         self._update_3d()
         self.refresh_metrics()
+        self._update_action_buttons()
         self._syncing = False
 
     def on_meta_changed(self):
@@ -2350,6 +2355,7 @@ class RoomDesignerDialog(QDialog):
         self.plan.update()
         self._update_3d()
         self.refresh_metrics()
+        self._update_action_buttons()
 
     def update_ui_from_room(self):
         self._invalidate_layout_if_geometry_changed()
@@ -2361,6 +2367,7 @@ class RoomDesignerDialog(QDialog):
         self.plan.set_room(self.room)
         self._update_3d()
         self.refresh_metrics()
+        self._update_action_buttons()
         self._syncing = False
 
     def populate_table(self):
@@ -2371,6 +2378,22 @@ class RoomDesignerDialog(QDialog):
         self.table.setVerticalHeaderLabels([f"W{i + 1}" for i in range(len(self.room.walls))])
         if 0 <= self.plan.selected_wall_idx < self.table.rowCount():
             self.table.selectRow(self.plan.selected_wall_idx)
+
+    def _update_action_buttons(self):
+        """Keep destructive and export actions aligned with room state."""
+        has_selected_wall = 0 <= self.plan.selected_wall_idx < len(self.room.walls)
+        has_content = bool(
+            self.room.walls or self.room.diffusers or self.room.returns
+            or self.room.dampers or self.room.indoor_units
+        )
+        geometry_valid = bool(len(self.room.walls) >= 3 and self.room.geometry.is_valid)
+
+        self.btn_del_wall.setEnabled(has_selected_wall)
+        self.btn_del_selected.setEnabled(has_selected_wall)
+        self.btn_clear.setEnabled(has_content)
+        self.btn_auto_dist.setEnabled(geometry_valid)
+        self.btn_export_dxf.setEnabled(geometry_valid)
+        self.btn_apply.setEnabled(geometry_valid)
 
     def refresh_metrics(self):
         r = self.room
