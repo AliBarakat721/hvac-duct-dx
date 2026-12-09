@@ -45,6 +45,7 @@ class NetworkTerminalInput:
     width_in: float | None = None
     height_in: float | None = None
     fitting_k: float = 0.0
+    pressure_loss_inwg: float | None = None
 
 
 @dataclass(frozen=True)
@@ -112,6 +113,21 @@ def _terminal_airflow(item: NetworkTerminalInput) -> float:
     return value
 
 
+def _terminal_pressure_loss(item: NetworkTerminalInput) -> float | None:
+    """Return the selected terminal loss, without inventing a default."""
+    value = item.pressure_loss_inwg
+    if value is None:
+        value = _value(item.diffuser_selection, "pressure_drop_inwg")
+    if value is None:
+        return None
+    result = _finite(value)
+    if result is None or result < 0:
+        raise ValueError(
+            f"terminal {item.terminal_id!r} requires a finite non-negative pressure_loss_inwg"
+        )
+    return result
+
+
 def build_network_from_equipment(
     equipment: Mapping[str, Any],
     terminals: Sequence[NetworkTerminalInput],
@@ -146,10 +162,11 @@ def build_network_from_equipment(
             raise ValueError(f"duplicate terminal_id {item.terminal_id!r}")
         seen.add(item.terminal_id)
         airflow = _terminal_airflow(item)
+        pressure_loss = _terminal_pressure_loss(item)
         if item.length_ft <= 0 or not math.isfinite(item.length_ft):
             raise ValueError(f"terminal {item.terminal_id!r} requires positive finite length_ft")
-        terminal_rows.append((item, airflow))
-    allocated = math.fsum(flow for _, flow in terminal_rows)
+        terminal_rows.append((item, airflow, pressure_loss))
+    allocated = math.fsum(flow for _, flow, _ in terminal_rows)
     if allocated > equipment_airflow + airflow_tolerance_cfm:
         raise ValueError(
             f"allocated diffuser airflow {allocated:g} CFM exceeds equipment airflow "
@@ -159,7 +176,7 @@ def build_network_from_equipment(
     nodes = [DuctNode(source_id, NodeType.SOURCE)]
     segments = []
     duct_terminals = []
-    for item, airflow in terminal_rows:
+    for item, airflow, pressure_loss in terminal_rows:
         node_id = f"{item.terminal_id}:NODE"
         nodes.append(DuctNode(node_id, NodeType.TERMINAL, name=item.room_id))
         segments.append(DuctNetworkSegment(
@@ -167,7 +184,9 @@ def build_network_from_equipment(
             end_node_id=node_id, length_ft=item.length_ft, airflow_cfm=None,
             width_in=item.width_in, height_in=item.height_in, fitting_k=item.fitting_k,
         ))
-        duct_terminals.append(DuctTerminal(item.terminal_id, node_id, airflow, item.room_id))
+        duct_terminals.append(DuctTerminal(
+            item.terminal_id, node_id, airflow, item.room_id, pressure_loss,
+        ))
     return DuctNetwork(
         network_id=network_id or f"{equipment_id}:NETWORK", network_type=network_type,
         nodes=tuple(nodes), segments=tuple(segments), terminals=tuple(duct_terminals),
@@ -188,6 +207,11 @@ def verify_equipment_esp(
     if critical_path.status is not PressureAnalysisStatus.COMPLETE or critical is None:
         return EspVerification(EspVerificationStatus.UNVERIFIED, available, None, None,
                                ("critical path pressure is unavailable",))
+    if not critical_path.pressure_budget_complete:
+        return EspVerification(
+            EspVerificationStatus.UNVERIFIED, available, critical, None,
+            ("terminal pressure budget is incomplete; diffuser/terminal pressure loss is unavailable",),
+        )
     if (
         available is None
         or available < 0

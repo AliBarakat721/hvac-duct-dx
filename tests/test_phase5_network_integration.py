@@ -38,16 +38,19 @@ def _terminals():
         NetworkTerminalInput(
             "D1", "G01", 30, diffuser_selection={
                 "status": "selected", "airflow_per_diffuser_cfm": 400, "quantity": 1,
+                "pressure_drop_inwg": 0.15,
             }, width_in=12, height_in=12,
         ),
         NetworkTerminalInput(
             "D2", "G02", 25, diffuser_selection={
                 "status": "selected", "airflow_per_diffuser_cfm": 350, "quantity": 1,
+                "pressure_drop_inwg": 0.10,
             }, width_in=12, height_in=12,
         ),
         NetworkTerminalInput(
             "D3", "G03", 20, diffuser_selection={
                 "status": "selected", "airflow_per_diffuser_cfm": 245, "quantity": 1,
+                "pressure_drop_inwg": 0.08,
             }, width_in=10, height_in=10,
         ),
     )
@@ -113,6 +116,29 @@ def test_missing_esp_is_explicitly_unverified():
 
     assert result.esp_verification.status is EspVerificationStatus.UNVERIFIED
     assert result.esp_verification.available_esp_inwg is None
+
+
+def test_missing_terminal_pressure_loss_is_explicitly_unverified():
+    terminals = tuple(
+        NetworkTerminalInput(
+            item.terminal_id,
+            item.room_id,
+            item.length_ft,
+            diffuser_selection={
+                "status": "selected",
+                "airflow_per_diffuser_cfm": item.diffuser_selection["airflow_per_diffuser_cfm"],
+                "quantity": 1,
+            },
+            width_in=item.width_in,
+            height_in=item.height_in,
+        )
+        for item in _terminals()
+    )
+    result = calculate_integrated_network(_equipment(), terminals, _options())
+
+    assert result.esp_verification.status is EspVerificationStatus.UNVERIFIED
+    assert any("terminal pressure budget is incomplete" in reason
+               for reason in result.esp_verification.reasons)
 
 
 def test_catalog_max_esp_is_not_substituted_for_operating_point_esp():

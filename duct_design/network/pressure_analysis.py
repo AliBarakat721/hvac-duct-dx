@@ -45,6 +45,7 @@ class PressureTerminalPath:
     straight_loss_inwg: float | None
     fitting_loss_inwg: float | None
     total_loss_inwg: float | None
+    terminal_pressure_loss_inwg: float | None = None
     difference_from_critical_inwg: float | None = None
 
 
@@ -62,6 +63,7 @@ class CriticalPathAnalysisResult:
     terminal_paths: tuple[PressureTerminalPath, ...]
     diagnostics: tuple[NetworkDiagnostic, ...]
     status: PressureAnalysisStatus
+    pressure_budget_complete: bool = False
 
 
 _SUPPORTED_PRESSURE_UNIT = "in.w.g."
@@ -209,6 +211,7 @@ def analyze_critical_path(
         )
 
     terminal_paths: list[PressureTerminalPath] = []
+    pressure_budget_complete = True
     for terminal_id, terminal in sorted(topology.terminals_by_id.items()):
         segment_ids = topology.terminal_paths[terminal_id]
         if explicit_return:
@@ -216,6 +219,7 @@ def analyze_critical_path(
         segment_losses = tuple(loss_by_id[segment_id] for segment_id in segment_ids if segment_id in loss_by_id)
         complete = len(segment_losses) == len(segment_ids)
         if not complete:
+            pressure_budget_complete = False
             terminal_paths.append(PressureTerminalPath(
                 terminal_id=terminal_id,
                 node_id=terminal.node_id,
@@ -224,6 +228,7 @@ def analyze_critical_path(
                 straight_loss_inwg=None,
                 fitting_loss_inwg=None,
                 total_loss_inwg=None,
+                terminal_pressure_loss_inwg=terminal.pressure_loss_inwg,
             ))
             continue
         straight = _sum_losses(tuple(item.straight_loss_inwg for item in segment_losses))
@@ -236,6 +241,19 @@ def analyze_critical_path(
                 terminal_id,
             ))
             straight = fitting = total = None
+        terminal_loss = terminal.pressure_loss_inwg
+        if terminal_loss is None:
+            pressure_budget_complete = False
+        elif not _finite_nonnegative(terminal_loss):
+            diagnostics.append(_diagnostic(
+                "invalid_terminal_pressure_loss",
+                f"Terminal {terminal_id} has negative or non-finite pressure loss.",
+                terminal_id,
+            ))
+            pressure_budget_complete = False
+            terminal_loss = None
+        if total is not None and terminal_loss is not None:
+            total += float(terminal_loss)
         terminal_paths.append(PressureTerminalPath(
             terminal_id=terminal_id,
             node_id=terminal.node_id,
@@ -244,6 +262,9 @@ def analyze_critical_path(
             straight_loss_inwg=straight,
             fitting_loss_inwg=fitting,
             total_loss_inwg=total,
+            terminal_pressure_loss_inwg=(
+                float(terminal_loss) if terminal_loss is not None else None
+            ),
         ))
 
     complete_paths = [item for item in terminal_paths if item.total_loss_inwg is not None]
@@ -277,6 +298,7 @@ def analyze_critical_path(
         terminal_paths=updated_paths,
         diagnostics=ordered_diagnostics,
         status=status,
+        pressure_budget_complete=pressure_budget_complete and not ordered_diagnostics,
     )
 
 

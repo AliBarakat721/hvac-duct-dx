@@ -78,12 +78,19 @@ class DuctNetworkSegment:
 
 @dataclass(frozen=True)
 class DuctTerminal:
-    """An air outlet/inlet demand attached to a terminal node; demand is CFM."""
+    """An air outlet/inlet demand and its terminal pressure requirement.
+
+    ``pressure_loss_inwg`` is the pressure loss of the selected terminal
+    device, such as a diffuser or return grille. ``None`` means that the
+    terminal pressure requirement is unknown, so the pressure budget is
+    incomplete and cannot be verified as a PASS.
+    """
 
     terminal_id: str
     node_id: str
     required_airflow_cfm: float
     room_id: str | None = None
+    pressure_loss_inwg: float | None = None
 
 
 @dataclass(frozen=True)

@@ -11,7 +11,7 @@ Reuses the existing authoritative engines:
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import math
 from typing import Any
 
@@ -919,8 +919,29 @@ def run_integrated_duct_network(
             ]
         }
 
+    calculation_network = network
+    if net_type is NetworkType.SUPPLY:
+        # The terminal loss belongs to the selected diffuser, not to the duct
+        # segment. Keep it on the network terminal so critical-path analysis
+        # includes it and missing values remain explicitly unverified.
+        enriched_terminals = []
+        for terminal in network.terminals:
+            diffuser_result = (
+                diffuser_results_by_room.get(terminal.room_id)
+                if diffuser_results_by_room and terminal.room_id is not None
+                else None
+            )
+            selected = getattr(diffuser_result, "diffuser_result", None)
+            pressure_loss = getattr(selected, "pressure_drop_inwg", None)
+            enriched_terminals.append(replace(
+                terminal, pressure_loss_inwg=pressure_loss,
+            ))
+        calculation_network = replace(
+            network, terminals=tuple(enriched_terminals),
+        )
+
     calc_result = EngineeringOrchestrator().calculate(
-        network,
+        calculation_network,
         options,
         fittings=fittings,
         fan_boundary=fan_boundary,
