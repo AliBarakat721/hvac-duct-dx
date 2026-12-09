@@ -219,3 +219,4 @@ def test_viewer_open_honours_a_prechosen_unit(dialog, qapp, tmp_path):
                 and dialog.adapter.viewer._worker is None)
     assert dialog.adapter.source_units == "inch"
     assert dialog.adapter.resolved_units == "m"
+    assert dialog.adapter.viewer.drawing.unit_scale == pytest.approx(1.0)
