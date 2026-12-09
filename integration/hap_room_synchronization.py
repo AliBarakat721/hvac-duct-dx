@@ -131,7 +131,7 @@ def synchronize_hap_rooms(
             raise HapRoomSynchronizationError(
                 f"Mapped HAP source room {mapping.source_room_id!r} is unavailable."
             )
-        canonical = service._find(mapping.project_room_id)
+        canonical = service.find_room(mapping.project_room_id)
         if canonical is None:
             raise HapRoomSynchronizationError(
                 f"Unknown canonical ProjectRoom {mapping.project_room_id!r}.")
@@ -144,11 +144,10 @@ def synchronize_hap_rooms(
             if str(mapping.source_project_id) != str(request.project_key):
                 raise HapRoomSynchronizationError("HAP source project does not match project context.")
 
-    before = service.to_dict()
     mapped: list[str] = []
     stale: list[str] = []
     diagnostics: list[str] = []
-    try:
+    with service.transaction():
         for mapping in request.mappings:
             room = rooms_by_source[mapping.source_room_id]
             fingerprint = mapping.source_fingerprint or _fingerprint(room)
@@ -219,9 +218,6 @@ def synchronize_hap_rooms(
         return HapRoomSynchronizationResult(
             tuple(dict.fromkeys(mapped)), tuple(unresolved), tuple(dict.fromkeys(stale)), tuple(diagnostics)
         )
-    except Exception:
-        service.restore_dict(before, project_key=service.project_key)
-        raise
 
 
 __all__ = [

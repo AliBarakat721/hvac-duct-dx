@@ -231,3 +231,147 @@ def test_legacy_hap_mapping_without_new_metadata_still_restores():
     restored = ProjectRoomService()
     restored.restore_dict(payload)
     assert restored.relationship(canonical.project_room_id)["source_mappings"]["hap"]["source_id"] == "legacy-hap"
+
+
+def _capture_domain_state(service: ProjectRoomService) -> dict:
+    snap = service.create_snapshot()
+    return {
+        "project_key": snap.project_key,
+        "rooms": snap.rooms,
+        "fingerprints": snap.fingerprints,
+        "relationships": snap.relationships,
+    }
+
+
+def _assert_domain_state(service: ProjectRoomService, expected: dict) -> None:
+    assert service.project_key == expected["project_key"]
+    assert service._rooms == expected["rooms"]
+    assert service._fingerprints == expected["fingerprints"]
+    assert service._relationships == expected["relationships"]
+
+
+@pytest.mark.parametrize(
+    "failure_point",
+    [
+        "after_first_confirm",
+        "after_relationship_update",
+        "during_unavailable_invalidation",
+    ],
+)
+def test_hap_synchronization_failure_injection_preserves_cad_and_identical_geometry_rooms(
+    monkeypatch, failure_point
+):
+    service, first = make_service(project_key="project-a")
+    # Also register an identically shaped room with distinct source_identifiers
+    second = service.accept(
+        "SYS-1",
+        [
+            RoomCandidate(
+                candidate_id="cad-2",
+                name="Office Twin",
+                exterior_polygon_m=SQUARE,
+                source_drawing="plan.dxf",
+                source_identifiers={"handle": "H2"},
+            )
+        ],
+    ).accepted[0]
+    service.confirm_source_mapping(
+        first.project_room_id,
+        "cad",
+        "CAD-1",
+        source_name="Office",
+        actor="designer",
+        reason="CAD confirmed",
+        source_system_id="SYS-1",
+    )
+    synchronize_hap_rooms(
+        service,
+        HapRoomSynchronizationRequest(
+            rooms=(make_hap("HAP-1"), make_hap("HAP-2")),
+            mappings=(
+                HapRoomMapping("HAP-1", first.project_room_id, source_project_id="project-a"),
+                HapRoomMapping("HAP-2", second.project_room_id, source_project_id="project-a"),
+            ),
+            source_identity="load.hap#abc",
+            source_revision=1,
+            project_key="project-a",
+        ),
+    )
+    expected = _capture_domain_state(service)
+
+    orig_confirm = service.confirm_source_mapping
+    orig_update_rel = service.update_relationship
+    orig_invalidate_src = service.invalidate_source_dependency
+    confirm_calls = 0
+    rel_calls = 0
+
+    def wrapped_confirm(*args, **kwargs):
+        nonlocal confirm_calls
+        confirm_calls += 1
+        result = orig_confirm(*args, **kwargs)
+        if failure_point == "after_first_confirm" and confirm_calls == 1:
+            raise RuntimeError("injected after_first_confirm")
+        return result
+
+    def wrapped_update_rel(room_id, **updates):
+        nonlocal rel_calls
+        rel_calls += 1
+        result = orig_update_rel(room_id, **updates)
+        if failure_point == "after_relationship_update" and rel_calls == 1:
+            raise RuntimeError("injected after_relationship_update")
+        return result
+
+    def wrapped_invalidate_src(*args, **kwargs):
+        if failure_point == "during_unavailable_invalidation":
+            raise RuntimeError("injected during_unavailable_invalidation")
+        return orig_invalidate_src(*args, **kwargs)
+
+    monkeypatch.setattr(service, "confirm_source_mapping", wrapped_confirm)
+    monkeypatch.setattr(service, "update_relationship", wrapped_update_rel)
+    monkeypatch.setattr(service, "invalidate_source_dependency", wrapped_invalidate_src)
+
+    if failure_point == "during_unavailable_invalidation":
+        req = HapRoomSynchronizationRequest(
+            rooms=(make_hap("HAP-1", load=1500.0),),
+            mappings=(
+                HapRoomMapping(
+                    "HAP-1",
+                    first.project_room_id,
+                    source_project_id="project-a",
+                    source_revision=2,
+                ),
+            ),
+            source_identity="load.hap#abc",
+            source_revision=2,
+            project_key="project-a",
+        )
+    else:
+        req = HapRoomSynchronizationRequest(
+            rooms=(make_hap("HAP-1", load=1500.0), make_hap("HAP-2", load=1800.0)),
+            mappings=(
+                HapRoomMapping(
+                    "HAP-1",
+                    first.project_room_id,
+                    source_project_id="project-a",
+                    source_revision=2,
+                ),
+                HapRoomMapping(
+                    "HAP-2",
+                    second.project_room_id,
+                    source_project_id="project-a",
+                    source_revision=2,
+                ),
+            ),
+            source_identity="load.hap#abc",
+            source_revision=2,
+            project_key="project-a",
+        )
+
+    with pytest.raises(RuntimeError, match=f"injected {failure_point}"):
+        synchronize_hap_rooms(service, req)
+
+    _assert_domain_state(service, expected)
+    cad_map = service.relationship(first.project_room_id)["source_mappings"]["cad"]
+    assert cad_map["source_id"] == "CAD-1"
+    assert cad_map["status"] == "confirmed"
+    assert service.get("SYS-1", second.project_room_id) == second

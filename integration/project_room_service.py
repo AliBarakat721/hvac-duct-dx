@@ -5,13 +5,92 @@ engineering-facing room identity and validation boundary.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from contextlib import contextmanager
+import copy
+from dataclasses import dataclass, field, fields
 from hashlib import sha256
 import json
+import logging
 import math
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any, Iterator, Mapping
 from uuid import uuid4
+
+_SNAPSHOT_CONTRACT = "project-room-service-snapshot/v1"
+_LOGGER = logging.getLogger(__name__)
+
+
+class ProjectRoomSnapshotError(ValueError):
+    """Raised when a ProjectRoomService snapshot is invalid or incompatible."""
+
+
+class ProjectRoomRollbackError(RuntimeError):
+    """Raised when rolling back a failed ProjectRoomService transaction fails."""
+
+    def __init__(
+        self,
+        original_exception: BaseException,
+        rollback_exception: BaseException,
+    ) -> None:
+        self.original_exception = original_exception
+        self.rollback_exception = rollback_exception
+        super().__init__(
+            "ProjectRoomService transaction rollback failed "
+            f"({type(rollback_exception).__name__}: {rollback_exception}) "
+            f"after operation failure "
+            f"({type(original_exception).__name__}: {original_exception})."
+        )
+
+
+def _clone_state_value(value: Any, memo: dict[int, Any] | None = None) -> Any:
+    """Deeply clone domain state, including MappingProxyType and ProjectRoom."""
+    if value is None or isinstance(value, (bool, int, float, str, bytes)):
+        return value
+    if memo is None:
+        memo = {}
+    obj_id = id(value)
+    if obj_id in memo:
+        return memo[obj_id]
+    if isinstance(value, MappingProxyType):
+        cloned_dict: dict[Any, Any] = {}
+        proxy = MappingProxyType(cloned_dict)
+        memo[obj_id] = proxy
+        for key, item in value.items():
+            cloned_dict[_clone_state_value(key, memo)] = _clone_state_value(item, memo)
+        return proxy
+    if isinstance(value, dict):
+        cloned_dict = {}
+        memo[obj_id] = cloned_dict
+        for key, item in value.items():
+            cloned_dict[_clone_state_value(key, memo)] = _clone_state_value(item, memo)
+        return cloned_dict
+    if isinstance(value, list):
+        cloned_list: list[Any] = []
+        memo[obj_id] = cloned_list
+        for item in value:
+            cloned_list.append(_clone_state_value(item, memo))
+        return cloned_list
+    if isinstance(value, set):
+        cloned_set = {_clone_state_value(item, memo) for item in value}
+        memo[obj_id] = cloned_set
+        return cloned_set
+    if isinstance(value, frozenset):
+        cloned_frozenset = frozenset(_clone_state_value(item, memo) for item in value)
+        memo[obj_id] = cloned_frozenset
+        return cloned_frozenset
+    if isinstance(value, tuple):
+        cloned_tuple = tuple(_clone_state_value(item, memo) for item in value)
+        memo[obj_id] = cloned_tuple
+        return cloned_tuple
+    if isinstance(value, ProjectRoom):
+        cloned_fields = {
+            item.name: _clone_state_value(getattr(value, item.name), memo)
+            for item in fields(ProjectRoom)
+        }
+        cloned_room = ProjectRoom(**cloned_fields)
+        memo[obj_id] = cloned_room
+        return cloned_room
+    return copy.deepcopy(value, memo)
 
 
 def _ring(value: Any) -> tuple[tuple[float, float], ...]:
@@ -153,6 +232,18 @@ class AcceptanceResult:
         return not self.errors
 
 
+@dataclass(frozen=True)
+class ProjectRoomServiceSnapshot:
+    """Isolated, service-instance-specific snapshot of mutable service state."""
+
+    contract: str
+    service_id: int
+    rooms: dict[str, dict[str, ProjectRoom]]
+    fingerprints: dict[str, dict[str, str]]
+    relationships: dict[str, dict[str, Any]]
+    project_key: str | None
+
+
 class ProjectRoomService:
     """Own accepted rooms and their durable source/engineering relationships."""
 
@@ -161,6 +252,97 @@ class ProjectRoomService:
         self._fingerprints: dict[str, dict[str, str]] = {}
         self._relationships: dict[str, dict[str, Any]] = {}
         self._project_key: str | None = None
+        self._transaction_depth: int = 0
+
+    @property
+    def in_transaction(self) -> bool:
+        """Return True while at least one transaction savepoint is active."""
+        return self._transaction_depth > 0
+
+    def create_snapshot(self) -> ProjectRoomServiceSnapshot:
+        """Capture an isolated, exact in-memory snapshot without validation."""
+        memo: dict[int, Any] = {}
+        return ProjectRoomServiceSnapshot(
+            contract=_SNAPSHOT_CONTRACT,
+            service_id=id(self),
+            rooms=_clone_state_value(self._rooms, memo),
+            fingerprints=_clone_state_value(self._fingerprints, memo),
+            relationships=_clone_state_value(self._relationships, memo),
+            project_key=self._project_key,
+        )
+
+    def restore_snapshot(self, snapshot: ProjectRoomServiceSnapshot) -> None:
+        """Directly restore a previously captured in-memory snapshot."""
+        if not isinstance(snapshot, ProjectRoomServiceSnapshot):
+            raise ProjectRoomSnapshotError(
+                "Snapshot must be a ProjectRoomServiceSnapshot."
+            )
+        if snapshot.contract != _SNAPSHOT_CONTRACT:
+            raise ProjectRoomSnapshotError(
+                f"Incompatible snapshot contract {snapshot.contract!r}."
+            )
+        if snapshot.service_id != id(self):
+            raise ProjectRoomSnapshotError(
+                "Snapshot belongs to a different ProjectRoomService instance."
+            )
+        if snapshot.project_key is not None and not isinstance(snapshot.project_key, str):
+            raise ProjectRoomSnapshotError("Snapshot project_key must be a string or None.")
+        if not isinstance(snapshot.rooms, dict):
+            raise ProjectRoomSnapshotError("Snapshot rooms must be a dictionary.")
+        for system_id, rooms_by_id in snapshot.rooms.items():
+            if not isinstance(system_id, str) or not isinstance(rooms_by_id, dict):
+                raise ProjectRoomSnapshotError("Snapshot rooms mapping is malformed.")
+            for room_id, room in rooms_by_id.items():
+                if not isinstance(room_id, str) or not isinstance(room, ProjectRoom):
+                    raise ProjectRoomSnapshotError("Snapshot room entry is malformed.")
+                if room.system_id != system_id or room.project_room_id != room_id:
+                    raise ProjectRoomSnapshotError(
+                        "Snapshot room keys do not match ProjectRoom identity."
+                    )
+        if not isinstance(snapshot.fingerprints, dict):
+            raise ProjectRoomSnapshotError("Snapshot fingerprints must be a dictionary.")
+        for system_id, fp_map in snapshot.fingerprints.items():
+            if not isinstance(system_id, str) or not isinstance(fp_map, dict):
+                raise ProjectRoomSnapshotError("Snapshot fingerprints mapping is malformed.")
+            for fp_key, fp_room_id in fp_map.items():
+                if not isinstance(fp_key, str) or not isinstance(fp_room_id, str):
+                    raise ProjectRoomSnapshotError("Snapshot fingerprint entry is malformed.")
+        if not isinstance(snapshot.relationships, dict):
+            raise ProjectRoomSnapshotError("Snapshot relationships must be a dictionary.")
+        for room_id, relation in snapshot.relationships.items():
+            if not isinstance(room_id, str) or not isinstance(relation, dict):
+                raise ProjectRoomSnapshotError("Snapshot relationship entry is malformed.")
+
+        memo: dict[int, Any] = {}
+        staged_rooms = _clone_state_value(snapshot.rooms, memo)
+        staged_fingerprints = _clone_state_value(snapshot.fingerprints, memo)
+        staged_relationships = _clone_state_value(snapshot.relationships, memo)
+
+        self._rooms = staged_rooms
+        self._fingerprints = staged_fingerprints
+        self._relationships = staged_relationships
+        self._project_key = snapshot.project_key
+
+    @contextmanager
+    def transaction(self) -> Iterator["ProjectRoomService"]:
+        """Execute mutations atomically with savepoint support for nesting."""
+        snapshot = self.create_snapshot()
+        self._transaction_depth += 1
+        try:
+            yield self
+        except Exception as op_exc:
+            try:
+                self.restore_snapshot(snapshot)
+            except Exception as rollback_exc:
+                _LOGGER.exception(
+                    "ProjectRoomService rollback failed after %s: %s",
+                    type(op_exc).__name__,
+                    op_exc,
+                )
+                raise ProjectRoomRollbackError(op_exc, rollback_exc) from op_exc
+            raise
+        finally:
+            self._transaction_depth -= 1
 
     def set_project_context(self, project_key: str | None) -> None:
         """Switch project ownership and discard rooms from another project."""
@@ -197,6 +379,10 @@ class ProjectRoomService:
 
     def get(self, system_id: str, project_room_id: str) -> ProjectRoom | None:
         return self._rooms.get(str(system_id), {}).get(str(project_room_id))
+
+    def find_room(self, project_room_id: str) -> ProjectRoom | None:
+        """Return a canonical room by ID across all systems, if registered."""
+        return self._find(project_room_id)
 
     def remove(self, system_id: str, project_room_id: str) -> bool:
         rooms = self._rooms.get(str(system_id), {})
@@ -1012,8 +1198,14 @@ class ProjectRoomService:
         if not system_id or not project_room_id:
             raise ValueError("system_id and project_room_id are required.")
         self._validate(candidate)
-        if self.get(system_id, project_room_id) is not None:
-            return self.get(system_id, project_room_id)
+        existing_room = self._find(project_room_id)
+        if existing_room is not None:
+            if existing_room.system_id != system_id:
+                raise ValueError(
+                    f"Canonical room {project_room_id!r} belongs to system "
+                    f"{existing_room.system_id!r}, not {system_id!r}."
+                )
+            return existing_room
         fingerprint = self._candidate_fingerprint(system_id, candidate)
         existing_id = self._fingerprints.setdefault(system_id, {}).get(fingerprint)
         if existing_id is not None and existing_id != project_room_id:

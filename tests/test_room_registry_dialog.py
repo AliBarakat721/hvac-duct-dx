@@ -86,7 +86,10 @@ def test_registry_dialog_exposes_provenance_and_requires_explicit_actions():
     app = QApplication.instance() or QApplication([])
     service, room = make_service()
     hap = make_hap()
-    dialog = RoomRegistryDialog(None, service, [hap])
+    dialog = RoomRegistryDialog(
+        None, service, [hap],
+        source_identity="report.RTF#digest", source_revision=1,
+    )
     try:
         assert dialog.table.rowCount() == 1
         assert dialog.table.columnCount() == len(dialog.HEADERS)
@@ -104,6 +107,9 @@ def test_registry_dialog_exposes_provenance_and_requires_explicit_actions():
         dialog._confirm_hap()
         assert (service.relationship(room.room_id)["source_mappings"]
                 ["hap"]["status"] == "confirmed")
+        hap_mapping = service.relationship(room.room_id)["source_mappings"]["hap"]
+        assert hap_mapping["source_identity"] == "report.RTF#digest"
+        assert hap_mapping["source_revision"] == 1
         assert not service.is_ready_for_calculation(room.room_id)
 
         dialog.reason.setText("Reviewed load values and current geometry")
@@ -119,7 +125,10 @@ def test_invalid_hap_name_cannot_be_confirmed():
     app = QApplication.instance() or QApplication([])
     service, room = make_service()
     hap = make_hap(name="Room " + chr(0x0627))
-    dialog = RoomRegistryDialog(None, service, [hap])
+    dialog = RoomRegistryDialog(
+        None, service, [hap],
+        source_identity="report.RTF#digest", source_revision=1,
+    )
     try:
         dialog.table.selectRow(0)
         dialog.hap_combo.setCurrentIndex(1)

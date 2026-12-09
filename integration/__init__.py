@@ -4,7 +4,10 @@ from .project_room_service import (
     AcceptanceError,
     AcceptanceResult,
     ProjectRoom,
+    ProjectRoomRollbackError,
     ProjectRoomService,
+    ProjectRoomServiceSnapshot,
+    ProjectRoomSnapshotError,
     RoomCandidate,
 )
 from .dependency_invalidation import DependencyStatus, dependency_record, fingerprint
@@ -27,7 +30,10 @@ __all__ = [
     "AcceptanceError",
     "AcceptanceResult",
     "ProjectRoom",
+    "ProjectRoomRollbackError",
     "ProjectRoomService",
+    "ProjectRoomServiceSnapshot",
+    "ProjectRoomSnapshotError",
     "RoomCandidate",
     "DependencyStatus",
     "dependency_record",

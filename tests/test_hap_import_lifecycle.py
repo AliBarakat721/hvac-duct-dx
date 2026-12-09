@@ -134,3 +134,63 @@ def test_source_identity_distinguishes_same_filename_content(tmp_path):
     name_b, digest_b = source_identity(first, "ignored")
     assert name_a == name_b == "same.RTF"
     assert digest_a != digest_b
+
+
+def test_reconcile_hap_import_rolls_back_on_partial_failure(monkeypatch):
+    import pytest
+
+    service = ProjectRoomService()
+    rooms = service.accept(
+        "SYS-1",
+        [
+            RoomCandidate(
+                "cad-1",
+                "Office A",
+                SQUARE,
+                source_drawing="plan.dxf",
+                source_identifiers={"handle": "H1"},
+            ),
+            RoomCandidate(
+                "cad-2",
+                "Office B",
+                SQUARE,
+                source_drawing="plan.dxf",
+                source_identifiers={"handle": "H2"},
+            ),
+        ],
+    ).accepted
+    for idx, room in enumerate(rooms, start=1):
+        service.update_relationship(
+            room.room_id,
+            source_mappings={"hap": {"source_id": f"HAP-{idx}", "status": "confirmed"}},
+            engineering={"validation_status": "passed", "geometry_revision": 0},
+        )
+        service.approve(room.room_id, actor="reviewer", reason="Approved")
+
+    before_snap = service.create_snapshot()
+    orig_invalidate = service.invalidate_source_dependency
+    calls = 0
+
+    def fail_on_second(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("injected lifecycle failure")
+        return orig_invalidate(*args, **kwargs)
+
+    monkeypatch.setattr(service, "invalidate_source_dependency", fail_on_second)
+
+    with pytest.raises(RuntimeError, match="injected lifecycle failure"):
+        reconcile_hap_import(
+            service,
+            {"rooms": [_room("HAP-1", load=1000.0), _room("HAP-2", load=1200.0)]},
+            {"rooms": [_room("HAP-1", load=1500.0), _room("HAP-2", load=1700.0)]},
+            filename="report.RTF",
+            sha256_digest="a" * 64,
+            import_revision=2,
+        )
+
+    assert service._rooms == before_snap.rooms
+    assert service._fingerprints == before_snap.fingerprints
+    assert service._relationships == before_snap.relationships
+    assert all(service.is_ready_for_calculation(room.room_id) for room in rooms)

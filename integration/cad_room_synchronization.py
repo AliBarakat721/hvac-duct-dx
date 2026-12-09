@@ -131,13 +131,11 @@ def synchronize_cad_rooms(
             raise CadRoomSynchronizationError(
                 f"CAD room {mapping.source_room_id!r} references missing entities: {', '.join(missing)}."
             )
-        if service.get(request.system_id, mapping.project_room_id) is not None:
-            room = service.get(request.system_id, mapping.project_room_id)
-            assert room is not None
-            if room.system_id != request.system_id:
-                raise CadRoomSynchronizationError(
-                    f"Canonical room {mapping.project_room_id!r} belongs to another system."
-                )
+        room = service.find_room(mapping.project_room_id)
+        if room is not None and room.system_id != request.system_id:
+            raise CadRoomSynchronizationError(
+                f"Canonical room {mapping.project_room_id!r} belongs to another system."
+            )
 
     existing_source_ids: dict[str, str] = {}
     for room in service.list_all_rooms():
@@ -152,94 +150,95 @@ def synchronize_cad_rooms(
                 f"CAD source room {mapping.source_room_id!r} is ambiguously mapped to {owner!r} and {mapping.project_room_id!r}."
             )
 
-    synchronized: list[str] = []
-    for mapping in request.mappings:
-        source_identifiers = {
-            **dict(mapping.source_identifiers),
-            "cad_source_room_id": mapping.source_room_id,
-            "drawing_id": drawing_id,
-            "session_id": session_id,
-            "revision": revision,
-        }
-        candidate = RoomCandidate(
-            candidate_id=mapping.source_room_id,
-            name=mapping.name,
-            exterior_polygon_m=mapping.exterior_polygon_m,
-            interior_holes_m=mapping.interior_holes_m,
-            source="CAD",
-            source_drawing=drawing_id,
-            source_identifiers=source_identifiers,
-            source_layers=mapping.source_layers,
-            ceiling_height_m=mapping.ceiling_height_m,
-            metadata={**dict(mapping.metadata), **_source_metadata(request.identity, mapping)},
-        )
-        current = service.get(request.system_id, mapping.project_room_id)
-        if current is None:
-            result = service.register_mapped_room(
-                request.system_id, mapping.project_room_id, candidate,
+    with service.transaction():
+        synchronized: list[str] = []
+        for mapping in request.mappings:
+            source_identifiers = {
+                **dict(mapping.source_identifiers),
+                "cad_source_room_id": mapping.source_room_id,
+                "drawing_id": drawing_id,
+                "session_id": session_id,
+                "revision": revision,
+            }
+            candidate = RoomCandidate(
+                candidate_id=mapping.source_room_id,
+                name=mapping.name,
+                exterior_polygon_m=mapping.exterior_polygon_m,
+                interior_holes_m=mapping.interior_holes_m,
+                source="CAD",
+                source_drawing=drawing_id,
+                source_identifiers=source_identifiers,
+                source_layers=mapping.source_layers,
+                ceiling_height_m=mapping.ceiling_height_m,
+                metadata={**dict(mapping.metadata), **_source_metadata(request.identity, mapping)},
             )
-            if not result:
-                raise CadRoomSynchronizationError(
-                    f"Could not create canonical room {mapping.project_room_id!r}."
+            current = service.get(request.system_id, mapping.project_room_id)
+            if current is None:
+                result = service.register_mapped_room(
+                    request.system_id, mapping.project_room_id, candidate,
                 )
-        else:
-            service.update_geometry(
-                request.system_id, mapping.project_room_id,
-                candidate.exterior_polygon_m, candidate.interior_holes_m,
+                if not result:
+                    raise CadRoomSynchronizationError(
+                        f"Could not create canonical room {mapping.project_room_id!r}."
+                    )
+            else:
+                service.update_geometry(
+                    request.system_id, mapping.project_room_id,
+                    candidate.exterior_polygon_m, candidate.interior_holes_m,
+                )
+            room = service.get(request.system_id, mapping.project_room_id)
+            assert room is not None
+            record = service.relationship(room.project_room_id)
+            source_mapping = {
+                "source_id": mapping.source_room_id,
+                "source_name": mapping.name,
+                "source_system_id": request.system_id,
+                "source_drawing": drawing_id,
+                "source_session": session_id,
+                "source_revision": revision,
+                "source_entity_handles": list(mapping.source_entity_handles),
+                "import_fingerprint": fingerprint,
+                "status": "confirmed",
+                "geometry_revision": room.geometry_revision,
+                "actor": actor,
+                "reason": reason,
+                "confirmed_at_utc": datetime.now(timezone.utc).isoformat(),
+            }
+            mappings = dict(record.get("source_mappings") or {})
+            mappings["cad"] = source_mapping
+            provenance = list(record.get("provenance") or [])
+            provenance.append({"source": "CAD", **source_mapping})
+            service.update_relationship(
+                room.project_room_id,
+                source_mappings=mappings,
+                provenance=provenance,
             )
-        room = service.get(request.system_id, mapping.project_room_id)
-        assert room is not None
-        record = service.relationship(room.project_room_id)
-        source_mapping = {
-            "source_id": mapping.source_room_id,
-            "source_name": mapping.name,
-            "source_system_id": request.system_id,
-            "source_drawing": drawing_id,
-            "source_session": session_id,
-            "source_revision": revision,
-            "source_entity_handles": list(mapping.source_entity_handles),
-            "import_fingerprint": fingerprint,
-            "status": "confirmed",
-            "geometry_revision": room.geometry_revision,
-            "actor": actor,
-            "reason": reason,
-            "confirmed_at_utc": datetime.now(timezone.utc).isoformat(),
-        }
-        mappings = dict(record.get("source_mappings") or {})
-        mappings["cad"] = source_mapping
-        provenance = list(record.get("provenance") or [])
-        provenance.append({"source": "CAD", **source_mapping})
-        service.update_relationship(
-            room.project_room_id,
-            source_mappings=mappings,
-            provenance=provenance,
-        )
-        synchronized.append(room.project_room_id)
+            synchronized.append(room.project_room_id)
 
-    stale: list[str] = []
-    current_scope = {drawing_id, session_id}
-    incoming = {item.source_room_id for item in request.mappings}
-    for room in service.list_rooms(request.system_id):
-        cad = (service.relationship(room.project_room_id).get("source_mappings") or {}).get("cad") or {}
-        if cad.get("source_id") not in incoming:
-            if {cad.get("source_drawing"), cad.get("source_session")} == current_scope:
-                record = service.relationship(room.project_room_id)
-                updated = dict(record.get("source_mappings") or {})
-                updated["cad"] = {**cad, "status": "stale",
-                                   "stale_reason": "source_room_missing_from_revision"}
-                reasons = list(record.get("stale_reasons") or [])
-                reasons.append("CAD source room is missing from the current drawing revision.")
-                service.update_relationship(
-                    room.project_room_id, source_mappings=updated,
-                    stale_reasons=list(dict.fromkeys(reasons)),
-                )
-                service.invalidate_dependencies(
-                    room.project_room_id, source="geometry",
-                    source_revision=room.geometry_revision,
-                    reason="CAD source room is missing from the current drawing revision.",
-                )
-                stale.append(room.project_room_id)
-    return CadRoomSynchronizationResult(tuple(synchronized), tuple(stale))
+        stale: list[str] = []
+        current_scope = (drawing_id, session_id)
+        incoming = {item.source_room_id for item in request.mappings}
+        for room in service.list_rooms(request.system_id):
+            cad = (service.relationship(room.project_room_id).get("source_mappings") or {}).get("cad") or {}
+            if cad.get("source_id") not in incoming:
+                if (cad.get("source_drawing"), cad.get("source_session")) == current_scope:
+                    record = service.relationship(room.project_room_id)
+                    updated = dict(record.get("source_mappings") or {})
+                    updated["cad"] = {**cad, "status": "stale",
+                                       "stale_reason": "source_room_missing_from_revision"}
+                    reasons = list(record.get("stale_reasons") or [])
+                    reasons.append("CAD source room is missing from the current drawing revision.")
+                    service.update_relationship(
+                        room.project_room_id, source_mappings=updated,
+                        stale_reasons=list(dict.fromkeys(reasons)),
+                    )
+                    service.invalidate_dependencies(
+                        room.project_room_id, source="geometry",
+                        source_revision=room.geometry_revision,
+                        reason="CAD source room is missing from the current drawing revision.",
+                    )
+                    stale.append(room.project_room_id)
+        return CadRoomSynchronizationResult(tuple(synchronized), tuple(stale))
 
 
 __all__ = [
