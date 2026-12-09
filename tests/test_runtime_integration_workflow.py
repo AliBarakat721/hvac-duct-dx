@@ -191,12 +191,11 @@ def test_orchestrator_propagates_typed_fitting_once_into_critical_and_fan_result
     assert segment.fitting_loss_inwg == pytest.approx(fitting_result.pressure_loss_inwg)
     assert segment.total_modeled_loss_inwg == pytest.approx(
         segment.straight_friction_loss_inwg + fitting_result.pressure_loss_inwg)
-    assert result.critical_path.critical_path_pressure_loss_inwg == pytest.approx(segment.total_modeled_loss_inwg)
-    assert result.fan_result.component_pressure_loss_inwg == pytest.approx(
-        segment.total_modeled_loss_inwg + 0.08
-    )
+    modeled_path_loss = segment.total_modeled_loss_inwg + 0.08
+    assert result.critical_path.critical_path_pressure_loss_inwg == pytest.approx(modeled_path_loss)
+    assert result.fan_result.component_pressure_loss_inwg == pytest.approx(modeled_path_loss)
     assert result.fan_result.fan_total_pressure_inwg == pytest.approx(
-        segment.total_modeled_loss_inwg + result.fan_result.outlet_velocity_pressure_inwg
+        modeled_path_loss + result.fan_result.outlet_velocity_pressure_inwg
         - result.fan_result.inlet_velocity_pressure_inwg), result.fan_result
     assert result.fan_result.fesp_is_authoritative is False
     assert result.fan_result.status.value == "PRELIMINARY"
