@@ -22,6 +22,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app_logging import configure_application_logging
 from app_meta import application_root, database_path, version_label
 from calculation_context import CalculationContext
 from catalog_verification import (
@@ -90,6 +91,7 @@ from manual_input import ManualInputDialog
 from project_persistence import (
     ProjectFileError,
     create_project_document,
+    project_backup_path,
     restore_dependency_state,
     restore_engineering_data,
     restore_p4_state,
@@ -1952,7 +1954,9 @@ class App(QMainWindow):
         if source is None:
             source, _ = QFileDialog.getOpenFileName(
                 self, "Open Duct DX Project", "",
-                "Duct DX Project (*.ductdx);;JSON Files (*.json)")
+                "Duct DX Project (*.ductdx);;"
+                "Duct DX Backup (*.ductdx.bak);;"
+                "JSON Files (*.json)")
             if not source:
                 return False
         try:
@@ -1973,7 +1977,14 @@ class App(QMainWindow):
             staged_registry.restore_dict(
                 room_registry, project_key=str(Path(source).resolve()))
         except (ProjectFileError, OSError, ValueError, TypeError, KeyError) as exc:
-            QMessageBox.critical(self, "Project Open Failed", str(exc))
+            message = str(exc)
+            backup = project_backup_path(source)
+            if backup.is_file():
+                message += (
+                    "\n\nA previous project save is available at:\n"
+                    f"{backup}\nOpen that backup explicitly to recover it."
+                )
+            QMessageBox.critical(self, "Project Open Failed", message)
             return False
         try:
             self._validate_project_settings(settings)
@@ -7098,6 +7109,8 @@ class App(QMainWindow):
 
 def main() -> int:
     """Launch the desktop application."""
+    configure_application_logging()
+    logging.getLogger(__name__).info("Duct DX desktop application starting")
     app = QApplication(sys.argv)
     win = App()
     win.show()

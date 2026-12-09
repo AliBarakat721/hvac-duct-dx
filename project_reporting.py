@@ -43,9 +43,34 @@ def report_dependency_status(document: dict) -> dict[str, Any]:
                 records[kind]["status"] = "INVALID"
                 records[kind]["reason"] = f"Dependency graph is invalid: {exc}"
         stale = [kind for kind, item in records.items()
-                 if item["status"] != "CURRENT"]
-        status = "INVALID" if invalid else "STALE" if stale else "CURRENT"
-        return {"status": status, "records": records, "stale_kinds": stale}
+                 if item["status"] in {"STALE", "REVALIDATION_FAILED"}]
+        blocked = [kind for kind, item in records.items()
+                   if item["status"] == "BLOCKED"]
+        invalid_kinds = [kind for kind, item in records.items()
+                         if item["status"] == "INVALID"]
+        not_checked = [kind for kind, item in records.items()
+                       if item["status"] == "NOT_CHECKED"]
+        has_current = any(item["status"] == "CURRENT" for item in records.values())
+        if invalid or invalid_kinds:
+            status = "INVALID"
+        elif stale:
+            status = "STALE"
+        elif blocked:
+            status = "BLOCKED"
+        elif not_checked and has_current:
+            status = "PARTIAL"
+        elif not_checked:
+            status = "NOT_CHECKED"
+        else:
+            status = "CURRENT"
+        return {
+            "status": status,
+            "records": records,
+            "stale_kinds": stale,
+            "blocked_kinds": blocked,
+            "invalid_kinds": invalid_kinds,
+            "not_checked_kinds": not_checked,
+        }
 
     engineering = document.get("engineering_data") or {}
     root = summarize(engineering.get("unified_dependencies"))
@@ -63,15 +88,20 @@ def report_dependency_status(document: dict) -> dict[str, Any]:
                  if isinstance(relationship, dict) else None)
         room_summaries[room_id] = summarize(graph)
 
-    invalid = root["status"] == "INVALID" or any(
-        item["status"] == "INVALID" for item in room_summaries.values())
-    stale = (root["status"] != "CURRENT"
-             or any(item["status"] != "CURRENT" for item in room_summaries.values()))
-    status = "INVALID" if invalid else "STALE" if stale else "CURRENT"
+    statuses = {root["status"], *(item["status"] for item in room_summaries.values())}
+    status = next(
+        (candidate for candidate in (
+            "INVALID", "STALE", "BLOCKED", "PARTIAL", "NOT_CHECKED", "CURRENT",
+        ) if candidate in statuses),
+        "INVALID",
+    )
     return {
         "status": status,
         "records": root["records"],
         "stale_kinds": root["stale_kinds"],
+        "blocked_kinds": root["blocked_kinds"],
+        "invalid_kinds": root["invalid_kinds"],
+        "not_checked_kinds": root["not_checked_kinds"],
         "rooms": room_summaries,
     }
 
@@ -225,7 +255,7 @@ def project_report_table(document: dict) -> tuple[tuple[str, ...], list[tuple[An
         "Values are taken from the validated project model; no engineering "
         "calculations are performed during report generation. "
         f"Dependency status: {dependency_status['status']}; "
-        f"stale/blocked records: {len(dependency_status['stale_kinds']) + sum(len(item['stale_kinds']) for item in dependency_status['rooms'].values())}; "
+        f"stale/blocked records: {len(dependency_status['stale_kinds']) + len(dependency_status['blocked_kinds']) + sum(len(item['stale_kinds']) + len(item['blocked_kinds']) for item in dependency_status['rooms'].values())}; "
         f"blocked P4 results: {len(stale_p4_issues)}."
     )
     return PROJECT_REPORT_HEADERS, rows, summary

@@ -1782,6 +1782,29 @@ def _cad_entity_signature(entity: _CadEntitySource) -> str:
     return sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _supported_cad_geometry(
+    ref: CadSpatialGeometryRef | None, *, polyline_only: bool = False
+) -> bool:
+    if ref is None or ref.availability is not DataAvailability.AVAILABLE:
+        return False
+    polyline_shape = (
+        ref.entity_kind in {"LWPOLYLINE", "POLYLINE"}
+        and len(ref.points_m) >= (3 if ref.closed else 2)
+        and (not ref.bulges or len(ref.bulges) == len(ref.points_m))
+    )
+    supported_shape = (
+        polyline_shape
+        if polyline_only
+        else (
+            ref.entity_kind == "LINE" and len(ref.points_m) == 2 and not ref.bulges
+        ) or polyline_shape
+    )
+    return supported_shape and all(
+        len(point) == 2 or all(value == 0.0 for value in point[2:])
+        for point in ref.points_m
+    )
+
+
 def _relationship_matches_cad_ref(
     relationship: RelationshipExportSnapshot,
     ref: CadSpatialGeometryRef,

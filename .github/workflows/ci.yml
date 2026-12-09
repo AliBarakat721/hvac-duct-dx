@@ -76,6 +76,28 @@ jobs:
           cd "$RUNNER_TEMP/hvac-wheel-import"
           "$WHEEL_PY" -I -c "import main, project_persistence, room_designer"
 
+      - name: Start and close the installed-wheel GUI
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          WHEEL_PY="$RUNNER_TEMP/hvac-wheel-import-${{ matrix.python-version }}/bin/python"
+          cd "$RUNNER_TEMP/hvac-wheel-import"
+          timeout 30s "$WHEEL_PY" -I - <<'PY'
+          from PySide6.QtCore import QTimer
+          from PySide6.QtWidgets import QApplication
+          from main import App
+
+          app = QApplication([])
+          window = App()
+          window.show()
+          app.processEvents()
+          QTimer.singleShot(300, window.close)
+          result = app.exec()
+          assert not window.isVisible(), "Main window did not close"
+          assert result == 0, f"Unexpected QApplication exit code: {result}"
+          print("Installed-wheel GUI startup/close passed")
+          PY
+
       - name: Inspect package contents
         run: |
           python - <<'PY'

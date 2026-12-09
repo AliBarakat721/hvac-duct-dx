@@ -13,6 +13,7 @@ from integration.project_cad_export import (
     ExportValidationSeverity,
     ProjectCadExportSnapshot,
     _relationship_matches_cad_ref,
+    _supported_cad_geometry,
 )
 from integration.project_cad_export_validation import validate_project_cad_export_snapshot
 
@@ -740,6 +741,7 @@ def generate_project_cad_geometry(
             if (
                 segment.geometry_availability is DataAvailability.AVAILABLE
                 and ref is not None
+                and _supported_cad_geometry(ref, polyline_only=True)
             ):
                 route_sources = tuple(
                     GeometrySourceReference(
@@ -763,16 +765,26 @@ def generate_project_cad_geometry(
                 if entity is not None:
                     add_entity(entity)
                     continue
+            route_availability = (
+                DataAvailability.UNSUPPORTED_GEOMETRY
+                if ref is not None and ref.entity_kind == "LINE"
+                else (
+                    _cad_unavailability(ref)
+                    if ref is not None
+                    else DataAvailability.CAD_GEOMETRY_UNAVAILABLE
+                )
+            )
             record_unavailable(
                 "duct_segment",
                 segment.segment_id,
                 "spatial_route",
-                "P4 topology and engineering lengths do not establish CAD route geometry.",
                 (
-                    _cad_unavailability(ref)
-                    if ref is not None
-                    else DataAvailability.CAD_GEOMETRY_UNAVAILABLE
+                    "Duct route geometry requires a supported POLYLINE or "
+                    "LWPOLYLINE; LINE entities are not accepted."
+                    if ref is not None and ref.entity_kind == "LINE"
+                    else "P4 topology and engineering lengths do not establish CAD route geometry."
                 ),
+                route_availability,
             )
             if ref is not None and route_relationships:
                 record_unavailable(
@@ -780,7 +792,7 @@ def generate_project_cad_geometry(
                     ref.cad_handle,
                     "geometry",
                     "CAD route reference is unavailable or unsupported.",
-                    _cad_unavailability(ref),
+                    route_availability,
                 )
 
     for ref in snapshot.cad_references:

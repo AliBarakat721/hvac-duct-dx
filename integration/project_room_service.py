@@ -20,6 +20,18 @@ _SNAPSHOT_CONTRACT = "project-room-service-snapshot/v1"
 _LOGGER = logging.getLogger(__name__)
 
 
+def _source_mapping_identity(mapping: Any) -> tuple[Any, Any] | None:
+    if mapping is None:
+        return None
+    if not isinstance(mapping, Mapping):
+        raise ValueError("Source mapping entries must be mappings.")
+    source_id = mapping.get("source_id")
+    source_system_id = mapping.get("source_system_id")
+    if source_id is None and source_system_id is None:
+        return None
+    return source_id, source_system_id
+
+
 class ProjectRoomSnapshotError(ValueError):
     """Raised when a ProjectRoomService snapshot is invalid or incompatible."""
 
@@ -413,7 +425,7 @@ class ProjectRoomService:
             "source_mappings": {}, "engineering": None, "designer": None,
             "provenance": [], "approval": {"state": "IMPORTED", "history": []},
             "stale_reasons": [], "engineering_revision": 0,
-            "designer_revision": 0,
+            "designer_revision": 0, "mapping_revision": 0,
         })
         record["stale_reasons"] = list(dict.fromkeys(
             list(record.get("stale_reasons", [])) + [
@@ -455,7 +467,7 @@ class ProjectRoomService:
             "source_mappings": {}, "engineering": None, "designer": None,
             "provenance": [], "approval": {"state": "IMPORTED", "history": []},
             "stale_reasons": [], "engineering_revision": 0,
-            "designer_revision": 0,
+            "designer_revision": 0, "mapping_revision": 0,
         }))
 
     def dependency_state(self, room_id: str) -> dict[str, dict[str, Any]]:
@@ -511,8 +523,38 @@ class ProjectRoomService:
             "source_mappings": {}, "engineering": None, "designer": None,
             "provenance": [], "approval": {"state": "IMPORTED", "history": []},
             "stale_reasons": [], "engineering_revision": 0,
-            "designer_revision": 0,
+            "designer_revision": 0, "mapping_revision": 0,
         })
+        record.setdefault("mapping_revision", 0)
+        changed_mapping_kinds: list[str] = []
+        if "source_mappings" in updates:
+            previous_mappings = record.get("source_mappings") or {}
+            next_mappings = updates["source_mappings"] or {}
+            if (not isinstance(previous_mappings, Mapping)
+                    or not isinstance(next_mappings, Mapping)):
+                raise ValueError("source_mappings must be a mapping.")
+            changed_mapping_kinds = [
+                str(kind)
+                for kind in set(previous_mappings) | set(next_mappings)
+                if _source_mapping_identity(previous_mappings.get(kind))
+                != _source_mapping_identity(next_mappings.get(kind))
+            ]
+            mapping_revision = record["mapping_revision"]
+            if (not isinstance(mapping_revision, int)
+                    or isinstance(mapping_revision, bool)
+                    or mapping_revision < 0):
+                raise ValueError("mapping_revision must be a non-negative integer.")
+            if changed_mapping_kinds:
+                mapping_revision += 1
+                updates["mapping_revision"] = mapping_revision
+            normalized_mappings = copy.deepcopy(dict(next_mappings))
+            for kind, mapping in normalized_mappings.items():
+                if not isinstance(mapping, Mapping):
+                    raise ValueError(f"source_mappings[{kind!r}] must be a mapping.")
+                normalized_mapping = dict(mapping)
+                normalized_mapping["mapping_revision"] = mapping_revision
+                normalized_mappings[kind] = normalized_mapping
+            updates["source_mappings"] = normalized_mappings
         approval_state = (record.get("approval") or {}).get("state")
         changed = approval_state in {"APPROVED", "VALIDATED", "STALE"} and any(
             record.get(key) != value
@@ -537,6 +579,20 @@ class ProjectRoomService:
             record["stale_reasons"] = list(dict.fromkeys(
                 list(record.get("stale_reasons", [])) + [
                     reason]))
+        for kind in changed_mapping_kinds:
+            dependency = {"cad": "geometry", "hap": "hap"}.get(kind)
+            mapping_removed = next_mappings.get(kind) is None
+            if dependency == "geometry" or (
+                dependency == "hap" and mapping_removed
+            ):
+                self.invalidate_dependencies(
+                    room_id,
+                    source=dependency,
+                    reason=f"The {kind.upper()} source mapping changed.",
+                    source_status=(
+                        "BLOCKED" if mapping_removed else None
+                    ),
+                )
         return copy.deepcopy(record)
 
     def invalidate_source_dependency(
@@ -556,7 +612,7 @@ class ProjectRoomService:
             "source_mappings": {}, "engineering": None, "designer": None,
             "provenance": [], "approval": {"state": "IMPORTED", "history": []},
             "stale_reasons": [], "engineering_revision": 0,
-            "designer_revision": 0,
+            "designer_revision": 0, "mapping_revision": 0,
         })
         record["stale_reasons"] = list(dict.fromkeys(
             list(record.get("stale_reasons", [])) + [str(reason)]))
@@ -698,6 +754,35 @@ class ProjectRoomService:
         }
         return self.update_relationship(room_id, source_mappings=mappings)
 
+    def remove_source_mapping(
+            self, room_id: str, source_kind: str, *, actor: str, reason: str
+    ) -> dict[str, Any]:
+        """Remove an explicit source mapping while retaining an audit event."""
+        from datetime import datetime, timezone
+        kind = str(source_kind or "").strip().lower()
+        actor, reason = str(actor or "").strip(), str(reason or "").strip()
+        if kind not in {"cad", "hap", "designer", "manual"}:
+            raise ValueError("Source kind must be CAD, HAP, Designer, or Manual.")
+        if not actor or not reason:
+            raise ValueError("An actor and removal reason are required.")
+        record = self.relationship(room_id)
+        mappings = copy.deepcopy(record.get("source_mappings") or {})
+        removed = mappings.pop(kind, None)
+        if removed is None:
+            raise ValueError(f"No {kind.upper()} source mapping exists to remove.")
+        provenance = list(record.get("provenance") or [])
+        provenance.append({
+            "source": kind.upper(),
+            "event": "mapping_removed",
+            "source_id": removed.get("source_id"),
+            "actor": actor,
+            "reason": reason,
+            "at_utc": datetime.now(timezone.utc).isoformat(),
+        })
+        return self.update_relationship(
+            room_id, source_mappings=mappings, provenance=provenance,
+        )
+
     def validate_current(self, room_id: str, *, actor: str, reason: str) -> dict[str, Any]:
         """Clear dependency staleness only after current source data is checked."""
         from datetime import datetime, timezone
@@ -778,7 +863,7 @@ class ProjectRoomService:
             "source_mappings": {}, "engineering": None, "designer": None,
             "provenance": [], "approval": {"state": "IMPORTED", "history": []},
             "stale_reasons": [], "engineering_revision": 0,
-            "designer_revision": 0,
+            "designer_revision": 0, "mapping_revision": 0,
         })
         if room.validation_status not in {"valid", "passed"}:
             raise ValueError("Room geometry must be valid before approval.")
@@ -854,7 +939,7 @@ class ProjectRoomService:
             "source_mappings": {}, "engineering": None, "designer": None,
             "provenance": [], "approval": {"state": "IMPORTED", "history": []},
             "stale_reasons": [], "engineering_revision": 0,
-            "designer_revision": 0,
+            "designer_revision": 0, "mapping_revision": 0,
         })
         history = list(record.get("approval", {}).get("history", []))
         history.append({"state": "REJECTED", "actor": actor, "reason": reason,
@@ -956,7 +1041,7 @@ class ProjectRoomService:
                             "designer": None, "provenance": [],
                             "approval": {"state": "IMPORTED", "history": []},
                             "stale_reasons": [], "engineering_revision": 0,
-                            "designer_revision": 0,
+                            "designer_revision": 0, "mapping_revision": 0,
                         })),
                 })
         return {"contract": "project-room-registry/v1", "rooms": records}
@@ -1031,6 +1116,12 @@ class ProjectRoomService:
             if not isinstance(relation, Mapping):
                 raise ValueError("Room relationship must be an object.")
             relation = copy.deepcopy(dict(relation))
+            mapping_revision = relation.get("mapping_revision", 0)
+            if (not isinstance(mapping_revision, int)
+                    or isinstance(mapping_revision, bool)
+                    or mapping_revision < 0):
+                raise ValueError("Persisted mapping revision must be a non-negative integer.")
+            relation["mapping_revision"] = mapping_revision
             if "unified_dependencies" in relation:
                 from integration.dependency_invalidation import (
                     fingerprint, validate_dependency_graph,
@@ -1065,6 +1156,23 @@ class ProjectRoomService:
             source_mappings = relation.get("source_mappings") or {}
             if not isinstance(source_mappings, Mapping):
                 raise ValueError("Room source_mappings must be an object.")
+            normalized_mappings = {}
+            for kind, mapping in source_mappings.items():
+                if not isinstance(mapping, Mapping):
+                    raise ValueError(
+                        f"Persisted source mapping {kind!r} must be an object.")
+                mapping_revision_value = mapping.get(
+                    "mapping_revision", mapping_revision)
+                if (not isinstance(mapping_revision_value, int)
+                        or isinstance(mapping_revision_value, bool)
+                        or mapping_revision_value != mapping_revision):
+                    raise ValueError(
+                        f"Persisted source mapping {kind!r} has a mismatched mapping revision.")
+                normalized_mapping = copy.deepcopy(dict(mapping))
+                normalized_mapping["mapping_revision"] = mapping_revision
+                normalized_mappings[str(kind)] = normalized_mapping
+            relation["source_mappings"] = normalized_mappings
+            source_mappings = normalized_mappings
             hap_mapping = source_mappings.get("hap")
             if hap_mapping is not None:
                 if not isinstance(hap_mapping, Mapping):
@@ -1152,6 +1260,7 @@ class ProjectRoomService:
                         "source_name": project_room.name,
                         "status": "accepted",
                         "geometry_revision": project_room.geometry_revision,
+                        "mapping_revision": 0,
                         "source_drawing": project_room.source_drawing,
                     }
                 },
@@ -1164,7 +1273,7 @@ class ProjectRoomService:
                 }],
                 "approval": {"state": "IMPORTED", "history": []},
                 "stale_reasons": [], "engineering_revision": 0,
-                "designer_revision": 0,
+                "designer_revision": 0, "mapping_revision": 0,
             }
             from integration.dependency_invalidation import (
                 default_dependency_graph, mark_current,
@@ -1236,6 +1345,7 @@ class ProjectRoomService:
             "source_mappings": {"cad": {
                 "source_id": source_id, "source_name": room.name,
                 "status": "accepted", "geometry_revision": room.geometry_revision,
+                "mapping_revision": 0,
                 "source_drawing": room.source_drawing,
             }},
             "engineering": None, "designer": None,
@@ -1245,7 +1355,7 @@ class ProjectRoomService:
                             "geometry_revision": room.geometry_revision}],
             "approval": {"state": "IMPORTED", "history": []},
             "stale_reasons": [], "engineering_revision": 0,
-            "designer_revision": 0,
+            "designer_revision": 0, "mapping_revision": 0,
         }
         from integration.dependency_invalidation import default_dependency_graph, mark_current
         geometry_value = {
