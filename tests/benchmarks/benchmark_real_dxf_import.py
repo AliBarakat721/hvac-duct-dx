@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Opt-in benchmark for real CAD import and GUI scene population.
+"""Benchmark the real CADViewer DXF import path.
 
 Run from the repository root:
-    QT_QPA_PLATFORM=offscreen python tests/benchmarks/benchmark_real_dxf_import.py
-    QT_QPA_PLATFORM=offscreen python tests/benchmarks/benchmark_real_dxf_import.py --mode sync
+    QT_QPA_PLATFORM=offscreen python tests/benchmarks/benchmark_real_dxf_import.py PATH.dxf --mode async
+    QT_QPA_PLATFORM=offscreen python tests/benchmarks/benchmark_real_dxf_import.py PATH.dxf --mode sync
 
-Use --mode sync for the pre-fix synchronous path and --mode incremental for the
-responsive renderer. Compare both modes on the same machine and fixture.
+The async mode exercises the same CadViewerAdapter.import_dxf_async() path as
+the application, including parse, SnapIndex construction, render preparation,
+and incremental scene population. Stage timings are captured without moving
+work out of the path being measured.
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ import json
 import os
 import resource
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -24,76 +27,51 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
 
-from CADViewer_Enhanced_Final.main import (
-    CadView,
-    build_snap_data,
-    prepare_render_data,
-)
-from CADViewer_Enhanced_Final.readers.dxf_reader import DxfReader
+from integration.cadviewer_adapter import CadViewerAdapter
 
 
 def peak_rss_mib() -> float:
-    """Return process peak RSS in MiB (Linux reports KiB; macOS reports bytes)."""
     value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    if sys.platform == "darwin":
-        value /= 1024 * 1024
-    else:
-        value /= 1024
-    return round(value, 2)
+    return round(value / (1024 * 1024 if sys.platform == "darwin" else 1024), 2)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "dxf",
-        nargs="?",
-        default="tests/fixtures/dxf/SchoolProjectEngineersHouse.dxf",
-        help="DXF path (defaults to the committed real-world fixture)",
-    )
-    parser.add_argument(
-        "--mode",
-        choices=("sync", "incremental"),
-        default="incremental",
-        help="synchronous compatibility path or incremental GUI rendering",
-    )
-    parser.add_argument(
-        "--chunk-size",
-        type=int,
-        default=64,
-        help="number of scene items inserted per GUI event-loop turn",
-    )
+    parser.add_argument("dxf", nargs="?", default="tests/fixtures/dxf/SchoolProjectEngineersHouse.dxf")
+    parser.add_argument("--mode", choices=("sync", "async"), default="async")
+    parser.add_argument("--units", choices=("mm", "cm", "inch", "ft", "m"))
+    parser.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args()
-    if args.chunk_size < 1:
-        parser.error("--chunk-size must be at least 1")
     path = Path(args.dxf).resolve()
     if not path.is_file():
         parser.error(f"DXF file does not exist: {path}")
-
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    timings: dict[str, float] = {}
-    rss: dict[str, float] = {}
-
-    started = time.perf_counter()
-    drawing = DxfReader().read(str(path))
-    timings["parse_seconds"] = round(time.perf_counter() - started, 4)
-    rss["after_parse_mib"] = peak_rss_mib()
-
-    started = time.perf_counter()
-    snap_data = build_snap_data(drawing)
-    timings["snap_index_seconds"] = round(time.perf_counter() - started, 4)
-    rss["after_snap_index_mib"] = peak_rss_mib()
-
-    prepared = None
-    if args.mode == "incremental":
-        started = time.perf_counter()
-        prepared = prepare_render_data(drawing, snap_data)
-        timings["render_preparation_seconds"] = round(time.perf_counter() - started, 4)
-        rss["after_render_preparation_mib"] = peak_rss_mib()
+    if args.timeout < 1:
+        parser.error("--timeout must be positive")
 
     app = QApplication.instance() or QApplication([])
-    view = CadView(lambda *_: None, lambda *_: None)
-    view.resize(1280, 800)
+    adapter = CadViewerAdapter()
+    stages: dict[str, dict] = {}
+    timings: dict[str, float] = {}
+    rss: dict[str, float] = {"before_import_mib": peak_rss_mib()}
 
+    def instrument(name, original):
+        def measured(*a, **kw):
+            started = time.perf_counter()
+            try:
+                return original(*a, **kw)
+            finally:
+                stages[name] = {
+                    "seconds": round(time.perf_counter() - started, 4),
+                    "thread": threading.current_thread().name,
+                }
+        return measured
+
+    cad = adapter._cad_module
+    cad.open_drawing = instrument("parse", cad.open_drawing)
+    cad.build_snap_data = instrument("snap_index", cad.build_snap_data)
+    cad.prepare_render_data = instrument("render_preparation", cad.prepare_render_data)
+
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
     ticks = [time.perf_counter()]
     timer = QTimer()
     timer.setInterval(20)
@@ -101,52 +79,73 @@ def main() -> int:
     timer.start()
 
     started = time.perf_counter()
+    error = []
+
     if args.mode == "sync":
-        view.load(drawing, snap_data)
-        schedule_seconds = time.perf_counter() - started
-        completion_seconds = schedule_seconds
+        try:
+            resolved = adapter.import_dxf(path, args.units)
+        except Exception as exc:
+            error.append(str(exc))
+            resolved = None
     else:
         loop = QEventLoop()
-        view.load_incremental(
-            drawing, prepared, chunk_size=args.chunk_size,
-            on_finished=loop.quit,
-        )
-        schedule_seconds = time.perf_counter() - started
-        if view._rendering:
-            QTimer.singleShot(120000, loop.quit)
-            loop.exec()
-        if view._rendering:
-            timer.stop()
-            raise RuntimeError("incremental scene rendering did not finish within 120 seconds")
-        completion_seconds = time.perf_counter() - started
-    timings["gui_load_call_seconds"] = round(schedule_seconds, 4)
-    timings["render_completion_seconds"] = round(completion_seconds, 4)
-    rss["after_gui_render_mib"] = peak_rss_mib()
+        deadline = QTimer()
+        deadline.setSingleShot(True)
+        deadline.timeout.connect(loop.quit)
 
-    # Allow a few timer intervals after the final batch so max-gap reporting
-    # includes the complete GUI population phase, not only its first callback.
-    deadline = time.perf_counter() + 0.12
-    while time.perf_counter() < deadline:
+        def done(units):
+            nonlocal resolved
+            resolved = units
+            loop.quit()
+
+        def failed(message):
+            error.append(message)
+            loop.quit()
+
+        resolved = None
+        adapter.import_dxf_async(path, args.units, done, failed)
+        deadline.start(args.timeout * 1000)
+        loop.exec()
+        deadline.stop()
+        if resolved is None and not error:
+            error.append(f"Import timed out after {args.timeout} seconds")
+
+    total = time.perf_counter() - started
+    # Drain queued Qt events after the final callback and include those in the
+    # event-loop responsiveness measurement.
+    end = time.perf_counter() + 0.12
+    while time.perf_counter() < end:
         app.processEvents()
         time.sleep(0.002)
     timer.stop()
 
+    if error:
+        adapter.close()
+        print(json.dumps({"error": error[0], "mode": args.mode, "stages": stages}, indent=2))
+        return 1
+
+    drawing = adapter.viewer.drawing
+    snap_index = adapter.viewer.view.snap_index
     gaps = [b - a for a, b in zip(ticks, ticks[1:])]
+    rss["after_import_mib"] = peak_rss_mib()
     result = {
-        "render_mode": args.mode,
-        "chunk_size": args.chunk_size if args.mode == "incremental" else None,
-        "fixture": str(path),
+        "mode": args.mode,
+        "file": str(path),
         "file_size_bytes": path.stat().st_size,
         "sha256": digest,
-        "polylines": len(drawing.polylines),
-        "texts": len(drawing.texts),
-        "layers": len(drawing.layers),
-        "snap_segments": len(snap_data[1].segments) if snap_data[1] else 0,
-        "snap_vertices": len(snap_data[1].vertices) if snap_data[1] else 0,
-        "snap_intersections": len(snap_data[1].intersections) if snap_data[1] else 0,
-        "rendered_scene_items": len(view.scene().items()),
-        "timings": timings,
-        "peak_rss": rss,
+        "resolved_units": resolved,
+        "entities": {
+            "polylines": len(drawing.polylines),
+            "texts": len(drawing.texts),
+            "layers": len(drawing.layers),
+            "snap_segments": len(snap_index.segments) if snap_index else 0,
+            "snap_vertices": len(snap_index.vertices) if snap_index else 0,
+            "snap_intersections": len(snap_index.intersections) if snap_index else 0,
+            "scene_items": len(adapter.viewer.view.scene().items()),
+        },
+        "total_import_seconds": round(total, 4),
+        "stages": stages,
+        "peak_rss_mib": rss,
         "gui_timer": {
             "interval_ms": 20,
             "ticks_observed": len(ticks),
@@ -154,9 +153,7 @@ def main() -> int:
         },
     }
     print(json.dumps(result, indent=2, sort_keys=True))
-
-    view.close()
-    view.deleteLater()
+    adapter.close()
     app.processEvents()
     return 0
 
