@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+- Corrected CAD workspace unit resolution: unitless DXFs now require an explicit
+  unit choice instead of treating CADViewer's millimetre display default as
+  metadata; explicit overrides update the drawing and existing room scales.
+- Made CAD workspace drawing notifications observe the selected unit before
+  refresh, and log listener failures instead of silently discarding them.
+
 ## [1.1.0] - 2026-12-09
 
 ### Added
