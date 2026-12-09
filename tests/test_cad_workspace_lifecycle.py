@@ -188,14 +188,16 @@ def test_explicit_override_beats_drawing_metadata_at_import(dialog, qapp, tmp_pa
     assert max(xs) == pytest.approx(90.0)
 
 
-def test_unitless_drawing_falls_back_to_mm_and_can_be_overridden(dialog, qapp, tmp_path):
+def test_unitless_drawing_requires_explicit_units(dialog, qapp, tmp_path):
     path = _dxf(tmp_path, "unitless.dxf", 0)
     _import(dialog, qapp, path)
-    assert dialog.adapter.source_units == "mm"
-    assert dialog.adapter.resolved_units == "mm"
+    assert dialog.adapter.source_units is None
+    assert dialog.adapter.resolved_units is None
+    assert not dialog.accept_button.isEnabled()
     dialog.unit_override.setCurrentIndex(dialog.unit_override.findData("m"))
     qapp.processEvents()
     assert dialog.adapter.resolved_units == "m"
+    assert dialog.adapter.viewer.unit_scale == pytest.approx(1.0)
 
 
 def test_clearing_the_override_restores_the_drawing_metadata(dialog, qapp, tmp_path):
