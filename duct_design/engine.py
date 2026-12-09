@@ -109,14 +109,19 @@ def validate_design_inputs(
         raise DuctDesignCalculationError("Maximum width is below minimum width.")
     if options.max_aspect_ratio < 1.0:
         raise DuctDesignCalculationError("Maximum aspect ratio must be at least 1.0.")
-    if len({row.tag.strip() for row in rows}) != len(rows):
-        raise DuctDesignCalculationError("Each duct segment tag must be unique.")
-    return tuple(
-        row if row.tag.strip() else DuctSegmentInput(
-            f"Segment {i}", row.airflow_cfm, row.length_ft, row.fitting_k
+    normalized_rows = tuple(
+        DuctSegmentInput(
+            row.tag.strip() or f"Segment {i}",
+            row.airflow_cfm,
+            row.length_ft,
+            row.fitting_k,
         )
         for i, row in enumerate(rows, start=1)
     )
+    normalized_tags = [row.tag for row in normalized_rows]
+    if len(set(normalized_tags)) != len(normalized_tags):
+        raise DuctDesignCalculationError("Each duct segment tag must be unique.")
+    return normalized_rows
 
 
 def air_properties(temperature_c: float, absolute_pressure_kpa: float) -> tuple[float, float]:
