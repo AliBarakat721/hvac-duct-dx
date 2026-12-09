@@ -122,34 +122,49 @@ def build_snap_data(drawing):
 
 
 def prepare_render_data(drawing, snap_data=None):
-    """Build CAD painter paths off the GUI thread; return plain render descriptors."""
+    """Build CAD painter paths off the GUI thread; return render descriptors."""
     if snap_data is None:
         snap_data = build_snap_data(drawing)
-    paths = {}
+
     tmp = {}
     for pl in drawing.polylines:
         tmp.setdefault(pl.layer, []).extend(pl.points)
+    layer_pts = {key: np.asarray(points, dtype=float) for key, points in tmp.items()}
+    layer_vis = {name: layer.visible for name, layer in drawing.layers.items()}
+
+    arrays = [points for points in layer_pts.values() if len(points)]
+    all_points = (np.concatenate(arrays) if arrays
+                  else np.empty((0, 2), dtype=float))
+    tile = 1.0
+    if len(all_points):
+        main_bounds = main_cluster_rect(all_points)
+        tile = max(main_bounds.width(), main_bounds.height(), 1e-6) / 24.0
+    snap_arr = None if snap_data[1] is not None else all_points
+
+    paths = {}
+    for pl in drawing.polylines:
         if not pl.points:
             continue
         x0, y0 = pl.points[0]
-        key = (pl.layer, pl.color, int(x0 // 1.0), int(y0 // 1.0))
+        key = (pl.layer, pl.color, int(x0 // tile), int(y0 // tile))
         painter_path = paths.setdefault(key, QPainterPath())
         painter_path.moveTo(*pl.points[0])
         for point in pl.points[1:]:
             painter_path.lineTo(*point)
         if getattr(pl, "closed", False) and len(pl.points) > 2:
             painter_path.closeSubpath()
+
     path_items = [("path", layer, color, painter_path)
                   for (layer, color, _ix, _iy), painter_path in paths.items()]
     text_items = [("text", t.layer, t.text, t.height, t.color, t.rotation, t.x, t.y)
                   for t in drawing.texts]
     return {
         "snap_data": snap_data,
-        "layer_pts": {k: np.asarray(v, dtype=float) for k, v in tmp.items()},
-        "layer_vis": {name: layer.visible for name, layer in drawing.layers.items()},
+        "layer_pts": layer_pts,
+        "layer_vis": layer_vis,
+        "snap_arr": snap_arr,
         "render_items": path_items + text_items,
     }
-
 
 class Worker(QThread):
     """Runs a heavy function off the GUI thread so the window never freezes."""
