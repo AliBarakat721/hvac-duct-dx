@@ -208,12 +208,12 @@ def test_confirmed_equipment_to_diffuser_to_supply_and_independent_return_networ
     diff_a = _run_room_diffuser_selection(
         ctx, allocs[0], all_allocations=allocs, room_required_airflow_cfm=380.0,
         diffuser_placements=[{"id": "DIFF-A1", "canonical_room_id": room_a.room_id, "geometry_revision": room_a.geometry_revision}],
-        family="CCD-supply",
+        family="CCD-supply", max_pressure_drop_inwg=0.1,
     )
     diff_b = _run_room_diffuser_selection(
         ctx, allocs[1], all_allocations=allocs, room_required_airflow_cfm=500.0,
         diffuser_placements=[{"id": "DIFF-B1", "canonical_room_id": room_b.room_id, "geometry_revision": room_b.geometry_revision}],
-        family="CCD-supply",
+        family="CCD-supply", max_pressure_drop_inwg=0.1,
     )
 
     assert diff_a.room_required_airflow_cfm == pytest.approx(380.0)
@@ -222,7 +222,9 @@ def test_confirmed_equipment_to_diffuser_to_supply_and_independent_return_networ
     assert diff_a.diffuser_design_airflow_cfm == pytest.approx(396.0)
     assert diff_a.selected_diffuser_rated_airflow_cfm is not None
     assert diff_a.selected_diffuser_rated_airflow_cfm + 1.0 >= 396.0
+    assert diff_a.diffuser_result.pressure_drop_inwg <= 0.1
     assert diff_a.placement_quantity_status == "matched"
+    assert diff_b.diffuser_result.pressure_drop_inwg <= 0.1
 
     sup_net = _supply_network(room_a.room_id, room_b.room_id)
     map_terminal_to_network(
