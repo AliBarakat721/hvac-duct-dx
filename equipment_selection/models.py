@@ -27,6 +27,8 @@ class EquipmentSelectionRequest:
     required_sensible_capacity: float = 0.0
     required_airflow: float = 0.0
     required_esp: float = 0.0
+    required_esp_source_reference: str | None = None
+    required_esp_source_kind: str | None = None
     heating_load: float = 0.0
     fan_speed: str = "Any"
     phase_filter: str = "Any"

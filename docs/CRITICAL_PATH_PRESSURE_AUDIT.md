@@ -1,5 +1,21 @@
 # Critical Path Pressure Analysis — Pre-Implementation Audit
 
+## Current implementation status
+
+The original audit below records the pre-implementation supply-only contract.
+The current implementation also supports explicit return-air trees. Return
+networks must be physically directed from grilles to an explicit fan/equipment
+sink; the existing rooted-tree solver works on a normalized reverse graph, and
+critical paths are mapped back to grille-to-fan segment order. Legacy return
+graphs without explicit direction/sink remain `UNSUPPORTED`.
+
+The engineering orchestrator now attaches supply or return critical paths to
+fan pressure budgets and fixed-flow balancing requirements. Fan pressure
+results are still modeled budgets, not unconditional equipment-certified FESP.
+Return-path integration and fan handoff are covered by
+`tests/test_critical_path_pressure.py` and
+`tests/test_runtime_integration_workflow.py`.
+
 **Audit base:** `feature/duct-network-engine-implementation` at `53d1fc78cf0da32e5eddc9300221dd78721fe749`
 **PR #3:** Open; the new work is intentionally stacked on the compare branch.
 

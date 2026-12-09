@@ -188,6 +188,8 @@ def test_app_equipment_and_diffuser_calculation_paths_require_registry_approval(
             engineering=hap.to_dict())
         window.project_room_service.approve(
             canonical.room_id, actor="Reviewer", reason="Reviewed")
+        window.esp.setText("0.15")
+        window.esp_source.setText("HAP test fixture / system schedule")
         requirement = window._p3_requirement_for_room(record)
         assert requirement.room_id == canonical.room_id
         assert window._require_project_room_for_calculation(

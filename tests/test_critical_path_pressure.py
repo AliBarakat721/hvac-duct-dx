@@ -5,6 +5,8 @@ import pytest
 
 from duct_design import (
     DuctDesignOptions,
+    EngineeringOrchestrator,
+    FanBoundaryInput,
     DuctNetworkCalculationError,
     DuctNetworkValidationError,
     DuctNetwork,
@@ -168,6 +170,97 @@ def test_invalid_unit_and_return_network_are_explicit():
     assert result.status is PressureAnalysisStatus.UNSUPPORTED
     assert any(item.code == "return_network_unsupported" for item in result.diagnostics)
     assert result.critical_terminal_id is None
+
+
+def test_explicit_return_paths_run_from_grilles_to_fan_and_select_critical_path():
+    network = DuctNetwork(
+        "RETURN-PRESSURE",
+        NetworkType.RETURN,
+        (
+            DuctNode("G1", NodeType.TERMINAL),
+            DuctNode("G2", NodeType.TERMINAL),
+            DuctNode("J", NodeType.JUNCTION),
+            DuctNode("FAN", NodeType.END),
+        ),
+        (
+            DuctNetworkSegment("R1", "G1", "J", 10, width_in=8, height_in=8),
+            DuctNetworkSegment("R2", "G2", "J", 20, width_in=8, height_in=8),
+            DuctNetworkSegment("R3", "J", "FAN", 15, width_in=8, height_in=8),
+        ),
+        (DuctTerminal("RG1", "G1", 400), DuctTerminal("RG2", "G2", 600)),
+        "FAN",
+        sink_node_id="FAN",
+    )
+    _, sized = calculate(network)
+
+    # Independent graph-sum fixture: the analyzer must sum supplied section
+    # losses in physical return-flow order and count the common trunk once/path.
+    section_losses = {
+        "R1": (0.10, 0.01),
+        "R2": (0.20, 0.03),
+        "R3": (0.30, 0.04),
+    }
+    fixed_sizing = replace(
+        sized,
+        segments=tuple(
+            replace(
+                row,
+                sizing_result=replace(
+                    row.sizing_result,
+                    straight_friction_loss_inwg=section_losses[row.segment_id][0],
+                    fitting_loss_inwg=section_losses[row.segment_id][1],
+                    total_modeled_loss_inwg=sum(section_losses[row.segment_id]),
+                ),
+            )
+            for row in sized.segments
+        ),
+    )
+    result = analyze_critical_path(network, fixed_sizing)
+
+    assert result.status is PressureAnalysisStatus.COMPLETE
+    assert result.network_type is NetworkType.RETURN
+    paths = {path.terminal_id: path for path in result.terminal_paths}
+    assert paths["RG1"].segment_ids == ("R1", "R3")
+    assert paths["RG2"].segment_ids == ("R2", "R3")
+    assert paths["RG1"].total_loss_inwg == pytest.approx(0.45)
+    assert paths["RG2"].total_loss_inwg == pytest.approx(0.57)
+    assert result.critical_terminal_id == "RG2"
+    assert result.critical_path_pressure_loss_inwg == pytest.approx(0.57)
+
+
+def test_orchestrator_integrates_return_critical_path_into_fan_budget():
+    network = DuctNetwork(
+        "RETURN-FAN",
+        NetworkType.RETURN,
+        (DuctNode("GRILLE", NodeType.TERMINAL), DuctNode("FAN", NodeType.END)),
+        (DuctNetworkSegment("RETURN-DUCT", "GRILLE", "FAN", 20, width_in=12, height_in=12),),
+        (DuctTerminal("RG1", "GRILLE", 500),),
+        "FAN",
+        sink_node_id="FAN",
+    )
+    result = EngineeringOrchestrator().calculate(
+        network,
+        options(),
+        fan_boundary=FanBoundaryInput(
+            inlet_reference="fan inlet plane",
+            outlet_reference="fan outlet plane",
+            inlet_velocity_fpm=0,
+            outlet_velocity_fpm=0,
+            boundaries_defined=True,
+            known_components_complete=True,
+        ),
+    )
+
+    assert result.critical_path is not None
+    assert result.critical_path.status is PressureAnalysisStatus.COMPLETE
+    assert result.fan_result is not None
+    assert result.fan_result.return_pressure_loss_inwg == pytest.approx(
+        result.critical_path.critical_path_pressure_loss_inwg
+    )
+    assert result.fan_result.supply_pressure_loss_inwg is None
+    assert result.pressure_balancing is not None
+    assert result.pressure_balancing.status.value == "COMPLETE"
+    assert result.pressure_balancing.network_type is NetworkType.RETURN
 
 
 def test_duplicate_result_and_mismatched_network_are_reported():

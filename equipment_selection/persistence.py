@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Any, Mapping
 
-SELECTION_SCHEMA_VERSION = 1
+SELECTION_SCHEMA_VERSION = 2
 
 
 class SelectionStaleness(StrEnum):
@@ -67,6 +67,8 @@ class ConfirmedSelection:
     design_conditions: Mapping[str, Any] = field(default_factory=dict)
     configuration: Mapping[str, Any] = field(default_factory=dict)
     provenance: Mapping[str, Any] = field(default_factory=dict)
+    available_esp_provenance: Mapping[str, Any] = field(default_factory=dict)
+    required_esp_provenance: Mapping[str, Any] = field(default_factory=dict)
     requirement_snapshot: Mapping[str, Any] = field(default_factory=dict)
     catalog_record: Mapping[str, Any] = field(default_factory=dict)
     schema_version: int = SELECTION_SCHEMA_VERSION
@@ -114,6 +116,8 @@ class ConfirmedSelection:
             "design_conditions": dict(self.design_conditions),
             "configuration": dict(self.configuration),
             "provenance": dict(self.provenance),
+            "available_esp_provenance": dict(self.available_esp_provenance),
+            "required_esp_provenance": dict(self.required_esp_provenance),
             "requirement_snapshot": dict(self.requirement_snapshot),
             "catalog_record": dict(self.catalog_record),
             "input_fingerprint": self.input_fingerprint,
@@ -149,9 +153,16 @@ class ConfirmedSelection:
             "rated_airflow_cfm": self.catalog_airflow_cfm,
             "available_esp_inwg": (
                 self.available_esp_inwg
-                if self.available_esp_inwg is not None
-                else self.catalog_max_esp_inwg
+                if self.available_esp_provenance.get("status")
+                == "VERIFIED_CATALOG_OPERATING_POINT"
+                and self.available_esp_provenance.get("value_inwg")
+                == self.available_esp_inwg
+                else None
             ),
+            "available_esp_provenance": dict(self.available_esp_provenance),
+            "catalog_max_esp_inwg": self.catalog_max_esp_inwg,
+            "required_esp_inwg": self.design_conditions.get("required_esp_inwg"),
+            "required_esp_provenance": dict(self.required_esp_provenance),
             "supply_connection": {
                 "duct": connections["duct_supply"],
                 "catalogued": connections["duct_supply"] is not None,
@@ -239,6 +250,12 @@ def selection_from_dict(payload: Mapping[str, Any]) -> ConfirmedSelection:
         design_conditions=dict(payload.get("design_conditions") or {}),
         configuration=dict(payload.get("configuration") or {}),
         provenance=dict(payload.get("provenance") or {}),
+        available_esp_provenance=dict(
+            payload.get("available_esp_provenance") or {}
+        ),
+        required_esp_provenance=dict(
+            payload.get("required_esp_provenance") or {}
+        ),
         requirement_snapshot=dict(payload.get("requirement_snapshot") or {}),
         catalog_record=dict(payload.get("catalog_record") or {}),
         schema_version=int(payload.get("schema_version") or SELECTION_SCHEMA_VERSION),

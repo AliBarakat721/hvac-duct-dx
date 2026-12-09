@@ -1,6 +1,6 @@
 """Versioned, JSON-based persistence for Duct DX engineering projects.
 
-Schema ``duct-dx-project`` versions 1-8 store equipment cart inputs, source
+Schema ``duct-dx-project`` versions 1-9 store equipment cart inputs, source
 system records, UI calculation settings, and room/layout state. Cached
 diffuser selections are explicitly stored as calculation snapshots; room
 coordinates remain the authoritative editable layout. Unknown fields are
@@ -30,7 +30,7 @@ from integration.project_relationships import (
 from project_components import normalize_project_components
 
 PROJECT_FORMAT = "duct-dx-project"
-PROJECT_SCHEMA_VERSION = 8
+PROJECT_SCHEMA_VERSION = 9
 NONFINITE_TAG = "$ductdx_nonfinite_float"
 PROJECT_UNITS = {
     "room_geometry": "m",
@@ -43,6 +43,88 @@ PROJECT_UNITS = {
 
 class ProjectFileError(ValueError):
     """Invalid, unsupported, or unsafe project file."""
+
+
+_ESP_CART_STATUSES = {
+    "VERIFIED_CATALOG_OPERATING_POINT",
+    "UNAVAILABLE",
+    "SOURCE_NOT_CAPTURED",
+    "LEGACY_UNVERIFIED",
+}
+
+
+def _normalize_cart_esp_for_creation(equipment: dict[str, Any], label: str) -> None:
+    """Make legacy runtime cart values explicit before writing schema 9."""
+    value = equipment.get("esp")
+    status = equipment.get("esp_provenance")
+    if value is None:
+        if status not in (None, "UNAVAILABLE"):
+            raise ProjectFileError(
+                f"{label}.esp is unavailable but provenance says {status}."
+            )
+        equipment["esp_provenance"] = "UNAVAILABLE"
+        return
+    if (
+        not isinstance(value, (int, float))
+        or isinstance(value, bool)
+        or not math.isfinite(float(value))
+        or value < 0
+    ):
+        return
+    if value == 0:
+        if status not in (None, "UNAVAILABLE"):
+            raise ProjectFileError(
+                f"{label}.esp is zero but provenance says {status}."
+            )
+        equipment["legacy_esp_inwg"] = 0.0
+        equipment["esp"] = None
+        equipment["esp_provenance"] = "UNAVAILABLE"
+        return
+    if status is None:
+        equipment["esp_provenance"] = "LEGACY_UNVERIFIED"
+    elif status == "UNAVAILABLE":
+        raise ProjectFileError(
+            f"{label}.esp is present but provenance says UNAVAILABLE."
+        )
+    elif status not in _ESP_CART_STATUSES:
+        raise ProjectFileError(f"{label}.esp_provenance has an unsupported status.")
+
+
+def _migrate_cart_esp_to_v9(equipment: dict[str, Any], label: str) -> None:
+    """Preserve old numbers while refusing to upgrade them to verified data."""
+    value = equipment.get("esp")
+    status = equipment.get("esp_provenance")
+    if value is None:
+        if status not in (None, "UNAVAILABLE"):
+            raise ProjectFileError(
+                f"{label}.esp is unavailable but provenance says {status}."
+            )
+        equipment["esp_provenance"] = "UNAVAILABLE"
+        return
+    if (
+        not isinstance(value, (int, float))
+        or isinstance(value, bool)
+        or not math.isfinite(float(value))
+        or value < 0
+    ):
+        raise ProjectFileError(f"{label}.esp must be a finite non-negative number or null.")
+    if value == 0:
+        if status not in (None, "UNAVAILABLE"):
+            raise ProjectFileError(
+                f"{label}.esp is zero but provenance says {status}."
+            )
+        equipment["legacy_esp_inwg"] = 0.0
+        equipment["esp"] = None
+        equipment["esp_provenance"] = "UNAVAILABLE"
+        return
+    if status is None:
+        equipment["esp_provenance"] = "LEGACY_UNVERIFIED"
+    elif status == "UNAVAILABLE":
+        raise ProjectFileError(
+            f"{label}.esp is present but provenance says UNAVAILABLE."
+        )
+    elif status not in _ESP_CART_STATUSES:
+        raise ProjectFileError(f"{label}.esp_provenance has an unsupported status.")
 
 
 def _encode_special_floats(value: Any) -> Any:
@@ -369,7 +451,7 @@ def validate_project_document(document: Any) -> dict:
             "total_btu": (int, float),
             "sensible_btu": (int, float),
             "cfm": (int, float),
-            "esp": (int, float),
+            "esp": (int, float, type(None)),
             "outdoor": (int, float),
             "fan": str,
             "status": str,
@@ -383,11 +465,66 @@ def validate_project_document(document: Any) -> dict:
             if isinstance(value, (int, float)) and not math.isfinite(value):
                 raise ProjectFileError(
                     f"cart[{index}].equipment.{key} must be finite.")
+        if version >= 9:
+            esp = equipment["esp"]
+            esp_status = equipment.get("esp_provenance")
+            if esp_status not in _ESP_CART_STATUSES:
+                raise ProjectFileError(
+                    f"cart[{index}].equipment.esp_provenance is missing or unsupported.")
+            if esp is None:
+                if esp_status != "UNAVAILABLE":
+                    raise ProjectFileError(
+                        f"cart[{index}].equipment.esp is unavailable but provenance says {esp_status}.")
+            elif esp <= 0:
+                raise ProjectFileError(
+                    f"cart[{index}].equipment.esp must be positive or null.")
+            elif esp_status == "UNAVAILABLE":
+                raise ProjectFileError(
+                    f"cart[{index}].equipment.esp is present but provenance says UNAVAILABLE.")
+            if esp_status == "VERIFIED_CATALOG_OPERATING_POINT":
+                evidence = equipment.get("available_esp_provenance")
+                if (
+                    esp is None
+                    or not isinstance(evidence, Mapping)
+                    or evidence.get("status") != "VERIFIED_CATALOG_OPERATING_POINT"
+                    or not isinstance(evidence.get("value_inwg"), (int, float))
+                    or isinstance(evidence.get("value_inwg"), bool)
+                    or not math.isfinite(float(evidence["value_inwg"]))
+                    or not math.isclose(
+                        float(evidence["value_inwg"]),
+                        float(esp),
+                        rel_tol=0.0,
+                        abs_tol=1e-9,
+                    )
+                    or not isinstance(evidence.get("airflow_cfm"), (int, float))
+                    or isinstance(evidence.get("airflow_cfm"), bool)
+                    or not math.isfinite(float(evidence["airflow_cfm"]))
+                    or float(evidence["airflow_cfm"]) <= 0
+                    or not all(
+                        isinstance(evidence.get(key), str)
+                        and evidence[key].strip()
+                        for key in ("catalog_id", "catalog_version", "catalog_sha256")
+                    )
+                ):
+                    raise ProjectFileError(
+                        f"cart[{index}].equipment.esp verified provenance is missing or inconsistent.")
+            elif isinstance(equipment.get("available_esp_provenance"), Mapping):
+                if equipment["available_esp_provenance"].get("status") == (
+                    "VERIFIED_CATALOG_OPERATING_POINT"
+                ):
+                    raise ProjectFileError(
+                        f"cart[{index}].equipment.esp conflicts with verified ESP provenance.")
+        if "esp_provenance" in equipment and not isinstance(
+            equipment["esp_provenance"], str
+        ):
+            raise ProjectFileError(
+                f"cart[{index}].equipment.esp_provenance must be a string.")
         optional_airflow_numbers = (
             "required_cfm", "design_cfm", "available_unit_cfm",
             "equipment_airflow_cfm", "room_required_airflow_cfm",
             "room_design_airflow_cfm", "diffuser_design_airflow_cfm",
             "airflow_esp_inwg", "requested_esp_inwg",
+            "legacy_esp_inwg",
         )
         for key in optional_airflow_numbers:
             value = equipment.get(key)
@@ -618,6 +755,14 @@ def validate_project_document(document: Any) -> dict:
            for key in text_inputs):
         raise ProjectFileError(
             "selection_inputs must contain all required text values.")
+    if version >= 9 and (
+        not isinstance(selection_inputs.get("esp_source"), str)
+        or selection_inputs.get("esp_source_kind") not in {
+            "HAP_IMPORT", "USER_ENTERED", "PRELIMINARY", "MISSING"
+        }
+    ):
+        raise ProjectFileError(
+            "selection_inputs ESP source and source kind are missing or invalid.")
     if not isinstance(selection_inputs.get("ceiling_enforce"), bool):
         raise ProjectFileError(
             "selection_inputs.ceiling_enforce must be a boolean.")
@@ -679,6 +824,9 @@ def create_project_document(
     records = []
     for name, item_value in cart.items():
         item = normalize_airflow_fields(dict(item_value))
+        _normalize_cart_esp_for_creation(
+            item, f"cart[{name!r}].equipment"
+        )
         room = item.pop("cad_room_data", None)
         snapshot = item.pop("diffuser_selection", None)
         if room is not None:
@@ -712,6 +860,8 @@ def create_project_document(
             "cfm": "",
             "heating_btu": "",
             "esp": "0",
+            "esp_source": "",
+            "esp_source_kind": "MISSING",
             "max_sound": "0",
             "ceiling_void_mm": "0",
             "ceiling_allowance_mm": "100",
@@ -732,6 +882,8 @@ def create_project_document(
         })),
         "cart": records,
     }
+    document["selection_inputs"].setdefault("esp_source", "")
+    document["selection_inputs"].setdefault("esp_source_kind", "MISSING")
     if engineering_data is not None:
         data = deepcopy(dict(engineering_data))
         data.setdefault("unified_room_registry", {
@@ -1077,6 +1229,33 @@ def migrate_project_document(document: Any) -> dict:
                 raise ProjectFileError("engineering_data must be an object.")
             data.setdefault("unified_room_registry", {
                 "contract": "project-room-registry/v1", "rooms": []})
+        elif version == 8:
+            for index, record in enumerate(document.get("cart", [])):
+                if isinstance(record, dict) and isinstance(
+                    record.get("equipment"), dict
+                ):
+                    _migrate_cart_esp_to_v9(
+                        record["equipment"], f"cart[{index}].equipment"
+                    )
+            selection_inputs = document.get("selection_inputs")
+            if isinstance(selection_inputs, dict):
+                source_reference = str(
+                    selection_inputs.get("esp_source") or ""
+                ).strip()
+                esp_input = str(selection_inputs.get("esp") or "").strip()
+                try:
+                    has_positive_esp_input = float(esp_input) > 0
+                except (TypeError, ValueError):
+                    has_positive_esp_input = False
+                selection_inputs.setdefault("esp_source", "")
+                selection_inputs.setdefault(
+                    "esp_source_kind",
+                    "HAP_IMPORT"
+                    if source_reference.startswith("HAP report ")
+                    else "USER_ENTERED"
+                    if has_positive_esp_input
+                    else "MISSING",
+                )
         migration_history.append({"from": version, "to": next_version})
         version = next_version
         document["schema_version"] = version

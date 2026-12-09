@@ -58,6 +58,8 @@ def _window_with_room(room=None):
 
     window = main.App()
     window.systems = [room or _room()]
+    window.esp.setText("0.15")
+    window.esp_source.setText("HAP test fixture / system schedule")
     window._p3_refresh_systems()
     return window
 
@@ -88,6 +90,13 @@ def test_ui_workflow_confirms_and_persists_selection(qapp, tmp_path):
         assert selection.model == chosen.model
         assert selection.catalog_id == chosen.catalog_id
         assert selection.provenance.get("catalog_sha256")
+        assert selection.available_esp_provenance["status"] == (
+            "VERIFIED_CATALOG_OPERATING_POINT"
+        )
+        assert selection.required_esp_provenance["status"] == "SOURCE_RECORDED"
+        assert selection.required_esp_provenance["source_reference"] == (
+            "HAP test fixture / system schedule"
+        )
 
         # The downstream contract must carry the catalog's rated airflow, not
         # the room's required airflow.
@@ -175,6 +184,35 @@ def test_incomplete_requirement_does_not_claim_a_match(qapp):
         window._p3_search_candidates()
         assert window._p3_outcome is not None
         assert window._p3_outcome.acceptable == ()
+    finally:
+        window.close()
+
+
+def test_phase3_never_accepts_generated_rooftop_rows(qapp):
+    window = _window_with_room(_room(
+        total_btu=50_000.0,
+        sensible_btu=30_000.0,
+        cfm=2_000.0,
+        esp=0.20,
+    ))
+    try:
+        window.p3_application.setCurrentText("rooftop")
+        window._p3_load_requirement()
+        window._p3_search_candidates()
+
+        outcome = window._p3_outcome
+        assert outcome is not None
+        assert outcome.acceptable == ()
+        assert outcome.rejected
+        assert all(
+            item.status.value == "unverified_catalog_data"
+            for item in outcome.rejected
+            if item.provenance.get("performance_data_status") == "generated_unverified"
+        )
+        assert any(
+            item.provenance.get("performance_data_status") == "generated_unverified"
+            for item in outcome.rejected
+        )
     finally:
         window.close()
 

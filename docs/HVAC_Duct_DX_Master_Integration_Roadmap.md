@@ -109,7 +109,7 @@ Slice 3 checkpoint commit: `41f6510d47151476c588562425dfbe540cf271e3`.
 - Restores a validated `ProjectRelationshipRegistry`.
 - Legacy documents without this payload restore an empty relationship registry.
 - Malformed payloads fail at the existing project validation boundary before runtime restoration.
-- Uses the existing schema-v8/additive `engineering_data` architecture; no schema-version increment was reported.
+- At this slice, used the schema-v8/additive `engineering_data` architecture; schema 9 was later introduced for explicit ESP-state persistence and migration.
 - Preserves the existing atomic save and load rollback boundaries.
 
 Implementation commit: `420a0f4a44325acc0630fb1a021111513d4f2dc8`.  

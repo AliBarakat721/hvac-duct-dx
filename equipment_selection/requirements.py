@@ -366,6 +366,8 @@ def requirement_from_room(
     application: str | None = None,
     equipment_type: str | None = None,
     required_esp_inwg: float | None = None,
+    required_esp_source_reference: str | None = None,
+    required_esp_source_kind: str | None = None,
     max_sound_dba: float | None = None,
     phase: str = "Any",
     voltage_v: float | None = None,
@@ -466,6 +468,21 @@ def requirement_from_room(
     else:
         status = RequirementStatus.VALID
 
+    requirement_provenance = dict(provenance or {})
+    if required_esp_source_reference is not None or required_esp_source_kind is not None:
+        requirement_provenance["required_esp"] = {
+            "status": (
+                "SOURCE_RECORDED"
+                if isinstance(required_esp_source_reference, str)
+                and required_esp_source_reference.strip()
+                and required_esp_source_kind in {"HAP_IMPORT", "USER_ENTERED"}
+                else "SOURCE_NOT_CAPTURED"
+            ),
+            "value_inwg": required_esp_inwg,
+            "source_reference": required_esp_source_reference,
+            "source_kind": required_esp_source_kind,
+        }
+
     return EquipmentRequirement(
         room_id=source.room_id,
         room_name=source.room_name,
@@ -488,7 +505,7 @@ def requirement_from_room(
         status=status,
         issues=tuple(issues),
         policy_version=policy.version,
-        provenance=dict(provenance or {}),
+        provenance=requirement_provenance,
     )
 
 
@@ -536,6 +553,21 @@ def aggregate_system_requirement(
     airflow = sum(item.required_airflow_cfm or 0.0 for item in requirements)
     esp_values = [item.required_esp_inwg for item in requirements
                   if item.required_esp_inwg is not None]
+    required_esp = max(esp_values) if esp_values else None
+    limiting_esp_requirement = next(
+        (
+            item for item in requirements
+            if item.required_esp_inwg == required_esp
+        ),
+        None,
+    )
+    required_esp_source = (
+        dict(
+            (limiting_esp_requirement.provenance.get("required_esp") or {})
+        )
+        if limiting_esp_requirement is not None
+        else {}
+    )
     sound_values = [item.max_sound_dba for item in requirements
                     if item.max_sound_dba is not None]
     names = ", ".join(item.room_name for item in requirements)
@@ -551,7 +583,7 @@ def aggregate_system_requirement(
         design_indoor_db_c=requirements[0].design_indoor_db_c,
         design_indoor_wb_c=requirements[0].design_indoor_wb_c,
         design_outdoor_db_c=requirements[0].design_outdoor_db_c,
-        required_esp_inwg=max(esp_values) if esp_values else None,
+        required_esp_inwg=required_esp,
         max_sound_dba=min(sound_values) if sound_values else None,
         phase=requirements[0].phase,
         voltage_v=requirements[0].voltage_v,
@@ -565,6 +597,13 @@ def aggregate_system_requirement(
             "aggregation": "sum_of_room_loads",
         },
         source=f"system_aggregation:{system_id}",
+        provenance={
+            "required_esp": required_esp_source,
+            "required_esp_by_room": {
+                item.room_id: dict(item.provenance.get("required_esp") or {})
+                for item in requirements
+            },
+        },
         status=(
             RequirementStatus.VALID
             if all(item.is_valid for item in requirements)

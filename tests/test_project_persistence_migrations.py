@@ -37,8 +37,16 @@ def _settings():
 @pytest.mark.parametrize(
     "source_version, expected_migrations",
     [
-        (5, [{"from": 5, "to": 6}, {"from": 6, "to": 7}, {"from": 7, "to": 8}]),
-        (6, [{"from": 6, "to": 7}, {"from": 7, "to": 8}]),
+        (5, [
+            {"from": 5, "to": 6}, {"from": 6, "to": 7},
+            {"from": 7, "to": 8}, {"from": 8, "to": 9},
+        ]),
+        (6, [
+            {"from": 6, "to": 7}, {"from": 7, "to": 8},
+            {"from": 8, "to": 9},
+        ]),
+        (7, [{"from": 7, "to": 8}, {"from": 8, "to": 9}]),
+        (8, [{"from": 8, "to": 9}]),
     ],
 )
 def test_load_project_migrates_legacy_schema_and_preserves_engineering_data(
@@ -52,7 +60,13 @@ def test_load_project_migrates_legacy_schema_and_preserves_engineering_data(
         engineering_data={"cad": {"manual": ["H1"]}},
     )
     document["schema_version"] = source_version
-    document.pop("selections", None)
+    if source_version < 9:
+        document["selection_inputs"].pop("esp_source", None)
+        document["selection_inputs"].pop("esp_source_kind", None)
+    if source_version <= 6:
+        document.pop("selections", None)
+    else:
+        document.setdefault("selections", [])
     path = tmp_path / f"legacy-v{source_version}.ductdx"
     path.write_text(json.dumps(document), encoding="utf-8")
 
@@ -149,3 +163,100 @@ def test_corrupt_relationship_payload_fails_at_document_boundary():
         create_project_document(
             {}, _settings(), engineering_data={"project_relationships": {"contract": "bad"}}
         )
+
+
+def _cart_equipment(esp, esp_provenance=None, available_esp_provenance=None):
+    equipment = {
+        "model": "M-1",
+        "catalog": "QDMT",
+        "class_kbtu": 24.0,
+        "total_btu": 24_000.0,
+        "sensible_btu": 18_000.0,
+        "cfm": 800.0,
+        "esp": esp,
+        "outdoor": 43,
+        "fan": "High",
+        "status": "confirmed",
+    }
+    if esp_provenance is not None:
+        equipment["esp_provenance"] = esp_provenance
+    if available_esp_provenance is not None:
+        equipment["available_esp_provenance"] = available_esp_provenance
+    return equipment
+
+
+def test_unavailable_cart_esp_roundtrips_as_null(tmp_path):
+    document = create_project_document(
+        {"SYS-1": _cart_equipment(None, "UNAVAILABLE")},
+        _settings(),
+        systems=[{"system_id": "SYS-1", "name": "SYS-1"}],
+    )
+    path = tmp_path / "unavailable-esp.ductdx"
+
+    save_project(path, document)
+    restored = load_project(path)
+
+    equipment = restored["cart"][0]["equipment"]
+    assert equipment["esp"] is None
+    assert equipment["esp_provenance"] == "UNAVAILABLE"
+
+
+def test_v8_zero_esp_migrates_to_unavailable_without_losing_legacy_value(tmp_path):
+    document = create_project_document(
+        {"SYS-1": _cart_equipment(None, "UNAVAILABLE")},
+        _settings(),
+        systems=[{"system_id": "SYS-1", "name": "SYS-1"}],
+    )
+    document["schema_version"] = 8
+    document.setdefault("selections", [])
+    equipment = document["cart"][0]["equipment"]
+    equipment["esp"] = 0.0
+    equipment.pop("esp_provenance")
+    document["selection_inputs"].pop("esp_source")
+    document["selection_inputs"].pop("esp_source_kind")
+    path = tmp_path / "legacy-zero-esp.ductdx"
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    restored = load_project(path)
+
+    equipment = restored["cart"][0]["equipment"]
+    assert equipment["esp"] is None
+    assert equipment["esp_provenance"] == "UNAVAILABLE"
+    assert equipment["legacy_esp_inwg"] == 0.0
+    assert restored["schema_version"] == PROJECT_SCHEMA_VERSION
+
+
+def test_schema9_rejects_esp_without_matching_verified_evidence():
+    document = create_project_document(
+        {"SYS-1": _cart_equipment(None, "UNAVAILABLE")},
+        _settings(),
+        systems=[{"system_id": "SYS-1", "name": "SYS-1"}],
+    )
+    equipment = document["cart"][0]["equipment"]
+    equipment["esp_provenance"] = "VERIFIED_CATALOG_OPERATING_POINT"
+
+    with pytest.raises(ProjectFileError, match="unavailable but provenance"):
+        project_persistence.validate_project_document(document)
+
+
+def test_v8_positive_unverified_esp_is_preserved_but_not_upgraded(tmp_path):
+    document = create_project_document(
+        {"SYS-1": _cart_equipment(0.18, "LEGACY_UNVERIFIED")},
+        _settings(),
+        systems=[{"system_id": "SYS-1", "name": "SYS-1"}],
+    )
+    document["schema_version"] = 8
+    document.setdefault("selections", [])
+    equipment = document["cart"][0]["equipment"]
+    equipment.pop("esp_provenance")
+    document["selection_inputs"].pop("esp_source")
+    document["selection_inputs"].pop("esp_source_kind")
+    path = tmp_path / "legacy-positive-esp.ductdx"
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    restored = load_project(path)
+
+    equipment = restored["cart"][0]["equipment"]
+    assert equipment["esp"] == pytest.approx(0.18)
+    assert equipment["esp_provenance"] == "LEGACY_UNVERIFIED"
+    assert restored["selection_inputs"]["esp_source_kind"] == "MISSING"

@@ -4,7 +4,8 @@ Duct DX Equipment Selector
 ==========================
 - Analyzes a HAP report (image or PDF)
 - Extracts: Total Load, Sensible Load, CFM, ESP, Heating Load
-- Asks the user for: ESP (if missing), Power Supply, Fan Speed,
+- Requires a documented ESP before equipment selection; also asks for:
+  Power Supply, Fan Speed,
   Sound Level, and Design Margins
 - Selects suitable models from the Carrier/Miraco equipment database
 """
@@ -19,7 +20,7 @@ import sqlite3
 import sys
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from app_logging import configure_application_logging
@@ -363,7 +364,9 @@ class ESPDialog(QDialog):
         root.addWidget(title)
 
         hint = QLabel(
-            "If HAP does not provide an ESP value, use this calculator to estimate it from the ductwork data."
+            "Preliminary estimate only: fixed generic loss constants are not a "
+            "traceable pressure-path calculation. Do not use this value as a "
+            "documented selection requirement."
         )
         hint.setStyleSheet("color: #9ca3af; font-size: 11px;")
         hint.setWordWrap(True)
@@ -1027,10 +1030,15 @@ class App(QMainWindow):
         self._hap_import_lifecycle = {"current": None, "history": []}
         self._current_system_idx = -1
         self._updating_systems = False
+        self._esp_is_estimate = False
+        self._esp_provenance_status = "MISSING"
+        self._esp_value_origin = "MISSING"
         # P2 CAD rooms are session-only and intentionally stay outside the
         # cart, diffuser workers, and project persistence payloads.
         self.project_room_service = ProjectRoomService()
         self.build()
+        self.esp.textChanged.connect(self._on_esp_input_changed)
+        self.esp_source.textChanged.connect(self._on_esp_source_changed)
         self._refresh_relationship_diagnostics()
         startup_warnings = startup_diagnostics()
         if startup_warnings:
@@ -1107,7 +1115,18 @@ class App(QMainWindow):
             "sensible_btu": self.sens.text(),
             "cfm": self.cfm.text(),
             "heating_btu": self.heat.text(),
-            "esp": self.esp.text(),
+            "esp": (
+                "" if getattr(self, "_esp_is_estimate", False)
+                else self.esp.text()
+            ),
+            "esp_source": (
+                "" if getattr(self, "_esp_is_estimate", False)
+                else self.esp_source.text() if hasattr(self, "esp_source") else ""
+            ),
+            "esp_source_kind": (
+                "PRELIMINARY" if getattr(self, "_esp_is_estimate", False)
+                else getattr(self, "_esp_value_origin", "MISSING")
+            ),
             "max_sound": self.max_sound.text(),
             "ceiling_void_mm": self.ceiling_void.text(),
             "ceiling_allowance_mm": self.ceiling_clear.text(),
@@ -1200,6 +1219,13 @@ class App(QMainWindow):
                 "application": "duct_split",
                 "source": "phase2_room_engineering",
                 "phase2_room": room,
+                "esp_source_reference": (
+                    room.source_report
+                    or (
+                        (getattr(self, "_hap_import_lifecycle", {}).get("current") or {})
+                        .get("source_filename")
+                    )
+                ),
             })
         if records:
             return [record for record in records if record["room_id"]]
@@ -1215,9 +1241,14 @@ class App(QMainWindow):
                 "sensible_btuh": float(system.get("sensible_btu") or 0.0),
                 "heating_btuh": float(system.get("heating_btu") or 0.0),
                 "airflow_cfm": float(system.get("cfm") or 0.0),
+                "esp": system.get("esp"),
                 "application": "duct_split",
                 "source": "hap_room_engineering",
                 "phase2_room": None,
+                "esp_source_reference": (
+                    (getattr(self, "_hap_import_lifecycle", {}).get("current") or {})
+                    .get("source_filename")
+                ),
             })
         return records
 
@@ -1264,10 +1295,7 @@ class App(QMainWindow):
         return None
 
     def _p3_requirement_for_room(self, room):
-        try:
-            esp = float((self.esp.text() or "").replace(",", "").strip() or 0)
-        except (TypeError, ValueError):
-            esp = 0.0
+        room_esp = room.get("esp")
         try:
             max_sound = float(
                 (self.max_sound.text() or "").replace(",", "").strip() or 0)
@@ -1288,27 +1316,81 @@ class App(QMainWindow):
             if self.project_room_service.has_rooms
             else CalculationContext.legacy()
         )
-        if phase2_room is not None:
-            if self.project_room_service.has_rooms:
-                canonical_id = room.get("room_id")
-                if not canonical_id:
-                    raise ValueError(
-                        "This project has a unified room registry. Confirm a HAP-to-canonical room mapping before equipment selection.")
-                canonical = self.project_room_service.require_ready_for_calculation(
-                    canonical_id,
-                    expected_system_id=str(phase2_room.system_id or ""),
-                    expected_project_key=(
-                        str(Path(self._project_path).resolve())
-                        if self._project_path else None),
+        if phase2_room is not None and self.project_room_service.has_rooms:
+            canonical_id = room.get("room_id")
+            if not canonical_id:
+                raise ValueError(
+                    "This project has a unified room registry. Confirm a HAP-to-canonical room mapping before equipment selection.")
+            canonical = self.project_room_service.require_ready_for_calculation(
+                canonical_id,
+                expected_system_id=str(phase2_room.system_id or ""),
+                expected_project_key=(
+                    str(Path(self._project_path).resolve())
+                    if self._project_path else None),
+            )
+            if canonical.system_id != str(room.get("system_id") or ""):
+                raise ValueError(
+                    "The canonical room does not belong to the selected HAP system.")
+            from copy import deepcopy
+            phase2_room = deepcopy(phase2_room)
+            phase2_room.room_id = canonical.room_id
+            phase2_room.system_id = canonical.system_id
+
+        if getattr(self, "_esp_is_estimate", False):
+            raise ValueError(
+                "The calculator ESP is a preliminary estimate; enter a documented "
+                "system ESP before equipment selection."
+            )
+        esp_text_input = self.esp.text().strip()
+        esp_value = esp_text_input if esp_text_input else room_esp
+        esp_text = str(esp_value or "").replace(",", "").strip()
+        if not esp_text:
+            raise ValueError(
+                "A documented system ESP is required before equipment selection."
+            )
+        try:
+            esp = float(esp_text)
+        except (TypeError, ValueError):
+            raise ValueError("Enter a numeric system ESP in in.w.g.") from None
+        if not math.isfinite(esp) or esp <= 0.001:
+            raise ValueError(
+                "A positive documented system ESP is required before equipment selection."
+            )
+
+        value_origin = getattr(self, "_esp_value_origin", "")
+        user_entered = value_origin == "USER_ENTERED"
+        esp_source = (
+            (self.esp_source.text().strip() if hasattr(self, "esp_source") else "")
+            if user_entered
+            else (
+                room.get("esp_source_reference")
+                or (self.esp_source.text().strip() if hasattr(self, "esp_source") else "")
+            )
+        )
+        if not esp_source:
+            raise ValueError(
+                "A source/reference for the entered ESP is required before equipment selection."
+            )
+        esp_provenance = {
+            "status": (
+                "SOURCE_RECORDED"
+                if esp_source
+                else (
+                    "HAP_IMPORTED_SOURCE_NOT_CAPTURED"
+                    if room_esp is not None
+                    else "USER_ENTERED_SOURCE_NOT_CAPTURED"
                 )
-                if canonical.system_id != str(room.get("system_id") or ""):
-                    raise ValueError(
-                        "The canonical room does not belong to the selected HAP system.")
-                from copy import deepcopy
-                phase2_room = deepcopy(phase2_room)
-                phase2_room.room_id = canonical.room_id
-                phase2_room.system_id = canonical.system_id
-            return requirement_from_room_engineering(
+            ),
+            "value_inwg": esp,
+            "source_reference": esp_source or None,
+            "source_kind": (
+                "USER_ENTERED" if user_entered
+                else "HAP_IMPORT" if value_origin == "HAP_IMPORT" or room_esp is not None
+                else "UNKNOWN"
+            ),
+        }
+        if phase2_room is not None:
+            requirement = requirement_from_room_engineering(
                 phase2_room,
                 application=application,
                 required_esp_inwg=esp if esp > 0 else None,
@@ -1316,14 +1398,18 @@ class App(QMainWindow):
                 phase=self.phase.currentText(),
                 calculation_context=calculation_context,
             )
-        return requirement_from_room(
-            room,
-            application=application,
-            required_esp_inwg=esp if esp > 0 else None,
-            max_sound_dba=max_sound if max_sound > 0 else None,
-            phase=self.phase.currentText(),
-            calculation_context=calculation_context,
-        )
+        else:
+            requirement = requirement_from_room(
+                room,
+                application=application,
+                required_esp_inwg=esp if esp > 0 else None,
+                max_sound_dba=max_sound if max_sound > 0 else None,
+                phase=self.phase.currentText(),
+                calculation_context=calculation_context,
+            )
+        provenance = dict(requirement.provenance)
+        provenance["required_esp"] = esp_provenance
+        return replace(requirement, provenance=provenance)
 
     def _p3_build_requirement(self):
         room = self._p3_selected_room()
@@ -1342,6 +1428,11 @@ class App(QMainWindow):
                 self.p3_requirement.setText(f"Calculation gate: {exc}")
             if hasattr(self, "p3_search_btn"):
                 self.p3_search_btn.setEnabled(False)
+            if hasattr(self, "p3_table"):
+                self.p3_table.setRowCount(0)
+                self.p3_table.setColumnCount(0)
+            if hasattr(self, "p3_confirm_btn"):
+                self.p3_confirm_btn.setEnabled(False)
             return
         self._p3_requirement = requirement
         self._p3_outcome = None
@@ -2206,6 +2297,8 @@ class App(QMainWindow):
                 and not isinstance(override_reason, str)):
             raise ProjectFileError(
                 "Project input validation_override_reason must be a string or null.")
+        if not isinstance(inputs.get("esp_source", ""), str):
+            raise ProjectFileError("Project input esp_source must be a string.")
 
     def _apply_project_selection_inputs(self, inputs):
         self._validate_project_selection_inputs(inputs)
@@ -2238,6 +2331,29 @@ class App(QMainWindow):
                     widget.setValue(inputs[key])
             finally:
                 widget.blockSignals(False)
+        if hasattr(self, "esp_source"):
+            self.esp_source.blockSignals(True)
+            try:
+                self.esp_source.setText(str(inputs.get("esp_source") or ""))
+            finally:
+                self.esp_source.blockSignals(False)
+        self._esp_is_estimate = False
+        esp_input = str(inputs.get("esp") or "").strip()
+        esp_reference = str(inputs.get("esp_source") or "").strip()
+        source_kind = str(inputs.get("esp_source_kind") or "")
+        self._esp_value_origin = (
+            source_kind if source_kind in {"HAP_IMPORT", "USER_ENTERED", "PRELIMINARY"}
+            else (
+                "HAP_IMPORT" if esp_reference.startswith("HAP report ")
+                else "USER_ENTERED" if esp_input
+                else "MISSING"
+            )
+        )
+        self._esp_provenance_status = (
+            "SOURCE_RECORDED" if esp_reference
+            else "USER_ENTERED_SOURCE_NOT_CAPTURED" if esp_input
+            else "MISSING"
+        )
         self.ceiling_enforce.blockSignals(True)
         try:
             self.ceiling_enforce.setChecked(inputs["ceiling_enforce"])
@@ -2366,9 +2482,27 @@ class App(QMainWindow):
         if dlg.exec():
             esp = dlg.get_esp()
             if esp is not None:
-                self.esp.setText(f"{esp:.3f}")
-                self.status.setText(f"✅ Calculated ESP: {esp:.3f} in.wg")
-                self.status.setStyleSheet("color: #34d399;")
+                self.esp.blockSignals(True)
+                try:
+                    self.esp.setText(f"{esp:.3f}")
+                finally:
+                    self.esp.blockSignals(False)
+                self._esp_is_estimate = True
+                self._esp_provenance_status = "PRELIMINARY_CALCULATOR_ESTIMATE"
+                self._esp_value_origin = "PRELIMINARY"
+                if hasattr(self, "esp_source"):
+                    self.esp_source.blockSignals(True)
+                    try:
+                        self.esp_source.clear()
+                    finally:
+                        self.esp_source.blockSignals(False)
+                if hasattr(self, "p3_table"):
+                    self._p3_load_requirement()
+                self.status.setText(
+                    f"Preliminary ESP estimate: {esp:.3f} in.wg. "
+                    "Enter a documented value before equipment selection."
+                )
+                self.status.setStyleSheet("color: #fbbf24;")
                 if esp > 0.40:
                     QMessageBox.warning(
                         self,
@@ -2565,6 +2699,91 @@ class App(QMainWindow):
         self.debug.setPlainText(text)
         self._apply_result(result)
 
+    def _apply_imported_esp(self, value):
+        self._esp_is_estimate = False
+        if value is None:
+            self._esp_value_origin = "MISSING"
+            self.esp.blockSignals(True)
+            try:
+                self.esp.clear()
+            finally:
+                self.esp.blockSignals(False)
+            if hasattr(self, "esp_source"):
+                self.esp_source.blockSignals(True)
+                try:
+                    self.esp_source.clear()
+                finally:
+                    self.esp_source.blockSignals(False)
+            self._esp_provenance_status = "MISSING"
+            return False
+        esp = float(value)
+        if not math.isfinite(esp) or esp <= 0.001:
+            self._esp_value_origin = "MISSING"
+            self.esp.blockSignals(True)
+            try:
+                self.esp.clear()
+            finally:
+                self.esp.blockSignals(False)
+            if hasattr(self, "esp_source"):
+                self.esp_source.blockSignals(True)
+                try:
+                    self.esp_source.clear()
+                finally:
+                    self.esp_source.blockSignals(False)
+            self._esp_provenance_status = "MISSING"
+            return False
+        self._esp_value_origin = "HAP_IMPORT"
+        self.esp.blockSignals(True)
+        try:
+            self.esp.setText(f"{esp:.3f}")
+        finally:
+            self.esp.blockSignals(False)
+        current = getattr(self, "_hap_import_lifecycle", {}).get("current") or {}
+        source_filename = current.get("source_filename")
+        revision = current.get("import_revision")
+        if hasattr(self, "esp_source"):
+            self.esp_source.blockSignals(True)
+            try:
+                self.esp_source.setText(
+                    f"HAP report {source_filename} (import revision {revision})"
+                    if source_filename else ""
+                )
+            finally:
+                self.esp_source.blockSignals(False)
+        self._esp_provenance_status = (
+            "SOURCE_RECORDED" if source_filename
+            else "HAP_IMPORTED_SOURCE_NOT_CAPTURED"
+        )
+        if hasattr(self, "p3_table"):
+            self._p3_load_requirement()
+        return True
+
+    def _on_esp_input_changed(self, *_):
+        self._esp_is_estimate = False
+        self._esp_value_origin = "USER_ENTERED"
+        self._esp_provenance_status = "USER_ENTERED_SOURCE_NOT_CAPTURED"
+        if hasattr(self, "esp_source"):
+            self.esp_source.blockSignals(True)
+            try:
+                self.esp_source.clear()
+            finally:
+                self.esp_source.blockSignals(False)
+        self._mark_project_dirty()
+        if hasattr(self, "p3_table"):
+            self._p3_load_requirement()
+
+    def _on_esp_source_changed(self, *_):
+        source = self.esp_source.text().strip()
+        if source:
+            self._esp_provenance_status = "SOURCE_RECORDED"
+        elif self.esp.text().strip() and self._esp_value_origin == "HAP_IMPORT":
+            self._esp_provenance_status = "HAP_IMPORTED_SOURCE_NOT_CAPTURED"
+        elif self.esp.text().strip():
+            self._esp_provenance_status = "USER_ENTERED_SOURCE_NOT_CAPTURED"
+        self._mark_project_dirty()
+        if hasattr(self, "p3_table"):
+            self._p3_load_requirement()
+
     def _apply_result(self, result):
         self._current_floor_area = float(
             result.get("floor_area", 0) or result.get("floor_area_ft2", 0) or 0.0
@@ -2600,17 +2819,14 @@ class App(QMainWindow):
         s_num = float(s or 0.0)
         c_num = float(c or 0.0)
 
-        if e is not None and e > 0.001:
-            self.esp.setText(f"{e:.3f}")
+        has_esp = self._apply_imported_esp(e)
+        if has_esp:
+            e = float(e)
             esp_note = f"ESP = {e:.3f} in.wg (from HAP)"
         else:
-            suggested = suggest_esp_from_cfm(
-                c_num if c_num else 400, "Office / Commercial Shop"
-            )
-            self.esp.setText(f"{suggested:.2f}")
             esp_note = (
-                f"HAP did not specify ESP (0.00) | "
-                f"Suggested {suggested:.2f} in.wg from CFM={c_num:.0f}"
+                "HAP did not specify ESP; equipment selection requires a "
+                "documented system ESP."
             )
 
         warnings = []
@@ -2635,10 +2851,13 @@ class App(QMainWindow):
         self.status.setText(msg)
         self.status.setStyleSheet(
             "color: #fbbf24;"
-            if validation or e is None or e <= 0.001
+            if validation or not has_esp
             else "color: #34d399;"
         )
         self._refresh_shell()
+        if hasattr(self, "p3_table"):
+            self._p3_refresh_systems()
+            self._p3_load_requirement()
 
     def ocr_fail(self, msg):
         # Re-enable BOTH action buttons: the previous code only restored
@@ -2739,6 +2958,38 @@ class App(QMainWindow):
             self.summary.setText("Waiting for valid HAP load and airflow values.")
             return
 
+        if (
+            esp <= 0.001
+            or getattr(self, "_esp_is_estimate", False)
+            or not self.esp_source.text().strip()
+        ):
+            self._last_search_blocked = True
+            self._last_render = None
+            self._results_signature = None
+            ui_shell.refresh_stale_banner(self)
+            self.table.clearContents()
+            self.table.setRowCount(0)
+            self.export.setEnabled(False)
+            self.summary.setText("Equipment selection requires a documented ESP.")
+            if getattr(self, "_esp_is_estimate", False):
+                reason = (
+                    "The ESP calculator value is preliminary; enter a documented "
+                    "system ESP before searching."
+                )
+            elif esp > 0.001 and not self.esp_source.text().strip():
+                reason = (
+                    "A source/reference for the entered ESP is required before "
+                    "equipment selection."
+                )
+            else:
+                reason = (
+                    "ESP is unavailable. Enter a documented system ESP before "
+                    "searching; no default was applied."
+                )
+            self.status.setText(reason)
+            self.status.setStyleSheet("color: #fbbf24;")
+            return
+
         reqb = b * (1 + self.capm.value() / 100)
         reqs = s * (1 + self.safm.value() / 100) if s > 0 else 0
         reqc = c * (1 + self.afm.value() / 100)
@@ -2770,6 +3021,8 @@ class App(QMainWindow):
                 "required_sensible_capacity": reqs,
                 "required_airflow": reqc,
                 "required_esp": esp,
+                "required_esp_source_reference": self.esp_source.text().strip(),
+                "required_esp_source_kind": self._esp_value_origin,
                 "heating_load": h,
                 "fan_speed": fan_pref,
                 "phase_filter": phase_filter,
@@ -2825,6 +3078,9 @@ class App(QMainWindow):
         phase_filter,
         db_outdoor,
         max_sound,
+        *,
+        esp_source_reference=None,
+        esp_source_kind=None,
     ):
         """Compatibility adapter returning the legacy UI row tuples."""
         ceiling = self._ceiling_params()
@@ -2835,6 +3091,8 @@ class App(QMainWindow):
             required_sensible_capacity=reqs,
             required_airflow=reqc,
             required_esp=esp,
+            required_esp_source_reference=esp_source_reference,
+            required_esp_source_kind=esp_source_kind,
             heating_load=h,
             fan_speed=fan_pref,
             phase_filter=phase_filter,
@@ -3162,6 +3420,43 @@ class App(QMainWindow):
                          or {}).get("airflow_esp_inwg")
                         if self.table.item(self.selected_row, 0) else None),
                     "esp": esp,
+                    "required_esp_inwg": esp if esp > 0 else None,
+                    "esp_source_reference": self.esp_source.text().strip(),
+                    "esp_source_kind": self._esp_value_origin,
+                    "required_esp_provenance": {
+                        "status": (
+                            "SOURCE_RECORDED"
+                            if esp > 0
+                            and self.esp_source.text().strip()
+                            and self._esp_value_origin in {"HAP_IMPORT", "USER_ENTERED"}
+                            else "SOURCE_NOT_CAPTURED"
+                        ),
+                        "value_inwg": esp if esp > 0 else None,
+                        "source_reference": self.esp_source.text().strip() or None,
+                        "source_kind": self._esp_value_origin,
+                    },
+                    "available_esp_provenance": {
+                        "status": (
+                            (self.table.item(self.selected_row, 0).data(Qt.UserRole)
+                             or {}).get(
+                                "airflow_provenance", "unknown_unverified"
+                            )
+                            if self.table.item(self.selected_row, 0)
+                            else "unknown_unverified"
+                        ),
+                        "source_reference": (
+                            (self.table.item(self.selected_row, 0).data(Qt.UserRole)
+                             or {}).get("airflow_source", "not recorded")
+                            if self.table.item(self.selected_row, 0)
+                            else "not recorded"
+                        ),
+                        "value_inwg": (
+                            (self.table.item(self.selected_row, 0).data(Qt.UserRole)
+                             or {}).get("airflow_esp_inwg")
+                            if self.table.item(self.selected_row, 0)
+                            else None
+                        ),
+                    },
                     "heating_btu": heat,
                     "outdoor_db": outdoor,
                     "fan_speed": fan,
@@ -3693,7 +3988,9 @@ class App(QMainWindow):
             "Required Total (Btu/hr)",
             "Required Sensible (Btu/hr)",
             "Required CFM",
-            "ESP (in.wg)",
+            "Required ESP (in.wg)",
+            "Required ESP Source",
+            "Available Airflow-Point ESP (in.wg)",
             "Outdoor (°C)",
             "Fan",
             "Sound dB(A)",
@@ -3725,7 +4022,18 @@ class App(QMainWindow):
                     f"{item['total_btu']:,.0f}",
                     f"{item['sensible_btu']:,.0f}",
                     f"{item['cfm']:,.0f}",
-                    f"{item['esp']:.3f}",
+                    (f"{float(item['required_esp_inwg']):.3f}"
+                     if item.get("required_esp_inwg") is not None
+                     else "Unknown / unverified"),
+                    str(
+                        (item.get("required_esp_provenance") or {}).get(
+                            "source_reference"
+                        )
+                        or "Source not captured"
+                    ),
+                    (f"{float(item['airflow_esp_inwg']):.3f}"
+                     if item.get("airflow_esp_inwg") is not None
+                     else "Unknown / unverified"),
                     str(item["outdoor"]),
                     item["fan"],
                     f"{item.get('sound_dba', 0):.1f}" if item.get("sound_dba") else "—",
@@ -3907,7 +4215,9 @@ class App(QMainWindow):
             "Diffuser Design CFM",
             "Selected Airflow-Point ESP (in.wg)",
             "Airflow Reconciliation / Provenance",
-            "ESP (in.wg)",
+            "Required ESP (in.wg)",
+            "Required ESP Source / Status",
+            "Available Airflow-Point ESP (in.wg)",
             "Outdoor (°C)",
             "Fan Speed",
             "Selection Status",
@@ -3957,7 +4267,27 @@ class App(QMainWindow):
                      if item.get("airflow_esp_inwg") is not None
                      else "Unknown"),
                     airflow_summary_text(item),
-                    round(item["esp"], 3),
+                    (round(float(item["required_esp_inwg"]), 3)
+                     if item.get("required_esp_inwg") is not None
+                     else "Unknown / unverified"),
+                    (
+                        str(
+                            (item.get("required_esp_provenance") or {}).get(
+                                "source_reference"
+                            )
+                            or "Source not captured"
+                        )
+                        + " ["
+                        + str(
+                            (item.get("required_esp_provenance") or {}).get(
+                                "status", "SOURCE_NOT_CAPTURED"
+                            )
+                        )
+                        + "]"
+                    ),
+                    (round(float(item["airflow_esp_inwg"]), 3)
+                     if item.get("airflow_esp_inwg") is not None
+                     else "Unknown / unverified"),
                     item["outdoor"],
                     item["fan"],
                     item["status"],
@@ -4175,6 +4505,12 @@ class App(QMainWindow):
                     "available_unit_cfm_status", "unknown_unverified"),
                 "airflow_esp_inwg": item.get("airflow_esp_inwg"),
                 "esp": item["esp"],
+                "required_esp_inwg": item.get(
+                    "required_esp_inwg", item.get("requested_esp_inwg")
+                ),
+                "required_esp_provenance": item.get("required_esp_provenance"),
+                "available_esp_provenance": item.get("available_esp_provenance"),
+                "esp_provenance": item.get("esp_provenance", "unknown_unverified"),
                 "heating_btu": item.get("heating_btu", 0),
                 "outdoor_db": item["outdoor"],
                 "fan_speed": item["fan"],
@@ -4490,13 +4826,7 @@ class App(QMainWindow):
             if value is not None:
                 widget.setText(f"{value:.0f}")
 
-        if s.get("esp") and s["esp"] > 0.001:
-            self.esp.setText(f"{s['esp']:.3f}")
-        else:
-            suggested = suggest_esp_from_cfm(
-                s["cfm"] or 400, "Office / Commercial Shop"
-            )
-            self.esp.setText(f"{suggested:.2f}")
+        has_esp = self._apply_imported_esp(s.get("esp"))
 
         # Mark as Searched (if not already Added)
         if s["status"] == "Pending":
@@ -4506,11 +4836,18 @@ class App(QMainWindow):
         self.search()
         self._update_systems_nav()
 
-        self.status.setText(
-            f"📚 {s['name']}: {s['total_btu']:,.0f} Btu/hr  •  "
-            f"{s['cfm']:,.0f} CFM  —  click ⭐ Add Best Match"
-        )
-        self.status.setStyleSheet("color: #22d3ee;")
+        if has_esp:
+            self.status.setText(
+                f"📚 {s['name']}: {s['total_btu']:,.0f} Btu/hr  •  "
+                f"{s['cfm']:,.0f} CFM  —  click ⭐ Add Best Match"
+            )
+            self.status.setStyleSheet("color: #22d3ee;")
+        else:
+            self.status.setText(
+                f"📚 {s['name']}: ESP unavailable; enter a documented system "
+                "ESP before equipment selection."
+            )
+            self.status.setStyleSheet("color: #fbbf24;")
 
     def _on_system_selected(self):
         if getattr(self, "_updating_systems", False):
@@ -6792,7 +7129,9 @@ class App(QMainWindow):
             "DESIGN CFM",
             "AIRFLOW POINT ESP (in.wg)",
             "AIRFLOW STATUS / PROVENANCE",
-            "ESP in.wg",
+            "REQUIRED ESP in.wg",
+            "REQUIRED ESP SOURCE / STATUS",
+            "AVAILABLE ESP in.wg",
             "HEAT MBH",
             "EER",
             "POWER SUPPLY",
@@ -6835,7 +7174,28 @@ class App(QMainWindow):
                     (f"{float(item['airflow_esp_inwg']):.3f}"
                      if item.get("airflow_esp_inwg") is not None else "Unknown"),
                     airflow_summary_text(item),
-                    f"{float(item.get('esp', 0.20) or 0.20):.2f}",
+                    (f"{float(item.get('required_esp_inwg', item.get('requested_esp_inwg'))):.2f}"
+                     if item.get('required_esp_inwg', item.get('requested_esp_inwg')) is not None
+                     and float(item.get('required_esp_inwg', item.get('requested_esp_inwg'))) > 0
+                     else "Unknown / unverified"),
+                    (
+                        str(
+                            (item.get("required_esp_provenance") or {}).get(
+                                "source_reference"
+                            )
+                            or "Source not captured"
+                        )
+                        + " ["
+                        + str(
+                            (item.get("required_esp_provenance") or {}).get(
+                                "status", "SOURCE_NOT_CAPTURED"
+                            )
+                        )
+                        + "]"
+                    ),
+                    (f"{float(item['esp']):.2f}"
+                     if item.get("esp") is not None and float(item["esp"]) > 0
+                     else "Unknown"),
                     heat_mbh,
                     f"{float(item.get('eer', 0) or 0):.2f}"
                     if item.get("eer")

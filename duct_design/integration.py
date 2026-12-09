@@ -7,7 +7,7 @@ the existing network engines.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, Mapping, Sequence
 
@@ -180,16 +180,23 @@ def verify_equipment_esp(
     *, tolerance_inwg: float = 0.005,
 ) -> EspVerification:
     """Compare modeled critical duct loss with the equipment ESP contract."""
-    available = _finite(equipment.get("available_esp_inwg", equipment.get("catalog_max_esp_inwg")))
+    available = _finite(equipment.get("available_esp_inwg"))
+    evidence = equipment.get("available_esp_provenance")
     critical = critical_path.critical_path_pressure_loss_inwg
     if tolerance_inwg < 0 or not math.isfinite(tolerance_inwg):
         raise ValueError("tolerance_inwg must be finite and non-negative")
     if critical_path.status is not PressureAnalysisStatus.COMPLETE or critical is None:
         return EspVerification(EspVerificationStatus.UNVERIFIED, available, None, None,
                                ("critical path pressure is unavailable",))
-    if available is None or available < 0:
+    if (
+        available is None
+        or available < 0
+        or not isinstance(evidence, Mapping)
+        or evidence.get("status") != "VERIFIED_CATALOG_OPERATING_POINT"
+        or _finite(evidence.get("value_inwg")) != available
+    ):
         return EspVerification(EspVerificationStatus.UNVERIFIED, None, critical, None,
-                               ("equipment ESP is unavailable or invalid",))
+                               ("verified airflow operating-point ESP evidence is unavailable or inconsistent",))
     margin = available - critical
     if critical > available + tolerance_inwg:
         return EspVerification(EspVerificationStatus.FAIL, available, critical, margin,
@@ -218,6 +225,20 @@ def calculate_integrated_network(
     )
     critical = analyze_critical_path(network, result)
     esp = verify_equipment_esp(equipment, critical, tolerance_inwg=esp_tolerance_inwg)
+    legacy_k_segments = tuple(
+        segment.segment_id for segment in network.segments if segment.fitting_k > 0
+    )
+    if legacy_k_segments:
+        esp = replace(
+            esp,
+            status=EspVerificationStatus.UNVERIFIED,
+            reasons=(
+                *esp.reasons,
+                "legacy aggregate ΣK lacks fitting-specific source and "
+                "applicability evidence on segment(s): "
+                + ", ".join(sorted(legacy_k_segments)),
+            ),
+        )
     equipment_airflow = _finite(equipment.get("rated_airflow_cfm", equipment.get("equipment_airflow_cfm")))
     assert equipment_airflow is not None
     allocated = result.calculated_airflow_cfm

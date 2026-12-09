@@ -2,6 +2,8 @@
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from equipment_selection import (
     EquipmentRepository,
     EquipmentSelectionEngine,
@@ -27,6 +29,8 @@ def test_engine_is_importable_without_qt_and_returns_named_results():
             required_sensible_capacity=18_000,
             required_airflow=800,
             required_esp=0.16,
+            required_esp_source_reference="test HAP report: SYSTEM-1",
+            required_esp_source_kind="HAP_IMPORT",
             heating_load=20_000,
             fan_speed="High",
             outdoor_db_c=43,
@@ -56,8 +60,66 @@ def test_engine_supports_miraco_and_rooftop_table_families():
                 required_sensible_capacity=30_000,
                 required_airflow=1_800,
                 required_esp=0.3,
+                required_esp_source_reference="test equipment schedule, page 2",
+                required_esp_source_kind="USER_ENTERED",
                 fan_speed="Any",
                 outdoor_db_c=43,
             )
         )
         assert any(result.model_number == expected for result in results)
+
+
+def test_required_esp_needs_airflow_and_cooling_points_at_that_pressure():
+    results = _engine().select(
+        EquipmentSelectionRequest(
+            catalog_label="Miraco",
+            catalog_prefix="miraco_",
+            required_capacity=40_000,
+            required_sensible_capacity=30_000,
+            required_airflow=1_800,
+            required_esp=0.4,
+            required_esp_source_reference="test equipment schedule, page 2",
+            required_esp_source_kind="USER_ENTERED",
+            fan_speed="High",
+        )
+    )
+
+    candidate = next(result for result in results if result.model_number == "38BB-55-E")
+    assert not candidate.suitable
+    assert candidate.source["airflow_esp_inwg"] == 0.0
+    assert "airflow data only to 0.00 in.wg" in candidate.to_legacy_row()[15]
+    assert "cooling operating point below required ESP" in candidate.to_legacy_row()[15]
+
+
+def test_generated_rooftop_performance_is_not_selectable():
+    results = _engine().select(
+        EquipmentSelectionRequest(
+            catalog_label="Rooftop",
+            catalog_prefix="rooftop_",
+            required_capacity=60_000,
+            required_sensible_capacity=40_000,
+            required_airflow=2_000,
+            required_esp=1.0,
+            required_esp_source_reference="test HAP report: SYSTEM-1",
+            required_esp_source_kind="HAP_IMPORT",
+            fan_speed="Any",
+        )
+    )
+
+    candidate = next(result for result in results if result.model_number == "50LJS007")
+    assert not candidate.suitable
+    assert candidate.source["performance_data_status"] == "generated_unverified"
+    assert "generated estimates" in candidate.to_legacy_row()[15]
+
+
+def test_direct_selection_api_requires_positive_esp_and_traceable_source():
+    with pytest.raises(ValueError, match="traceable"):
+        _engine().select(
+            EquipmentSelectionRequest(
+                catalog_label="QDMT",
+                catalog_prefix="",
+                required_capacity=25_000,
+                required_airflow=800,
+                required_esp=0.16,
+            )
+        )

@@ -1477,18 +1477,33 @@ def _build_equipment_page(app):
     t1l.addWidget(_row("Total coil load (Btu/hr)", app.btu, "Total cooling coil load from HAP."))
     t1l.addWidget(_row("Sensible load (Btu/hr)", app.sens, "Sensible cooling load from the HAP report."))
     t1l.addWidget(_row("Required airflow (CFM)", app.cfm, "Required airflow in cubic feet per minute."))
-    app.esp = QLineEdit("0")
-    app.esp.setPlaceholderText("0.10 – 0.40")
+    app.esp = QLineEdit()
+    app.esp.setPlaceholderText("Documented ESP")
+    app.esp_source = QLineEdit()
+    app.esp_source.setPlaceholderText("Optional HAP report / schedule reference")
     app.esp_calc_btn = _btn("Calculator", "secondary", app.open_esp_calculator,
-                            "Open the ESP calculator (ductwork, fittings, accessories).")
+                            "The calculator produces a preliminary estimate, not a verified selection input.")
     esp_w = QWidget()
     eh = QHBoxLayout(esp_w)
     eh.setContentsMargins(0, 0, 0, 0)
     eh.addWidget(app.esp, 1)
     eh.addWidget(app.esp_calc_btn)
-    t1l.addWidget(_row("ESP (in.w.g.)", esp_w, "External Static Pressure in inches of water gauge."))
-    t1l.addWidget(_label("HAP often shows 0.00 when no ductwork is entered — use the calculator.",
-                         "hint", wrap=True))
+    t1l.addWidget(_row(
+        "ESP (in.w.g.)",
+        esp_w,
+        "Enter a documented system ESP in inches of water gauge.",
+    ))
+    t1l.addWidget(_row(
+        "ESP source / reference",
+        app.esp_source,
+        "Capture the HAP report, schedule, or other source used for the required ESP.",
+    ))
+    t1l.addWidget(_label(
+        "Missing or zero ESP, or no ESP source/reference, blocks equipment selection. "
+        "The calculator output is preliminary only.",
+        "hint",
+        wrap=True,
+    ))
     t1l.addWidget(_row("Heating load (Btu/hr)", app.heat, "Optional heating coil load."))
     t1l.addStretch()
     tabs.addTab(t1, "Requirements")

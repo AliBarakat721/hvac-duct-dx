@@ -60,7 +60,11 @@ def test_legacy_catalogs_are_registered_and_consistent(workspace):
 def test_legacy_carrier_selection_still_works_through_the_registry(workspace):
     connection, registry, _ = workspace
     source_layer = RegistryCatalogSource(registry)
-    results = source_layer.select(connection, "qdmt", required_capacity=24000)
+    results = source_layer.select(
+        connection, "qdmt", required_capacity=24000, required_esp=0.04,
+        required_esp_source_reference="test HAP report: SYS-1",
+        required_esp_source_kind="HAP_IMPORT",
+    )
     assert results
     assert all(result.model_number for result in results)
 
@@ -82,14 +86,22 @@ def test_selection_provenance_survives_a_reimport(workspace):
     engine.apply(engine.plan(source, **kwargs))
 
     source_layer = RegistryCatalogSource(registry)
-    first = source_layer.select(connection, "aurora", required_capacity=24000)
+    first = source_layer.select(
+        connection, "aurora", required_capacity=24000, required_esp=0.30,
+        required_esp_source_reference="Aurora test equipment schedule",
+        required_esp_source_kind="USER_ENTERED",
+    )
     saved_provenance = first[0].source["catalog_sha256"]
     assert saved_provenance
 
     # Re-importing the identical file changes nothing.
     second = engine.apply(engine.plan(source, **kwargs))
     assert second.status == "unchanged"
-    again = source_layer.select(connection, "aurora", required_capacity=24000)
+    again = source_layer.select(
+        connection, "aurora", required_capacity=24000, required_esp=0.30,
+        required_esp_source_reference="Aurora test equipment schedule",
+        required_esp_source_kind="USER_ENTERED",
+    )
     assert again[0].source["catalog_sha256"] == saved_provenance
 
 
@@ -102,7 +114,12 @@ def test_selection_provenance_survives_a_version_bump(workspace):
     )
     engine.apply(engine.plan(source, **base))
     source_layer = RegistryCatalogSource(registry)
-    v1 = source_layer.select(connection, "aurora", version="1", required_capacity=24000)
+    v1 = source_layer.select(
+        connection, "aurora", version="1", required_capacity=24000,
+        required_esp=0.30,
+        required_esp_source_reference="Aurora test equipment schedule",
+        required_esp_source_kind="USER_ENTERED",
+    )
     v1_sha = v1[0].source["catalog_sha256"]
 
     # A newer version lands alongside the old one.
@@ -111,7 +128,10 @@ def test_selection_provenance_survives_a_version_bump(workspace):
 
     # The old version is still selectable and still reports its own provenance.
     still_v1 = source_layer.select(
-        connection, "aurora", version="1", required_capacity=24000
+        connection, "aurora", version="1", required_capacity=24000,
+        required_esp=0.30,
+        required_esp_source_reference="Aurora test equipment schedule",
+        required_esp_source_kind="USER_ENTERED",
     )
     assert still_v1[0].source["catalog_sha256"] == v1_sha
     assert still_v1[0].source["catalog_version"] == "1"

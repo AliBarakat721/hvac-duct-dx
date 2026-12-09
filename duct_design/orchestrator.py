@@ -15,10 +15,14 @@ from typing import Any, Mapping
 from .engine import DuctDesignOptions
 from .fan.engine import calculate_fan_pressure, pressure_path_from_critical_path
 from .fan.models import (
-    BoundaryClassification, FanPressureInput, FanPressureResult, FanSystemType,
+    BoundaryClassification, FanPressureDiagnostic, FanPressureInput,
+    FanPressureResult, FanSystemType, FanCalculationStatus,
 )
 from .fitting.engine import calculate_fitting_losses
-from .fitting.models import FittingInput, FittingLossResult
+from .fitting.models import (
+    FittingApplicabilityStatus, FittingInput, FittingInteractionStatus,
+    FittingLossResult,
+)
 from .network.models import DuctNetwork, DuctNetworkResult, NetworkType
 from .network.balancing import PressureBalancingResult, analyze_pressure_balancing
 from .network.network_engine import calculate_duct_network
@@ -220,7 +224,7 @@ class EngineeringOrchestrator:
         critical_path = None
         fan_result = None
         pressure_balancing = None
-        if NetworkType(network.network_type) is NetworkType.SUPPLY:
+        if NetworkType(network.network_type) in (NetworkType.SUPPLY, NetworkType.RETURN):
             critical_path = analyze_critical_path(network, network_result)
             pressure_balancing = analyze_pressure_balancing(network, network_result)
             if critical_path.status is PressureAnalysisStatus.COMPLETE and critical_path.critical_terminal_id:
@@ -228,9 +232,14 @@ class EngineeringOrchestrator:
                     critical_path, airflow_cfm=network_result.calculated_airflow_cfm,
                     boundary=BoundaryClassification.EXTERNAL,
                 )
+                fan_system_type = (
+                    FanSystemType.RETURN
+                    if NetworkType(network.network_type) is NetworkType.RETURN
+                    else FanSystemType.SUPPLY
+                )
                 fan_input = FanPressureInput(
                     fan_id=fan_boundary.fan_id,
-                    system_type=FanSystemType.SUPPLY,
+                    system_type=fan_system_type,
                     design_airflow_cfm=network_result.calculated_airflow_cfm,
                     paths=(fan_path,),
                     fan_inlet_reference=fan_boundary.inlet_reference,
@@ -242,6 +251,55 @@ class EngineeringOrchestrator:
                     known_components_complete=fan_boundary.known_components_complete,
                 )
                 fan_result = calculate_fan_pressure(fan_input)
+                preliminary_fittings = tuple(
+                    item for item in fitting_results
+                    if item.applicability_status is not FittingApplicabilityStatus.APPLICABLE
+                    or item.close_coupling_status is not FittingInteractionStatus.CLEAR
+                )
+                evidence_reasons = [
+                        f"{item.fitting_id}: "
+                        + "; ".join((
+                            *item.applicability_reasons,
+                            *item.close_coupling_reasons,
+                        ))
+                        for item in preliminary_fittings
+                ]
+                legacy_k_segments = tuple(
+                    segment.segment_id
+                    for segment in network.segments
+                    if segment.fitting_k > 0
+                )
+                if legacy_k_segments:
+                    evidence_reasons.append(
+                        "legacy aggregate ΣK has no fitting-specific source or "
+                        "applicability evidence on segment(s): "
+                        + ", ".join(sorted(legacy_k_segments))
+                    )
+                if (
+                    evidence_reasons
+                    and fan_result.status in (
+                        FanCalculationStatus.COMPLETE_MODELLED,
+                        FanCalculationStatus.PRELIMINARY,
+                    )
+                ):
+                    fan_result = replace(
+                        fan_result,
+                        status=FanCalculationStatus.PRELIMINARY,
+                        diagnostics=(
+                            *fan_result.diagnostics,
+                            FanPressureDiagnostic(
+                                code="fitting-evidence-incomplete",
+                                message="Fitting coefficient applicability or interaction "
+                                "evidence is incomplete: "
+                                + " | ".join(evidence_reasons),
+                            ),
+                        ),
+                        assumptions=(
+                            *fan_result.assumptions,
+                            "Nominal fitting losses include provisional, unverified, "
+                            "or interaction-unresolved inputs.",
+                        ),
+                    )
 
         input_data = _canonical_input(network, options, fittings, fan_boundary, fingerprint_context)
         input_fingerprint = _stable_fingerprint(input_data)

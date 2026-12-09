@@ -27,7 +27,11 @@ def _requirement(**overrides):
     }
     payload.update(overrides)
     return requirement_from_room(
-        payload, required_esp_inwg=esp, quantity=quantity
+        payload,
+        required_esp_inwg=esp,
+        required_esp_source_reference="test HAP report / SYSTEM-1",
+        required_esp_source_kind="HAP_IMPORT",
+        quantity=quantity,
     )
 
 
@@ -49,10 +53,15 @@ def _result(
     reasons="",
     eer=11.0,
     airflow_provenance="verified",
+    airflow_esp=0.15,
+    cooling_esp=0.15,
+    suitable=True,
+    performance_data_status=None,
 ):
     meta = {
         "airflow_cfm": airflow,
-        "airflow_esp_inwg": 0.1,
+        "airflow_esp_inwg": airflow_esp,
+        "cooling_esp_inwg": cooling_esp,
         "airflow_provenance": airflow_provenance,
         "max_esp_inwg": max_esp,
         "catalog_id": catalog_id,
@@ -60,12 +69,14 @@ def _result(
         "catalog_name": catalog_name,
         "catalog_sha256": "a" * 64,
     }
+    if performance_data_status is not None:
+        meta["performance_data_status"] = performance_data_status
     row = (
-        True, 0.0, model, 30, capacity, sensible, airflow or 0, power, "indoor",
+        suitable, 0.0, model, 30, capacity, sensible, airflow or 0, power, "indoor",
         "outdoor", "dims", "dims", sound, fan, heating, reasons, catalog_id, eer, meta,
     )
     return EquipmentSelectionResult(
-        suitable=True,
+        suitable=suitable,
         score=0.0,
         model_id=1,
         manufacturer=manufacturer,
@@ -171,7 +182,10 @@ def test_mixed_units_are_compared_on_one_basis():
             "sensible_btu": 5.0,
             "cfm": 1_400,
             "units": {"thermal_load": "kW", "airflow": "m3/h"},
-        }
+        },
+        required_esp_inwg=0.15,
+        required_esp_source_reference="SYS-1 HAP report ESP table",
+        required_esp_source_kind="HAP_IMPORT",
     )
     evaluation = evaluate_candidate(requirement, _result(capacity=26_000, sensible=19_000, airflow=850), catalog_entry=_entry())
     # 7 kW = 23,885 Btu/h and 1,400 m3/h = 824 CFM, both within the catalog unit.
@@ -191,9 +205,88 @@ def test_static_pressure_shortfall_is_rejected():
             "cfm": 800,
         },
         required_esp_inwg=0.5,
+        required_esp_source_reference="SYS-1 HAP report ESP table",
+        required_esp_source_kind="HAP_IMPORT",
     )
     evaluation = evaluate_candidate(requirement, _result(max_esp=0.2), catalog_entry=_entry())
     assert evaluation.status is CompatibilityStatus.STATIC_PRESSURE_MISMATCH
+
+
+def test_selected_airflow_point_below_required_esp_is_rejected_even_if_max_is_higher():
+    evaluation = evaluate_candidate(
+        _requirement(esp=0.15),
+        _result(max_esp=1.0, airflow_esp=0.1),
+        catalog_entry=_entry(),
+    )
+    assert evaluation.status is CompatibilityStatus.STATIC_PRESSURE_MISMATCH
+    assert evaluation.available_esp_inwg == pytest.approx(0.1)
+    assert any("selected airflow point" in reason for reason in evaluation.rejection_reasons)
+
+
+def test_missing_selected_airflow_point_is_not_treated_as_pressure_evidence():
+    evaluation = evaluate_candidate(
+        _requirement(esp=0.15),
+        _result(max_esp=1.0, airflow_esp=None),
+        catalog_entry=_entry(),
+    )
+    assert evaluation.status is CompatibilityStatus.MISSING_CATALOG_DATA
+    assert "airflow_esp_inwg" in evaluation.missing_fields
+
+
+def test_selected_cooling_point_below_required_esp_is_rejected():
+    evaluation = evaluate_candidate(
+        _requirement(esp=0.15),
+        _result(airflow_esp=0.15, cooling_esp=0.10),
+        catalog_entry=_entry(),
+    )
+
+    assert evaluation.status is CompatibilityStatus.STATIC_PRESSURE_MISMATCH
+    assert any("selected cooling point" in reason for reason in evaluation.rejection_reasons)
+
+
+def test_generated_or_engine_rejected_results_cannot_be_acceptable():
+    evaluation = evaluate_candidate(
+        _requirement(esp=0.15),
+        _result(
+            performance_data_status="generated_unverified",
+            suitable=False,
+            reasons="generated estimate",
+        ),
+        catalog_entry=_entry(),
+    )
+
+    assert evaluation.status is CompatibilityStatus.UNVERIFIED_CATALOG_DATA
+    assert not evaluation.is_acceptable
+    assert any("generated_unverified" in reason for reason in evaluation.rejection_reasons)
+
+
+def test_candidate_api_rejects_missing_or_unsourced_required_esp():
+    missing_esp = requirement_from_room(
+        {
+            "room_id": "R-1",
+            "room_name": "Office",
+            "system_id": "SYS-1",
+            "total_btu": 24_000,
+            "sensible_btu": 18_000,
+            "cfm": 800,
+        }
+    )
+    unsourced_esp = requirement_from_room(
+        {
+            "room_id": "R-1",
+            "room_name": "Office",
+            "system_id": "SYS-1",
+            "total_btu": 24_000,
+            "sensible_btu": 18_000,
+            "cfm": 800,
+        },
+        required_esp_inwg=0.15,
+    )
+
+    for requirement in (missing_esp, unsourced_esp):
+        evaluation = evaluate_candidate(requirement, _result())
+        assert evaluation.status is CompatibilityStatus.INVALID_REQUIREMENT
+        assert not evaluation.is_acceptable
 
 
 def test_phase_mismatch_is_rejected():
@@ -207,6 +300,9 @@ def test_phase_mismatch_is_rejected():
             "cfm": 800,
         },
         phase="3-Phase",
+        required_esp_inwg=0.15,
+        required_esp_source_reference="SYS-1 HAP report ESP table",
+        required_esp_source_kind="HAP_IMPORT",
     )
     evaluation = evaluate_candidate(requirement, _result(power="220V/1/50Hz"), catalog_entry=_entry())
     assert evaluation.status is CompatibilityStatus.ELECTRICAL_MISMATCH
@@ -223,6 +319,9 @@ def test_acoustic_limit_is_rejected():
             "cfm": 800,
         },
         max_sound_dba=38,
+        required_esp_inwg=0.15,
+        required_esp_source_reference="SYS-1 HAP report ESP table",
+        required_esp_source_kind="HAP_IMPORT",
     )
     evaluation = evaluate_candidate(requirement, _result(sound=48), catalog_entry=_entry())
     assert evaluation.status is CompatibilityStatus.ACOUSTIC_LIMIT_EXCEEDED

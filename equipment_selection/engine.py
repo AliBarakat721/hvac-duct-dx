@@ -1,6 +1,7 @@
 """Equipment selection rules extracted from the desktop UI."""
 from __future__ import annotations
 
+import math
 import sqlite3
 
 import report_builder
@@ -34,6 +35,26 @@ class EquipmentSelectionEngine:
         return actual, f"fan fallback {requested} → {actual}"
 
     def select(self, request: EquipmentSelectionRequest) -> list[EquipmentSelectionResult]:
+        try:
+            required_esp = float(request.required_esp)
+        except (OverflowError, TypeError, ValueError):
+            required_esp = math.nan
+        if (
+            not isinstance(request.required_esp, (int, float))
+            or isinstance(request.required_esp, bool)
+            or not math.isfinite(required_esp)
+            or required_esp <= 0
+        ):
+            raise ValueError("A positive required ESP is mandatory for equipment selection.")
+        if (
+            not isinstance(request.required_esp_source_reference, str)
+            or not request.required_esp_source_reference.strip()
+            or not isinstance(request.required_esp_source_kind, str)
+            or request.required_esp_source_kind not in {"HAP_IMPORT", "USER_ENTERED"}
+        ):
+            raise ValueError(
+                "A traceable HAP or user-entered ESP source is mandatory for equipment selection."
+            )
         prefix = request.catalog_prefix
         label = request.catalog_label
         t_eq = f"{prefix}equipment_model"
@@ -41,6 +62,7 @@ class EquipmentSelectionEngine:
         t_air = f"{prefix}airflow_point"
         t_sound = f"{prefix}sound_level"
         t_heat = f"{prefix}heating_performance"
+        unverified_rooftop_data = prefix == "rooftop_"
         reqh = request.heating_load * (1 + request.capacity_margin_percent / 100) \
             if request.heating_load > 0 else 0
         anomaly_filter, has_anomaly_flag = self.repository.anomaly_filter(t_cool)
@@ -70,9 +92,12 @@ class EquipmentSelectionEngine:
                     "catalog_prefix": prefix, "fan_speed_requested": request.fan_speed,
                     "fan_speed_resolved": None, "airflow_cfm": None,
                     "airflow_esp_inwg": None, "requested_esp_inwg": request.required_esp,
+                    "cooling_esp_inwg": None,
                     "airflow_source": "airflow point unavailable",
                     "airflow_provenance": "unknown_unverified",
                 }
+                if unverified_rooftop_data:
+                    metadata["performance_data_status"] = "generated_unverified"
                 row = (False, 9999.0, model, klass, rated_cap, 0, 0, power, indoor,
                        outdoor_model, indoor_dims, outdoor_dims, 0, "—", 0,
                        fan_fallback_reason, label, eer, metadata)
@@ -121,6 +146,10 @@ class EquipmentSelectionEngine:
                 ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
             """, (mid, fan_to_use, request.required_esp - eps,
                    request.required_esp)).fetchone()
+            airflow_esp = (
+                float(flow_row[0])
+                if flow_row and flow_row[0] is not None else None
+            )
             airflow_point = float(flow_row[1]) if flow_row and flow_row[1] is not None else None
             if airflow_point is not None and airflow_point <= 0:
                 airflow_point = None
@@ -128,11 +157,17 @@ class EquipmentSelectionEngine:
                 "equipment_model_id": mid, "model": model, "catalog": label,
                 "catalog_prefix": prefix, "fan_speed_requested": request.fan_speed,
                 "fan_speed_resolved": fan_to_use, "airflow_cfm": airflow_point,
-                "airflow_esp_inwg": float(flow_row[0]) if flow_row and flow_row[0] is not None else None,
+                "airflow_esp_inwg": airflow_esp,
+                "cooling_esp_inwg": (
+                    float(cap_row[2])
+                    if cap_row is not None and cap_row[2] is not None else None
+                ),
                 "requested_esp_inwg": request.required_esp,
                 "airflow_source": f"{label} airflow-point table" if flow_row else "airflow point unavailable",
                 "airflow_provenance": "unverified_catalog_point" if airflow_point is not None else "unknown_unverified",
             }
+            if unverified_rooftop_data:
+                metadata["performance_data_status"] = "generated_unverified"
             flow = metadata["airflow_cfm"] or 0
             sound_row = self.repository.execute(f"""
                 SELECT sound_dba FROM {t_sound}
@@ -154,6 +189,11 @@ class EquipmentSelectionEngine:
             reasons = []
             if fan_fallback_reason:
                 reasons.append(fan_fallback_reason)
+            if unverified_rooftop_data:
+                reasons.append(
+                    "Rooftop performance rows are generated estimates and are "
+                    "excluded from equipment selection"
+                )
             if anomaly_excluded:
                 reasons.append("cooling value flagged anomaly and excluded from selection")
             if cap_row and request.required_esp > 0 and cap_row[2] is not None \
@@ -162,12 +202,44 @@ class EquipmentSelectionEngine:
                     f"catalog data only to {cap_row[2]:.2f} in.wg "
                     f"(required {request.required_esp:.2f}) - verify"
                 )
+            if request.required_esp > 0:
+                if maxesp is not None and maxesp < request.required_esp - eps:
+                    reasons.append(f"ESP max {maxesp:.2f}")
+                if airflow_esp is None:
+                    reasons.append(
+                        "airflow operating point unavailable at required ESP"
+                    )
+                elif airflow_esp < request.required_esp - eps:
+                    reasons.append(
+                        f"airflow data only to {airflow_esp:.2f} in.wg "
+                        f"(required {request.required_esp:.2f})"
+                    )
+                if cap_row is None:
+                    reasons.append(
+                        "cooling operating point unavailable at required ESP"
+                    )
+                elif cap_row[2] is None or cap_row[2] < request.required_esp - eps:
+                    reasons.append(
+                        "cooling operating point below required ESP"
+                    )
             ok_cap = (cap >= request.required_capacity if request.required_capacity else True) \
                 and not anomaly_excluded
             ok_sens = sens_cap >= request.required_sensible_capacity \
                 if request.required_sensible_capacity else True
             ok_flow = flow >= request.required_airflow if request.required_airflow else True
-            ok_esp = (maxesp is None) or (maxesp >= request.required_esp)
+            if request.required_esp > 0:
+                ok_esp = (
+                    (maxesp is None or maxesp >= request.required_esp - eps)
+                    and airflow_esp is not None
+                    and airflow_esp >= request.required_esp - eps
+                    and cap_row is not None
+                    and cap_row[2] is not None
+                    and cap_row[2] >= request.required_esp - eps
+                )
+            else:
+                ok_esp = maxesp is None or maxesp >= request.required_esp
+                if not ok_esp:
+                    reasons.append(f"ESP max {maxesp:.2f}")
             ok_sound = (sound <= request.max_sound_dba) \
                 if (request.max_sound_dba > 0 and sound > 0) else True
             ok_heat = heat_cap >= reqh if reqh else True
@@ -177,8 +249,6 @@ class EquipmentSelectionEngine:
                 reasons.append(f"sensible short {request.required_sensible_capacity - sens_cap:,.0f}")
             if not ok_flow:
                 reasons.append(f"airflow short {request.required_airflow - flow:,.0f}")
-            if not ok_esp:
-                reasons.append(f"ESP max {maxesp:.2f}")
             if not ok_heat:
                 reasons.append(f"heating short {reqh - heat_cap:,.0f}")
 
@@ -193,7 +263,10 @@ class EquipmentSelectionEngine:
                                else "ceiling void: tight (see Ceiling Void Check)")
                 if ceil_check["level"] == "error" and request.enforce_ceiling:
                     ok_ceiling = False
-            ok = ok_cap and ok_sens and ok_flow and ok_esp and ok_sound and ok_heat and ok_ceiling
+            ok = (
+                ok_cap and ok_sens and ok_flow and ok_esp and ok_sound
+                and ok_heat and ok_ceiling and not unverified_rooftop_data
+            )
             if ok:
                 reasons.append("✅ Meets all requirements")
             score = 0.0

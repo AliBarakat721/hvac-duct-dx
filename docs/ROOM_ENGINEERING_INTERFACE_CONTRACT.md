@@ -33,7 +33,7 @@ placement do not imply ADPI verification, airflow validation, or engineering app
 
 ## P3.1 project-room registry boundary
 
-`ProjectRoomService` owns the project-level canonical identity (`ProjectRoom.room_id`, persisted as `project_room_id`) and source relationships. CAD/HAP/Designer source IDs are mapping/provenance values, not canonical identity; display names are never positional keys. The registry is persisted under `engineering_data.unified_room_registry` in schema-v8 `.ductdx` projects and is restored only after document validation.
+`ProjectRoomService` owns the project-level canonical identity (`ProjectRoom.room_id`, persisted as `project_room_id`) and source relationships. CAD/HAP/Designer source IDs are mapping/provenance values, not canonical identity; display names are never positional keys. The registry is persisted under `engineering_data.unified_room_registry` in schema-v9 `.ductdx` projects (schema-v8 documents are migrated) and is restored only after document validation.
 
 Accepted project room names must be English ASCII letters/digits with supported punctuation and whitespace. Invalid, empty, or non-English imported names are flagged `INVALID_NAME`; they are not normalized into valid names or eligible for matching or engineering calculations. A user must supply an explicit English replacement, while the unchanged imported value remains in provenance. Matching normalizes case, whitespace, and punctuation, excludes invalid/empty values, and requires explicit confirmation when multiple candidates remain. Name equality alone does not create a confirmed source mapping.
 

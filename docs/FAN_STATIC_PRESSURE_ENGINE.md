@@ -2,13 +2,11 @@
 
 ## Scope and dependency status
 
-The Phase 6 engine is implemented in `duct_design/fan/`. The dependency audit
-found a verified Phase 3 critical-path engine, but no Phase 4 balancing package
-and no Phase 5 fitting/dynamic-loss package in the repository or open PRs. The
-engine therefore consumes Phase 3 outputs and accepts explicit, traceable
-pressure contributions for balancing dampers, filters, coils, equipment,
-attenuators, louvers, terminals, and other components. It does not invent
-missing losses.
+The engine is implemented in `duct_design/fan/` and consumes critical paths
+from the connected-network pressure analysis. Typed duct fitting losses are
+carried into the path budget when supplied. Explicit, traceable contributions
+for filters, coils, equipment, attenuators, louvers, terminals, and other
+components may also be provided. Missing losses are not invented.
 
 The result is a modeled fan pressure budget. It is not automatically an
 equipment-certified Fan External Static Pressure (FESP) selection.
@@ -49,9 +47,9 @@ prove complete equipment/system coverage or a manufacturer fan-rating convention
 ## System arrangements
 
 - **SUPPLY:** one explicitly selected source-to-outlet pressure path.
-- **RETURN:** one explicitly selected inlet-to-fan pressure path. This is an
-  explicit pressure path, not a claim that the current network airflow solver
-  supports reverse return topology.
+- **RETURN:** one explicitly selected grille-to-fan pressure path from a return
+  network with an explicit equipment sink. The return-flow adapter normalizes
+  the graph for the rooted-tree solver and restores physical path order.
 - **COMPLETE:** exactly one supply and one return path; they are summed only
   because the caller explicitly selected a complete airflow circuit.
 
@@ -70,6 +68,15 @@ each segment once in source-to-terminal order; parallel branches are not summed.
 
 If Phase 3 analysis is incomplete or unsupported, the adapter raises a domain
 error rather than fabricating a path.
+
+When typed fitting coefficients are provisional, unverified, applicability
+incomplete, or close-coupling interaction unresolved, the orchestrator
+downgrades an otherwise complete fan budget to `PRELIMINARY` and includes a
+diagnostic. Catalog maximum ESP is not substituted for ESP at the selected
+airflow: equipment ESP verification requires persisted
+`VERIFIED_CATALOG_OPERATING_POINT` evidence whose value matches the selected
+operating-point record. Legacy numeric ESP values without evidence remain
+unverified.
 
 ## Data quality and statuses
 

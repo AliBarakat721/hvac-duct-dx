@@ -122,6 +122,12 @@ def test_rt01_catalog_truth_992_vs_hap_995_and_396_room_allocation():
             required_sensible_capacity_btuh=22800.0,
             required_airflow_cfm=995.0,
             required_esp_inwg=0.04,
+            provenance={"required_esp": {
+                "status": "SOURCE_RECORDED",
+                "value_inwg": 0.04,
+                "source_reference": "G01.RTF#SYS-1 ESP",
+                "source_kind": "HAP_IMPORT",
+            }},
         )
         out_995_med = svc.candidates_for(req_995, fan_speed="Medium")
         rejected_60 = next(c for c in out_995_med.rejected if c.model == "53QDMT60-518")
@@ -139,6 +145,12 @@ def test_rt01_catalog_truth_992_vs_hap_995_and_396_room_allocation():
             required_sensible_capacity_btuh=10500.0,
             required_airflow_cfm=396.0,
             required_esp_inwg=0.04,
+            provenance={"required_esp": {
+                "status": "SOURCE_RECORDED",
+                "value_inwg": 0.04,
+                "source_reference": "SYS-396 equipment schedule",
+                "source_kind": "USER_ENTERED",
+            }},
         )
         out_396 = svc.candidates_for(req_396)
         assert any(c.model == "53QDMT18-718" and c.catalog_airflow_cfm == pytest.approx(508.0) for c in out_396.acceptable)
@@ -154,6 +166,12 @@ def test_rt01_catalog_truth_992_vs_hap_995_and_396_room_allocation():
             required_sensible_capacity_btuh=33000.0,
             required_airflow_cfm=992.0,
             required_esp_inwg=0.04,
+            provenance={"required_esp": {
+                "status": "SOURCE_RECORDED",
+                "value_inwg": 0.04,
+                "source_reference": "RT-01 HAP report",
+                "source_kind": "HAP_IMPORT",
+            }},
         )
         out_992 = svc.candidates_for(req_sys_992, fan_speed="Medium")
         cand_992 = next(c for c in out_992.acceptable if c.model == "53QDMT60-518")
@@ -277,6 +295,12 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
             required_sensible_capacity_btuh=22800.0,
             required_airflow_cfm=995.0,
             required_esp_inwg=0.08,
+            provenance={"required_esp": {
+                "status": "SOURCE_RECORDED",
+                "value_inwg": 0.08,
+                "source_reference": "G01.RTF#SYS-1 ESP",
+                "source_kind": "HAP_IMPORT",
+            }},
         )
         outcome = w1.selection_service.candidates_for(req)
         assert outcome.acceptable

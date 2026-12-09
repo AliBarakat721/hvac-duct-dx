@@ -401,7 +401,16 @@ class DuctDesignTab(QWidget):
                 or name
             ),
             "rated_airflow_cfm": rated_airflow,
-            "available_esp_inwg": item.get("airflow_esp_inwg", item.get("esp")),
+            "available_esp_inwg": (
+                item.get("airflow_esp_inwg")
+                if isinstance(item.get("available_esp_provenance"), dict)
+                and item["available_esp_provenance"].get("status")
+                == "VERIFIED_CATALOG_OPERATING_POINT"
+                and item["available_esp_provenance"].get("value_inwg")
+                == item.get("airflow_esp_inwg")
+                else None
+            ),
+            "available_esp_provenance": item.get("available_esp_provenance"),
         }
         terminal = NetworkTerminalInput(
             terminal_id=f"{name}:DIFFUSER",

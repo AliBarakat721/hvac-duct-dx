@@ -76,6 +76,8 @@ def test_selection_engine_selects_from_bundled_catalog_with_provenance_layer():
             required_capacity=24000.0,
             required_airflow=800.0,
             required_esp=0.2,
+            required_esp_source_reference="G01.RTF#system-esp",
+            required_esp_source_kind="HAP_IMPORT",
             fan_speed="Any",
             phase_filter="Any",
         )

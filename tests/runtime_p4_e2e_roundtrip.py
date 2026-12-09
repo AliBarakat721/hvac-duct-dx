@@ -123,6 +123,12 @@ def main(mode: str, prefix: Path) -> None:
             required_sensible_capacity_btuh=33000.0,
             required_airflow_cfm=992.0,
             required_esp_inwg=0.04,
+            provenance={"required_esp": {
+                "status": "SOURCE_RECORDED",
+                "value_inwg": 0.04,
+                "source_reference": "G01.RTF#SYS-1 ESP",
+                "source_kind": "HAP_IMPORT",
+            }},
         )
         outcome = window.selection_service.candidates_for(req, fan_speed="Medium")
         chosen = next(c for c in outcome.acceptable if c.model == "53QDMT60-518")

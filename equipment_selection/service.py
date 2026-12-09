@@ -38,6 +38,7 @@ from .compatibility import (
     CompatibilityStatus,
     evaluate_candidate,
     rank_candidates,
+    required_esp_provenance_issue,
 )
 from .models import EquipmentSelectionResult
 from .persistence import (
@@ -195,6 +196,16 @@ class EquipmentSelectionService:
             ),
             "required_airflow": requirement.required_airflow_cfm or 0.0,
             "required_esp": requirement.required_esp_inwg or 0.0,
+            "required_esp_source_reference": (
+                (requirement.provenance.get("required_esp") or {}).get(
+                    "source_reference"
+                )
+            ),
+            "required_esp_source_kind": (
+                (requirement.provenance.get("required_esp") or {}).get(
+                    "source_kind"
+                )
+            ),
             "heating_load": requirement.required_heating_capacity_btuh or 0.0,
             "fan_speed": fan_speed or "Any",
             "phase_filter": requirement.phase or "Any",
@@ -225,6 +236,13 @@ class EquipmentSelectionService:
                 notes=(
                     f"requirement is {requirement.status}; no catalog search was run",
                 ),
+            )
+        esp_issue = required_esp_provenance_issue(requirement)
+        if esp_issue:
+            return SelectionOutcome(
+                requirement=requirement,
+                policy=self.policy,
+                notes=(esp_issue,),
             )
 
         entries = self.eligible_catalogs(requirement.application)
@@ -292,6 +310,9 @@ class EquipmentSelectionService:
                 str(requirement.system_id or "").strip() != str(expected_system_id).strip()):
             raise ValueError(
                 "equipment requirement system_id does not match expected_system_id")
+        esp_issue = required_esp_provenance_issue(requirement)
+        if esp_issue:
+            raise ValueError(esp_issue)
         if not evaluation.is_acceptable:
             raise ValueError(
                 "cannot confirm a candidate whose status is "
@@ -313,6 +334,32 @@ class EquipmentSelectionService:
             "required_esp_inwg": requirement.required_esp_inwg,
             "max_sound_dba": requirement.max_sound_dba,
             "application": requirement.application,
+        }
+        available_esp_provenance = {
+            "status": (
+                "VERIFIED_CATALOG_OPERATING_POINT"
+                if evaluation.available_esp_inwg is not None
+                and evaluation.catalog_airflow_cfm is not None
+                else "UNAVAILABLE"
+            ),
+            "source": "selected catalog airflow operating point",
+            "value_inwg": evaluation.available_esp_inwg,
+            "airflow_cfm": evaluation.catalog_airflow_cfm,
+            "catalog_id": evaluation.catalog_id,
+            "catalog_version": evaluation.catalog_version,
+            "catalog_sha256": str(
+                evaluation.provenance.get("catalog_sha256", "")
+            ),
+        }
+        required_esp_source = dict(
+            requirement.provenance.get("required_esp") or {}
+        )
+        required_esp_provenance = {
+            "status": required_esp_source.get("status", "SOURCE_NOT_CAPTURED"),
+            "source": requirement.source,
+            "value_inwg": requirement.required_esp_inwg,
+            "source_reference": required_esp_source.get("source_reference"),
+            "requirement_provenance": required_esp_source,
         }
         return ConfirmedSelection(
             selection_id=selection_id or uuid.uuid4().hex,
@@ -350,6 +397,8 @@ class EquipmentSelectionService:
             design_conditions=design_conditions,
             configuration=dict(configuration or {}),
             provenance=dict(evaluation.provenance),
+            available_esp_provenance=available_esp_provenance,
+            required_esp_provenance=required_esp_provenance,
             requirement_snapshot=requirement.as_dict(),
             catalog_record=record,
         )
@@ -384,6 +433,7 @@ class EquipmentSelectionService:
             equipment_type=snapshot.get("equipment_type"),
             quantity=int(snapshot.get("quantity") or 1),
             source=str(snapshot.get("source", "room_engineering")),
+            provenance=dict(snapshot.get("provenance") or {}),
         )
 
     def revalidate(
@@ -529,6 +579,16 @@ class EquipmentSelectionService:
                     selection.required_airflow_cfm,
                     requirement.required_airflow_cfm,
                 ),
+                differs(
+                    selection.design_conditions.get("required_esp_inwg"),
+                    requirement.required_esp_inwg,
+                ),
+                dict(
+                    selection.required_esp_provenance.get(
+                        "requirement_provenance"
+                    ) or {}
+                )
+                != dict(requirement.provenance.get("required_esp") or {}),
                 selection.quantity != requirement.quantity,
             )
         )

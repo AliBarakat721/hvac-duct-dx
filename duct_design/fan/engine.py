@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 from ..engine import PA_PER_IN_WG
+from ..network.models import NetworkType
 from ..network.pressure_analysis import CriticalPathAnalysisResult, PressureAnalysisStatus
 from .models import (
     BoundaryClassification,
@@ -65,6 +66,14 @@ def pressure_path_from_critical_path(
         )
     if not _finite_positive(airflow_cfm):
         raise FanPressureCalculationError("Path airflow must be finite and positive.")
+    if analysis.network_type is NetworkType.RETURN:
+        system_type = FanSystemType.RETURN
+    elif analysis.network_type is NetworkType.SUPPLY:
+        system_type = FanSystemType.SUPPLY
+    else:
+        raise FanPressureCalculationError(
+            f"Unsupported critical-path network type {analysis.network_type!r}."
+        )
     contributions: list[PressureContribution] = []
     for segment in analysis.critical_path_segments:
         contributions.extend((
@@ -93,7 +102,7 @@ def pressure_path_from_critical_path(
         ))
     return FanPressurePath(
         path_id=path_id or f"{analysis.network_id}:{analysis.critical_terminal_id}",
-        system_type=FanSystemType.SUPPLY,
+        system_type=system_type,
         network_id=analysis.network_id,
         design_airflow_cfm=airflow_cfm,
         contributions=tuple(contributions),

@@ -27,7 +27,11 @@ from diffuser_selection import (
 from diffuser_selection.service import request_from_equipment
 from duct_design.engine import DuctDesignOptions
 from duct_design.fitting.models import FittingInput
-from duct_design.integration import EspVerification, verify_equipment_esp
+from duct_design.integration import (
+    EspVerification,
+    EspVerificationStatus,
+    verify_equipment_esp,
+)
 from duct_design.network import DuctNetwork, NetworkType, validate_network
 from duct_design.orchestrator import (
     EngineeringCalculationResult,
@@ -214,16 +218,6 @@ class P4NetworkCalculationOutcome:
     result_fingerprint: str
     dependency_status: str = "CURRENT"
     stale_reason: str | None = None
-
-
-def _positive_finite(value: Any) -> float | None:
-    if isinstance(value, bool):
-        return None
-    try:
-        num = float(value)
-    except (TypeError, ValueError):
-        return None
-    return num if math.isfinite(num) and num > 0 else None
 
 
 def _validated_placements(
@@ -901,27 +895,60 @@ def run_integrated_duct_network(
         fingerprint_context=fp_context,
     )
 
-    if net_type is NetworkType.SUPPLY and calc_result.critical_path is not None:
+    if (
+        net_type in (NetworkType.SUPPLY, NetworkType.RETURN)
+        and calc_result.critical_path is not None
+    ):
         # Derive available ESP from confirmed selection(s) in system
         sels = [
             s for s in ctx.confirmed_selections.values()
             if s.system_id == system_id
         ]
-        avail_esp = (
-            min(
-                (s.available_esp_inwg if s.available_esp_inwg is not None else s.catalog_max_esp_inwg)
-                for s in sels
-                if (s.available_esp_inwg is not None or s.catalog_max_esp_inwg is not None)
-            )
-            if sels and any(s.available_esp_inwg is not None or s.catalog_max_esp_inwg is not None for s in sels)
-            else None
+        verified_selections = tuple(
+            s
+            for s in sels
+            if getattr(s, "available_esp_provenance", {}).get("status")
+            == "VERIFIED_CATALOG_OPERATING_POINT"
+            and getattr(s, "available_esp_provenance", {}).get("value_inwg")
+            == s.available_esp_inwg
         )
-        if avail_esp is None and system_id in ctx.cart:
-            avail_esp = _positive_finite(ctx.cart[system_id].get("airflow_esp_inwg", ctx.cart[system_id].get("esp")))
+        verified_selections = tuple(
+            selection for selection in verified_selections
+            if selection.available_esp_inwg is not None
+        )
+        limiting_selection = min(
+            verified_selections,
+            key=lambda selection: selection.available_esp_inwg,
+            default=None,
+        )
+        avail_esp = (
+            limiting_selection.available_esp_inwg
+            if limiting_selection is not None else None
+        )
         esp_verification = verify_equipment_esp(
-            {"available_esp_inwg": avail_esp},
+            {
+                "available_esp_inwg": avail_esp,
+                "available_esp_provenance": (
+                    limiting_selection.available_esp_provenance
+                    if limiting_selection is not None else None
+                ),
+            },
             calc_result.critical_path,
         )
+        if net_type is NetworkType.RETURN:
+            esp_verification = EspVerification(
+                status=EspVerificationStatus.UNVERIFIED,
+                available_esp_inwg=esp_verification.available_esp_inwg,
+                critical_path_pressure_inwg=(
+                    esp_verification.critical_path_pressure_inwg
+                ),
+                margin_inwg=esp_verification.margin_inwg,
+                reasons=(
+                    *esp_verification.reasons,
+                    "Return-side pressure is only one part of the fan-system "
+                    "pressure budget; supply-side pressure has not been combined.",
+                ),
+            )
 
     # Record duct dependency on project and mapped rooms
     proj_graph = graph_for_persistence(ctx.unified_dependencies)

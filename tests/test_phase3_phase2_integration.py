@@ -240,7 +240,12 @@ def test_legacy_mapping_path_still_produces_a_valid_requirement():
 
 def test_real_phase2_room_selects_and_confirms_equipment():
     room = _room(total_w=5275.0, sensible_w=3810.0, airflow_m3_s=0.354)
-    requirement = requirement_from_room_engineering(room, required_esp_inwg=0.15)
+    requirement = requirement_from_room_engineering(
+        room,
+        required_esp_inwg=0.15,
+        required_esp_source_reference=room.source_report,
+        required_esp_source_kind="HAP_IMPORT",
+    )
     assert requirement.status is RequirementStatus.VALID
 
     service = _service()
@@ -266,7 +271,12 @@ def test_real_phase2_room_selects_and_confirms_equipment():
 
 def test_requirement_provenance_survives_confirmation():
     room = _room(total_w=5275.0, sensible_w=3810.0, airflow_m3_s=0.354)
-    requirement = requirement_from_room_engineering(room, required_esp_inwg=0.15)
+    requirement = requirement_from_room_engineering(
+        room,
+        required_esp_inwg=0.15,
+        required_esp_source_reference=room.source_report,
+        required_esp_source_kind="HAP_IMPORT",
+    )
     service = _service()
     outcome = service.candidates_for(requirement)
     best = outcome.best()

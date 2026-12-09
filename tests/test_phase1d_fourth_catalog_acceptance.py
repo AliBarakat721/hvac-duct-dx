@@ -95,6 +95,9 @@ def test_fourth_catalog_travels_the_whole_pipeline(workspace):
     source_layer = RegistryCatalogSource(registry)
     results = source_layer.select(
         connection, "aurora", required_capacity=24000, required_airflow=800,
+        required_esp=0.30,
+        required_esp_source_reference="Aurora test equipment schedule",
+        required_esp_source_kind="USER_ENTERED",
     )
     assert results
     best = results[0]

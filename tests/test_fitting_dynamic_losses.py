@@ -6,14 +6,18 @@ from duct_design import (
     CoefficientSource,
     CoefficientValidity,
     FittingCalculationError,
+    FittingApplicabilityStatus,
     FittingCalculationStatus,
     FittingCoefficient,
     FittingGeometry,
     FittingInput,
+    FittingInteractionStatus,
     FittingType,
     ReferenceVelocity,
+    UncertaintyStatus,
     calculate_fitting_loss,
     calculate_fitting_losses,
+    evaluate_fitting_applicability,
     integrate_fitting_losses,
 )
 
@@ -24,15 +28,18 @@ def coefficient(
     k=0.5,
     reference=ReferenceVelocity.USER_DEFINED,
     validity=CoefficientValidity.PROVISIONAL,
+    source=CoefficientSource.USER_SUPPLIED,
+    **metadata,
 ):
     return FittingCoefficient(
         coefficient_id="fixture-k-050",
         fitting_type=fitting_type,
         k=k,
         reference_velocity=reference,
-        source=CoefficientSource.USER_SUPPLIED,
+        source=source,
         source_reference="synthetic test fixture; not design data",
         validity=validity,
+        **metadata,
     )
 
 
@@ -129,6 +136,172 @@ def test_geometry_validation_rejects_bad_dimensions_aspect_and_angle():
         calculate_fitting_loss(fitting(coefficient=bad))
 
 
+def test_coefficient_limits_reject_out_of_range_velocity_and_aspect_ratio():
+    velocity_limited = coefficient(velocity_max_fpm=500)
+    with pytest.raises(FittingCalculationError, match="outside documented"):
+        calculate_fitting_loss(fitting(coefficient=velocity_limited))
+
+    aspect_limited = coefficient(
+        reference=ReferenceVelocity.INLET,
+        aspect_ratio_min=1,
+        aspect_ratio_max=1.2,
+    )
+    with pytest.raises(FittingCalculationError, match="outside documented"):
+        calculate_fitting_loss(fitting(
+            coefficient=aspect_limited,
+            reference_velocity_fpm=None,
+            airflow_cfm=500,
+            geometry=FittingGeometry(inlet_width_in=12, inlet_height_in=8),
+        ))
+
+
+def test_geometry_and_flow_direction_limits_are_enforced():
+    direction_limited = coefficient(flow_directions=("CONVERGING",))
+    with pytest.raises(FittingCalculationError, match="outside documented coefficient directions"):
+        calculate_fitting_loss(fitting(
+            coefficient=direction_limited,
+            geometry=FittingGeometry(
+                inlet_width_in=12,
+                inlet_height_in=12,
+                flow_direction="DIVERGING",
+            ),
+        ))
+
+    angle_limited = coefficient(
+        angle_min_deg=45,
+        angle_max_deg=90,
+    )
+    with pytest.raises(FittingCalculationError, match="fitting angle"):
+        calculate_fitting_loss(fitting(
+            coefficient=angle_limited,
+            geometry=FittingGeometry(
+                inlet_width_in=12, inlet_height_in=12, angle_deg=30,
+            ),
+        ))
+
+
+def test_reynolds_limits_are_insufficient_without_viscosity_and_checked_when_supplied():
+    reynolds_limited = coefficient(
+        reference=ReferenceVelocity.INLET,
+        reynolds_min=10_000,
+        reynolds_max=100_000,
+    )
+    base = fitting(
+        coefficient=reynolds_limited,
+        reference_velocity_fpm=None,
+        geometry=FittingGeometry(inlet_width_in=12, inlet_height_in=12),
+    )
+    missing = evaluate_fitting_applicability(base)
+    assert missing.status is FittingApplicabilityStatus.INSUFFICIENT_DATA
+
+    with_viscosity = FittingInput(
+        **{**base.__dict__, "air_dynamic_viscosity_pa_s": 1.81e-5}
+    )
+    checked = evaluate_fitting_applicability(with_viscosity)
+    assert checked.status is FittingApplicabilityStatus.PROVISIONAL
+    assert checked.reynolds_number == pytest.approx(51_300, rel=0.03)
+
+
+def test_verified_junction_coefficient_uses_separate_branch_reference_area():
+    branch_coefficient = coefficient(
+        FittingType.TEE_BRANCH,
+        reference=ReferenceVelocity.BRANCH,
+        validity=CoefficientValidity.VERIFIED,
+        source=CoefficientSource.VERIFIED_REFERENCE,
+        source_document="ASHRAE Duct Systems Design Guide",
+        source_page="15",
+        coefficient_definition="TOTAL_PRESSURE_LOSS",
+    )
+    tee = fitting(
+        fitting_type=FittingType.TEE_BRANCH,
+        coefficient=branch_coefficient,
+        geometry=FittingGeometry(
+            inlet_width_in=12,
+            inlet_height_in=12,
+            branch_width_in=6,
+            branch_height_in=10,
+            flow_direction="DIVERGING",
+        ),
+        reference_velocity_fpm=None,
+    )
+    applicability = evaluate_fitting_applicability(tee)
+    result = calculate_fitting_loss(tee)
+
+    assert applicability.status is FittingApplicabilityStatus.APPLICABLE
+    assert applicability.is_applicable
+    assert result.reference_velocity is ReferenceVelocity.BRANCH
+    assert result.source_document == "ASHRAE Duct Systems Design Guide"
+    assert result.source_page == "15"
+
+
+def test_manufacturer_coefficient_without_test_standard_carries_warning():
+    manufacturer_coefficient = coefficient(
+        validity=CoefficientValidity.VERIFIED,
+        source=CoefficientSource.MANUFACTURER,
+        source_document="Manufacturer performance data",
+        source_page="table 2",
+        coefficient_definition="TOTAL_PRESSURE_LOSS",
+    )
+    result = evaluate_fitting_applicability(
+        fitting(coefficient=manufacturer_coefficient)
+    )
+
+    assert result.status is FittingApplicabilityStatus.APPLICABLE_WITH_WARNING
+    assert "test-standard provenance" in " ".join(result.reasons)
+
+
+def test_uncertainty_is_reported_only_with_explicit_uncertainties_and_independence():
+    incomplete = calculate_fitting_loss(fitting())
+    assert incomplete.uncertainty_status is UncertaintyStatus.UNAVAILABLE
+    assert incomplete.pressure_loss_standard_uncertainty_inwg is None
+
+    explicit = calculate_fitting_loss(fitting(
+        coefficient=coefficient(standard_uncertainty_k=0.05),
+        air_density_standard_uncertainty_kg_m3=0.02,
+        reference_velocity_standard_uncertainty_fpm=10,
+        uncertainties_independent=True,
+    ))
+    expected_pa = math.sqrt(
+        (15.48384 * 0.05) ** 2
+        + (0.5 * 0.5 * 5.08**2 * 0.02) ** 2
+        + (0.5 * 1.2 * 5.08 * (10 * 0.00508)) ** 2
+    )
+    assert explicit.uncertainty_status is UncertaintyStatus.AVAILABLE
+    assert explicit.pressure_loss_standard_uncertainty_inwg == pytest.approx(
+        expected_pa / 249.08891
+    )
+
+
+def test_close_coupling_warns_below_six_hydraulic_diameters_without_correction():
+    geometry = FittingGeometry(inlet_width_in=12, inlet_height_in=12)
+    close = calculate_fitting_losses((
+        fitting(fitting_id="F1", geometry=geometry, distance_along_segment_in=0),
+        fitting(fitting_id="F2", geometry=geometry, distance_along_segment_in=60),
+    ))
+    distant = calculate_fitting_losses((
+        fitting(fitting_id="F1", geometry=geometry, distance_along_segment_in=0),
+        fitting(fitting_id="F2", geometry=geometry, distance_along_segment_in=84),
+    ))
+
+    assert all(
+        item.close_coupling_status is FittingInteractionStatus.WARNING
+        for item in close
+    )
+    assert all("interaction correction is unresolved" in " ".join(
+        item.close_coupling_reasons
+    ) for item in close)
+    assert all(
+        item.close_coupling_status is FittingInteractionStatus.INSUFFICIENT_DATA
+        for item in distant
+    )
+    assert all(
+        item.pressure_loss_inwg == pytest.approx(
+            calculate_fitting_loss(fitting(fitting_id=item.fitting_id)).pressure_loss_inwg
+        )
+        for item in close
+    )
+
+
 def test_multiple_fittings_are_sorted_and_duplicate_ids_are_rejected():
     second = fitting(fitting_id="F2", coefficient=coefficient(k=1.0))
     results = calculate_fitting_losses([second, fitting()])
@@ -157,7 +330,13 @@ def test_integration_requires_one_segment_and_prevents_double_counting():
 def test_typed_categories_are_metadata_only_without_fabricated_coefficients():
     tee = fitting(
         fitting_type=FittingType.TEE_BRANCH,
-        coefficient=coefficient(FittingType.TEE_BRANCH),
+        coefficient=coefficient(
+            FittingType.TEE_BRANCH, reference=ReferenceVelocity.BRANCH,
+        ),
+        geometry=FittingGeometry(
+            branch_width_in=6, branch_height_in=10, flow_direction="DIVERGING",
+        ),
+        reference_velocity_fpm=None,
     )
     result = calculate_fitting_loss(tee)
     assert result.fitting_type is FittingType.TEE_BRANCH

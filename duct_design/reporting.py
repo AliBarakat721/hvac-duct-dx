@@ -7,33 +7,58 @@ from pathlib import Path
 from .orchestrator import EngineeringCalculationResult, to_primitive
 
 
-HEADERS = ("Record", "ID", "Airflow (CFM)", "Straight loss (in.w.g.)", "Fitting loss (in.w.g.)", "Total loss (in.w.g.)", "Status")
-
-
+HEADERS = (
+    "Record", "ID", "Airflow (CFM)", "Straight loss (in.w.g.)",
+    "Fitting loss (in.w.g.)", "Total loss (in.w.g.)", "Status",
+    "Standard uncertainty (in.w.g.)",
+)
 def engineering_report_table(result: EngineeringCalculationResult) -> tuple[tuple[str, ...], list[tuple[object, ...]], str]:
     """Build a report table from stored result fields only; no engine is called."""
+    segment_by_id = {item.segment_id: item for item in result.network.segments}
     rows: list[tuple[object, ...]] = [(
         "Network", result.network_result.network_id,
         result.network_result.calculated_airflow_cfm, None, None, None,
-        result.network_result.calculation_status.value,
+        result.network_result.calculation_status.value, None,
     )]
     for item in result.network_result.segments:
         sizing = item.sizing_result
+        segment_status = item.validation_status.value
+        source_segment = segment_by_id.get(item.segment_id)
+        if source_segment is not None and source_segment.fitting_k > 0:
+            segment_status += " / LEGACY ΣK UNVERIFIED"
         rows.append((
             "Duct segment", item.segment_id, item.calculated_airflow_cfm,
             sizing.straight_friction_loss_inwg if sizing else None,
             sizing.fitting_loss_inwg if sizing else None,
             sizing.total_modeled_loss_inwg if sizing else None,
-            item.validation_status.value,
+            segment_status, None,
         ))
     for item in result.fitting_results:
+        details = [
+            item.status.value,
+            f"applicability={item.applicability_status.value}",
+            f"close-coupling={item.close_coupling_status.value}",
+            f"uncertainty={item.uncertainty_status.value}",
+            *item.applicability_reasons,
+            *item.close_coupling_reasons,
+            *item.uncertainty_reasons,
+        ]
         rows.append(("Typed fitting", item.fitting_id, None, None,
                      item.pressure_loss_inwg, item.pressure_loss_inwg,
-                     item.status.value))
+                     "; ".join(details),
+                     item.pressure_loss_standard_uncertainty_inwg))
     if result.critical_path is not None:
+        path_status = result.critical_path.status.value
+        legacy_k_segments = tuple(
+            segment.segment_id
+            for segment in result.network.segments
+            if segment.fitting_k > 0
+        )
+        if legacy_k_segments:
+            path_status += " / LEGACY ΣK UNVERIFIED"
         rows.append(("Critical path", result.critical_path.critical_terminal_id or "—", None,
                      None, None, result.critical_path.critical_path_pressure_loss_inwg,
-                     result.critical_path.status.value))
+                     path_status, None))
     if result.pressure_balancing is not None:
         balancing = result.pressure_balancing
         if balancing.terminal_requirements:
@@ -42,25 +67,30 @@ def engineering_report_table(result: EngineeringCalculationResult) -> tuple[tupl
                     "Balancing requirement", requirement.terminal_id, None, None, None,
                     requirement.required_additional_loss_inwg,
                     "CRITICAL" if requirement.is_critical else balancing.status.value,
+                    None,
                 ))
                 rows.append((
                     "Equalized path", requirement.terminal_id, None, None, None,
                     requirement.equalized_path_loss_inwg, balancing.status.value,
+                    None,
                 ))
         else:
             rows.append((
                 "Pressure balancing", balancing.network_id, None, None, None,
                 balancing.critical_path_pressure_loss_inwg, balancing.status.value,
+                None,
             ))
     if result.fan_result is not None:
         rows.append(("Fan pressure", result.fan_result.fan_id,
                      result.fan_result.design_airflow_cfm, None, None,
                      result.fan_result.fan_total_pressure_inwg,
-                     result.fan_result.status.value))
+                     result.fan_result.status.value, None))
     summary = (
         f"Input fingerprint ({result.input_fingerprint_schema}): {result.input_fingerprint}. "
         f"Result fingerprint ({result.result_fingerprint_schema}): {result.result_fingerprint}. "
         "Values are copied from the authoritative engineering result model; this report does not recalculate."
+        " Uncertainty is reported only when explicit independent input uncertainties were supplied. "
+        "Legacy aggregate ΣK values are not fitting-specific verified coefficients."
     )
     return HEADERS, rows, summary
 

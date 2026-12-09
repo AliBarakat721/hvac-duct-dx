@@ -14,8 +14,10 @@ retries with the other prefix, so callers that don't know which catalog a
 model belongs to still work.
 """
 import csv
+import math
 import re
 import sqlite3
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
@@ -273,6 +275,62 @@ def _kv_table(doc, items, style="Light Grid Accent 1"):
     return t
 
 
+def _esp_report_items(design_conditions):
+    evidence = design_conditions.get("required_esp_provenance")
+    evidence = evidence if isinstance(evidence, Mapping) else {}
+    required_esp = design_conditions.get(
+        "required_esp_inwg", design_conditions.get("esp")
+    )
+    try:
+        required_value = float(required_esp)
+    except (TypeError, ValueError, OverflowError):
+        required_value = math.nan
+    required_text = (
+        f"{required_value:.3f} in.wg"
+        if math.isfinite(required_value) and required_value > 0
+        else "Not provided"
+    )
+    source_reference = (
+        evidence.get("source_reference")
+        or design_conditions.get("esp_source_reference")
+    )
+    source_kind = (
+        evidence.get("source_kind")
+        or design_conditions.get("esp_source_kind")
+        or "UNKNOWN"
+    )
+    source_status = evidence.get(
+        "status",
+        "SOURCE_RECORDED"
+        if source_reference and source_kind in {"HAP_IMPORT", "USER_ENTERED"}
+        else "SOURCE_NOT_CAPTURED",
+    )
+    available = design_conditions.get("airflow_esp_inwg")
+    try:
+        available_value = float(available)
+    except (TypeError, ValueError, OverflowError):
+        available_value = math.nan
+    available_text = (
+        f"{available_value:.3f} in.wg"
+        if math.isfinite(available_value) and available_value > 0
+        else "Unknown / unverified"
+    )
+    available_evidence = design_conditions.get("available_esp_provenance")
+    if isinstance(available_evidence, Mapping):
+        available_status = available_evidence.get("status", "UNKNOWN")
+    else:
+        available_status = design_conditions.get(
+            "esp_provenance", "unknown_unverified"
+        )
+    return [
+        ("Required System ESP (external static pressure)", required_text),
+        ("Required ESP Source", source_reference or "Source not captured"),
+        ("Required ESP Source Kind / Status", f"{source_kind} / {source_status}"),
+        ("Selected Airflow-Point ESP", available_text),
+        ("Available ESP Provenance", str(available_status)),
+    ]
+
+
 def _airflow_reconciliation_label(conditions):
     from airflow_utils import reconcile_airflow
 
@@ -321,14 +379,17 @@ def load_model_data(db_path, system_model, design_conditions, table_prefix=''):
         if not model:
             return None
 
-        esp = design_conditions.get('esp', 0.20)
+        esp = design_conditions.get('esp')
         fan = design_conditions.get('fan_speed', 'High')
         outdoor = design_conditions.get('outdoor_db', 43)
 
-        perf = _get_performance(conn, model['id'], esp, fan, outdoor,
-                                prefix=table_prefix)
-        sound = _get_sound(conn, model['id'], fan, esp, prefix=table_prefix)
-        heat = _get_heating(conn, model['id'], fan, esp, prefix=table_prefix)
+        if esp is not None and float(esp) > 0:
+            perf = _get_performance(conn, model['id'], float(esp), fan, outdoor,
+                                    prefix=table_prefix)
+            sound = _get_sound(conn, model['id'], fan, float(esp), prefix=table_prefix)
+            heat = _get_heating(conn, model['id'], fan, float(esp), prefix=table_prefix)
+        else:
+            perf = sound = heat = None
 
         nominal_cfm = model['nominal_airflow_cfm']
         if not nominal_cfm:
@@ -402,20 +463,16 @@ def render_system_block(doc, system_name, data, design_conditions,
     available_label = (
         f"{available_cfm:,.0f} CFM (catalog point; unverified delivery)"
         if available_cfm is not None else "Unknown / unverified")
-    airflow_esp = dc.get("airflow_esp_inwg")
     items.extend([
         ("Required Airflow", f"{required_cfm:,.0f} CFM"),
         ("Diffuser Design Airflow", f"{design_cfm:,.0f} CFM"),
         ("Selected Unit Catalog-Point Airflow", available_label),
-        ("Selected Airflow-Point ESP",
-         f"{airflow_esp:.3f} in.wg" if airflow_esp is not None
-         else "Unknown"),
         ("Airflow Data Source",
          dc.get("airflow_source", "not recorded")),
         ("Airflow Provenance",
          dc.get("airflow_provenance", "unknown_unverified")),
         ("Airflow Reconciliation", _airflow_reconciliation_label(dc)),
-        ("External Static Pressure (ESP)", f"{dc.get('esp', 0.20):.3f} in.wg"),
+        *_esp_report_items(dc),
         ("Fan Speed", dc.get('fan_speed', 'High')),
     ])
     _kv_table(doc, items)
@@ -625,14 +682,17 @@ def generate_detailed_report(db_path, system_model, design_conditions,
         if not model:
             return False, f"Model {system_model} not found in database"
 
-        esp = design_conditions.get('esp', 0.20)
+        esp = design_conditions.get('esp')
         fan = design_conditions.get('fan_speed', 'High')
         outdoor = design_conditions.get('outdoor_db', 43)
 
-        perf = _get_performance(conn, model['id'], esp, fan, outdoor,
-                                prefix=table_prefix)
-        sound = _get_sound(conn, model['id'], fan, esp, prefix=table_prefix)
-        heat = _get_heating(conn, model['id'], fan, esp, prefix=table_prefix)
+        if esp is not None and float(esp) > 0:
+            perf = _get_performance(conn, model['id'], float(esp), fan, outdoor,
+                                    prefix=table_prefix)
+            sound = _get_sound(conn, model['id'], fan, float(esp), prefix=table_prefix)
+            heat = _get_heating(conn, model['id'], fan, float(esp), prefix=table_prefix)
+        else:
+            perf = sound = heat = None
 
         # Miraco leaves nominal_airflow_cfm NULL in the parent row — pull it
         # from the airflow_point child table instead.
@@ -708,20 +768,16 @@ def generate_detailed_report(db_path, system_model, design_conditions,
     available_label = (
         f"{available_cfm:,.0f} CFM (catalog point; unverified delivery)"
         if available_cfm is not None else "Unknown / unverified")
-    airflow_esp = dc.get("airflow_esp_inwg")
     items.extend([
         ("Required Airflow", f"{required_cfm:,.0f} CFM"),
         ("Diffuser Design Airflow", f"{design_cfm:,.0f} CFM"),
         ("Selected Unit Catalog-Point Airflow", available_label),
-        ("Selected Airflow-Point ESP",
-         f"{airflow_esp:.3f} in.wg" if airflow_esp is not None
-         else "Unknown"),
         ("Airflow Data Source",
          dc.get("airflow_source", "not recorded")),
         ("Airflow Provenance",
          dc.get("airflow_provenance", "unknown_unverified")),
         ("Airflow Reconciliation", _airflow_reconciliation_label(dc)),
-        ("External Static Pressure (ESP)", f"{dc.get('esp', 0.20):.3f} in.wg"),
+        *_esp_report_items(dc),
         ("Fan Speed", dc.get('fan_speed', 'High')),
     ])
     _kv_table(doc, items)

@@ -193,6 +193,11 @@ def test_orchestrator_propagates_typed_fitting_once_into_critical_and_fan_result
         segment.total_modeled_loss_inwg + result.fan_result.outlet_velocity_pressure_inwg
         - result.fan_result.inlet_velocity_pressure_inwg)
     assert result.fan_result.fesp_is_authoritative is False
+    assert result.fan_result.status.value == "PRELIMINARY"
+    assert any(
+        item.code == "fitting-evidence-incomplete"
+        for item in result.fan_result.diagnostics
+    )
     assert {line.airflow_cfm for line in result.fan_result.lines} == {500}
 
     with pytest.raises(ValueError, match="refusing to count both mechanisms"):

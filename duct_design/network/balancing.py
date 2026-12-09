@@ -1,4 +1,4 @@
-"""Fixed-design-flow pressure-balancing requirements for supply networks."""
+"""Fixed-design-flow pressure-balancing requirements for explicit duct networks."""
 from __future__ import annotations
 
 import math

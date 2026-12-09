@@ -1,4 +1,4 @@
-"""Critical source-to-terminal pressure-path analysis for supply networks."""
+"""Critical-path pressure analysis for explicit supply and return networks."""
 from __future__ import annotations
 
 import math
@@ -12,6 +12,7 @@ from .models import (
     NetworkDiagnostic,
     NetworkType,
 )
+from .return_flow import is_explicit_return, return_as_supply_network
 from .topology import build_network_topology
 from .validation import DuctNetworkCalculationError
 
@@ -97,9 +98,9 @@ def analyze_critical_path(
     """Analyze modeled pressure loss from the source to every terminal.
 
     The function consumes the existing network sizing result and never recalculates
-    duct friction or fitting loss. Only the verified directed SUPPLY semantics are
-    supported. Equal total losses select the lexicographically smallest terminal
-    ID, making the result independent of input ordering.
+    duct friction or fitting loss. RETURN paths are supported only when terminal-to-fan
+    direction and the fan sink are explicit. Equal total losses select the
+    lexicographically smallest terminal ID.
     """
     if pressure_unit != _SUPPORTED_PRESSURE_UNIT:
         raise DuctNetworkCalculationError(
@@ -108,7 +109,31 @@ def analyze_critical_path(
     if not _finite_nonnegative(component_tolerance):
         raise DuctNetworkCalculationError("component_tolerance must be finite and non-negative.")
 
-    topology = build_network_topology(network)
+    network_type = NetworkType(network.network_type)
+    explicit_return = network_type is NetworkType.RETURN and is_explicit_return(network)
+    if network_type is NetworkType.RETURN and not explicit_return:
+        diagnostic = _diagnostic(
+            "return_network_unsupported",
+            "RETURN critical paths require explicit terminal-to-fan direction and a configured fan sink.",
+            network.network_id,
+        )
+        return CriticalPathAnalysisResult(
+            network_id=network.network_id,
+            network_type=network_type,
+            pressure_unit=pressure_unit,
+            critical_terminal_id=None,
+            critical_path_segment_ids=(),
+            critical_path_pressure_loss_inwg=None,
+            critical_path_segments=(),
+            terminal_paths=(),
+            diagnostics=(diagnostic,),
+            status=PressureAnalysisStatus.UNSUPPORTED,
+        )
+
+    topology_network = (
+        return_as_supply_network(network)[0] if explicit_return else network
+    )
+    topology = build_network_topology(topology_network)
     diagnostics: list[NetworkDiagnostic] = []
     if network_result.network_id != network.network_id:
         diagnostics.append(_diagnostic(
@@ -128,26 +153,6 @@ def analyze_critical_path(
             "The connected network sizing result contains validation errors.",
             network.network_id,
         ))
-
-    if NetworkType(network.network_type) is NetworkType.RETURN:
-        diagnostics.append(_diagnostic(
-            "return_network_unsupported",
-            "Critical path analysis supports directed SOURCE-to-TERMINAL SUPPLY networks only; "
-            "RETURN networks require terminal-to-fan reverse-flow semantics.",
-            network.network_id,
-        ))
-        return CriticalPathAnalysisResult(
-            network_id=network.network_id,
-            network_type=NetworkType(network.network_type),
-            pressure_unit=pressure_unit,
-            critical_terminal_id=None,
-            critical_path_segment_ids=(),
-            critical_path_pressure_loss_inwg=None,
-            critical_path_segments=(),
-            terminal_paths=(),
-            diagnostics=tuple(sorted(diagnostics, key=lambda item: (item.code, item.element_id or ""))),
-            status=PressureAnalysisStatus.UNSUPPORTED,
-        )
 
     result_by_id: dict[str, object] = {}
     for segment in network_result.segments:
@@ -206,6 +211,8 @@ def analyze_critical_path(
     terminal_paths: list[PressureTerminalPath] = []
     for terminal_id, terminal in sorted(topology.terminals_by_id.items()):
         segment_ids = topology.terminal_paths[terminal_id]
+        if explicit_return:
+            segment_ids = tuple(reversed(segment_ids))
         segment_losses = tuple(loss_by_id[segment_id] for segment_id in segment_ids if segment_id in loss_by_id)
         complete = len(segment_losses) == len(segment_ids)
         if not complete:

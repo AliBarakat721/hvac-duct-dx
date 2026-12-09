@@ -17,6 +17,8 @@ the same order.
 """
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -46,6 +48,8 @@ class CompatibilityStatus(StrEnum):
     MISSING_CATALOG_DATA = "missing_required_catalog_data"
     UNSUPPORTED_APPLICATION = "unsupported_application"
     INVALID_REQUIREMENT = "invalid_or_incomplete_requirement"
+    UNVERIFIED_CATALOG_DATA = "unverified_catalog_data"
+    SELECTION_ENGINE_REJECTED = "selection_engine_rejected"
 
 
 #: Statuses a user may confirm. Everything else is a rejection.
@@ -58,6 +62,7 @@ ACCEPTABLE_STATUSES = frozenset(
 _STATUS_PRECEDENCE = (
     CompatibilityStatus.INVALID_REQUIREMENT,
     CompatibilityStatus.UNSUPPORTED_APPLICATION,
+    CompatibilityStatus.UNVERIFIED_CATALOG_DATA,
     CompatibilityStatus.MISSING_CATALOG_DATA,
     CompatibilityStatus.INSUFFICIENT_CAPACITY,
     CompatibilityStatus.AIRFLOW_MISMATCH,
@@ -65,6 +70,7 @@ _STATUS_PRECEDENCE = (
     CompatibilityStatus.ELECTRICAL_MISMATCH,
     CompatibilityStatus.ACOUSTIC_LIMIT_EXCEEDED,
     CompatibilityStatus.EXCESSIVE_CAPACITY,
+    CompatibilityStatus.SELECTION_ENGINE_REJECTED,
 )
 
 
@@ -164,7 +170,49 @@ def _positive(value: Any) -> float | None:
         number = float(value)
     except (TypeError, ValueError):
         return None
-    return number if number > 0 else None
+    return number if math.isfinite(number) and number > 0 else None
+
+
+def required_esp_provenance_issue(requirement: EquipmentRequirement) -> str | None:
+    """Return why a required system ESP is not safe to use for selection."""
+    esp = requirement.required_esp_inwg
+    try:
+        esp_value = float(esp)
+    except (OverflowError, TypeError, ValueError):
+        esp_value = math.nan
+    if (
+        not isinstance(esp, (int, float))
+        or isinstance(esp, bool)
+        or not math.isfinite(esp_value)
+        or esp_value <= 0
+    ):
+        return "a positive required system ESP is missing"
+    if not isinstance(requirement.provenance, Mapping):
+        return "required ESP source provenance is missing"
+    evidence = requirement.provenance.get("required_esp")
+    if not isinstance(evidence, Mapping):
+        return "required ESP source provenance is missing"
+    reference = evidence.get("source_reference")
+    if (
+        evidence.get("status") != "SOURCE_RECORDED"
+        or not isinstance(reference, str)
+        or not reference.strip()
+        or not isinstance(evidence.get("source_kind"), str)
+        or evidence.get("source_kind") not in {"HAP_IMPORT", "USER_ENTERED"}
+    ):
+        return "required ESP must have a recorded HAP or user-entered source reference"
+    recorded_input = evidence.get("value_inwg")
+    try:
+        recorded_value = float(recorded_input)
+    except (OverflowError, TypeError, ValueError):
+        return "required ESP source value is missing or invalid"
+    if (
+        isinstance(recorded_input, bool)
+        or not math.isfinite(recorded_value)
+        or not math.isclose(recorded_value, esp_value, rel_tol=0.0, abs_tol=1e-9)
+    ):
+        return "required ESP source value does not match the requirement"
+    return None
 
 
 def _phase_matches(power_supply: str | None, requirement_phase: str) -> bool:
@@ -223,6 +271,8 @@ def evaluate_candidate(
     catalog_sensible = _positive(_row(result, 5))
     catalog_heating = _positive(_row(result, 14))
     catalog_airflow = _positive(result.source.get("airflow_cfm"))
+    available_esp = _positive(result.source.get("airflow_esp_inwg"))
+    cooling_esp = _positive(result.source.get("cooling_esp_inwg"))
     if catalog_airflow is None:
         catalog_airflow = _positive(_row(result, 6))
     catalog_sound = _positive(_row(result, 12))
@@ -261,6 +311,10 @@ def evaluate_candidate(
             f"{requirement.status.value}: "
             + "; ".join(issue.message for issue in requirement.issues)
         )
+    esp_provenance_issue = required_esp_provenance_issue(requirement)
+    if esp_provenance_issue:
+        statuses.add(CompatibilityStatus.INVALID_REQUIREMENT)
+        failures.append(esp_provenance_issue)
 
     eligible = policy.categories_for(requirement.application)
     if category and eligible and category not in eligible:
@@ -279,6 +333,53 @@ def evaluate_candidate(
     if required_heating and policy.require_heating and catalog_heating is None:
         missing.append("rated_heating_btuh")
     missing = list(dict.fromkeys(missing))
+
+    if requirement.required_esp_inwg and requirement.required_esp_inwg > 0:
+        if available_esp is None:
+            missing.append("airflow_esp_inwg")
+        elif available_esp < requirement.required_esp_inwg:
+            statuses.add(CompatibilityStatus.STATIC_PRESSURE_MISMATCH)
+            failures.append(
+                f"selected airflow point is at {available_esp:.2f} in.wg, below "
+                f"required {requirement.required_esp_inwg:.2f} in.wg"
+            )
+        if cooling_esp is None:
+            missing.append("cooling_esp_inwg")
+        elif cooling_esp < requirement.required_esp_inwg:
+            statuses.add(CompatibilityStatus.STATIC_PRESSURE_MISMATCH)
+            failures.append(
+                f"selected cooling point is at {cooling_esp:.2f} in.wg, below "
+                f"required {requirement.required_esp_inwg:.2f} in.wg"
+            )
+        if (
+            available_esp is not None
+            and (
+                result.source.get("airflow_provenance")
+                not in {"verified", "unverified_catalog_point"}
+                or not result.source.get("catalog_id")
+                or not result.source.get("catalog_version")
+                or not (
+                    result.source.get("catalog_sha256")
+                    or (catalog_entry.source_sha256 if catalog_entry else None)
+                )
+            )
+        ):
+            statuses.add(CompatibilityStatus.UNVERIFIED_CATALOG_DATA)
+            failures.append(
+                "selected airflow operating point lacks traceable catalog provenance"
+            )
+    if result.source.get("performance_data_status") == "generated_unverified":
+        statuses.add(CompatibilityStatus.UNVERIFIED_CATALOG_DATA)
+        failures.append(
+            "generated_unverified performance data cannot be used for verified selection"
+        )
+    if not result.suitable:
+        statuses.add(CompatibilityStatus.SELECTION_ENGINE_REJECTED)
+        engine_reason = str(_row(result, 15) or "").strip()
+        failures.append(
+            "selection engine marked this candidate unsuitable"
+            + (f": {engine_reason}" if engine_reason else ".")
+        )
     if missing:
         statuses.add(CompatibilityStatus.MISSING_CATALOG_DATA)
         failures.append(
@@ -409,6 +510,8 @@ def evaluate_candidate(
         provenance.setdefault("source_sha256", record.provenance.source_sha256)
     provenance.setdefault("catalog_id", catalog_id)
     provenance.setdefault("catalog_version", catalog_version)
+    if catalog_entry is not None:
+        provenance.setdefault("catalog_sha256", catalog_entry.source_sha256)
 
     return CandidateEvaluation(
         catalog_id=catalog_id,
@@ -450,7 +553,7 @@ def evaluate_candidate(
         ),
         required_esp_inwg=requirement.required_esp_inwg,
         catalog_max_esp_inwg=max_esp,
-        available_esp_inwg=_positive(result.source.get("airflow_esp_inwg")),
+        available_esp_inwg=available_esp,
         fan_speed=fan_speed,
         quantity=quantity,
         warnings=tuple(dict.fromkeys(warnings)),

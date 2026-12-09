@@ -36,6 +36,8 @@ def _load_g01(window):
         QApplication.processEvents()
         time.sleep(0.1)
         if getattr(window, "systems", None):
+            window.esp.setText("0.15")
+            window.esp_source.setText("HAP fixture / schedule")
             return
     pytest.fail("G01 extraction did not finish within 30 seconds")
 
@@ -91,6 +93,8 @@ def test_invalid_hap_data_blocks_equipment_search_until_overridden(qapp):
     assert "HAP import is INVALID" in window.status.text()
 
     window._hap_validation_override_reason = "User confirmed review override"
+    window.esp.setText("0.15")
+    window.esp_source.setText("Reviewed equipment schedule")
     window.search()
     assert window._last_search_blocked is False
 

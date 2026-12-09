@@ -107,6 +107,14 @@ def _setup():
         policy_version="phase3-policy-1",
         confirmed_at_utc="2026-12-08T00:00:00Z",
         confirmed_by="user",
+        available_esp_provenance={
+            "status": "VERIFIED_CATALOG_OPERATING_POINT",
+            "value_inwg": 0.25,
+            "airflow_cfm": 992.0,
+            "catalog_id": "qdmt",
+            "catalog_version": "1",
+            "catalog_sha256": "sha",
+        },
     )
     confirm_equipment_selection(
         ctx, sel, indoor_unit_id="IDU-1", served_room_ids=(room_a.room_id, room_b.room_id),
@@ -252,6 +260,14 @@ def test_confirmed_equipment_to_diffuser_to_supply_and_independent_return_networ
     assert ret_out.engineering_result.network_result.calculated_airflow_cfm == pytest.approx(770.0)
     assert sup_out.esp_verification is not None
     assert sup_out.esp_verification.status.value == "pass"
+    assert ret_out.esp_verification is not None
+    assert ret_out.esp_verification.status.value == "unverified"
+    assert ret_out.esp_verification.critical_path_pressure_inwg == pytest.approx(
+        ret_out.engineering_result.critical_path.critical_path_pressure_loss_inwg
+    )
+    assert "supply-side pressure has not been combined" in " ".join(
+        ret_out.esp_verification.reasons
+    )
 
 
 def test_p43_negative_controls():

@@ -21,6 +21,8 @@ def _requirement():
             "cfm": 800,
         },
         required_esp_inwg=0.15,
+        required_esp_source_reference="HAP fixture / SYS-1 ESP table",
+        required_esp_source_kind="HAP_IMPORT",
     )
 
 
@@ -28,6 +30,8 @@ def _result(model, *, capacity, airflow, manufacturer="Carrier", catalog_id="qdm
     sensible = sensible if sensible is not None else capacity * 0.75
     meta = {
         "airflow_cfm": airflow,
+        "airflow_esp_inwg": 0.15,
+        "cooling_esp_inwg": 0.15,
         "airflow_provenance": "verified",
         "max_esp_inwg": 0.3,
         "catalog_id": catalog_id,

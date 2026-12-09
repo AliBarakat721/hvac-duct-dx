@@ -32,6 +32,8 @@ def _requirement(total=24_000, sensible=18_000, cfm=800):
             "cfm": cfm,
         },
         required_esp_inwg=0.15,
+        required_esp_source_reference="SYS-1 HAP report ESP table",
+        required_esp_source_kind="HAP_IMPORT",
     )
 
 
@@ -53,6 +55,8 @@ def test_confirmed_selection_round_trips_through_dict():
     assert restored.catalog_version == selection.catalog_version
     assert restored.catalog_sha256 == selection.catalog_sha256
     assert restored.requirement_snapshot == selection.requirement_snapshot
+    assert restored.available_esp_provenance == selection.available_esp_provenance
+    assert restored.required_esp_provenance == selection.required_esp_provenance
 
 
 def test_downstream_contract_exposes_rated_airflow_not_room_load():
@@ -66,6 +70,26 @@ def test_downstream_contract_exposes_rated_airflow_not_room_load():
     assert contract["catalog"]["catalog_id"] == selection.catalog_id
     assert contract["policy_version"] == selection.policy_version
     assert "design_operating_point" in contract
+    assert contract["available_esp_inwg"] == selection.available_esp_inwg
+    assert contract["available_esp_provenance"]["status"] == (
+        "VERIFIED_CATALOG_OPERATING_POINT"
+    )
+
+
+def test_downstream_contract_never_substitutes_catalog_max_for_operating_point():
+    import dataclasses
+
+    _, selection = _confirmed()
+    legacy = dataclasses.replace(
+        selection,
+        available_esp_provenance={},
+        available_esp_inwg=None,
+    )
+
+    contract = legacy.downstream_contract()
+
+    assert contract["catalog_max_esp_inwg"] == selection.catalog_max_esp_inwg
+    assert contract["available_esp_inwg"] is None
 
 
 def test_downstream_contract_marks_uncatalogued_connections():
@@ -110,6 +134,27 @@ def test_freshly_confirmed_selection_revalidates_as_current():
     result = service.revalidate(selection)
     assert result.status is SelectionStaleness.CURRENT
     assert not result.needs_attention
+
+
+def test_required_esp_source_change_marks_selection_for_revalidation():
+    service, selection = _confirmed()
+    changed = requirement_from_room(
+        {
+            "room_id": "R-1",
+            "room_name": "Office",
+            "system_id": "SYS-1",
+            "total_btu": 24_000,
+            "sensible_btu": 18_000,
+            "cfm": 800,
+        },
+        required_esp_inwg=0.15,
+        required_esp_source_reference="revised SYS-1 HAP report ESP table",
+        required_esp_source_kind="HAP_IMPORT",
+    )
+
+    result = service.revalidate(selection, changed)
+
+    assert result.status is SelectionStaleness.REQUIREMENT_CHANGED
 
 
 def test_missing_catalog_is_detected():

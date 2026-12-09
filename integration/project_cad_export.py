@@ -17,7 +17,7 @@ import json
 import math
 from pathlib import Path
 from types import MappingProxyType
-from typing import Protocol, TypeAlias, runtime_checkable
+from typing import Any, Protocol, TypeAlias, runtime_checkable
 
 ScalarValue: TypeAlias = str | int | float | bool | None
 FrozenValue: TypeAlias = (
@@ -665,6 +665,10 @@ class ConfirmedSelectionSummary:
     catalog_airflow_cfm: float | None = None
     selected_operating_airflow_cfm: float | None = None
     available_esp_inwg: float | None = None
+    available_esp_provenance: Mapping[str, Any] = field(default_factory=dict)
+    catalog_max_esp_inwg: float | None = None
+    required_esp_inwg: float | None = None
+    required_esp_provenance: Mapping[str, Any] = field(default_factory=dict)
     airflow_unit: str = "CFM"
     selection_confirmed: bool = False
     confirmation_status: str = "unconfirmed"
@@ -706,6 +710,28 @@ class ConfirmedSelectionSummary:
             self,
             "available_esp_inwg",
             _optional_finite_float(self.available_esp_inwg, "available_esp_inwg"),
+        )
+        object.__setattr__(
+            self,
+            "available_esp_provenance",
+            _freeze_mapping(
+                self.available_esp_provenance,
+                "selection.available_esp_provenance",
+            ),
+        )
+        for field_name in ("catalog_max_esp_inwg", "required_esp_inwg"):
+            object.__setattr__(
+                self,
+                field_name,
+                _optional_finite_float(getattr(self, field_name), field_name),
+            )
+        object.__setattr__(
+            self,
+            "required_esp_provenance",
+            _freeze_mapping(
+                self.required_esp_provenance,
+                "selection.required_esp_provenance",
+            ),
         )
         object.__setattr__(self, "airflow_unit", _require_text(self.airflow_unit, "airflow_unit"))
         if not isinstance(self.selection_confirmed, bool):
@@ -2325,7 +2351,26 @@ def build_project_cad_export_snapshot(
             category=selection.category,
             quantity=selection.quantity,
             catalog_airflow_cfm=selection.catalog_airflow_cfm,
-            available_esp_inwg=selection.available_esp_inwg,
+            available_esp_inwg=(
+                selection.available_esp_inwg
+                if getattr(selection, "available_esp_provenance", {}).get("status")
+                == "VERIFIED_CATALOG_OPERATING_POINT"
+                and getattr(selection, "available_esp_provenance", {}).get("value_inwg")
+                == getattr(selection, "available_esp_inwg", None)
+                else None
+            ),
+            available_esp_provenance=dict(
+                getattr(selection, "available_esp_provenance", {}) or {}
+            ),
+            catalog_max_esp_inwg=getattr(selection, "catalog_max_esp_inwg", None),
+            required_esp_inwg=(
+                (getattr(selection, "design_conditions", {}) or {}).get(
+                    "required_esp_inwg"
+                )
+            ),
+            required_esp_provenance=dict(
+                getattr(selection, "required_esp_provenance", {}) or {}
+            ),
             selection_confirmed=True,
             confirmation_status="confirmed",
             dependency_status=selection.dependency_status,

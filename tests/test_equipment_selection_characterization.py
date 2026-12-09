@@ -1,7 +1,7 @@
-"""Characterization tests for the legacy selector before Phase 1a extraction.
+"""Characterization tests for ranking with strict operating-point validation.
 
-The expected values below were recorded from App._search_family at baseline
-commit 0188ed1. They are deliberately independent of the extracted engine.
+The expected row ordering and source values remain independent of the extracted
+engine; suitability now requires supported operating-point evidence.
 """
 import os
 import sqlite3
@@ -43,7 +43,9 @@ def _legacy_app():
 def _search(app, prefix, label, *, btu, sensible, cfm, esp, heat,
             fan="High", phase="Any", outdoor=43, sound=0):
     return app._search_family(
-        prefix, label, btu, sensible, cfm, esp, heat, fan, phase, outdoor, sound
+        prefix, label, btu, sensible, cfm, esp, heat, fan, phase, outdoor, sound,
+        esp_source_reference="characterization fixture / system schedule",
+        esp_source_kind="USER_ENTERED",
     )
 
 
@@ -101,6 +103,7 @@ def test_qdmt_characterization_captures_ranking_and_model_information():
             "fan_speed_resolved": "High",
             "airflow_cfm": 790.0,
             "airflow_esp_inwg": 0.16,
+            "cooling_esp_inwg": 0.16,
             "requested_esp_inwg": 0.16,
             "airflow_source": "QDMT airflow-point table",
             "airflow_provenance": "unverified_catalog_point",
@@ -116,14 +119,15 @@ def test_miraco_characterization_captures_fan_fallback_and_heating():
     )
 
     assert len(rows) == 14
-    assert sum(row[0] for row in rows) == 12
+    assert sum(row[0] for row in rows) == 0
     assert [row[2] for row in rows[:3]] == [
         "38BB-55-E", "38BB-55-K", "38BB-90-E",
     ]
     assert rows[0][13] == "High"
     assert "fan fallback Low → High" in rows[0][15]
     assert rows[0][18]["airflow_cfm"] == 2005.0
-    assert rows[2][0] is True
+    assert rows[2][0] is False
+    assert "cooling operating point below required ESP" in rows[2][15]
     assert rows[2][14] == 51182.1
     assert rows[2][7] == "380-400/3/50"
 
@@ -136,10 +140,11 @@ def test_rooftop_characterization_captures_catalog_records_and_ranking():
     )
 
     assert len(rows) == 14
-    assert sum(row[0] for row in rows) == 13
+    assert sum(row[0] for row in rows) == 0
     assert [row[2] for row in rows[:3]] == ["50TFF007", "50LJS007", "50TFF008"]
     assert rows[0][0] is False
-    assert rows[1][0] is True
+    assert rows[1][0] is False
+    assert rows[1][18]["performance_data_status"] == "generated_unverified"
     assert rows[1][6] == 2112.0
     assert rows[1][7] == "400-3-50"
     assert rows[1][16] == "Rooftop"
@@ -163,10 +168,8 @@ def test_characterization_covers_phase_filter_and_empty_suitable_set():
 
 def test_characterization_handles_zero_and_missing_optional_requirements():
     app = _legacy_app()
-    rows = _search(
-        app, "", "QDMT", btu=0, sensible=0, cfm=0,
-        esp=0, heat=0, fan="Any", phase="Any",
-    )
-    assert len(rows) == 9
-    assert all(row[2] and row[16] == "QDMT" for row in rows)
-    assert all(row[0] for row in rows)
+    with pytest.raises(ValueError, match="positive required ESP"):
+        _search(
+            app, "", "QDMT", btu=0, sensible=0, cfm=0,
+            esp=0, heat=0, fan="Any", phase="Any",
+        )

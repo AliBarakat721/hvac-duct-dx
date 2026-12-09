@@ -44,6 +44,7 @@ _CART_EQUIPMENT_FIELDS = frozenset({
     "selected_operating_airflow_cfm", "diffuser_design_airflow_cfm",
     "airflow_unit", "equipment_served_systems", "available_unit_cfm_status",
     "airflow_source", "airflow_provenance", "airflow_esp_inwg",
+    "available_esp_provenance", "catalog_max_esp_inwg", "esp_provenance",
     "requested_esp_inwg", "fan_speed_resolved", "selected_units", "esp",
     "outdoor", "fan", "status", "combined_sens", "combined_cfm", "units",
     "floor_area_ft2", "selection_confirmed", "equipment_confirmation_status",
@@ -579,12 +580,9 @@ def confirm_equipment_selection(
 
         design_cond = dict(selection.design_conditions or {})
         cat_rec = dict(selection.catalog_record or {})
-        esp_val = float(
-            selection.available_esp_inwg
-            or design_cond.get("required_esp_inwg")
-            or (previous_cart.get("esp") if isinstance(previous_cart, Mapping) else 0.0)
-            or 0.0
-        )
+        selection_contract = selection.downstream_contract()
+        available_esp = selection_contract.get("available_esp_inwg")
+        esp_val = float(available_esp) if available_esp is not None else None
         outdoor_db = int(float(design_cond.get("outdoor_db_c") or 43))
         fan_speed = str(cat_rec.get("fan_speed") or design_cond.get("fan_speed") or "High")
 
@@ -625,10 +623,23 @@ def confirm_equipment_selection(
             "available_unit_cfm_status": "verified_catalog_operating_point",
             "airflow_source": f"confirmed selection {selection.catalog_id} v{selection.catalog_version}",
             "airflow_provenance": "confirmed_catalog_operating_point",
-            "airflow_esp_inwg": selection.available_esp_inwg or selection.catalog_max_esp_inwg,
+            "airflow_esp_inwg": available_esp,
+            "available_esp_provenance": dict(
+                selection.available_esp_provenance or {}
+            ),
+            "catalog_max_esp_inwg": selection.catalog_max_esp_inwg,
             "requested_esp_inwg": design_cond.get("required_esp_inwg"),
+            "required_esp_inwg": design_cond.get("required_esp_inwg"),
+            "required_esp_provenance": dict(
+                selection.required_esp_provenance or {}
+            ),
             "fan_speed_resolved": fan_speed,
             "esp": esp_val,
+            "esp_provenance": (
+                "VERIFIED_CATALOG_OPERATING_POINT"
+                if available_esp is not None
+                else "UNAVAILABLE"
+            ),
             "outdoor": outdoor_db,
             "fan": fan_speed,
             "status": selection.status,
@@ -707,7 +718,7 @@ def confirm_equipment_selection(
                 ctx,
                 rid,
                 input_value=source_payload,
-                result_value=selection.downstream_contract(),
+                result_value=selection_contract,
                 reason=dep_reason,
                 invalidate_downstream_nodes=had_existing,
             )

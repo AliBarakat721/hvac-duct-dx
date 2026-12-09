@@ -176,11 +176,13 @@ negative flow/K values are reported with element IDs. Zero terminal demand is
 valid. A segment with zero calculated demand is not sized, so invalid zero-flow
 velocity or pressure results are never produced.
 
-The current solver propagates flow outward from the configured root, so
-junctions split flow; it does not model converging multi-inlet junctions.
-`NetworkType.RETURN` classifies an independent network but does not reverse the
-directed edges or provide a terminal-to-fan return-flow solver. Do not interpret
-the current tree solver as a complete return-duct topology model.
+The supply solver propagates flow from the source, so junctions split flow; it
+does not model general multi-inlet merging. An explicit `NetworkType.RETURN`
+graph is physically directed from grilles to the equipment sink. For
+calculation, the return-flow adapter reverses that graph for the existing
+rooted-tree solver and maps the results back to physical grille-to-fan order.
+Return analysis is unsupported unless the sink is explicit. This remains a
+tree model, not a general loop-flow or nonlinear flow-distribution solver.
 
 `validate_network()` returns structured diagnostics. Calculation entry points
 raise `DuctNetworkValidationError` for invalid topology rather than silently
@@ -292,10 +294,11 @@ integration, and independent supply/return networks is in
 
 ## Critical Path Pressure Analysis
 
-`analyze_critical_path(network, network_result)` is the next-stage analysis for a
-validated directed **SUPPLY** network. It consumes the sizing results already
-produced by `calculate_duct_network()`; it does not recalculate friction, fitting
-K, airflow, or duct dimensions.
+`analyze_critical_path(network, network_result)` consumes an existing sizing
+result for a validated directed **SUPPLY** network or an explicit **RETURN**
+network. It does not recalculate friction, fitting K, airflow, or duct
+dimensions. Supply paths are reported source-to-terminal; return paths are
+reported grille-to-fan.
 
 For terminal `i`, the engine traces the ordered source-to-terminal segment IDs
 from the validated topology and calculates:
@@ -322,9 +325,9 @@ path loss.
 
 A missing sizing result, missing/non-finite/negative pressure value, inconsistent
 component total, or path accumulation overflow produces an invalid analysis
-diagnostic; no missing value is silently treated as zero. `NetworkType.RETURN`
-is explicitly unsupported because the current network solver does not implement
-the reverse `TERMINALS → RETURN MAIN → FAN` flow direction.
+diagnostic; no missing value is silently treated as zero. Return paths are unsupported when physical terminal-to-fan direction or the
+equipment sink is not explicit. A recognized return graph is normalized for
+sizing and its path segment order is restored before reporting.
 
 ### Worked example
 
@@ -343,9 +346,9 @@ components are outside this phase.
 ## Phase 4 — Fixed-design-flow pressure-balancing requirements
 
 `duct_design.network.analyze_pressure_balancing()` consumes the existing
-SUPPLY-network critical-path analysis and reports an additional path-loss
-requirement for each terminal. The reference is the highest modeled path loss
-at the already-calculated design flows:
+critical-path analysis for a SUPPLY network or an explicit RETURN network and
+reports an additional path-loss requirement for each terminal. The reference
+is the highest modeled path loss at the already-calculated design flows:
 
 ```text
 ΔPadditional,i = ΔPcritical − ΔPpath,i
@@ -359,7 +362,8 @@ pressure budget, with regression coverage in `tests/test_pressure_balancing.py`.
 It is not an authoritative damper sizing or setting rule. Installing a damper
 changes resistance and can change airflow; this service does not solve that
 coupled response, redistribute flow, size/select dampers, or replace iterative
-field measurement and balancing. RETURN networks are unsupported.
+field measurement and balancing. Unsupported or incomplete return networks
+remain explicitly unavailable.
 
 ## Fitting & Dynamic Pressure Loss Engine
 
@@ -372,11 +376,14 @@ The audit and data-source policy are documented in
 The API supports typed metadata for elbows, tees, wyes, laterals, takeoffs,
 transitions, expansions, contractions, entrances, exits, dampers, louvers,
 screens, flexible connections, and other fittings. These categories do not
-provide built-in coefficients. Callers must provide a matching
-`FittingCoefficient` with a traceable source reference, source classification,
-validity state, non-negative finite K, and an explicit reference-velocity
-convention. Missing or unsupported data raises `FittingCalculationError`; no
-zero or arbitrary fallback is used.
+provide built-in coefficients. Callers must provide a matching `FittingCoefficient` with a source reference,
+source classification, validity state, and an explicit reference-velocity
+convention. Traceable document/page, coefficient definition, test standard,
+airflow/velocity/Reynolds/aspect-ratio and geometry bounds are retained where
+provided. Explicit limits are checked; missing required inputs are reported as
+`INSUFFICIENT_DATA`, and missing provenance is `UNVERIFIED` or `PROVISIONAL`.
+Out-of-range coefficients are rejected. No zero or arbitrary K fallback is
+used.
 
 The calculation is `ΔP = K × ρ × Vref² / 2`. Airflow is CFM, geometry is in
 inches, air density is kg/m³, and results include Pa and in.w.g. A reference
@@ -384,11 +391,13 @@ velocity is either derived from inlet, outlet, branch, or straight-through
 area, or supplied explicitly with `ReferenceVelocity.USER_DEFINED`. Every
 result records the convention and actual FPM value.
 
-`calculate_fitting_losses()` handles multiple fittings and rejects duplicate
-IDs. `integrate_fitting_losses()` aggregates fittings for one segment and can
-compare the aggregate with an existing `fitting_loss_inwg`. When that existing
-value is supplied, the adapter marks it as already included and refuses a
-mismatch, preventing a second addition to `total_modeled_loss_inwg`. This phase
-does not modify the existing sizing or network engines and does not perform
-balancing, airflow redistribution, fan selection, FESP, return-flow solving,
-or automatic geometry generation.
+`calculate_fitting_losses()` handles multiple fittings, rejects duplicate IDs,
+and flags same-segment fitting pairs closer than six hydraulic diameters. It
+does not apply an interaction correction, and cross-segment adjacency remains
+unassessed without route-level geometry. Explicit independent uncertainties in
+K, density, and reference velocity can be propagated by first-order RSS; no
+uncertainty is reported when inputs or the independence declaration are
+missing. The orchestrator includes typed fitting loss once in network paths
+and fan budgets, but downgrades the fan result to `PRELIMINARY` when coefficient
+or interaction evidence is incomplete. Fixed-flow balancing remains a
+requirement estimate, not a damper setting or airflow redistribution solver.

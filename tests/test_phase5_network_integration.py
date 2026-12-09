@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from duct_design import (
@@ -24,6 +26,10 @@ def _equipment(esp=0.5):
         "selected_equipment_id": "AHU-1",
         "rated_airflow_cfm": 995,
         "available_esp_inwg": esp,
+        "available_esp_provenance": {
+            "status": "VERIFIED_CATALOG_OPERATING_POINT",
+            "value_inwg": esp,
+        },
     }
 
 
@@ -68,7 +74,10 @@ def test_multiple_diffusers_on_one_terminal_use_total_selected_quantity_flow():
     ),)
     result = calculate_integrated_network(
         {"selected_equipment_id": "AHU-1", "rated_airflow_cfm": 500,
-         "available_esp_inwg": 0.5}, terminals, _options(),
+         "available_esp_inwg": 0.5,
+         "available_esp_provenance": {
+             "status": "VERIFIED_CATALOG_OPERATING_POINT", "value_inwg": 0.5,
+         }}, terminals, _options(),
     )
 
     assert result.allocated_airflow_cfm == pytest.approx(400)
@@ -104,6 +113,45 @@ def test_missing_esp_is_explicitly_unverified():
 
     assert result.esp_verification.status is EspVerificationStatus.UNVERIFIED
     assert result.esp_verification.available_esp_inwg is None
+
+
+def test_catalog_max_esp_is_not_substituted_for_operating_point_esp():
+    result = calculate_integrated_network(
+        {
+            "selected_equipment_id": "AHU-1",
+            "rated_airflow_cfm": 995,
+            "catalog_max_esp_inwg": 0.5,
+        },
+        _terminals(), _options(),
+    )
+
+    assert result.esp_verification.status is EspVerificationStatus.UNVERIFIED
+    assert result.esp_verification.available_esp_inwg is None
+
+
+def test_legacy_numeric_esp_without_provenance_is_not_verified():
+    result = calculate_integrated_network(
+        {
+            "selected_equipment_id": "AHU-1",
+            "rated_airflow_cfm": 995,
+            "available_esp_inwg": 0.5,
+        },
+        _terminals(), _options(),
+    )
+
+    assert result.esp_verification.status is EspVerificationStatus.UNVERIFIED
+    assert result.esp_verification.available_esp_inwg is None
+
+
+def test_legacy_aggregate_fitting_k_downgrades_esp_verification():
+    terminals = (
+        replace(_terminals()[0], fitting_k=0.25),
+        *_terminals()[1:],
+    )
+    result = calculate_integrated_network(_equipment(), terminals, _options())
+
+    assert result.esp_verification.status is EspVerificationStatus.UNVERIFIED
+    assert any("legacy aggregate ΣK" in reason for reason in result.esp_verification.reasons)
 
 
 def test_unselected_diffuser_cannot_supply_network_airflow():

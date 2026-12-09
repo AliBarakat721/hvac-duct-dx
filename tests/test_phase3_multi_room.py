@@ -37,7 +37,12 @@ def _room(room_id, total, sensible, cfm, **overrides):
 
 def test_single_room_selection_uses_only_eligible_catalogs():
     service = _service()
-    requirement = requirement_from_room(_room("R-1", 24_000, 18_000, 800), required_esp_inwg=0.15)
+    requirement = requirement_from_room(
+        _room("R-1", 24_000, 18_000, 800),
+        required_esp_inwg=0.15,
+        required_esp_source_reference="SYS-A system schedule",
+        required_esp_source_kind="USER_ENTERED",
+    )
     outcome = service.candidates_for(requirement)
 
     assert set(outcome.catalogs_considered) == {"qdmt", "miraco"}
@@ -50,7 +55,11 @@ def test_single_room_selection_uses_only_eligible_catalogs():
 def test_rooftop_application_considers_only_rooftop_catalog():
     service = _service()
     requirement = requirement_from_room(
-        _room("R-1", 60_000, 42_000, 1_800), application=APPLICATION_ROOFTOP
+        _room("R-1", 60_000, 42_000, 1_800),
+        application=APPLICATION_ROOFTOP,
+        required_esp_inwg=0.15,
+        required_esp_source_reference="SYS-A system schedule",
+        required_esp_source_kind="USER_ENTERED",
     )
     outcome = service.candidates_for(requirement)
     assert outcome.catalogs_considered == ("rooftop",)
@@ -58,8 +67,18 @@ def test_rooftop_application_considers_only_rooftop_catalog():
 
 def test_shared_system_aggregation_selects_one_larger_unit():
     service = _service()
-    first = requirement_from_room(_room("R-1", 12_000, 9_000, 400), required_esp_inwg=0.12)
-    second = requirement_from_room(_room("R-2", 12_000, 9_000, 400), required_esp_inwg=0.12)
+    first = requirement_from_room(
+        _room("R-1", 12_000, 9_000, 400),
+        required_esp_inwg=0.12,
+        required_esp_source_reference="SYS-A system schedule",
+        required_esp_source_kind="USER_ENTERED",
+    )
+    second = requirement_from_room(
+        _room("R-2", 12_000, 9_000, 400),
+        required_esp_inwg=0.12,
+        required_esp_source_reference="SYS-A system schedule",
+        required_esp_source_kind="USER_ENTERED",
+    )
     combined = aggregate_system_requirement([first, second], system_id="SYS-A")
 
     outcome = service.candidates_for(combined)

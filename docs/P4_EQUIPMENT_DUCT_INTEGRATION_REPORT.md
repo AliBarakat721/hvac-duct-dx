@@ -18,7 +18,7 @@ P4 connects the upstream HAP / room engineering workflow through equipment selec
 - **Airflow Contract:** Extended `airflow_utils.py` instead of creating a parallel airflow resolver.
 - **Equipment Selection:** Reused `equipment_selection.service.EquipmentSelectionService` and existing catalog SQLite DB (`hvac_equipment.sqlite`).
 - **Diffuser Selection:** Reused `diffuser_selection.DiffuserSelectionService` and `request_from_equipment`.
-- **Duct Network Solver & Reporting:** Reused `duct_design.network`, `duct_design.orchestrator.EngineeringOrchestrator`, `duct_design.integration.verify_equipment_esp`, `project_persistence.py` (without breaking schema compatibility; kept `PROJECT_SCHEMA_VERSION = 8` with optional `p4_state` extension), `duct_design.reporting`, and `project_reporting.py`.
+- **Duct Network Solver & Reporting:** Reused `duct_design.network`, `duct_design.orchestrator.EngineeringOrchestrator`, `duct_design.integration.verify_equipment_esp`, `project_persistence.py` (P4 initially retained schema 8 with optional `p4_state`; schema 9 later added explicit ESP-state migration), `duct_design.reporting`, and `project_reporting.py`.
 
 ---
 
