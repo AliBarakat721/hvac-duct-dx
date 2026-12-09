@@ -28,6 +28,17 @@ jobs:
           ruff check .
       - name: Build source archive
         run: python -m build --sdist --wheel
+      - name: Verify installed wheel imports outside the source tree
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          WHEEL_ENV="$RUNNER_TEMP/hvac-wheel-import"
+          python -m venv "$WHEEL_ENV"
+          WHEEL_PY="$WHEEL_ENV/bin/python"
+          "$WHEEL_PY" -m pip install dist/*.whl
+          mkdir -p "$RUNNER_TEMP/hvac-wheel-import-workdir"
+          cd "$RUNNER_TEMP/hvac-wheel-import-workdir"
+          "$WHEEL_PY" -I -c "import main, project_persistence, room_designer"
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:

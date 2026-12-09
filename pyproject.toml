@@ -54,6 +54,7 @@ py-modules = [
   "diffuser_cli", "diffuser_report", "exporters", "extractors", "hap_parser",
   "main", "manual_input", "miraco_loader", "calculation_context", "placement_engine", "project_components",
   "placement_engine_adapter", "project_persistence", "project_reporting", "report_builder",
+  "entity_identity",
   "rooftop_loader", "room_designer", "room_geometry", "ui_shell",
 ]
 package-data = {hap = ["resources/hvac_equipment.sqlite"], CADViewer_Enhanced_Final = [
