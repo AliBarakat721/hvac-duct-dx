@@ -134,6 +134,16 @@ def test_validation_rejects_duplicate_tags_invalid_k_and_nan_inputs():
         run_design((DuctSegmentInput("A", math.nan, 20),), options)
 
 
+@pytest.mark.parametrize("field", ("airflow_cfm", "length_ft", "fitting_k"))
+@pytest.mark.parametrize("boolean_value", (True, False))
+def test_validation_rejects_boolean_numeric_segment_inputs(field, boolean_value):
+    values = {"airflow_cfm": 500, "length_ft": 20, "fitting_k": 0.0}
+    values[field] = boolean_value
+
+    with pytest.raises(DuctDesignCalculationError, match=field.replace("_", " ").split()[0]):
+        run_design((DuctSegmentInput("A", **values),), DuctDesignOptions())
+
+
 def test_run_design_returns_each_segment_without_false_network_total():
     results = run_design(
         (DuctSegmentInput("Main", 1000, 30, 0.4), DuctSegmentInput("Branch", 350, 18, 0.8)),

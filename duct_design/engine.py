@@ -71,7 +71,12 @@ class DuctSizingResult:
 
 
 def _finite_positive(name: str, value: float, *, allow_zero: bool = False) -> None:
-    if not math.isfinite(value) or value < 0 or (value == 0 and not allow_zero):
+    if (
+        isinstance(value, bool)
+        or not math.isfinite(value)
+        or value < 0
+        or (value == 0 and not allow_zero)
+    ):
         relation = "non-negative" if allow_zero else "positive"
         raise DuctDesignCalculationError(f"{name} must be finite and {relation}.")
 
