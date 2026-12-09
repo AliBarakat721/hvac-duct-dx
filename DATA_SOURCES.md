@@ -12,3 +12,18 @@ can legally be shared. Do not add customer names, project addresses, serial
 numbers, or proprietary manuals. The engineering notes cite standards and
 manufacturer material for traceability; they do not grant redistribution rights
 to those sources.
+
+## Retained source references
+
+- `data/50TJS_Product_Catalog_Complete_Database_corrected(1).xlsx` is read by
+  `rooftop_loader.py` and is retained under its current name so the loader and
+  source-provenance record continue to identify the same input.
+- `extracted/smacna_duct_design.txt` and `extracted/catalog_diffuser.txt` are
+  cited by engineering documentation. `extracted/slices/ashrae_ch57.txt` is
+  named as the source for catalog data in `catalog_data.py`.
+
+Unreferenced extracted text files and unused CADViewer screenshot assets were
+removed after checking tracked code, tests, package configuration, manifests,
+CI, and documentation. No Git history was rewritten. Redistribution rights for
+the retained manufacturer and standards/catalog source material remain
+unverified and require owner confirmation before release.

@@ -38,3 +38,11 @@ Thumbs.db
 *.sqlite-wal
 *.db
 _archive/
+# Unreferenced extracted source text removed after repository-wide reference audit.
+/extracted/ashrae_applications.txt
+/extracted/slices/ashrae_ch48_nc.txt
+/extracted/slices/smacna_ch3.txt
+/extracted/slices/smacna_table9_5.txt
+/extracted/slices/smacna_table9_5_ocr.txt
+# Unreferenced CADViewer screenshot assets.
+/CADViewer_Enhanced_Final/screenshots/*.png
