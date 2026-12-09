@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import logging
 from pathlib import Path
 import sys
 from .project_room_service import RoomCandidate
@@ -106,7 +107,9 @@ class CadViewerAdapter:
     def _note_drawing(self, path, drawing):
         """Record a drawing applied by any route and notify listeners."""
         self.source_path = str(path)
-        self.source_units = self._units_from_scale(getattr(drawing, "unit_scale", None))
+        # Read the DXF header itself. CADViewer normalizes unitless drawings to
+        # millimetres for display, which is a display fallback, not reliable metadata.
+        self.source_units = self.inspect_units(path)
         # An explicit choice always wins, including for drawings loaded through
         # the viewer's own File->Open action.
         self.resolved_units = self.preferred_units or self.source_units
@@ -114,7 +117,7 @@ class CadViewerAdapter:
             try:
                 callback()
             except Exception:      # noqa: BLE001 - a listener must not break loading
-                continue
+                logging.exception("CAD workspace drawing listener failed")
 
     def add_listener(self, callback):
         """Register ``callback()`` to run whenever a drawing is applied."""
@@ -155,15 +158,15 @@ class CadViewerAdapter:
             raise ValueError("The CAD workspace has been closed.")
         path = str(path)
         drawing = self._cad_module.open_drawing(path)
-        source_units = self._units_from_scale(drawing.unit_scale)
+        source_units = self.inspect_units(path)
         resolved = explicit_units or source_units
         if resolved not in UNIT_SCALES:
             raise ValueError("DXF units are missing or ambiguous; choose the drawing units explicitly.")
+        self.preferred_units = explicit_units
         self.viewer._apply_drawing(path, drawing,
                                    self._cad_module.build_snap_data(drawing))
         if self.viewer.drawing is None:
             raise ValueError("CADViewer did not produce a drawing")
-        self.preferred_units = explicit_units
         self._apply_units(path, source_units, resolved)
         return resolved
 
@@ -214,7 +217,7 @@ class CadViewerAdapter:
 
         def load():
             drawing = self._cad_module.open_drawing(path)
-            source_units = self._units_from_scale(drawing.unit_scale)
+            source_units = self.inspect_units(path)
             # An explicit choice outranks the drawing's metadata so the first
             # render is already correct instead of being re-measured twice.
             resolved = explicit_units or source_units
@@ -233,8 +236,10 @@ class CadViewerAdapter:
             # every failure through ``on_error`` instead.
             try:
                 drawing, source_units, resolved, snap_data = result
-                self.viewer._apply_drawing(path, drawing, snap_data)
+                # Set this before _apply_drawing emits drawingApplied, so every
+                # listener observes the final unit preference for this import.
                 self.preferred_units = explicit_units
+                self.viewer._apply_drawing(path, drawing, snap_data)
                 self._apply_units(path, source_units, resolved)
             except Exception as exc:      # noqa: BLE001 - surfaced to the user
                 if on_error is None:
