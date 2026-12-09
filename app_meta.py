@@ -7,7 +7,7 @@ from pathlib import Path
 from importlib.resources import files
 
 APP_NAME = "HVAC Duct DX"
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 VERSION = __version__
 
 
