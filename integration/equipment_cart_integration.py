@@ -566,6 +566,7 @@ def confirm_equipment_selection(
                     "x_m": float(origin[0]) if len(origin) >= 2 else 0.0,
                     "y_m": float(origin[1]) if len(origin) >= 2 else 0.0,
                     "rotation_deg": 0.0,
+                    "placement_verified": False,
                 }]
             cad_room["indoor_units"] = units
             cad_room = ensure_indoor_unit_ids(cad_room)

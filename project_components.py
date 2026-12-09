@@ -18,6 +18,7 @@ class OutdoorUnitPlacement:
     depth_m: float = 0.962
     height_m: float = 0.414
     connected_indoor_unit_ids: tuple[str, ...] = ()
+    rotation_verified: bool = False
 
     def __post_init__(self) -> None:
         if not str(self.component_id).strip():
@@ -30,6 +31,8 @@ class OutdoorUnitPlacement:
                 raise ValueError(f"Outdoor unit {label} must be finite")
         if self.width_m <= 0 or self.depth_m <= 0 or self.height_m <= 0:
             raise ValueError("Outdoor unit dimensions must be positive")
+        if not isinstance(self.rotation_verified, bool):
+            raise TypeError("Outdoor unit rotation_verified must be a bool")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -37,6 +40,7 @@ class OutdoorUnitPlacement:
             "x_m": float(self.x_m),
             "y_m": float(self.y_m),
             "rotation_deg": float(self.rotation_deg) % 360.0,
+            "rotation_verified": self.rotation_verified,
             "width_m": float(self.width_m),
             "depth_m": float(self.depth_m),
             "height_m": float(self.height_m),
@@ -56,6 +60,7 @@ class OutdoorUnitPlacement:
             connected_indoor_unit_ids=tuple(
                 str(item) for item in data.get("connected_indoor_unit_ids", ())
             ),
+            rotation_verified=data.get("rotation_verified", False),
         )
 
 

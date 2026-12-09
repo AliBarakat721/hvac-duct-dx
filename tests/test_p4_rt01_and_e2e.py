@@ -1,14 +1,18 @@
-"""RT-01 discrepancy resolution & P4 end-to-end acceptance tests."""
+"""RT-01 source policy & P4 end-to-end acceptance tests."""
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 from pathlib import Path
 
+import ezdxf
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 import main
@@ -57,7 +61,7 @@ from integration.project_relationships import (
 from integration.project_room_service import ProjectRoomService, RoomCandidate
 from project_components import OutdoorUnitPlacement
 from project_persistence import load_project
-from project_reporting import export_project_report
+from project_reporting import export_project_report, project_report_table
 from room_engineering.integration import import_hap_report
 from room_engineering.models import RoomEngineering
 
@@ -94,7 +98,7 @@ def _options():
 
 
 def test_rt01_catalog_truth_992_vs_hap_995_and_396_room_allocation():
-    """Verify exact origin of 992 (catalog), 995 (G01.RTF), and 396 (room fixture)."""
+    """Keep catalog equipment capacity separate from HAP room demand."""
     assert SQLITE_DB.is_file()
     assert G01_RTF.is_file()
 
@@ -277,6 +281,7 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         outcome = w1.selection_service.candidates_for(req)
         assert outcome.acceptable
         chosen = outcome.acceptable[0]
+        assert chosen.catalog_airflow_cfm >= req.required_airflow_cfm
         confirmed = w1.selection_service.confirm(req, chosen, confirmed_by="e2e")
 
         ctx = w1._equipment_context()
@@ -386,6 +391,51 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         record_p4_network_outcome(w1._p4_state, sup_net, out_sup)
         record_p4_network_outcome(w1._p4_state, ret_net, out_ret)
 
+        cad_source = tmp_path / "p4-composite.dxf"
+        cad_document = ezdxf.new("R2013")
+        cad_document.header["$INSUNITS"] = 1
+        cad_document.layers.new("SUPPLY-DUCT")
+        cad_document.layers.new("SUPPLY-DIFFUSER")
+        cad_modelspace = cad_document.modelspace()
+        cad_duct = cad_modelspace.add_line(
+            (0, 0), (200, 0), dxfattribs={"layer": "SUPPLY-DUCT"},
+        )
+        cad_diffuser = cad_modelspace.add_circle(
+            (200, 0), 3, dxfattribs={"layer": "SUPPLY-DIFFUSER"},
+        )
+        cad_document.saveas(cad_source)
+        cad_page = w1.cad_page
+        cad_page.unit_combo.setCurrentIndex(cad_page.unit_combo.findData("inches"))
+        cad_page.import_file(str(cad_source))
+        cad_mapping = json.loads(cad_page.mapping_json.toPlainText())
+        cad_mapping.update(
+            network_id="CAD-E2E",
+            network_type="SUPPLY",
+            source_or_sink_coordinate=[0, 0],
+            layer_categories={
+                "SUPPLY-DUCT": "supply_duct",
+                "SUPPLY-DIFFUSER": "diffuser",
+            },
+            segment_handles=[cad_duct.dxf.handle],
+            terminal_mappings=[{
+                "handle": cad_diffuser.dxf.handle,
+                "terminal_id": "CAD-DIFF-A",
+                "airflow_cfm": 525.0,
+                "node_coordinate": [200, 0],
+                "category": "diffuser",
+                "room_id": r_a.room_id,
+                "assignment_source": "manual",
+                "assignment_status": "resolved",
+            }],
+        )
+        cad_page.mapping_json.setPlainText(json.dumps(cad_mapping, indent=2))
+        cad_page.import_file(str(cad_source))
+        QTest.mouseClick(cad_page.build_button, Qt.MouseButton.LeftButton)
+        assert cad_page._engineering_result is not None, cad_page.status.text()
+        assert cad_page._network.network_id == "CAD-E2E"
+        assert cad_page._network.terminals[0].room_id == r_a.room_id
+        assert cad_page._engineering_result.network_result.calculated_airflow_cfm == 525.0
+
         w1.systems = [{
             "name": "G01", "system_id": "G01", "total_btu": 25300.0,
             "sensible_btu": 22800.0, "cfm": 995.0, "heating_btu": 9300.0,
@@ -393,6 +443,12 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         }]
         # Save project via real App
         assert w1.save_project(str(project_path)) is True
+        before_report_document = load_project(project_path)
+        before_report_headers, before_report_rows, before_report_summary = (
+            project_report_table(before_report_document)
+        )
+        before_report = tmp_path / "e2e-report-before-reload.md"
+        export_project_report(before_report_document, before_report)
     finally:
         w1._shutdown_accepted = True
         w1.close()
@@ -409,12 +465,39 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         assert len(w2._p4_state["return_terminals"]) == 2
         assert w2._p4_state["networks"]["SUP-E2E"]["result_snapshot"]["input_fingerprint"] == out_sup.input_fingerprint
         assert w2._p4_state["networks"]["RET-E2E"]["result_snapshot"]["input_fingerprint"] == out_ret.input_fingerprint
+        assert w2.cad_page._engineering_result is not None
+        assert w2.cad_page._engineering_result.input_fingerprint == (
+            before_report_document["engineering_data"]["cad"]["result_snapshot"]["input_fingerprint"]
+        )
+        assert w2.cad_page._network.network_id == "CAD-E2E"
 
         # Current report export succeeds
         saved_doc = load_project(project_path)
         report_md = tmp_path / "e2e-report.md"
         export_project_report(saved_doc, report_md)
         assert "SUP-E2E" in report_md.read_text(encoding="utf-8")
+        assert "CAD-E2E" in report_md.read_text(encoding="utf-8")
+
+        assert w2.save_project(str(project_path)) is True
+        after_report_document = load_project(project_path)
+        after_report_headers, after_report_rows, after_report_summary = (
+            project_report_table(after_report_document)
+        )
+        def stable_report_rows(rows):
+            return [
+                row for row in rows
+                if not (
+                    row[0] == "Project Information"
+                    and row[2] == "saved_at_utc"
+                )
+            ]
+        assert before_report_headers == after_report_headers
+        assert stable_report_rows(before_report_rows) == stable_report_rows(after_report_rows)
+        assert before_report_summary == after_report_summary
+        after_report = tmp_path / "e2e-report-after-reload.md"
+        export_project_report(after_report_document, after_report)
+        assert "CAD-E2E" in after_report.read_text(encoding="utf-8")
+        assert before_report.exists()
 
         # 23-24. Mutate upstream allocation/equipment -> verify stale & report rejection
         ctx2 = w2._equipment_context()

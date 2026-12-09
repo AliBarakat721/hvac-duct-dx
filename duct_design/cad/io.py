@@ -55,6 +55,7 @@ def _entity(entity, scale: float, units: str) -> CadEntity:
             xscale=float(entity.dxf.xscale),
             yscale=float(entity.dxf.yscale),
             zscale=float(entity.dxf.zscale),
+            rotation_verified=entity.dxf.hasattr("rotation"),
         )
     elif kind in {"TEXT", "MTEXT"}:
         location = entity.dxf.insert

@@ -393,6 +393,7 @@ class CadIntegrationPage(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._cad = None
+        self._source_path: str | None = None
         self._room_assignments: dict[str, dict] = {}
         self._network = None
         self._engineering_result: EngineeringCalculationResult | None = None
@@ -469,11 +470,18 @@ class CadIntegrationPage(QWidget):
         if not path:
             return
         selected_units = self.unit_combo.currentData()
+        previous_cad = self._cad
+        had_result = self._engineering_result is not None
         try:
             # When target units have not been confirmed, import to a neutral
             # display convention but block engineering conversion below.
             target_units = selected_units or "inches"
-            self._cad = import_dxf(Path(path), target_units=target_units)
+            imported_cad = import_dxf(Path(path), target_units=target_units)
+            source_changed = previous_cad != imported_cad
+            self._cad = imported_cad
+            self._source_path = imported_cad.path
+            if had_result and source_changed:
+                self._invalidate_engineering_result()
             diagnostics = geometry_diagnostics(self._cad)
             self.layers.clear()
             suggested = suggest_layer_mapping(self._cad.layers)
@@ -499,10 +507,25 @@ class CadIntegrationPage(QWidget):
                            "DXF source units are unitless; select/confirm target units before mapping. ")
             self.status.setText(f"Imported DXF {self._cad.version}: {len(self._cad.entities)} entities; {errors} geometry errors. {source_note}")
             self._set_mapping_template(entity_lines, suggested)
+            if had_result and source_changed:
+                self.status.setText(
+                    "CAD source revision changed; prior calculation and report were invalidated. "
+                    + self.status.text()
+                )
             self.project_changed.emit()
         except (OSError, ValueError, RuntimeError) as exc:
             self._cad = None
-            self.status.setText(f"Import failed: {exc}")
+            self._source_path = None
+            self._invalidate_engineering_result()
+            self.status.setText(
+                f"Import failed; prior calculation and report were invalidated: {exc}")
+            self.project_changed.emit()
+
+    def _invalidate_engineering_result(self) -> None:
+        self._network = None
+        self._engineering_result = None
+        self.results.clear()
+        self.export_button.setEnabled(False)
 
     def _set_mapping_template(self, entity_lines: list[dict], suggested: LayerMapping) -> None:
         """Refresh CAD suggestions without discarding surviving manual mappings."""
@@ -851,7 +874,7 @@ class CadIntegrationPage(QWidget):
 
     def to_project_data(self) -> dict:
         return {
-            "source_path": self._cad.path if self._cad else None,
+            "source_path": self._cad.path if self._cad else self._source_path,
             "target_units": self.unit_combo.currentData() or "",
             "mapping_json": self.mapping_json.toPlainText(),
             "room_assignments": self._room_assignments,
@@ -864,6 +887,10 @@ class CadIntegrationPage(QWidget):
         mapping_json = payload.get("mapping_json", "")
         if not isinstance(mapping_json, str):
             raise ValueError("Saved CAD mapping_json must be a string.")
+        source_path = payload.get("source_path")
+        if source_path is not None and not isinstance(source_path, str):
+            raise ValueError("Saved CAD source_path must be a string or null.")
+        self._source_path = source_path
         self._room_assignments = payload.get("room_assignments", {}) or {}
         self.mapping_json.blockSignals(True)
         self.mapping_json.setPlainText(mapping_json)
