@@ -140,6 +140,10 @@ def prepare_render_data(drawing, snap_data=None):
         main_bounds = main_cluster_rect(all_points)
         tile = max(main_bounds.width(), main_bounds.height(), 1e-6) / 24.0
     snap_arr = None if snap_data[1] is not None else all_points
+    visible_arrays = [layer_pts[name] for name, visible in layer_vis.items()
+                      if visible and name in layer_pts and len(layer_pts[name])]
+    fit_rect = (main_cluster_rect(np.concatenate(visible_arrays))
+                if visible_arrays else None)
 
     paths = {}
     for pl in drawing.polylines:
@@ -163,6 +167,7 @@ def prepare_render_data(drawing, snap_data=None):
         "layer_pts": layer_pts,
         "layer_vis": layer_vis,
         "snap_arr": snap_arr,
+        "fit_rect": fit_rect,
         "render_items": path_items + text_items,
     }
 
@@ -347,7 +352,10 @@ class CadView(QGraphicsView):
             base = min(self.viewport().width() / max(rect.width(), 1e-9),
                        self.viewport().height() / max(rect.height(), 1e-9))
             self._lo, self._hi = base * 0.3, base * 100000
-        self.fit()
+        if self._prepared_fit_rect is not None and not self._prepared_fit_rect.isNull():
+            self._fit_rect(self._prepared_fit_rect)
+        else:
+            self.fit_all()
         if on_finished is not None:
             on_finished()
 
@@ -366,7 +374,8 @@ class CadView(QGraphicsView):
         self.layer_pts = prepared["layer_pts"]
         self.layer_vis = prepared["layer_vis"]
         self.snap_segments, self.snap_index = prepared["snap_data"]
-        self.snap_arr = None
+        self.snap_arr = prepared["snap_arr"]
+        self._prepared_fit_rect = prepared["fit_rect"]
         self._render_items = prepared["render_items"]
         self._render_index = 0
         self._rendering = True
@@ -428,7 +437,10 @@ class CadView(QGraphicsView):
             base = min(self.viewport().width() / max(rect.width(), 1e-9),
                        self.viewport().height() / max(rect.height(), 1e-9))
             self._lo, self._hi = base * 0.3, base * 100000
-        self.fit()
+        if self._prepared_fit_rect is not None and not self._prepared_fit_rect.isNull():
+            self._fit_rect(self._prepared_fit_rect)
+        else:
+            self.fit_all()
 
     def set_layer_visible(self, name, visible):
         self.layer_vis[name] = visible
