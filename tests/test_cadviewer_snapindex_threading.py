@@ -248,6 +248,10 @@ def test_rooms_are_refreshed_once_per_import(qapp, adapter, big_dxf, monkeypatch
     pump(qapp, 0.1)
 
     assert len(calls) == 1, f"refresh_rooms ran {len(calls)} times for one import"
+    worker = getattr(adapter.viewer, "_worker", None)
+    assert worker is None or not worker.isRunning(), (
+        "async import callback completed while its QThread was still running"
+    )
 
 
 def test_unit_apply_only_re_measures_when_the_scale_really_changes(
