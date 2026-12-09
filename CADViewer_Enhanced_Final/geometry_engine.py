@@ -797,7 +797,10 @@ class SnapIndex:
         """One pass, one storage: cell -> segment ids."""
         grid = self._seg_grid
         for idx, (a, b) in enumerate(segs):
-            for key in set(self._cells_for_bbox(a, b)):
+            # Both the rectangular and line-traversal paths yield each cell
+            # once. Avoid allocating a temporary set for every segment: real
+            # building DXFs can contain tens of thousands of short entities.
+            for key in self._cells_for_bbox(a, b):
                 grid.setdefault(key, []).append(idx)
 
     def _build_intersections(self, segs):
