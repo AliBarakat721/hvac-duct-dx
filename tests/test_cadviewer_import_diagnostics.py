@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import tempfile
 import threading
 import time
 
@@ -61,7 +62,7 @@ def _write_synthetic_dxf(path: Path) -> Path:
     return path
 
 
-def test_report_large_dxf_import_phase_timings(qapp=None, tmp_path=None, monkeypatch=None):
+def test_report_large_dxf_import_phase_timings(monkeypatch):
     """Measure parse, snap-index, GUI apply/render, and event-loop responsiveness."""
     # The explicit fixtures are avoided so this diagnostic remains runnable as
     # a single opt-in test file and can use a user-supplied production DXF.
@@ -74,7 +75,8 @@ def test_report_large_dxf_import_phase_timings(qapp=None, tmp_path=None, monkeyp
         if not drawing_path.is_file():
             pytest.fail(f"HVAC_CAD_DIAGNOSTIC_DXF is not a file: {drawing_path}")
     else:
-        drawing_path = _write_synthetic_dxf(Path.cwd() / "cad_import_diagnostic_large.dxf")
+        temp_dir = tempfile.TemporaryDirectory(prefix="cad-import-diagnostic-")
+        drawing_path = _write_synthetic_dxf(Path(temp_dir.name) / "large.dxf")
 
     adapter = CadViewerAdapter()
     lock = threading.Lock()
@@ -166,17 +168,19 @@ def test_report_large_dxf_import_phase_timings(qapp=None, tmp_path=None, monkeyp
 
     completed: list[str] = []
     errors: list[str] = []
+    loop = QEventLoop()
 
     def on_done(units):
         mark("import_callback", "done", details={"resolved_units": units})
         completed.append(units)
+        loop.quit()
 
     def on_error(message):
         mark("import_callback", "error", details={"message": str(message)})
         errors.append(str(message))
+        loop.quit()
 
     explicit_units = os.environ.get("HVAC_CAD_DIAGNOSTIC_UNITS") or None
-    loop = QEventLoop()
     timeout = QTimer()
     timeout.setSingleShot(True)
     timeout.timeout.connect(loop.quit)
