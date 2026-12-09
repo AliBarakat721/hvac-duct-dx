@@ -1761,11 +1761,18 @@ class Main(QMainWindow):
         # Result/error handlers run on the GUI thread, but cleanup is tied to
         # QThread.finished so closeEvent never mistakes an emitted result for
         # a fully stopped thread.
-        w.finished_ok.connect(on_done)
-        w.failed.connect(lambda msg: (
-            on_error(msg) if on_error is not None
-            else QMessageBox.critical(self, "Error", msg)))
-        w.finished.connect(cleanup)
+        # These handlers touch Qt widgets and viewer state.  The slots are
+        # local Python callables (not QObject-bound methods), so make the
+        # thread boundary explicit instead of relying on AutoConnection's
+        # receiver-affinity inference for Python callables.
+        w.finished_ok.connect(on_done, Qt.ConnectionType.QueuedConnection)
+        w.failed.connect(
+            lambda msg: (
+                on_error(msg) if on_error is not None
+                else QMessageBox.critical(self, "Error", msg)),
+            Qt.ConnectionType.QueuedConnection,
+        )
+        w.finished.connect(cleanup, Qt.ConnectionType.QueuedConnection)
         w.finished.connect(w.deleteLater)
         w.start()
 
