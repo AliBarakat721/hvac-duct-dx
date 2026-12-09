@@ -102,6 +102,28 @@ def test_no_feasible_size_is_a_user_facing_validation_error():
         size_rect(DuctSegmentInput("S1", 5000, 100), options)
 
 
+def test_blank_segment_tags_receive_unique_default_names():
+    results = run_design(
+        (
+            DuctSegmentInput("", 500, 20),
+            DuctSegmentInput("", 300, 10),
+        ),
+        DuctDesignOptions(),
+    )
+    assert [result.tag for result in results] == ["Segment 1", "Segment 2"]
+
+
+def test_blank_tag_conflicting_with_generated_name_is_rejected():
+    with pytest.raises(DuctDesignCalculationError, match="unique"):
+        run_design(
+            (
+                DuctSegmentInput("Segment 2", 500, 20),
+                DuctSegmentInput("", 300, 10),
+            ),
+            DuctDesignOptions(),
+        )
+
+
 def test_validation_rejects_duplicate_tags_invalid_k_and_nan_inputs():
     options = DuctDesignOptions()
     with pytest.raises(DuctDesignCalculationError, match="unique"):
