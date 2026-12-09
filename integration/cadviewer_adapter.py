@@ -137,7 +137,14 @@ class CadViewerAdapter:
             # Build the snap index here, on the worker thread: it is the most
             # expensive part of applying a large drawing and must never block
             # the GUI thread (see the CADViewer freeze diagnosis).
-            return drawing, source_units, resolved, self._cad_module.build_snap_data(drawing)
+            # Build the snap index and painter-path descriptors on the worker.
+            # CadView.load_incremental consumes a prepared mapping, not the
+            # (segments, SnapIndex) tuple returned by build_snap_data. Passing
+            # that tuple through previously caused a string-index TypeError;
+            # preparing here also keeps this CPU-heavy work off the GUI thread.
+            snap_data = self._cad_module.build_snap_data(drawing)
+            prepared = self._cad_module.prepare_render_data(drawing, snap_data)
+            return drawing, source_units, resolved, prepared
 
         def apply(result):
             drawing, source_units, resolved, prepared = result
