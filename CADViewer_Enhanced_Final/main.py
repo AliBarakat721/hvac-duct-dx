@@ -334,6 +334,7 @@ class CadView(QGraphicsView):
                 item.setTransform(item.transform().scale(1, -1))
                 item.setRotation(-rotation)
                 item.setPos(x, y)
+            item.setVisible(self.layer_vis.get(layer, True))
             self.scene().addItem(item)
             self.layer_items.setdefault(layer, []).append(item)
         if self._render_index < len(self._render_items):
@@ -371,6 +372,7 @@ class CadView(QGraphicsView):
         self._render_generation = getattr(self, "_render_generation", 0) + 1
         generation = self._render_generation
         self.scene().clear()
+        self.empty.hide()
         self._magic_preview, self._seed_item = [], None
         self.layer_items = {name: [] for name in drawing.layers}
         self.room_items, self.room_labels, self.room_pts = [], [], []
