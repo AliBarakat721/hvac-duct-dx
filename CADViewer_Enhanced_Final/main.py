@@ -359,6 +359,13 @@ class CadView(QGraphicsView):
         if on_finished is not None:
             on_finished()
 
+    def cancel_incremental_render(self):
+        """Invalidate queued render callbacks, for example when the window closes."""
+        self._render_generation = getattr(self, "_render_generation", 0) + 1
+        self._render_items = []
+        self._render_index = 0
+        self._rendering = False
+
     def load_incremental(self, drawing, prepared, chunk_size=64, on_finished=None):
         """Populate the scene in short GUI-thread batches; stale loads are cancelled."""
         self._render_generation = getattr(self, "_render_generation", 0) + 1
@@ -2594,6 +2601,7 @@ class Main(QMainWindow):
             QTimer.singleShot(50, self._finish_close_after_worker)
             return
         self._close_after_worker = False
+        self.view.cancel_incremental_render()
         super().closeEvent(event)
 
     def _finish_close_after_worker(self):
