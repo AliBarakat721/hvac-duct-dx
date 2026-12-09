@@ -121,6 +121,33 @@ def test_report_large_dxf_import_phase_timings(monkeypatch):
     original_cluster = cad.main_cluster_rect
     original_refresh = adapter.viewer.refresh_rooms
 
+    # Split the reader stage further: ezdxf file parsing versus conversion of
+    # entities into the application's Drawing model.
+    reader_instances = cad.open_drawing.__globals__.get("READERS", ())
+    dxf_reader = next(
+        (reader for reader in reader_instances if ".dxf" in reader.extensions),
+        None,
+    )
+    if dxf_reader is not None:
+        reader_class = type(dxf_reader)
+        original_reader_read = reader_class.read
+        original_reader_walk = reader_class._walk
+        reader_globals = original_reader_read.__globals__
+        ezdxf_module = reader_globals.get("ezdxf")
+        monkeypatch.setattr(
+            reader_class, "read",
+            timed("DxfReader.read", original_reader_read),
+        )
+        monkeypatch.setattr(
+            reader_class, "_walk",
+            timed("DxfReader._walk", original_reader_walk),
+        )
+        if ezdxf_module is not None:
+            monkeypatch.setattr(
+                ezdxf_module, "readfile",
+                timed("ezdxf.readfile", ezdxf_module.readfile),
+            )
+
     def drawing_details(drawing):
         polylines = getattr(drawing, "polylines", ())
         return {
