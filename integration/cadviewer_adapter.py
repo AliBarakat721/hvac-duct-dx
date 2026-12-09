@@ -193,7 +193,13 @@ class CadViewerAdapter:
         drawing = getattr(self.viewer, "drawing", None)
         current = getattr(drawing, "unit_scale", None)
         changed = current is not None and current != UNIT_SCALES[resolved]
-        self.viewer.unit_scale = UNIT_SCALES[resolved]
+        if drawing is not None:
+            drawing.unit_scale = UNIT_SCALES[resolved]
+            # Room.area_m2() reads each Room's cached unit scale, while the
+            # table reads drawing.unit_scale. Keep both representations in sync.
+            for room in getattr(self.viewer, "rooms", ()):
+                if hasattr(room, "unit_scale"):
+                    room.unit_scale = UNIT_SCALES[resolved]
         index = next(
             (i for i, item in enumerate(self._cad_module.UNITS)
              if item[0] == resolved), None)
