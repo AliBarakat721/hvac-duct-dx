@@ -101,9 +101,48 @@ def _neck_number(value: Any) -> float | None:
     return float(match.group()) if match else None
 
 
+def _operating_point_quality_issues(
+    record: Mapping[str, Any], request: DiffuserSelectionRequest,
+) -> tuple[str, ...]:
+    """Return fail-closed quality blockers for an automatically used point."""
+    issues: list[str] = []
+    status = str(record.get("verification_status") or "").strip().casefold()
+    if status != "verified":
+        issues.append(
+            f"verification_status={status or 'missing'!r} is not approved for automatic selection"
+        )
+    flow = _number(record.get("airflow_cfm"))
+    if flow is None or flow <= 0:
+        issues.append("catalog airflow is missing or invalid")
+    pressure = _number(record.get("total_pressure_inwg"))
+    if pressure is None or pressure < 0:
+        issues.append("catalog pressure drop is missing or invalid")
+    if request.max_nc is not None:
+        nc = _number(record.get("nc_numeric"))
+        if nc is None:
+            issues.append("a numeric NC value is required by the requested NC limit")
+        if record.get("nc_basis_verified") is not True:
+            issues.append("the catalog NC basis is not verified for automatic filtering")
+    if request.required_throw_ft is not None:
+        throw = _number(record.get("throw_max_ft"))
+        if throw is None:
+            issues.append("catalog throw is missing or invalid")
+        if record.get("throw_basis_verified") is not True:
+            issues.append("the catalog throw definition is not verified for automatic filtering")
+    raw_ak = _number(record.get("catalog_ak_raw_ft2"))
+    calculator_ak = _number(record.get("calculator_ak_ft2"))
+    if (raw_ak is not None and calculator_ak is not None
+            and not math.isclose(raw_ak, calculator_ak, rel_tol=0.0, abs_tol=1e-9)):
+        issues.append("catalog AK conflicts with legacy metadata and must be reconciled")
+    family = str(record.get("family") or "")
+    if family in {"3SCD", "4SCD"} and record.get("directional_flow_cfm_each") is None:
+        issues.append("directional airflow data required for this square diffuser are missing")
+    return tuple(issues)
+
+
 def _operating_point_at_flow(
     records: Iterable[Mapping[str, Any]], target_cfm: float,
-) -> tuple[dict[str, Any], float, float, float] | None:
+) -> tuple[dict[str, Any], float, float, float, tuple[Mapping[str, Any], ...]] | None:
     """Return an exact/interpolated point and its catalog bracket/rated capacity.
 
     Numeric performance fields are linearly interpolated only between adjacent
@@ -121,7 +160,7 @@ def _operating_point_at_flow(
         if math.isclose(flow, target_cfm, rel_tol=0.0, abs_tol=1e-9):
             exact = dict(record)
             exact["airflow_cfm"] = target_cfm
-            return exact, flow, flow, flow
+            return exact, flow, flow, flow, (record,)
     for (low_flow, low), (high_flow, high) in zip(points, points[1:]):
         if low_flow < target_cfm < high_flow:
             fraction = (target_cfm - low_flow) / (high_flow - low_flow)
@@ -142,7 +181,7 @@ def _operating_point_at_flow(
             point["nc_label"] = high.get("nc_label", low.get("nc_label"))
             point["curve_bracket_cfm"] = [low_flow, high_flow]
             point["interpolation_fraction"] = fraction
-            return point, high_flow, low_flow, high_flow
+            return point, high_flow, low_flow, high_flow, (low, high)
     return None
 
 
@@ -215,6 +254,7 @@ class DiffuserSelectionService:
             tuple[tuple[float, ...], DiffuserCatalog, Mapping[str, Any], int, float]
         ] = []
         outside_curve = False
+        quality_rejections: set[str] = set()
         max_quantity = max(request.quantity, request.max_quantity if request.allow_additional_diffusers else request.quantity)
         for catalog in catalogs:
             curves: dict[tuple[str, str, str, str], list[Mapping[str, Any]]] = {}
@@ -241,7 +281,19 @@ class DiffuserSelectionService:
                     if operating_point is None:
                         outside_curve = True
                         continue
-                    record, catalog_capacity, low_flow, high_flow = operating_point
+                    record, catalog_capacity, low_flow, high_flow, source_points = operating_point
+                    quality_issues = tuple(
+                        issue
+                        for source_point in source_points
+                        for issue in _operating_point_quality_issues(source_point, request)
+                    )
+                    if quality_issues:
+                        model = str(record.get("model_id") or "unknown model")
+                        quality_rejections.add(
+                            f"{model} at {per_diffuser:g} CFM: "
+                            + "; ".join(dict.fromkeys(quality_issues))
+                        )
+                        continue
                     pressure = _number(record.get("total_pressure_inwg"))
                     nc = _number(record.get("nc_numeric"))
                     throw_max = _number(record.get("throw_max_ft"))
@@ -268,6 +320,7 @@ class DiffuserSelectionService:
                     candidates.append((score, catalog, record, quantity, catalog_capacity))
                     break
         if not candidates:
+            rejected.extend(sorted(quality_rejections)[:8])
             if outside_curve:
                 rejected.append(
                     "requested per-diffuser airflow is outside the available catalog curve; "

@@ -8,6 +8,12 @@ The normalized records are exposed by `diffuser_catalog_records.py`. They curren
 
 The module is an audit/normalization layer; it does not claim that the current calculator has been fully migrated to these records. Legacy calculation arrays remain active for compatibility.
 
+## Automatic-selection quality gate
+
+Presence in the normalized catalog is not approval for engineering selection. Each operating point used by automatic selection must have `verification_status="verified"`, finite positive airflow, and finite non-negative total pressure. If a request applies an NC limit, every exact point or interpolation endpoint must also provide numeric NC and `nc_basis_verified=True`; if a throw requirement is applied, every point/endpoint must provide a numeric throw and `throw_basis_verified=True`. Numeric interpolation is restricted to the same-model curve and in-range adjacent endpoints; both endpoints are gated independently. Catalog AK conflicts and missing directional airflow for 3SCD/4SCD block use. A missing or unrecognized verification state fails closed.
+
+No currently shipped operating point is supplier-verified, and the normalized records do not currently carry approved NC/throw basis flags. Therefore the production default catalog intentionally yields no eligible automatic selections until the source data is reviewed and explicitly approved. This behavior is not a catalog outage: callers receive rejection reasons and may use separately approved, traceable catalog data. Test-only approved fixtures are isolated under `tests/` and must never be used by application code.
+
 ## Confirmed differences and unresolved source questions
 
 1. **Printed total flow versus legacy flow.** Some square-family `cfm` arrays in `catalog_data.py` are equal to the geometric face area multiplied by tabulated velocity, not to the rounded total CFM printed by the vendor. For example, the 9×9 row at 300 FPM is recorded in the printed total-flow table as 168 CFM, while the legacy array holds 169 CFM. Normalized rows preserve both values and emit an audit warning; this work does not change the calculator's active airflow interpolation.

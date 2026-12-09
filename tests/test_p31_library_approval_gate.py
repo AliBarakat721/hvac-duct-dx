@@ -7,6 +7,7 @@ from diffuser_selection import DiffuserSelectionRequest, DiffuserSelectionServic
 from equipment_selection import requirement_from_room
 from integration import ProjectRoomService, RoomCandidate
 from room_engineering import RoomEngineering
+from tests.diffuser_test_support import approved_test_diffuser_service
 
 
 SQUARE = ((0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0))
@@ -102,7 +103,7 @@ def test_diffuser_library_api_cannot_bypass_registry_gate():
         DiffuserSelectionService().select(request, room_registry=service)
 
     _approve(service, room)
-    result = DiffuserSelectionService().select(request, room_registry=service)
+    result = approved_test_diffuser_service().select(request, room_registry=service)
     assert result.selected
 
 
@@ -127,7 +128,7 @@ def test_explicit_legacy_context_preserves_standalone_compatibility():
         room_id="LEGACY-2", equipment_id="AHU-1", room_airflow_cfm=400,
         equipment_airflow_cfm=995,
     )
-    assert DiffuserSelectionService().select(
+    assert approved_test_diffuser_service().select(
         request, calculation_context=context).selected
 
 

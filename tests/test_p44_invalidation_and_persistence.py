@@ -36,7 +36,7 @@ from integration.duct_network_integration import (
     ReturnAirTerminalRecord,
     map_terminal_to_network,
     run_integrated_duct_network,
-    run_room_diffuser_selection,
+    run_room_diffuser_selection as _run_room_diffuser_selection_impl,
 )
 from integration.equipment_cart_integration import (
     ProjectEquipmentContext,
@@ -83,6 +83,14 @@ from room_engineering import RoomEngineering
 SQ_1 = ((0.0, 0.0), (5.0, 0.0), (5.0, 5.0), (0.0, 5.0))
 SQ_2 = ((8.0, 0.0), (13.0, 0.0), (13.0, 5.0), (8.0, 5.0))
 SQ_3 = ((16.0, 0.0), (21.0, 0.0), (21.0, 5.0), (16.0, 5.0))
+
+
+from tests.diffuser_test_support import approved_test_diffuser_service
+
+
+def _run_room_diffuser_selection(*args, **kwargs):
+    kwargs.setdefault("diffuser_service", approved_test_diffuser_service())
+    return _run_room_diffuser_selection_impl(*args, **kwargs)
 
 
 def _settings():
@@ -200,9 +208,9 @@ def _build_full_project():
     apply_room_airflow_allocations(ctx, allocs)
     set_p4_allocations(p4_state, allocs)
 
-    diff_1 = run_room_diffuser_selection(ctx, allocs[0], all_allocations=allocs, family="CCD-supply")
-    diff_2 = run_room_diffuser_selection(ctx, allocs[1], all_allocations=allocs, family="CCD-supply")
-    diff_3 = run_room_diffuser_selection(ctx, allocs[2], all_allocations=allocs, family="CCD-supply")
+    diff_1 = _run_room_diffuser_selection(ctx, allocs[0], all_allocations=allocs, family="CCD-supply")
+    diff_2 = _run_room_diffuser_selection(ctx, allocs[1], all_allocations=allocs, family="CCD-supply")
+    diff_3 = _run_room_diffuser_selection(ctx, allocs[2], all_allocations=allocs, family="CCD-supply")
     for dr in (diff_1, diff_2, diff_3):
         record_p4_diffuser_result(p4_state, dr)
 

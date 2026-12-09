@@ -38,7 +38,7 @@ from integration.duct_network_integration import (
     ReturnAirTerminalRecord,
     map_terminal_to_network,
     run_integrated_duct_network,
-    run_room_diffuser_selection,
+    run_room_diffuser_selection as _run_room_diffuser_selection_impl,
 )
 from integration.equipment_cart_integration import (
     EquipmentCartError,
@@ -69,6 +69,14 @@ from room_engineering.models import RoomEngineering
 ROOT = Path(__file__).resolve().parents[1]
 SQLITE_DB = ROOT / "hvac_equipment.sqlite"
 G01_RTF = ROOT / "tests" / "hap" / "fixtures" / "G01.RTF"
+
+
+from tests.diffuser_test_support import approved_test_diffuser_service
+
+
+def _run_room_diffuser_selection(*args, **kwargs):
+    kwargs.setdefault("diffuser_service", approved_test_diffuser_service())
+    return _run_room_diffuser_selection_impl(*args, **kwargs)
 
 
 def _settings():
@@ -229,7 +237,7 @@ def test_rt01_catalog_truth_992_vs_hap_995_and_396_room_allocation():
         ),
     ]
     apply_room_airflow_allocations(ctx, allocs)
-    diff_a = run_room_diffuser_selection(
+    diff_a = _run_room_diffuser_selection(
         ctx, allocs[0], all_allocations=allocs, room_required_airflow_cfm=396.0, family="CCD-supply",
     )
     assert diff_a.equipment_available_airflow_cfm == pytest.approx(992.0)
@@ -358,12 +366,12 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         set_p4_allocations(w1._p4_state, allocs)
 
         # 11. Diffuser selection
-        diff_a = run_room_diffuser_selection(
+        diff_a = _run_room_diffuser_selection(
             ctx, allocs[0], all_allocations=allocs, room_required_airflow_cfm=396.0,
             diffuser_placements=[{"id": "DIFF-A", "canonical_room_id": r_a.room_id, "geometry_revision": r_a.geometry_revision}],
             family="CCD-supply",
         )
-        diff_b = run_room_diffuser_selection(
+        diff_b = _run_room_diffuser_selection(
             ctx, allocs[1], all_allocations=allocs, room_required_airflow_cfm=596.0,
             diffuser_placements=[{"id": "DIFF-B", "canonical_room_id": r_b.room_id, "geometry_revision": r_b.geometry_revision}],
             family="CCD-supply",

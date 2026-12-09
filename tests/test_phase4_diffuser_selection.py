@@ -9,17 +9,15 @@ from diffuser_selection import (
 from diffuser_selection.service import DiffuserCatalog, request_from_equipment
 
 
-def test_default_catalog_selects_from_allocated_room_airflow():
+def test_default_catalog_is_not_eligible_without_verified_operating_points():
     result = DiffuserSelectionService().select(DiffuserSelectionRequest(
         room_id="G01", equipment_id="AHU-1", room_airflow_cfm=400,
         equipment_airflow_cfm=995, family="CCD-supply", max_pressure_drop_inwg=0.5,
     ))
 
-    assert result.status is DiffuserSelectionStatus.SELECTED
-    assert result.airflow_per_diffuser_cfm == pytest.approx(400)
-    assert result.equipment_airflow_cfm == pytest.approx(995)
-    assert result.catalog_id == "al_andalosia_diffusers"
-    assert result.provenance["printed_page"] == 6
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("not approved for automatic selection" in reason
+               for reason in result.rejection_reasons)
 
 
 def test_room_allocation_cannot_exceed_selected_equipment_airflow():
@@ -41,11 +39,13 @@ def test_dynamic_catalog_can_be_added_and_disabled_without_engine_change():
                 "model_id": "AUR-24", "family": "AUR-supply", "neck_size": "12 in",
                 "airflow_cfm": 400, "total_pressure_inwg": 0.10,
                 "throw_max_ft": 16, "nc_numeric": 24, "verification_status": "verified",
+                "nc_basis_verified": True, "throw_basis_verified": True,
             },
             {
                 "model_id": "AUR-24", "family": "AUR-supply", "neck_size": "12 in",
                 "airflow_cfm": 500, "total_pressure_inwg": 0.12,
                 "throw_max_ft": 18, "nc_numeric": 25, "verification_status": "verified",
+                "nc_basis_verified": True, "throw_basis_verified": True,
             },
         ),
     ))
@@ -83,7 +83,7 @@ def test_missing_catalog_nc_does_not_pass_an_explicit_nc_limit():
     ))
 
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
-    assert any("NC limit" in reason for reason in result.rejection_reasons)
+    assert any("NC" in reason for reason in result.rejection_reasons)
 
 
 def test_requested_airflow_outside_catalog_curve_is_rejected_without_extrapolation():
@@ -118,3 +118,53 @@ def test_confirmed_equipment_contract_is_the_source_of_equipment_airflow():
     assert request.equipment_id == "EQ-2"
     assert request.room_airflow_cfm == pytest.approx(396)
     assert request.equipment_airflow_cfm == pytest.approx(995)
+
+
+def test_interpolation_requires_both_endpoint_points_to_be_verified():
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="mixed_quality", manufacturer="Vendor", version="1",
+        records=(
+            {"model_id": "X", "family": "supply", "neck_size": "10 in",
+             "airflow_cfm": 300, "total_pressure_inwg": 0.1,
+             "verification_status": "verified"},
+            {"model_id": "X", "family": "supply", "neck_size": "10 in",
+             "airflow_cfm": 500, "total_pressure_inwg": 0.2,
+             "verification_status": "transcribed_needs_vendor_confirmation"},
+        ),
+    ),))
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=500, catalog_id="mixed_quality", family="supply",
+    ))
+
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("not approved" in reason for reason in result.rejection_reasons)
+
+
+@pytest.mark.parametrize("overrides, required, expected", [
+    ({"catalog_ak_raw_ft2": 0.13, "calculator_ak_ft2": 1.13}, {}, "AK conflicts"),
+    ({"nc_numeric": None}, {"max_nc": 35}, "numeric NC"),
+    ({"nc_numeric": 25, "nc_basis_verified": False}, {"max_nc": 35}, "NC basis"),
+    ({"throw_max_ft": None}, {"required_throw_ft": 10}, "throw is missing"),
+    ({"throw_max_ft": 12, "throw_basis_verified": False},
+     {"required_throw_ft": 10}, "throw definition"),
+    ({"family": "3SCD", "directional_flow_cfm_each": None}, {}, "directional airflow"),
+])
+def test_quality_gate_rejects_unresolved_operating_point_data(overrides, required, expected):
+    record = {
+        "model_id": "X", "family": "supply", "neck_size": "10 in",
+        "airflow_cfm": 400, "total_pressure_inwg": 0.1,
+        "throw_max_ft": 12, "nc_numeric": 25, "verification_status": "verified",
+        "nc_basis_verified": True, "throw_basis_verified": True,
+    }
+    record.update(overrides)
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="quality", manufacturer="Vendor", version="1", records=(record,),
+    ),))
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=500, catalog_id="quality", **required,
+    ))
+
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any(expected in reason for reason in result.rejection_reasons)

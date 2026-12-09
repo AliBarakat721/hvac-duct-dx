@@ -36,6 +36,7 @@ from integration.duct_network_integration import (
     run_room_diffuser_selection,
 )
 from integration.equipment_cart_integration import confirm_equipment_selection
+from tests.diffuser_test_support import approved_test_diffuser_service
 from integration.p4_dependency_coordinator import (
     invalidate_for_equipment_change,
     record_p4_diffuser_result,
@@ -161,12 +162,12 @@ def main(mode: str, prefix: Path) -> None:
         diff_a = run_room_diffuser_selection(
             ctx, allocs[0], all_allocations=allocs, room_required_airflow_cfm=396.0,
             diffuser_placements=[{"id": "DIFF-A", "canonical_room_id": room_a.room_id, "geometry_revision": room_a.geometry_revision}],
-            family="CCD-supply",
+            family="CCD-supply", diffuser_service=approved_test_diffuser_service(),
         )
         diff_b = run_room_diffuser_selection(
             ctx, allocs[1], all_allocations=allocs, room_required_airflow_cfm=596.0,
             diffuser_placements=[{"id": "DIFF-B", "canonical_room_id": room_b.room_id, "geometry_revision": room_b.geometry_revision}],
-            family="CCD-supply",
+            family="CCD-supply", diffuser_service=approved_test_diffuser_service(),
         )
         record_p4_diffuser_result(window._p4_state, diff_a)
         record_p4_diffuser_result(window._p4_state, diff_b)

@@ -30,7 +30,7 @@ from integration.duct_network_integration import (
     ReturnAirTerminalRecord,
     map_terminal_to_network,
     run_integrated_duct_network,
-    run_room_diffuser_selection,
+    run_room_diffuser_selection as _run_room_diffuser_selection_impl,
     validate_return_air_terminals,
 )
 from integration.equipment_cart_integration import (
@@ -48,6 +48,14 @@ from room_engineering import RoomEngineering
 
 SQ_A = ((0.0, 0.0), (5.0, 0.0), (5.0, 5.0), (0.0, 5.0))
 SQ_B = ((8.0, 0.0), (13.0, 0.0), (13.0, 5.0), (8.0, 5.0))
+
+
+from tests.diffuser_test_support import approved_test_diffuser_service
+
+
+def _run_room_diffuser_selection(*args, **kwargs):
+    kwargs.setdefault("diffuser_service", approved_test_diffuser_service())
+    return _run_room_diffuser_selection_impl(*args, **kwargs)
 
 
 def _setup():
@@ -197,12 +205,12 @@ def _options():
 def test_confirmed_equipment_to_diffuser_to_supply_and_independent_return_networks():
     service, ctx, room_a, room_b, allocs = _setup()
 
-    diff_a = run_room_diffuser_selection(
+    diff_a = _run_room_diffuser_selection(
         ctx, allocs[0], all_allocations=allocs, room_required_airflow_cfm=380.0,
         diffuser_placements=[{"id": "DIFF-A1", "canonical_room_id": room_a.room_id, "geometry_revision": room_a.geometry_revision}],
         family="CCD-supply",
     )
-    diff_b = run_room_diffuser_selection(
+    diff_b = _run_room_diffuser_selection(
         ctx, allocs[1], all_allocations=allocs, room_required_airflow_cfm=500.0,
         diffuser_placements=[{"id": "DIFF-B1", "canonical_room_id": room_b.room_id, "geometry_revision": room_b.geometry_revision}],
         family="CCD-supply",
@@ -285,7 +293,7 @@ def test_diffuser_selection_uses_normalized_allocation_system_identity():
     )
     allocations = (allocation_without_system, allocs[1])
 
-    result = run_room_diffuser_selection(
+    result = _run_room_diffuser_selection(
         ctx, allocation_without_system, all_allocations=allocations,
         family="CCD-supply",
     )
@@ -304,7 +312,7 @@ def test_auto_increased_quantity_is_rejected_when_physical_placement_count_diffe
         DuctNetworkIntegrationError,
         match=r"requires 2 physical placement\(s\), but 1 placement ID\(s\) were supplied",
     ):
-        run_room_diffuser_selection(
+        _run_room_diffuser_selection(
             ctx,
             allocations[0],
             all_allocations=allocations,
@@ -320,7 +328,7 @@ def test_auto_increased_quantity_is_rejected_when_physical_placement_count_diffe
 
 def test_selection_without_physical_placements_is_explicitly_unverified():
     _, ctx, _, _, allocations = _setup()
-    result = run_room_diffuser_selection(
+    result = _run_room_diffuser_selection(
         ctx, allocations[0], all_allocations=allocations,
         family="CCD-supply", neck_size="6 in diameter",
     )
@@ -331,14 +339,19 @@ def test_selection_without_physical_placements_is_explicitly_unverified():
     assert result.to_dict()["placement_quantity_status"] == "unverified"
 
 
-def test_main_dispatches_p4_allocations_without_starting_legacy_selector():
+def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeypatch):
     import main
+    import integration.duct_network_integration as duct_network_integration
     from integration.p4_dependency_coordinator import (
         empty_p4_state,
         set_p4_allocations,
     )
 
     _, ctx, _, _, allocations = _setup()
+    monkeypatch.setattr(
+        duct_network_integration, "run_room_diffuser_selection",
+        _run_room_diffuser_selection,
+    )
     app = main.App.__new__(main.App)
     app.cart = {"SYS-1": {"system": "SYS-1"}}
     app._confirmed_selections = ctx.confirmed_selections
@@ -490,10 +503,10 @@ def test_p43_negative_controls():
 
 def test_stale_room_stale_equipment_and_cad_change_block_network_calculation():
     service, ctx, room_a, room_b, allocs = _setup()
-    diff_a = run_room_diffuser_selection(
+    diff_a = _run_room_diffuser_selection(
         ctx, allocs[0], all_allocations=allocs, family="CCD-supply",
     )
-    diff_b = run_room_diffuser_selection(
+    diff_b = _run_room_diffuser_selection(
         ctx, allocs[1], all_allocations=allocs, family="CCD-supply",
     )
     sup_net = _supply_network(room_a.room_id, room_b.room_id)
@@ -527,4 +540,4 @@ def test_stale_room_stale_equipment_and_cad_change_block_network_calculation():
     # Stale room geometry blocks diffuser & network
     service.update_geometry("SYS-1", room_a.room_id, ((0.0, 0.0), (6.0, 0.0), (6.0, 5.0), (0.0, 5.0)))
     with pytest.raises(DuctNetworkIntegrationError, match="Cannot run diffuser selection"):
-        run_room_diffuser_selection(ctx, allocs[0], all_allocations=allocs, family="CCD-supply")
+        _run_room_diffuser_selection(ctx, allocs[0], all_allocations=allocs, family="CCD-supply")
