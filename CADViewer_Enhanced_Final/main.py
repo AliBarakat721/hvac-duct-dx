@@ -394,7 +394,6 @@ class CadView(QGraphicsView):
         """Synchronous compatibility path for existing callers and small fixtures."""
         prepared = prepare_render_data(drawing, snap_data)
         self._render_generation = getattr(self, "_render_generation", 0) + 1
-        generation = self._render_generation
         self.scene().clear()
         self._magic_preview, self._seed_item = [], None
         self.layer_items = {name: [] for name in drawing.layers}
