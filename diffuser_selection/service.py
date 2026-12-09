@@ -101,6 +101,51 @@ def _neck_number(value: Any) -> float | None:
     return float(match.group()) if match else None
 
 
+def _operating_point_at_flow(
+    records: Iterable[Mapping[str, Any]], target_cfm: float,
+) -> tuple[dict[str, Any], float, float, float] | None:
+    """Return an exact/interpolated point and its catalog bracket/rated capacity.
+
+    Numeric performance fields are linearly interpolated only between adjacent
+    points for the same model curve. Requests outside the curve are not
+    extrapolated. The upper bracket remains the rated catalog capacity.
+    """
+    points = sorted(
+        ((flow, record) for record in records
+         if (flow := _number(record.get("airflow_cfm"))) is not None and flow > 0),
+        key=lambda item: item[0],
+    )
+    if not points:
+        return None
+    for flow, record in points:
+        if math.isclose(flow, target_cfm, rel_tol=0.0, abs_tol=1e-9):
+            exact = dict(record)
+            exact["airflow_cfm"] = target_cfm
+            return exact, flow, flow, flow
+    for (low_flow, low), (high_flow, high) in zip(points, points[1:]):
+        if low_flow < target_cfm < high_flow:
+            fraction = (target_cfm - low_flow) / (high_flow - low_flow)
+            point = dict(low)
+            for field in (
+                "total_pressure_inwg", "throw_min_ft", "throw_max_ft",
+                "nc_numeric", "neck_velocity_fpm", "calculator_airflow_cfm",
+            ):
+                low_value = _number(low.get(field))
+                high_value = _number(high.get(field))
+                point[field] = (
+                    low_value + fraction * (high_value - low_value)
+                    if low_value is not None and high_value is not None else None
+                )
+            point["airflow_cfm"] = target_cfm
+            # NC bands are categorical rather than numeric interpolation data;
+            # retain the upper-flow band as a conservative label.
+            point["nc_label"] = high.get("nc_label", low.get("nc_label"))
+            point["curve_bracket_cfm"] = [low_flow, high_flow]
+            point["interpolation_fraction"] = fraction
+            return point, high_flow, low_flow, high_flow
+    return None
+
+
 def request_from_equipment(
     *, room_id: str, equipment: Mapping[str, Any], room_airflow_cfm: float,
     equipment_id: str | None = None, **kwargs: Any,
@@ -166,9 +211,13 @@ class DiffuserSelectionService:
                                   ["no enabled diffuser catalog matches the request"])
 
         rejected: list[str] = []
-        candidates: list[tuple[tuple[float, ...], DiffuserCatalog, Mapping[str, Any], int]] = []
+        candidates: list[
+            tuple[tuple[float, ...], DiffuserCatalog, Mapping[str, Any], int, float]
+        ] = []
+        outside_curve = False
         max_quantity = max(request.quantity, request.max_quantity if request.allow_additional_diffusers else request.quantity)
         for catalog in catalogs:
+            curves: dict[tuple[str, str, str, str], list[Mapping[str, Any]]] = {}
             for record in catalog.records:
                 if request.family and str(record.get("family")) != request.family:
                     continue
@@ -178,16 +227,24 @@ class DiffuserSelectionService:
                     continue
                 if request.neck_size and str(record.get("neck_size")) != request.neck_size:
                     continue
-                airflow = _number(record.get("airflow_cfm"))
-                pressure = _number(record.get("total_pressure_inwg"))
-                nc = _number(record.get("nc_numeric"))
-                throw_max = _number(record.get("throw_max_ft"))
-                if airflow is None or airflow <= 0:
-                    continue
+                key = (
+                    str(record.get("model_id") or ""),
+                    str(record.get("family") or ""),
+                    str(record.get("neck_size") or ""),
+                    str(record.get("throw_direction") or ""),
+                )
+                curves.setdefault(key, []).append(record)
+            for curve in curves.values():
                 for quantity in range(request.quantity, max_quantity + 1):
                     per_diffuser = request.room_airflow_cfm / quantity
-                    if airflow + request.tolerance_cfm < per_diffuser:
+                    operating_point = _operating_point_at_flow(curve, per_diffuser)
+                    if operating_point is None:
+                        outside_curve = True
                         continue
+                    record, catalog_capacity, low_flow, high_flow = operating_point
+                    pressure = _number(record.get("total_pressure_inwg"))
+                    nc = _number(record.get("nc_numeric"))
+                    throw_max = _number(record.get("throw_max_ft"))
                     if request.max_pressure_drop_inwg is not None and (
                             pressure is None or pressure > request.max_pressure_drop_inwg):
                         continue
@@ -199,14 +256,23 @@ class DiffuserSelectionService:
                     neck = _neck_number(record.get("neck_size"))
                     score = (
                         float(quantity),
-                        max(0.0, airflow - per_diffuser),
+                        max(0.0, catalog_capacity - per_diffuser),
                         pressure if pressure is not None else float("inf"),
                         nc if nc is not None else float("inf"),
                         neck if neck is not None else float("inf"),
                     )
-                    candidates.append((score, catalog, record, quantity))
+                    record = dict(record)
+                    record["catalog_rated_airflow_cfm"] = catalog_capacity
+                    if low_flow != high_flow:
+                        record["curve_bracket_cfm"] = [low_flow, high_flow]
+                    candidates.append((score, catalog, record, quantity, catalog_capacity))
                     break
         if not candidates:
+            if outside_curve:
+                rejected.append(
+                    "requested per-diffuser airflow is outside the available catalog curve; "
+                    "extrapolation is not allowed"
+                )
             if request.max_nc is not None:
                 rejected.append("no candidate satisfies the requested NC limit")
             if request.max_pressure_drop_inwg is not None:
@@ -217,7 +283,8 @@ class DiffuserSelectionService:
                 rejected.append("no enabled diffuser operating point can carry the allocated room airflow")
             return self._rejected(request, DiffuserSelectionStatus.NO_CANDIDATE, rejected)
 
-        _, catalog, record, quantity = min(candidates, key=lambda item: item[0])
+        _, catalog, record, quantity, catalog_capacity = min(
+            candidates, key=lambda item: item[0])
         in_fp = fingerprint({
             "room_id": request.room_id,
             "equipment_id": request.equipment_id,
@@ -243,7 +310,12 @@ class DiffuserSelectionService:
             "family": str(record.get("family")) if record.get("family") is not None else None,
             "quantity": quantity,
             "airflow_per_diffuser_cfm": request.room_airflow_cfm / quantity,
-            "catalog_airflow_cfm": _number(record.get("airflow_cfm")),
+            "catalog_airflow_cfm": catalog_capacity,
+            "interpolated_performance": bool(record.get("curve_bracket_cfm")),
+            "curve_bracket_cfm": record.get("curve_bracket_cfm"),
+            "pressure_drop_inwg": _number(record.get("total_pressure_inwg")),
+            "throw_max_ft": _number(record.get("throw_max_ft")),
+            "nc_numeric": _number(record.get("nc_numeric")),
         })
         return DiffuserSelectionResult(
             status=DiffuserSelectionStatus.SELECTED, room_id=request.room_id,
@@ -253,11 +325,19 @@ class DiffuserSelectionService:
             quantity=quantity, room_airflow_cfm=request.room_airflow_cfm,
             equipment_airflow_cfm=request.equipment_airflow_cfm,
             airflow_per_diffuser_cfm=request.room_airflow_cfm / quantity,
-            catalog_airflow_cfm=_number(record.get("airflow_cfm")),
+            catalog_airflow_cfm=catalog_capacity,
             neck_size=record.get("neck_size"), throw_max_ft=_number(record.get("throw_max_ft")),
             pressure_drop_inwg=_number(record.get("total_pressure_inwg")),
             nc_numeric=_number(record.get("nc_numeric")),
-            warnings=tuple(self._warnings(record)),
+            warnings=(
+                tuple(self._warnings(record))
+                + (("Performance values linearly interpolated between catalog airflow points; estimate only.",)
+                   if record.get("curve_bracket_cfm") else ())
+                + (("NC is available only as a catalog band; no numeric NC was interpolated.",)
+                   if record.get("curve_bracket_cfm")
+                   and _number(record.get("nc_numeric")) is None
+                   and record.get("nc_label") is not None else ())
+            ),
             provenance={
                 "catalog_id": catalog.catalog_id, "catalog_version": catalog.version,
                 "manufacturer": catalog.manufacturer, "source_file": catalog.source_file,
