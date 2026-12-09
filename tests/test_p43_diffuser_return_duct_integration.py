@@ -270,7 +270,15 @@ def test_confirmed_equipment_to_diffuser_to_supply_and_independent_return_networ
     assert sup_out.engineering_result.network_result.calculated_airflow_cfm == pytest.approx(896.0)
     assert ret_out.engineering_result.network_result.calculated_airflow_cfm == pytest.approx(770.0)
     assert sup_out.esp_verification is not None
-    assert sup_out.esp_verification.status.value == "pass", sup_out.esp_verification
+    # The verified operating-point ESP is 0.25 in.w.g.; the complete
+    # critical-path budget (duct + selected diffuser terminal loss) exceeds it.
+    # This must remain a real equipment-pressure FAIL, not a fabricated PASS.
+    assert sup_out.esp_verification.status.value == "fail", sup_out.esp_verification
+    assert (
+        sup_out.esp_verification.critical_path_pressure_inwg
+        > sup_out.esp_verification.available_esp_inwg
+    )
+    assert sup_out.esp_verification.margin_inwg < 0
     assert ret_out.esp_verification is not None
     assert ret_out.esp_verification.status.value == "unverified"
     assert ret_out.esp_verification.critical_path_pressure_inwg == pytest.approx(
