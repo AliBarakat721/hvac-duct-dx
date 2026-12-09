@@ -1091,6 +1091,13 @@ def _build_menus(app):
     _act(app, m, "Save Project &As…",
          lambda: app.save_project(save_as=True), "Ctrl+Shift+S")
     m.addSeparator()
+    _act(
+        app,
+        m,
+        "Unified Project CAD Export…",
+        app.export_unified_project_cad,
+    )
+    m.addSeparator()
     _act(app, m, "&Import HAP Report…", app.open_batch_file, "Ctrl+I")
     _act(app, m, "Generate &Report", lambda: _generate_report(app), "Ctrl+E")
     m.addSeparator()
@@ -1753,9 +1760,16 @@ def _build_cart_page(app):
     app.cart_export_btn.setEnabled(False)
     app.cart_dxf_btn = _btn("📐 Export CAD DXF", "secondary", app.export_cad_schedule,
                             "Generate an AutoCAD DXF schedule table ready to drop onto CAD drawing sheets.")
+    app.project_export_btn = _btn(
+        "Unified Project CAD Export",
+        "secondary",
+        app.export_unified_project_cad,
+        "Export verified project geometry only; unavailable duct routes remain omitted.",
+    )
     row.addWidget(app.cart_remove_btn)
     row.addWidget(app.cart_clear_btn)
     row.addStretch()
+    row.addWidget(app.project_export_btn)
     row.addWidget(app.cart_dxf_btn)
     row.addWidget(app.cart_export_btn)
     cl.addLayout(row)

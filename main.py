@@ -1010,6 +1010,9 @@ class App(QMainWindow):
         self._loaded_path = None
         self._project_dirty = False
         self._project_loading = False
+        self._project_cad_export_in_progress = False
+        self._cad_drawing_sources = {}
+        self._cad_drawing_contexts = {}
         self.project_components = {"outdoor_units": []}
         self.project_relationships = ProjectRelationshipRegistry.empty()
         self._unified_dependencies = default_dependency_graph()
@@ -1625,6 +1628,9 @@ class App(QMainWindow):
 
     def _relationship_validation_context(self):
         """Build validator inputs from current authoritative project owners."""
+        from duct_design.network.models import DuctNetwork
+        from duct_design.orchestrator import network_from_mapping
+
         layouts = {}
         for system_id, item in (self.cart or {}).items():
             if not isinstance(item, dict):
@@ -1632,7 +1638,40 @@ class App(QMainWindow):
             room_data = item.get("cad_room_data")
             if isinstance(room_data, dict):
                 layouts[str(system_id)] = (room_data,)
-        network = getattr(self.cad_page, "_network", None)
+
+        networks = []
+        persisted_networks = (self._p4_state or {}).get("networks", {})
+        if not isinstance(persisted_networks, dict):
+            raise TypeError("Persisted P4 networks must be a mapping.")
+        for network_id, entry in persisted_networks.items():
+            if not isinstance(entry, dict) or not isinstance(entry.get("network"), dict):
+                raise ValueError(
+                    f"Persisted P4 network {network_id!r} has no valid network payload."
+                )
+            network = network_from_mapping(entry["network"])
+            if network.network_id != network_id:
+                raise ValueError(
+                    f"Persisted P4 network key {network_id!r} does not match its network ID."
+                )
+            networks.append(network)
+
+        active_network = getattr(self.cad_page, "_network", None)
+        if active_network is not None:
+            networks.append(active_network)
+        unique_networks = []
+        networks_by_id = {}
+        for network in networks:
+            if not isinstance(network, DuctNetwork):
+                unique_networks.append(network)
+                continue
+            existing = networks_by_id.get(network.network_id)
+            if existing is None:
+                networks_by_id[network.network_id] = network
+                unique_networks.append(network)
+            elif existing != network:
+                unique_networks.append(network)
+
+        cad_drawings = self._current_cad_drawing_contexts()
         return {
             "relationships": self.project_relationships,
             "project_key": (
@@ -1641,8 +1680,137 @@ class App(QMainWindow):
             "project_rooms": self.project_room_service,
             "room_layouts_by_system": layouts,
             "project_components": self.project_components,
-            "networks": (network,) if network is not None else (),
+            "networks": tuple(unique_networks),
+            "cad_drawings": cad_drawings,
         }
+
+    def _current_cad_drawing_contexts(self):
+        from hashlib import sha256
+
+        contexts = []
+        for key in sorted(self._cad_drawing_contexts):
+            source = self._cad_drawing_sources.get(key)
+            if source is None:
+                raise ValueError(f"CAD drawing context {key!r} has no persisted source evidence.")
+            try:
+                fingerprint = sha256(Path(source["source_path"]).read_bytes()).hexdigest()
+            except OSError as exc:
+                logging.getLogger(__name__).warning(
+                    "CAD drawing %s/%s is unavailable: %s", key[0], key[1], exc,
+                )
+                continue
+            if fingerprint != source["import_fingerprint"]:
+                logging.getLogger(__name__).warning(
+                    "CAD drawing %s/%s source fingerprint changed; withholding its context.",
+                    key[0], key[1],
+                )
+                continue
+            contexts.append(self._cad_drawing_contexts[key])
+        return tuple(contexts)
+
+    @staticmethod
+    def _restore_cad_drawing_sources(raw_sources):
+        """Rebuild only CAD contexts whose persisted source fingerprint still matches."""
+        from hashlib import sha256
+
+        from duct_design.cad.io import import_dxf
+        from integration.referential_integrity import CadDrawingContext
+
+        if raw_sources is None:
+            raw_sources = []
+        if not isinstance(raw_sources, list):
+            raise ValueError("Persisted CAD drawing sources must be an array.")
+
+        sources = {}
+        contexts = {}
+        for index, raw in enumerate(raw_sources):
+            if not isinstance(raw, dict):
+                raise ValueError(f"Persisted CAD drawing source {index} must be an object.")
+            drawing_id = raw.get("drawing_id")
+            session_id = raw.get("session_id")
+            revision = raw.get("revision")
+            fingerprint = raw.get("import_fingerprint")
+            source_path = raw.get("source_path")
+            if any(
+                not isinstance(value, str) or not value.strip()
+                for value in (drawing_id, session_id, revision, fingerprint, source_path)
+            ):
+                raise ValueError(
+                    f"Persisted CAD drawing source {index} has incomplete identity or path evidence."
+                )
+            if revision != f"sha256:{fingerprint}":
+                raise ValueError(
+                    f"Persisted CAD drawing source {drawing_id!r} has inconsistent revision evidence."
+                )
+
+            key = (drawing_id, session_id)
+            if key in sources:
+                raise ValueError(f"Duplicate persisted CAD drawing scope {key!r}.")
+            source = {
+                "drawing_id": drawing_id,
+                "session_id": session_id,
+                "revision": revision,
+                "import_fingerprint": fingerprint,
+                "source_path": str(Path(source_path).resolve()),
+            }
+            sources[key] = source
+
+            try:
+                before = Path(source["source_path"]).read_bytes()
+            except OSError as exc:
+                logging.getLogger(__name__).warning(
+                    "CAD drawing %s/%s is unavailable: %s",
+                    drawing_id, session_id, exc,
+                )
+                continue
+            before_fingerprint = sha256(before).hexdigest()
+            if before_fingerprint != fingerprint:
+                logging.getLogger(__name__).warning(
+                    "CAD drawing %s/%s source fingerprint changed; withholding its context.",
+                    drawing_id, session_id,
+                )
+                continue
+            try:
+                cad_import = import_dxf(source["source_path"], target_units="meters")
+                after_fingerprint = sha256(
+                    Path(source["source_path"]).read_bytes()
+                ).hexdigest()
+            except (OSError, RuntimeError, TypeError, ValueError) as exc:
+                logging.getLogger(__name__).warning(
+                    "CAD drawing %s/%s could not be reloaded: %s",
+                    drawing_id, session_id, exc,
+                )
+                continue
+            if after_fingerprint != fingerprint:
+                logging.getLogger(__name__).warning(
+                    "CAD drawing %s/%s changed while loading; withholding its context.",
+                    drawing_id, session_id,
+                )
+                continue
+            contexts[key] = CadDrawingContext(drawing_id, cad_import, session_id)
+        return sources, contexts
+
+    def _cad_drawing_sources_for_save(self):
+        return [
+            dict(self._cad_drawing_sources[key])
+            for key in sorted(self._cad_drawing_sources)
+        ]
+
+    def _remember_cad_drawing_source(self, source_path, identity, cad_import):
+        from integration.referential_integrity import CadDrawingContext
+
+        key = (identity.drawing_id, identity.session_id)
+        source = {
+            "drawing_id": identity.drawing_id,
+            "session_id": identity.session_id,
+            "revision": identity.revision,
+            "import_fingerprint": identity.import_fingerprint,
+            "source_path": str(Path(source_path).resolve()),
+        }
+        self._cad_drawing_sources[key] = source
+        self._cad_drawing_contexts[key] = CadDrawingContext(
+            identity.drawing_id, cad_import, identity.session_id,
+        )
 
     def _refresh_relationship_diagnostics(self, *, validate=False):
         """Refresh the existing CAD page's read-only relationship context."""
@@ -1761,6 +1929,7 @@ class App(QMainWindow):
                     "unified_room_registry": self.project_room_service.to_dict(),
                     "project_components": self.project_components,
                     "project_relationships": self.project_relationships.to_dict(),
+                    "cad_drawing_sources": self._cad_drawing_sources_for_save(),
                     **({"p4_state": self._p4_state}
                        if any(self._p4_state.values()) else {}),
                 })
@@ -1797,6 +1966,9 @@ class App(QMainWindow):
             project_components = restore_project_components(document)
             project_relationships = restore_project_relationships(document)
             p4_state = restore_p4_state(document)
+            cad_drawing_sources, cad_drawing_contexts = self._restore_cad_drawing_sources(
+                engineering_data.get("cad_drawing_sources")
+            )
             staged_registry = ProjectRoomService()
             staged_registry.restore_dict(
                 room_registry, project_key=str(Path(source).resolve()))
@@ -1829,6 +2001,8 @@ class App(QMainWindow):
             "project_relationships": self.project_relationships,
             "unified_dependencies": self._unified_dependencies,
             "p4_state": self._p4_state,
+            "cad_drawing_sources": self._cad_drawing_sources,
+            "cad_drawing_contexts": self._cad_drawing_contexts,
             "engineering_data": {
                 "duct_design": self.duct_design_page.to_project_data(),
                 "cad": self.cad_page.to_project_data(),
@@ -1858,6 +2032,8 @@ class App(QMainWindow):
             self.project_relationships = project_relationships
             self._unified_dependencies = unified_dependencies
             self._p4_state = p4_state
+            self._cad_drawing_sources = cad_drawing_sources
+            self._cad_drawing_contexts = cad_drawing_contexts
             self._project_dirty = False
             self._render_systems_table()
             self._render_cart()
@@ -1877,6 +2053,8 @@ class App(QMainWindow):
             self.project_relationships = previous["project_relationships"]
             self._unified_dependencies = previous["unified_dependencies"]
             self._p4_state = previous["p4_state"]
+            self._cad_drawing_sources = previous["cad_drawing_sources"]
+            self._cad_drawing_contexts = previous["cad_drawing_contexts"]
             self.raw = previous["raw"]
             self._loaded_path = previous["loaded_path"]
             self._project_path = previous["path"]
@@ -2299,6 +2477,22 @@ class App(QMainWindow):
                 self.project_room_service, previous_room_result,
                 current_room_result, filename=filename, sha256_digest=digest,
                 import_revision=import_revision)
+            from integration.hap_room_synchronization import (
+                HapRoomSynchronizationRequest, synchronize_hap_rooms,
+            )
+            synchronization = synchronize_hap_rooms(
+                self.project_room_service,
+                HapRoomSynchronizationRequest(
+                    rooms=tuple(room_result.rooms), mappings=(),
+                    source_identity=f"{filename}#{digest}",
+                    project_key=self.project_room_service.project_key,
+                    source_revision=import_revision,
+                ),
+            )
+            lifecycle_event["unresolved_source_room_ids"] = list(
+                synchronization.unresolved_source_room_ids)
+            lifecycle_event["synchronization_diagnostics"] = list(
+                synchronization.diagnostics)
             self.room_engineering_result = current_room_result
             history.append(lifecycle_event)
             self._hap_import_lifecycle = {
@@ -3028,7 +3222,12 @@ class App(QMainWindow):
 
     def _replace_cart_record(self, name, replacement):
         """Replace the equipment snapshot while preserving design state."""
-        previous = getattr(self, "cart", {}).get(name, {})
+        cart = getattr(self, "cart", None)
+        if not isinstance(cart, dict):
+            raise AttributeError("cart dictionary is required to replace a cart record.")
+        previous = cart.get(name)
+        if not isinstance(previous, dict):
+            previous = {}
         equipment_fields = {
             "system", "model", "catalog", "table_prefix", "class_kbtu",
             "rated_capacity", "indoor_model", "outdoor_model", "indoor_dims",
@@ -3044,25 +3243,32 @@ class App(QMainWindow):
         preserved = {key: value for key, value in previous.items()
                      if key not in equipment_fields}
         preserved.update(replacement)
-        self.cart[name] = preserved
+        cart[name] = preserved
         changed = {
             key: replacement[key] for key in replacement
             if previous.get(key) != replacement[key]
         }
         if changed:
             reason = "Equipment selection changed."
-            self._invalidate_project_dependency(
-                "equipment", reason, source_value={"system_id": str(name), "values": changed})
-            room_data = previous.get("cad_room_data") or {}
+            invalidate = getattr(self, "_invalidate_project_dependency", None)
+            if callable(invalidate) and (
+                    not isinstance(self, App) or hasattr(self, "_unified_dependencies")):
+                invalidate(
+                    "equipment", reason,
+                    source_value={"system_id": str(name), "values": changed})
+            room_data = previous.get("cad_room_data")
+            if not isinstance(room_data, dict):
+                room_data = {}
             room_id = (room_data.get("canonical_room_id")
                        or previous.get("canonical_room_id"))
-            if room_id and self.project_room_service.get(name, room_id):
-                current = self.project_room_service.dependency_state(room_id)["equipment"]
+            room_service = getattr(self, "project_room_service", None)
+            if room_id and room_service is not None and room_service.get(name, room_id):
+                current = room_service.dependency_state(room_id)["equipment"]
                 revision = int(current["revision"]) + 1
-                self.project_room_service.record_dependency(
+                room_service.record_dependency(
                     room_id, "equipment", revision=revision,
                     input_value=changed, result_value=replacement)
-                self.project_room_service.invalidate_dependencies(
+                room_service.invalidate_dependencies(
                     room_id, source="equipment", source_revision=revision,
                     reason=reason)
         return preserved
@@ -5868,6 +6074,10 @@ class App(QMainWindow):
             self, self.project_room_service, self._p3_phase2_rooms(),
             project_key=(str(Path(self._project_path).resolve())
                          if self._project_path else None),
+            source_identity=((self._hap_import_lifecycle.get("current") or {})
+                             .get("source_identity")),
+            source_revision=((self._hap_import_lifecycle.get("current") or {})
+                             .get("import_revision")),
         )
         dialog.exec()
         if self.project_room_service.to_dict() != before:
@@ -5917,29 +6127,186 @@ class App(QMainWindow):
         dialog = CADWorkspaceDialog(self)
         if dialog.exec() != QDialog.Accepted or dialog.workspace_result is None:
             return
-        result = self.project_room_service.accept(
-            system_id, list(dialog.workspace_result.accepted_candidates))
-        if not result.ok:
-            detail = "\n".join(f"{error.candidate_id}: {error.message}" for error in result.errors)
-            QMessageBox.warning(self, "CAD rooms rejected", "No rooms were applied:\n\n" + detail)
-            return
-        if result.accepted:
-            self._invalidate_project_dependency(
-                "geometry", "CAD source geometry changed.",
-                source_value=[{
-                    "project_room_id": room.project_room_id,
-                    "geometry_revision": room.geometry_revision,
-                    "exterior_polygon_m": room.exterior_polygon_m,
-                    "interior_holes_m": room.interior_holes_m,
-                } for room in result.accepted],
+        self._synchronize_cad_workspace(dialog.workspace_result, system_id)
+
+    def _synchronize_cad_workspace(self, workspace_result, system_id):
+        """Apply only user-confirmed CAD source-to-canonical room mappings."""
+        from hashlib import sha256
+        from uuid import uuid4
+
+        from duct_design.cad.io import import_dxf
+        from integration.cad_relationship_adapters import CadDrawingIdentity
+        from integration.cad_room_synchronization import (
+            CadRoomMapping, CadRoomSynchronization, synchronize_cad_rooms,
+        )
+
+        source_path = Path(workspace_result.source_drawing)
+        try:
+            source_bytes = source_path.read_bytes()
+            cad_import = import_dxf(source_path, target_units="meters")
+            digest = sha256(source_bytes).hexdigest()
+            if sha256(source_path.read_bytes()).hexdigest() != digest:
+                raise ValueError("The CAD source changed while it was being imported.")
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            QMessageBox.warning(
+                self, "CAD synchronization unavailable",
+                f"The source DXF could not be verified; no room changes were applied.\n\n{exc}",
             )
-            self._mark_project_dirty()
+            return
+        drawing_id, ok = QInputDialog.getText(
+            self, "Identify CAD drawing",
+            "Enter a stable drawing ID used for this source drawing:",
+        )
+        drawing_id = drawing_id.strip()
+        if not ok or not drawing_id:
+            return
+
+        existing_sessions = {
+            str(cad.get("source_session"))
+            for room in self.project_room_service.list_all_rooms()
+            for cad in [
+                (self.project_room_service.relationship(room.project_room_id)
+                 .get("source_mappings") or {}).get("cad") or {}
+            ]
+            if cad.get("source_drawing") == drawing_id and cad.get("source_session")
+        }
+        if len(existing_sessions) > 1:
+            QMessageBox.warning(
+                self, "Ambiguous CAD drawing identity",
+                "This drawing ID has multiple recorded CAD sessions. No synchronization was applied.",
+            )
+            return
+        session_id = next(iter(existing_sessions), uuid4().hex)
+        revision = f"sha256:{digest}"
+        identity = CadDrawingIdentity(
+            drawing_id=drawing_id, session_id=session_id,
+            revision=revision, import_fingerprint=digest,
+        )
+
+        candidates = tuple(workspace_result.accepted_candidates)
+        if not candidates:
+            QMessageBox.information(
+                self, "No CAD rooms",
+                "The CAD workspace contains no accepted room candidates.",
+            )
+            return
+
+        mappings = []
+        room_options = ["Create new canonical ProjectRoom"] + [
+            f"{room.name} | {room.project_room_id}"
+            for room in self.project_room_service.list_rooms(system_id)
+        ]
+        rooms_by_label = {
+            f"{room.name} | {room.project_room_id}": room
+            for room in self.project_room_service.list_rooms(system_id)
+        }
+        for candidate in candidates:
+            source_room_id, ok = QInputDialog.getText(
+                self, "Identify CAD room",
+                f"Stable source room ID for {candidate.name!r} "
+                "(leave blank to keep this candidate unmapped):",
+            )
+            if not ok:
+                return
+            source_room_id = source_room_id.strip()
+            if not source_room_id:
+                continue
+            handles_text, ok = QInputDialog.getText(
+                self, "Verify CAD source entities",
+                "Comma-separated source entity handles verified in the drawing "
+                "(leave blank if unavailable):",
+            )
+            if not ok:
+                return
+            handles = tuple(
+                value.strip() for value in handles_text.split(",") if value.strip()
+            )
+            selected, ok = QInputDialog.getItem(
+                self, "Select canonical room",
+                f"Explicitly map CAD room {source_room_id!r} to a canonical room:",
+                room_options, 0, False,
+            )
+            if not ok:
+                return
+            canonical = rooms_by_label.get(selected)
+            project_room_id = canonical.project_room_id if canonical else uuid4().hex
+            mappings.append(CadRoomMapping(
+                source_room_id=source_room_id,
+                project_room_id=project_room_id,
+                name=candidate.name,
+                exterior_polygon_m=candidate.exterior_polygon_m,
+                interior_holes_m=candidate.interior_holes_m,
+                source_entity_handles=handles,
+                source_identifiers={
+                    "capture_candidate_id": str(candidate.candidate_id),
+                },
+                source_layers=candidate.source_layers,
+                ceiling_height_m=candidate.ceiling_height_m,
+                metadata={
+                    **dict(candidate.metadata),
+                    "resolved_units": workspace_result.resolved_units,
+                },
+            ))
+
+        if not mappings:
+            QMessageBox.information(
+                self, "No CAD mappings",
+                "No source room was explicitly mapped. The canonical registry is unchanged.",
+            )
+            return
+        reason, ok = QInputDialog.getText(
+            self, "CAD mapping audit reason",
+            "Enter the reason for confirming these CAD room mappings:",
+        )
+        reason = reason.strip()
+        if not ok or not reason:
+            return
+        confirmed = QMessageBox.question(
+            self, "Confirm CAD room mappings",
+            f"Apply {len(mappings)} explicit CAD-to-canonical room mapping(s)? "
+            "Unmapped source rooms will not be linked.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if confirmed != QMessageBox.Yes:
+            return
+
+        try:
+            synchronization = synchronize_cad_rooms(
+                CadRoomSynchronization(
+                    identity=identity, cad_import=cad_import,
+                    system_id=system_id, mappings=tuple(mappings),
+                    project_key=self.project_room_service.project_key,
+                ),
+                self.project_room_service,
+                actor="Reviewer", reason=reason,
+            )
+        except (KeyError, OSError, TypeError, ValueError) as exc:
+            QMessageBox.warning(
+                self, "CAD rooms not synchronized",
+                f"No room changes were applied.\n\n{exc}",
+            )
+            return
+
+        self._remember_cad_drawing_source(source_path, identity, cad_import)
+        rooms = [
+            self.project_room_service.get(system_id, room_id)
+            for room_id in synchronization.synchronized_room_ids
+        ]
+        self._invalidate_project_dependency(
+            "geometry", "CAD source geometry changed.",
+            source_value=[{
+                "project_room_id": room.project_room_id,
+                "geometry_revision": room.geometry_revision,
+                "exterior_polygon_m": room.exterior_polygon_m,
+                "interior_holes_m": room.interior_holes_m,
+            } for room in rooms if room is not None],
+        )
+        self._mark_project_dirty()
         self._render_project_rooms()
-        duplicate_note = (
-            f"; {len(result.duplicate_ids)} duplicate room(s) ignored"
-            if result.duplicate_ids else "")
+        skipped = len(candidates) - len(mappings)
         self.status.setText(
-            f"Accepted {len(result.accepted)} CAD room(s) for {system_id}{duplicate_note}. "
+            f"Synchronized {len(synchronization.synchronized_room_ids)} explicitly mapped "
+            f"CAD room(s) for {system_id}; {skipped} candidate(s) remain unmapped. "
             "No diffuser calculation was triggered."
         )
 
@@ -6180,6 +6547,9 @@ class App(QMainWindow):
                             return_placement["stale_reason"] = (
                                 f"Canonical room geometry changed to revision "
                                 f"{updated_room.geometry_revision}.")
+                    for indoor_unit in res["room_dict"].get("indoor_units", []):
+                        indoor_unit["canonical_room_id"] = canonical_room.room_id
+                        indoor_unit["geometry_revision"] = updated_room.geometry_revision
                     item["canonical_room_id"] = canonical_room.room_id
                 except (KeyError, TypeError, ValueError) as exc:
                     QMessageBox.warning(
@@ -6189,6 +6559,44 @@ class App(QMainWindow):
             item["cad_room_data"]["layout_stale"] = bool(res["layout_stale"])
             item["cad_room_data"]["layout_validation_errors"] = list(
                 res.get("layout_validation_errors", []))
+            placement_reviewed = (
+                canonical_room is not None
+                and not geometry_changed
+                and not item["cad_room_data"]["layout_stale"]
+                and not item["cad_room_data"]["layout_validation_errors"]
+            )
+            previous_indoor = {
+                row.get("indoor_unit_id"): row
+                for row in previous_room_data.get("indoor_units", [])
+                if isinstance(row, dict)
+            }
+            for field in ("diffusers", "returns", "indoor_units"):
+                for placement in item["cad_room_data"].get(field, []):
+                    if not isinstance(placement, dict):
+                        continue
+                    placement["placement_verified"] = placement_reviewed
+                    if field != "indoor_units":
+                        continue
+                    old = previous_indoor.get(placement.get("indoor_unit_id"))
+                    position_changed = old is None or any(
+                        old.get(axis) != placement.get(axis) for axis in ("x_m", "y_m")
+                    )
+                    placement["placement_verified"] = (
+                        placement_reviewed
+                        and (
+                            old is None
+                            or old.get("placement_verified") is True
+                            or position_changed
+                        )
+                    )
+                    rotation_changed = (
+                        old is not None
+                        and old.get("rotation_deg") != placement.get("rotation_deg")
+                    )
+                    placement["rotation_verified"] = (
+                        placement.get("rotation_verified") is True
+                        or (placement_reviewed and rotation_changed)
+                    )
             placement_changed = any(
                 previous_room_data.get(key, []) != item["cad_room_data"].get(key, [])
                 for key in ("diffusers", "returns")
@@ -6542,6 +6950,150 @@ class App(QMainWindow):
             f"Equipment Schedule successfully generated for AutoCAD:\n{path}\n\n"
             "You can open or INSERT this DXF file directly in AutoCAD / CAD.",
         )
+
+    def export_unified_project_cad(self):
+        """Export verified project geometry without replacing existing CAD exports."""
+        if self._project_cad_export_in_progress:
+            return
+        self._project_cad_export_in_progress = True
+        if hasattr(self, "project_export_btn"):
+            self.project_export_btn.setEnabled(False)
+        try:
+            path, _ = QFileDialog.getSaveFileName(
+                self,
+                "Unified Project CAD Export",
+                "unified_hvac_project.dxf",
+                "AutoCAD DXF Files (*.dxf)",
+            )
+            if not path:
+                return
+            destination = Path(path)
+            overwrite = False
+            if destination.exists():
+                answer = QMessageBox.question(
+                    self,
+                    "Confirm DXF Overwrite",
+                    f"The file already exists:\n{destination}\n\nReplace it?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if answer != QMessageBox.Yes:
+                    return
+                overwrite = True
+
+            from integration.project_cad_export import ProjectCadExportRequest
+            from integration.project_cad_export_sources import (
+                build_project_cad_export_sources,
+            )
+            from integration.project_cad_export_service import ProjectCadExportService
+
+            request = ProjectCadExportRequest(
+                destination_path=destination,
+                overwrite=overwrite,
+            )
+            cad_project_data = self.cad_page.to_project_data()
+            sources = build_project_cad_export_sources(
+                cad_source_path=cad_project_data.get("source_path"),
+                cad_target_units=self.cad_page.unit_combo.currentData(),
+                project_room_service=self.project_room_service,
+                project_relationships=self.project_relationships,
+                cart=self.cart,
+            )
+            service = ProjectCadExportService()
+            self.status.setText("Preparing unified project CAD snapshot…")
+            QApplication.processEvents()
+            workflow = service.prepare(
+                request,
+                project_room_service=self.project_room_service,
+                project_relationships=self.project_relationships,
+                confirmed_selections=self._confirmed_selections,
+                cart=self.cart,
+                project_components=self.project_components,
+                p4_state=self._p4_state,
+                unified_dependencies=self._unified_dependencies,
+                project_name=Path(self._project_path).stem if self._project_path else None,
+                cad_drawings=sources.cad_drawings,
+                verified_placements=sources.verified_placements,
+            )
+            readiness = workflow.readiness
+            unavailable = readiness.unavailable_objects
+            details = [
+                f"Snapshot: {'built' if readiness.snapshot_built else 'unavailable'}",
+                f"Structural validation: {'valid' if readiness.structurally_valid else 'blocked'}",
+                f"Verified DXF geometry: {len(readiness.exportable_objects)} object(s)",
+                f"Unavailable geometry/objects: {len(unavailable)}",
+                (
+                    "Spatial coverage: full"
+                    if readiness.full_spatial_coverage
+                    else "Spatial coverage: partial or unavailable"
+                ),
+            ]
+            for item in unavailable[:8]:
+                details.append(
+                    f"- {item.entity_type} {item.entity_id or '(identity unavailable)'}: "
+                    f"{item.reason}"
+                )
+            if sources.unavailable:
+                details.extend(["", "Source evidence unavailable:"])
+                details.extend(f"- {reason}" for reason in sources.unavailable[:8])
+            warning_messages = [
+                finding.message
+                for finding in readiness.findings
+                if finding.severity.value in {"WARNING", "ERROR"}
+            ]
+            if warning_messages:
+                details.extend(["", "Validation findings:"])
+                details.extend(f"- {message}" for message in warning_messages[:8])
+            report = "\n".join(details)
+            if not readiness.dxf_export_possible:
+                QMessageBox.warning(
+                    self,
+                    "Unified Project Export Not Ready",
+                    "No DXF was written. Verified export geometry is unavailable or "
+                    "validation errors remain.\n\n" + report,
+                )
+                self.status.setText("Unified project CAD export is not ready.")
+                return
+            if readiness.state.value == "ready_with_warnings":
+                answer = QMessageBox.question(
+                    self,
+                    "Export Verified Geometry Only",
+                    "The export contains only verified geometry. Unavailable geometry "
+                    "will not be invented or included.\n\n" + report
+                    + "\n\nContinue with this partial export?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if answer != QMessageBox.Yes:
+                    self.status.setText("Unified project CAD export cancelled.")
+                    return
+            self.status.setText("Writing verified unified project CAD geometry…")
+            QApplication.processEvents()
+            result = service.export(workflow)
+            self.status.setText(f"Unified project CAD exported → {result.dxf.path}")
+            self.status.setStyleSheet("color: #34d399;")
+            QMessageBox.information(
+                self,
+                "Unified Project CAD Export Complete",
+                f"DXF written to:\n{result.dxf.path}\n\n"
+                f"Generated entities: {len(result.dxf.entities)}\n"
+                f"Unavailable items: {len(result.geometry.unavailable)}\n\n"
+                "P4 topology is not represented as a duct route unless verified spatial "
+                "CAD geometry was available.",
+            )
+        except (OSError, ValueError, TypeError, RuntimeError) as exc:
+            logging.getLogger(__name__).exception("Unified project CAD export failed")
+            QMessageBox.critical(
+                self,
+                "Unified Project CAD Export Failed",
+                f"No successful export was reported.\n\n{exc}",
+            )
+            self.status.setText("Unified project CAD export failed.")
+            self.status.setStyleSheet("color: #f87171;")
+        finally:
+            self._project_cad_export_in_progress = False
+            if hasattr(self, "project_export_btn"):
+                self.project_export_btn.setEnabled(True)
 
 
 def main() -> int:
