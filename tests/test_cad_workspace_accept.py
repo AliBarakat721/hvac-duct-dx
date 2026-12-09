@@ -244,9 +244,8 @@ def test_viewer_open_reports_the_resolved_units(dialog, qapp, dxf):
     assert "Resolved units: m" in dialog.unit_status.text()
 
 
-def test_unitless_drawing_falls_back_and_can_be_overridden(dialog, qapp, tmp_path):
-    """A DXF with no $INSUNITS keeps the historical mm fallback, and the
-    override combo re-resolves it against the already loaded drawing."""
+def test_unitless_drawing_requires_explicit_units_before_accept(dialog, qapp, tmp_path):
+    """CADViewer's mm display default must not be mistaken for DXF metadata."""
     doc = ezdxf.new("R2010")
     doc.header["$INSUNITS"] = 0          # no unit metadata
     doc.modelspace().add_lwpolyline([(0, 0), (100, 0), (100, 60), (0, 60)], close=True)
@@ -254,15 +253,19 @@ def test_unitless_drawing_falls_back_and_can_be_overridden(dialog, qapp, tmp_pat
     doc.saveas(path)
 
     _open_via_viewer(dialog, qapp, str(path))
-    assert dialog.adapter.resolved_units == "mm"      # documented fallback
+    assert dialog.adapter.source_units is None
+    assert dialog.adapter.resolved_units is None
+    assert "no reliable unit metadata" in dialog.unit_status.text().lower()
+
     _add_room(dialog)
     dialog.adapter.viewer.table.selectRow(0)
     qapp.processEvents()
-    assert dialog.accept_button.isEnabled()
+    assert not dialog.accept_button.isEnabled()
 
     index = next(i for i, u in enumerate(cwd.UNIT_SCALES) if u == "m") + 1
-    dialog.unit_override.setCurrentIndex(index)      # triggers _update_unit_status
+    dialog.unit_override.setCurrentIndex(index)
     qapp.processEvents()
     assert dialog.adapter.resolved_units == "m"
+    assert dialog.adapter.viewer.unit_scale == pytest.approx(1.0)
     assert "Resolved units: m" in dialog.unit_status.text()
     assert dialog.accept_button.isEnabled()
