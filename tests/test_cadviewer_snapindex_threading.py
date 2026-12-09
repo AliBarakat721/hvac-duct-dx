@@ -147,9 +147,19 @@ def test_snap_index_is_built_on_the_worker_thread(qapp, adapter, big_dxf, monkey
     monkeypatch.setattr(snap_cls, "__init__", recording_init)
 
     done = []
-    adapter.import_dxf_async(big_dxf, None, lambda units: done.append(units))
+    callback_threads = []
+
+    def on_done(units):
+        callback_threads.append(threading.current_thread())
+        done.append(units)
+
+    adapter.import_dxf_async(big_dxf, None, on_done)
 
     assert wait_until(qapp, lambda: bool(done)), "async import never completed"
+    assert callback_threads == [gui_thread], (
+        "worker completion callback must run on the Qt GUI thread; "
+        f"got {[thread.name for thread in callback_threads]}"
+    )
     assert seen_threads, "SnapIndex was never constructed"
     assert all(t is not gui_thread for t in seen_threads), (
         "SnapIndex was built on the GUI thread: "
