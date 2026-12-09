@@ -1704,8 +1704,15 @@ class Main(QMainWindow):
 
         self._run_bg("Opening CAD drawing…", load, apply)
 
-    def _apply_drawing(self, path, d, prepared=None):
-        """Apply metadata immediately and render geometry in responsive batches."""
+    def _apply_drawing(self, path, d, prepared=None, on_rendered=None,
+                       incremental=True):
+        """Apply drawing metadata and populate the scene safely.
+
+        incremental=False preserves the synchronous adapter contract used by
+        standalone callers and explicitly synchronous operations. Normal GUI
+        imports use the incremental renderer and signal completion only after
+        room refresh has finished.
+        """
         self.drawing, self.rooms = d, []
         self.layer_list.blockSignals(True)
         self.layer_list.clear()
@@ -1722,12 +1729,24 @@ class Main(QMainWindow):
         self.units.blockSignals(False)
         d.unit_scale = UNITS[idx][1]
         self.setWindowTitle(f"CAD Viewer — {path}")
+
+        if not incremental:
+            snap_data = prepared.get("snap_data") if isinstance(prepared, dict) else prepared
+            self.view.load(d, snap_data)
+            self.refresh_rooms()
+            self.statusBar().showMessage(f"Loaded CAD drawing: {path}", 5000)
+            if on_rendered is not None:
+                on_rendered()
+            return
+
         if prepared is None:
             prepared = prepare_render_data(d)
 
         def rendered():
             self.refresh_rooms()
             self.statusBar().showMessage(f"Loaded CAD drawing: {path}", 5000)
+            if on_rendered is not None:
+                on_rendered()
 
         self.statusBar().showMessage("Rendering CAD geometry…")
         self.view.load_incremental(d, prepared, on_finished=rendered)
