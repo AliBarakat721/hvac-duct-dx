@@ -122,9 +122,14 @@ class CADWorkspaceDialog(QDialog):
             except Exception as exc:      # noqa: BLE001 - surfaced to the user
                 QMessageBox.warning(self, "DXF units", str(exc))
                 return
-        elif chosen and chosen != self.adapter.resolved_units:
+        elif chosen and (
+            chosen != self.adapter.resolved_units
+            or getattr(self.adapter.viewer, "unit_scale", None) != UNIT_SCALES[chosen]
+        ):
             # An explicit choice always wins: it is the only way to correct a
-            # drawing whose metadata is missing *or* wrong.
+            # drawing whose metadata is missing *or* wrong. Check the viewer's
+            # actual scale too: drawingApplied fires before the adapter's
+            # post-apply unit synchronization.
             try:
                 self.adapter.resolve_units(chosen)
             except Exception as exc:      # noqa: BLE001 - surfaced to the user
