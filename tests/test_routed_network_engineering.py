@@ -90,9 +90,13 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     assert assessment.critical_path is not None
     assert not assessment.pressure_budget_complete
     assert not assessment.fitting_losses_fully_selected
-    assert not assessment.duct_dimensions_reselected
+    assert assessment.duct_dimensions_reselected
+    assert assessment.selected_dimensions_in
+    assert not assessment.route_clearance_revalidated
     assert not assessment.is_final_design
-    assert len(assessment.diagnostics) == 2
+    assert any("routed again" in item for item in assessment.diagnostics)
+    assert any("fan available-static" in item for item in assessment.diagnostics)
+    assert len(assessment.diagnostics) == 3
 
 
 def test_route_dependent_sizing_rejects_missing_terminal_airflow():
