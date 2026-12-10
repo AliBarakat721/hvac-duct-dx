@@ -29,6 +29,8 @@ class RoutedEngineeringAssessment:
     pressure_budget_complete: bool = False
     duct_dimensions_reselected: bool = False
     route_clearance_revalidated: bool = False
+    fan_available_esp_inwg: float | None = None
+    fan_static_margin_inwg: float | None = None
 
     @property
     def selected_dimensions_in(self) -> tuple[tuple[str, float, float], ...]:
@@ -146,10 +148,16 @@ def assess_routed_network_engineering(
                 f"Terminal {terminal.air_terminal_id!r} relationship evidence does not match P4."
             )
             continue
+        terminal_pressure_loss = terminal.pressure_loss_inwg
+        if terminal_pressure_loss is not None and not terminal.pressure_loss_provenance:
+            diagnostics.append(
+                f"Terminal {terminal.air_terminal_id!r} pressure loss has no provenance and is not accepted."
+            )
+            terminal_pressure_loss = None
         terminal_models.append(DuctTerminal(
             terminal_id=terminal.terminal_id, node_id=terminal.node_id,
             required_airflow_cfm=terminal.airflow_cfm, room_id=terminal.project_room_id,
-            pressure_loss_inwg=None,
+            pressure_loss_inwg=terminal_pressure_loss,
         ))
     if diagnostics:
         return RoutedEngineeringAssessment(None, None, (), tuple(diagnostics))
@@ -215,6 +223,44 @@ def assess_routed_network_engineering(
             (f"Route-dependent P4 engineering calculation failed: {exc}",),
         )
 
+    source_relationships = [
+        rel for rel in snapshot.relationships
+        if rel.relationship_type == "room_indoor_unit"
+        and rel.status == "resolved"
+        and rel.system_id == network.system_id
+        and rel.room_id in set(network.mapped_room_ids)
+        and rel.indoor_unit_id
+    ]
+    indoor_ids = {rel.indoor_unit_id for rel in source_relationships}
+    fan_available_esp = None
+    if len(indoor_ids) == 1:
+        equipment_rows = [
+            item for item in snapshot.equipment
+            if item.equipment_role == "indoor_unit"
+            and item.persistent_id in indoor_ids
+            and item.system_id == network.system_id
+            and item.identity_availability is DataAvailability.AVAILABLE
+        ]
+        if len(equipment_rows) == 1 and equipment_rows[0].confirmed_selection is not None:
+            selection = equipment_rows[0].confirmed_selection
+            if (
+                selection.selection_confirmed
+                and selection.confirmation_status.casefold() in {"confirmed", "verified"}
+                and selection.dependency_status == "CURRENT"
+                and selection.available_esp_inwg is not None
+                and selection.available_esp_inwg >= 0
+                and bool(selection.available_esp_provenance)
+            ):
+                fan_available_esp = selection.available_esp_inwg
+    fan_static_margin = None
+    if (
+        fan_available_esp is not None
+        and critical_path.critical_path_pressure_loss_inwg is not None
+    ):
+        fan_static_margin = (
+            fan_available_esp - critical_path.critical_path_pressure_loss_inwg
+        )
+
     sized_count = sum(item.sizing_result is not None for item in calculation.segments)
     sizing_complete = sized_count == len(source_segments) and bool(source_segments)
     if not sizing_complete:
@@ -224,14 +270,15 @@ def assess_routed_network_engineering(
         "and all duct/obstacle clearances are revalidated.",
         "Existing P4 fitting_k values were preserved; generated elbows/tees/transitions do not yet "
         "have verified loss coefficients and are not added to the pressure model.",
-        "Terminal pressure losses and verified fan available-static boundary conditions are unavailable; "
-        "critical-path fan-static acceptance is incomplete.",
+        "Generated fitting coefficients are unverified, so critical-path fan-static acceptance remains provisional.",
     ))
     return RoutedEngineeringAssessment(
         network_result=calculation, critical_path=critical_path,
         route_lengths_ft=tuple(route_lengths), diagnostics=tuple(diagnostics),
         fitting_losses_fully_selected=False, pressure_budget_complete=False,
         duct_dimensions_reselected=sizing_complete, route_clearance_revalidated=False,
+        fan_available_esp_inwg=fan_available_esp,
+        fan_static_margin_inwg=fan_static_margin,
     )
 
 
