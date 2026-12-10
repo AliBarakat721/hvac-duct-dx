@@ -14,6 +14,7 @@ from .editing import apply_manual_route_edit
 from .engineering import (
     RoutedEngineeringAssessment, assess_routed_network_engineering,
 )
+from .workflow import ProjectRoutedEngineeringResult, route_and_size_project
 from .network_coordinator import (
     NetworkCoordinatorOptions, NetworkRoutingResult, coordinate_duct_network,
 )
@@ -33,4 +34,5 @@ __all__ = [
     "write_fitting_schedule_csv",
     "route_obstacles_from_snapshot", "apply_manual_route_edit",
     "RoutedEngineeringAssessment", "assess_routed_network_engineering",
+    "ProjectRoutedEngineeringResult", "route_and_size_project",
 ]
