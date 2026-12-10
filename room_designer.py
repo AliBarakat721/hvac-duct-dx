@@ -80,6 +80,7 @@ from placement_engine import (
     validate_diffuser_layout,
 )
 from room_geometry import CLOSURE_TOLERANCE_M, RoomGeometry
+from hvac_icons import icons
 from symbols.qt_render import (
     component_local_bounds, draw_damper_symbol, draw_indoor_unit_symbol,
     draw_return_symbol, draw_supply_symbol, legacy_origin_offset,
@@ -1882,6 +1883,9 @@ class RoomDesignerDialog(QDialog):
         self.btn_fit = QPushButton("🔍 Fit View")
         self.btn_clear = QPushButton("🗑️ Clear")
         self.btn_export_dxf = QPushButton("Export Room DXF")
+        icons.set_button(self.btn_indoor_unit, "rooftop_unit", role="default")
+        icons.set_button(self.btn_auto_dist, "diffuser", role="accent")
+        icons.set_button(self.btn_export_dxf, "export", role="accent")
 
         self.chk_osnap = QCheckBox("OSNAP")
         self.chk_osnap.setChecked(True)
@@ -1974,7 +1978,8 @@ class RoomDesignerDialog(QDialog):
         self.lbl_warn.setStyleSheet("color:#e74c3c; font-weight:bold;")
         ll.addWidget(self.lbl_warn)
 
-        self.btn_apply = QPushButton("✅ Apply to HVAC Project")
+        self.btn_apply = QPushButton("Apply to HVAC Project")
+        icons.set_button(self.btn_apply, "apply", role="on_primary")
         self.btn_apply.setStyleSheet("background-color: #059669; color: white; font-weight: bold; padding: 10px; font-size: 13px;")
         self.btn_apply.clicked.connect(self.accept)
         ll.addWidget(self.btn_apply)
@@ -2389,11 +2394,35 @@ class RoomDesignerDialog(QDialog):
         geometry_valid = bool(len(self.room.walls) >= 3 and self.room.geometry.is_valid)
 
         self.btn_del_wall.setEnabled(has_selected_wall)
+        self.btn_del_wall.setToolTip(
+            "Delete the selected wall." if has_selected_wall
+            else "Select a wall in the plan or table before deleting it."
+        )
         self.btn_del_selected.setEnabled(has_selected_wall)
+        self.btn_del_selected.setToolTip(
+            "Delete the selected wall." if has_selected_wall
+            else "Select a wall in the plan or table before deleting it."
+        )
         self.btn_clear.setEnabled(has_content)
+        self.btn_clear.setToolTip(
+            "Clear all room geometry and placed components." if has_content
+            else "The room is already empty. Add walls or components before clearing it."
+        )
         self.btn_auto_dist.setEnabled(geometry_valid)
+        self.btn_auto_dist.setToolTip(
+            "Distribute diffusers within the current room boundary." if geometry_valid
+            else "Create a valid closed room boundary with at least three walls first."
+        )
         self.btn_export_dxf.setEnabled(geometry_valid)
+        self.btn_export_dxf.setToolTip(
+            "Export the current room geometry and HVAC placements to DXF." if geometry_valid
+            else "Create a valid closed room boundary with at least three walls before exporting."
+        )
         self.btn_apply.setEnabled(geometry_valid)
+        self.btn_apply.setToolTip(
+            "Apply this validated room layout to the HVAC project." if geometry_valid
+            else "Create a valid closed room boundary with at least three walls before applying."
+        )
 
     def refresh_metrics(self):
         r = self.room

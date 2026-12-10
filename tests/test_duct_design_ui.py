@@ -13,6 +13,20 @@ def qapp():
     return QApplication.instance() or QApplication([])
 
 
+def test_network_export_has_icon_and_explains_disabled_state(qapp):
+    from duct_design.qt_page import DuctDesignTab
+
+    page = DuctDesignTab()
+    try:
+        assert not page.export_engineering_button.isEnabled()
+        assert not page.export_engineering_button.icon().isNull()
+        assert "calculate a current connected network" in page.export_engineering_button.toolTip().lower()
+        assert not page.calculate_network_button.icon().isNull()
+        assert not page.load_cart_network_button.icon().isNull()
+    finally:
+        page.close()
+
+
 def test_duct_design_tab_calculates_and_renders_default_segment(qapp):
     from duct_design.qt_page import DuctDesignTab
 

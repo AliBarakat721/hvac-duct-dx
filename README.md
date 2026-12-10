@@ -137,6 +137,21 @@ ruff check .
 GUI tests use Qt offscreen mode in CI. They are skipped in a minimal local
 environment when PySide6 is unavailable.
 
+## UI icons and cross-platform visual QA
+
+The desktop workflow, Room Designer actions, and engineering export controls use
+packaged theme-aware SVG icons. Automated Qt tests verify that the assets load,
+that the main navigation and key actions have icons, and that unavailable actions
+explain the prerequisite in their tooltips.
+
+The automated offscreen suite does **not** replace visual inspection on Windows
+and Fedora. The manual checklist covers 100%, 125%, and 150% display scaling,
+disabled icon contrast, long warning text, and light/dark desktop themes:
+[`docs/UI_VISUAL_QA_CHECKLIST.md`](docs/UI_VISUAL_QA_CHECKLIST.md).
+A real desktop screenshot is intentionally not embedded yet; it should be captured
+only after that cross-platform visual check, rather than presenting an offscreen or
+mock image as the shipped application UI.
+
 ## Data and licensing
 
 The source code is distributed under the repository's `LICENSE`. Input reports,
