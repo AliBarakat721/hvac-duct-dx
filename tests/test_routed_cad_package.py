@@ -4,7 +4,6 @@ import ezdxf
 import pytest
 
 from duct_design.routing.cad_package import (
-    RETURN_OUTLINE_LAYER,
     SUPPLY_OUTLINE_LAYER,
     build_routed_cad_package,
 )
@@ -13,13 +12,11 @@ from duct_design.routing.project_adapter import ProjectRoutingResult, RoutedNetw
 from duct_design.routing.spatial_router import RoutedSegment
 from integration.project_cad_dxf import write_project_cad_dxf
 from integration.project_cad_export import (
-    DataAvailability,
     DuctNetworkExportSnapshot,
     DuctNodeSnapshot,
     DuctSegmentSnapshot,
     ProjectCadExportRequest,
     ProjectCadExportSnapshot,
-    SpatialPlacement,
 )
 
 
@@ -62,7 +59,7 @@ def test_width_outlines_and_fitting_schedule_are_generated():
     assert all(item.closed and len(item.points_m) >= 4 for item in outlines)
     assert sum(item.fitting_type == "ELBOW_90_RECTANGULAR" for item in package.fitting_schedule) == 2
     assert sum(item.fitting_type == "RECTANGULAR_TEE" for item in package.fitting_schedule) == 1
-    assert sum(item.fitting_type == "RECTANGULAR_TRANSITION" for item in package.fitting_schedule) == 2
+    assert sum(item.fitting_type == "RECTANGULAR_TRANSITION" for item in package.fitting_schedule) == 0
 
 
 def test_package_exports_through_real_dxf_writer_with_traceable_geometry(tmp_path):
@@ -119,3 +116,34 @@ def test_obstacle_conversion_rejects_curved_or_unclosed_geometry():
     )
     with pytest.raises(ValueError, match="bulges"):
         route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
+
+
+
+def test_two_port_dimension_change_generates_transition_schedule():
+    network = DuctNetworkExportSnapshot(
+        network_id="SUP-TRANS",
+        network_type="SUPPLY",
+        source_node_id="A",
+        nodes=(
+            DuctNodeSnapshot("A", "SOURCE"),
+            DuctNodeSnapshot("B", "JUNCTION"),
+            DuctNodeSnapshot("C", "TERMINAL"),
+        ),
+        segments=(
+            DuctSegmentSnapshot("S1", "A", "B", 5.0, 600.0, 18.0, 10.0),
+            DuctSegmentSnapshot("S2", "B", "C", 5.0, 600.0, 12.0, 8.0),
+        ),
+    )
+    result = ProjectRoutingResult((
+        RoutedNetwork("SUP-TRANS", "SUPPLY", (
+            RoutedSegment("S1", ((0.0, 0.0), (2.0, 0.0)), 2.0, 0, 0.4572),
+            RoutedSegment("S2", ((2.0, 0.0), (4.0, 0.0)), 2.0, 0, 0.3048),
+        ), ()),
+    ))
+    package = build_routed_cad_package(result, (network,))
+    transitions = [
+        item for item in package.fitting_schedule
+        if item.fitting_type == "RECTANGULAR_TRANSITION"
+    ]
+    assert len(transitions) == 1
+    assert transitions[0].status.startswith("PRELIMINARY")
