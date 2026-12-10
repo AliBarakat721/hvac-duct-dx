@@ -1780,7 +1780,10 @@ class App(QMainWindow):
 
     def _build_p6_spatial_snapshot(self):
         """Build a fresh detached snapshot from the live canonical project state."""
-        from integration.project_cad_export import build_project_cad_export_snapshot
+        from integration.project_cad_export import (
+            VerifiedSpatialPlacement,
+            build_project_cad_export_snapshot,
+        )
         from integration.project_cad_export_sources import build_project_cad_export_sources
 
         cad_data = self.cad_page.to_project_data()
@@ -1846,6 +1849,115 @@ class App(QMainWindow):
             project_relationships=self.project_relationships,
             cart=self.cart,
         )
+        verified_placements = list(sources.verified_placements)
+        if active_network is not None:
+            from duct_design.cad.qt_page import _TARGET_TO_METERS
+
+            units = self.cad_page.unit_combo.currentData()
+            scale = _TARGET_TO_METERS.get(units)
+            if scale is None:
+                raise ValueError("Explicit CAD target units are required for spatial route anchors.")
+            try:
+                raw_mapping = json.loads(cad_data.get("mapping_json", ""))
+            except (TypeError, json.JSONDecodeError) as exc:
+                raise ValueError("The active CAD mapping JSON is not valid.") from exc
+            if not isinstance(raw_mapping, dict):
+                raise ValueError("The active CAD mapping must be a JSON object.")
+
+            def add_verified_placement(candidate):
+                identity = (
+                    candidate.entity_type, candidate.entity_id,
+                    candidate.system_id, candidate.room_id,
+                )
+                for existing_placement in verified_placements:
+                    existing_identity = (
+                        existing_placement.entity_type, existing_placement.entity_id,
+                        existing_placement.system_id, existing_placement.room_id,
+                    )
+                    if existing_identity != identity:
+                        continue
+                    if (
+                        not math.isclose(existing_placement.x_m, candidate.x_m, rel_tol=0.0, abs_tol=1e-9)
+                        or not math.isclose(existing_placement.y_m, candidate.y_m, rel_tol=0.0, abs_tol=1e-9)
+                    ):
+                        raise ValueError(
+                            f"CAD mapping conflicts with an existing verified placement for {candidate.entity_id!r}."
+                        )
+                    return
+                verified_placements.append(candidate)
+
+            root_coordinate = raw_mapping.get("source_or_sink_coordinate")
+            if not isinstance(root_coordinate, (list, tuple)) or len(root_coordinate) != 2:
+                raise ValueError("The active CAD mapping has no explicit source/sink coordinate.")
+            root_xy = tuple(float(value) * scale for value in root_coordinate)
+            if not all(math.isfinite(value) for value in root_xy):
+                raise ValueError("The active CAD source/sink coordinate is not finite.")
+            room_ids = set(mapped_room_ids)
+            source_relationships = [
+                rel for rel in self.project_relationships.relationships
+                if getattr(rel.relationship_type, "value", rel.relationship_type) == "room_indoor_unit"
+                and getattr(rel.status, "value", rel.status) == "resolved"
+                and rel.system_id == active_system_id
+                and rel.room_id in room_ids
+            ]
+            indoor_ids = {
+                rel.indoor_unit_id for rel in source_relationships if rel.indoor_unit_id
+            }
+            if len(indoor_ids) != 1:
+                raise ValueError(
+                    "The active CAD network needs one uniquely resolved indoor-unit relationship "
+                    "before its source/sink coordinate can be used."
+                )
+            add_verified_placement(VerifiedSpatialPlacement(
+                entity_type="indoor_unit",
+                entity_id=next(iter(indoor_ids)),
+                system_id=active_system_id,
+                x_m=root_xy[0],
+                y_m=root_xy[1],
+                source="explicit_cad_network_mapping",
+            ))
+            terminal_mappings = raw_mapping.get("terminal_mappings", ())
+            if not isinstance(terminal_mappings, (list, tuple)):
+                raise ValueError("Active CAD terminal_mappings must be an array.")
+            for terminal_mapping in terminal_mappings:
+                if not isinstance(terminal_mapping, dict):
+                    raise ValueError("Active CAD terminal mapping rows must be objects.")
+                terminal_id = terminal_mapping.get("terminal_id")
+                room_id = terminal_mapping.get("room_id")
+                node_coordinate = terminal_mapping.get("node_coordinate")
+                if (
+                    not isinstance(terminal_id, str) or not terminal_id
+                    or not isinstance(room_id, str) or not room_id
+                    or not isinstance(node_coordinate, (list, tuple))
+                    or len(node_coordinate) != 2
+                ):
+                    raise ValueError("A CAD terminal mapping lacks its exact terminal, room, or coordinate.")
+                terminal_xy = tuple(float(value) * scale for value in node_coordinate)
+                if not all(math.isfinite(value) for value in terminal_xy):
+                    raise ValueError(f"CAD terminal {terminal_id!r} has a non-finite coordinate.")
+                terminal_relationships = [
+                    rel for rel in self.project_relationships.relationships
+                    if getattr(rel.relationship_type, "value", rel.relationship_type) == "room_terminal"
+                    and getattr(rel.status, "value", rel.status) == "resolved"
+                    and rel.system_id == active_system_id
+                    and rel.room_id == room_id
+                    and rel.terminal_id == terminal_id
+                    and rel.air_terminal_id
+                ]
+                air_terminal_ids = {rel.air_terminal_id for rel in terminal_relationships}
+                if len(air_terminal_ids) != 1:
+                    raise ValueError(
+                        f"CAD terminal {terminal_id!r} has no unique resolved ROOM_TERMINAL identity."
+                    )
+                add_verified_placement(VerifiedSpatialPlacement(
+                    entity_type="air_terminal",
+                    entity_id=next(iter(air_terminal_ids)),
+                    system_id=active_system_id,
+                    room_id=room_id,
+                    x_m=terminal_xy[0],
+                    y_m=terminal_xy[1],
+                    source="explicit_cad_network_mapping",
+                ))
         return build_project_cad_export_snapshot(
             project_room_service=self.project_room_service,
             project_relationships=self.project_relationships,
@@ -1862,7 +1974,7 @@ class App(QMainWindow):
             ),
             units="meters",
             cad_drawings=sources.cad_drawings,
-            verified_placements=sources.verified_placements,
+            verified_placements=tuple(verified_placements),
         )
 
     def _current_cad_drawing_contexts(self):
