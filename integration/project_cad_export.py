@@ -842,6 +842,8 @@ class TerminalPlacementSnapshot:
     input_fingerprint: str | None = None
     result_fingerprint: str | None = None
     metadata: Mapping[str, FrozenValue] = field(default_factory=lambda: MappingProxyType({}))
+    pressure_loss_inwg: float | None = None
+    pressure_loss_provenance: Mapping[str, FrozenValue] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -905,6 +907,16 @@ class TerminalPlacementSnapshot:
             _require_text(self.dependency_status, "dependency_status"),
         )
         object.__setattr__(self, "metadata", _freeze_mapping(self.metadata, "terminal.metadata"))
+        object.__setattr__(
+            self, "pressure_loss_inwg",
+            _optional_finite_float(self.pressure_loss_inwg, "pressure_loss_inwg"),
+        )
+        if self.pressure_loss_inwg is not None and self.pressure_loss_inwg < 0:
+            raise ValueError("pressure_loss_inwg must be non-negative.")
+        object.__setattr__(
+            self, "pressure_loss_provenance",
+            _freeze_mapping(self.pressure_loss_provenance, "terminal.pressure_loss_provenance"),
+        )
 
 
 @dataclass(frozen=True)
