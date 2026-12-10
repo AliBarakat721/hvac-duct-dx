@@ -132,14 +132,14 @@ def test_two_port_dimension_change_generates_transition_schedule():
             DuctNodeSnapshot("C", "TERMINAL"),
         ),
         segments=(
-            DuctSegmentSnapshot("S1", "A", "B", 5.0, 600.0, 18.0, 10.0),
-            DuctSegmentSnapshot("S2", "B", "C", 5.0, 600.0, 12.0, 8.0),
+            DuctSegmentSnapshot("Z-IN", "A", "B", 5.0, 600.0, 18.0, 10.0),
+            DuctSegmentSnapshot("A-OUT", "B", "C", 5.0, 600.0, 12.0, 8.0),
         ),
     )
     result = ProjectRoutingResult((
         RoutedNetwork("SUP-TRANS", "SUPPLY", (
-            RoutedSegment("S1", ((0.0, 0.0), (2.0, 0.0)), 2.0, 0, 0.4572),
-            RoutedSegment("S2", ((2.0, 0.0), (4.0, 0.0)), 2.0, 0, 0.3048),
+            RoutedSegment("Z-IN", ((0.0, 0.0), (2.0, 0.0)), 2.0, 0, 0.4572),
+            RoutedSegment("A-OUT", ((2.0, 0.0), (4.0, 0.0)), 2.0, 0, 0.3048),
         ), ()),
     ))
     package = build_routed_cad_package(result, (network,))
@@ -149,6 +149,8 @@ def test_two_port_dimension_change_generates_transition_schedule():
     ]
     assert len(transitions) == 1
     assert transitions[0].status.startswith("PRELIMINARY")
+    assert transitions[0].inlet_width_in == 18.0
+    assert transitions[0].outlet_width_in == 12.0
 
 
 
