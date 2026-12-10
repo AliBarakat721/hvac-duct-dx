@@ -103,14 +103,14 @@ def test_shared_junction_clearance_is_not_reported_as_interduct_collision():
 def test_coordinated_routing_reserves_previously_routed_duct_envelopes():
     result = route_duct_network(
         nodes=(
-            RouteNode("a", 0.0, 0.0),
-            RouteNode("b", 4.0, 4.0),
-            RouteNode("c", 0.0, 4.0),
-            RouteNode("d", 4.0, 0.0),
+            RouteNode("a0", 5.0, 0.0),
+            RouteNode("a1", 5.0, 4.0),
+            RouteNode("b0", 0.0, 2.0),
+            RouteNode("b1", 10.0, 2.0),
         ),
         segments=(
-            RouteSegment("east-north", "a", "b", 0.4),
-            RouteSegment("west-south", "c", "d", 0.2),
+            RouteSegment("wide-trunk", "a0", "a1", 0.4),
+            RouteSegment("branch", "b0", "b1", 0.2),
         ),
         options=RoutingOptions(clearance_m=0.05),
         coordinate_routes=True,
@@ -118,7 +118,5 @@ def test_coordinated_routing_reserves_previously_routed_duct_envelopes():
     assert len(result.routes) == 2
     assert result.is_complete
     routes = {item.segment_id: item for item in result.routes}
-    assert routes["west-south"].centerline_length_m > 4.0
-    assert routes["east-north"].points_m == ((0.0, 0.0), (4.0, 0.0), (4.0, 4.0)) or (
-        routes["east-north"].points_m == ((0.0, 0.0), (0.0, 4.0), (4.0, 4.0))
-    )
+    assert routes["wide-trunk"].points_m == ((5.0, 0.0), (5.0, 4.0))
+    assert routes["branch"].centerline_length_m > 10.0
