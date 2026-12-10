@@ -11,7 +11,7 @@ from collections import defaultdict, deque
 from dataclasses import replace
 from math import isclose, isfinite
 from statistics import median
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from shapely.geometry import LineString, Point
 
@@ -467,6 +467,7 @@ def route_project_snapshot(
     snapshot: ProjectCadExportSnapshot,
     obstacles: Sequence[RouteObstacle] = (),
     options: RoutingOptions = RoutingOptions(),
+    segment_width_overrides_in: Mapping[tuple[str, str], float] | None = None,
 ) -> ProjectRoutingResult:
     """Generate connected 2D routes for each P4 network in a project snapshot.
 
@@ -478,6 +479,17 @@ def route_project_snapshot(
         raise TypeError("snapshot must be a ProjectCadExportSnapshot.")
     if not isinstance(options, RoutingOptions):
         raise TypeError("options must be a RoutingOptions instance.")
+    if segment_width_overrides_in is not None and not isinstance(segment_width_overrides_in, Mapping):
+        raise TypeError("segment_width_overrides_in must be a mapping or None.")
+    width_overrides = dict(segment_width_overrides_in or {})
+    for key, value in width_overrides.items():
+        if (
+            not isinstance(key, tuple) or len(key) != 2
+            or any(not isinstance(part, str) or not part.strip() for part in key)
+            or isinstance(value, bool) or not isinstance(value, (int, float))
+            or not isfinite(value) or value <= 0
+        ):
+            raise ValueError("Width overrides must map (network_id, segment_id) to positive finite inches.")
 
     results: list[RoutedNetwork] = []
     source_connections: dict[str, tuple[str, tuple[float, float], float]] = {}
@@ -629,7 +641,9 @@ def route_project_snapshot(
                     segment.segment_id,
                     segment.start_node_id,
                     segment.end_node_id,
-                    segment.width_in * 0.0254,
+                    width_overrides.get(
+                        (network.network_id, segment.segment_id), segment.width_in
+                    ) * 0.0254,
                 )
                 for segment in network.segments
             )
@@ -638,6 +652,7 @@ def route_project_snapshot(
                 segments=route_segments,
                 obstacles=obstacles,
                 options=options,
+                coordinate_routes=True,
             )
             routes = routed.routes
             diagnostics.extend(
