@@ -81,8 +81,10 @@ class CadViewerAdapter:
         resolved = source_units or explicit_units
         if resolved not in UNIT_SCALES:
             raise ValueError("DXF units are missing or ambiguous; choose the drawing units explicitly.")
-        self.viewer._apply_drawing(path, drawing,
-                                   self._cad_module.build_snap_data(drawing))
+        self.viewer._apply_drawing(
+            path, drawing, self._cad_module.build_snap_data(drawing),
+            incremental=False,
+        )
         if self.viewer.drawing is None:
             raise ValueError("CADViewer did not produce a drawing")
         self._apply_units(path, source_units, resolved)
@@ -135,13 +137,32 @@ class CadViewerAdapter:
             # Build the snap index here, on the worker thread: it is the most
             # expensive part of applying a large drawing and must never block
             # the GUI thread (see the CADViewer freeze diagnosis).
-            return drawing, source_units, resolved, self._cad_module.build_snap_data(drawing)
+            # Build the snap index and painter-path descriptors on the worker.
+            # CadView.load_incremental consumes a prepared mapping, not the
+            # (segments, SnapIndex) tuple returned by build_snap_data. Passing
+            # that tuple through previously caused a string-index TypeError;
+            # preparing here also keeps this CPU-heavy work off the GUI thread.
+            snap_data = self._cad_module.build_snap_data(drawing)
+            prepared = self._cad_module.prepare_render_data(drawing, snap_data)
+            return drawing, source_units, resolved, prepared
 
         def apply(result):
-            drawing, source_units, resolved, snap_data = result
-            self.viewer._apply_drawing(path, drawing, snap_data)
-            self._apply_units(path, source_units, resolved)
-            on_done(resolved)
+            drawing, source_units, resolved, prepared = result
+            # Resolve units before room measurement begins.  The viewer's
+            # completion callback is the point at which the scene and room
+            # table are both ready; callers must not tear down the widget
+            # while queued incremental-render batches are still pending.
+            drawing.unit_scale = UNIT_SCALES[resolved]
+            self.viewer.unit_scale = UNIT_SCALES[resolved]
+
+            def rendered():
+                self._apply_units(path, source_units, resolved)
+                on_done(resolved)
+
+            self.viewer._apply_drawing(
+                path, drawing, prepared, on_rendered=rendered,
+                incremental=True,
+            )
 
         self.viewer._run_bg("Importing DXF…", load, apply, on_error)
 

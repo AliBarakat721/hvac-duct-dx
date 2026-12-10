@@ -43,7 +43,10 @@ def supply_network(flow_a=1000, flow_b=1500, *, legacy_k=0.0):
         (DuctNetworkSegment("MAIN", "SRC", "J", 30, fitting_k=legacy_k),
          DuctNetworkSegment("A-BR", "J", "A", 20),
          DuctNetworkSegment("B-BR", "J", "B", 40)),
-        (DuctTerminal("TA", "A", flow_a), DuctTerminal("TB", "B", flow_b)),
+        (
+            DuctTerminal("TA", "A", flow_a, pressure_loss_inwg=0.08),
+            DuctTerminal("TB", "B", flow_b, pressure_loss_inwg=0.10),
+        ),
         "SRC", source_airflow_cfm=flow_a + flow_b,
     )
 
@@ -145,7 +148,7 @@ def test_qt_network_button_calculates_fan_pressure_from_critical_path(qt_app):
     assert result is not None, page.engineering_status.text()
     assert result.critical_path is not None
     assert result.fan_result is not None
-    assert result.fan_result.status.value == "COMPLETE_MODELLED"
+    assert result.fan_result.status.value == "COMPLETE_MODELLED", result.fan_result
     assert result.fan_result.component_pressure_loss_inwg == pytest.approx(
         result.critical_path.critical_path_pressure_loss_inwg)
     assert result.fan_result.design_airflow_cfm == pytest.approx(2500)
@@ -159,7 +162,8 @@ def test_orchestrator_propagates_typed_fitting_once_into_critical_and_fan_result
         "FIT-RT", NetworkType.SUPPLY,
         (DuctNode("SRC", NodeType.SOURCE), DuctNode("TERM", NodeType.TERMINAL)),
         (DuctNetworkSegment("S1", "SRC", "TERM", 30),),
-        (DuctTerminal("T1", "TERM", 500),), "SRC", source_airflow_cfm=500,
+        (DuctTerminal("T1", "TERM", 500, pressure_loss_inwg=0.08),),
+        "SRC", source_airflow_cfm=500,
     )
     coefficient = FittingCoefficient(
         "TEST-K05", FittingType.OTHER, 0.5, ReferenceVelocity.USER_DEFINED,
@@ -187,11 +191,12 @@ def test_orchestrator_propagates_typed_fitting_once_into_critical_and_fan_result
     assert segment.fitting_loss_inwg == pytest.approx(fitting_result.pressure_loss_inwg)
     assert segment.total_modeled_loss_inwg == pytest.approx(
         segment.straight_friction_loss_inwg + fitting_result.pressure_loss_inwg)
-    assert result.critical_path.critical_path_pressure_loss_inwg == pytest.approx(segment.total_modeled_loss_inwg)
-    assert result.fan_result.component_pressure_loss_inwg == pytest.approx(segment.total_modeled_loss_inwg)
+    modeled_path_loss = segment.total_modeled_loss_inwg + 0.08
+    assert result.critical_path.critical_path_pressure_loss_inwg == pytest.approx(modeled_path_loss)
+    assert result.fan_result.component_pressure_loss_inwg == pytest.approx(modeled_path_loss)
     assert result.fan_result.fan_total_pressure_inwg == pytest.approx(
-        segment.total_modeled_loss_inwg + result.fan_result.outlet_velocity_pressure_inwg
-        - result.fan_result.inlet_velocity_pressure_inwg)
+        modeled_path_loss + result.fan_result.outlet_velocity_pressure_inwg
+        - result.fan_result.inlet_velocity_pressure_inwg), result.fan_result
     assert result.fan_result.fesp_is_authoritative is False
     assert result.fan_result.status.value == "PRELIMINARY"
     assert any(

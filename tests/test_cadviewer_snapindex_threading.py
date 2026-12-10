@@ -138,22 +138,44 @@ def test_snap_index_is_built_on_the_worker_thread(qapp, adapter, big_dxf, monkey
 
     gui_thread = threading.current_thread()
     seen_threads = []
+    preparation_threads = []
     original_init = snap_cls.__init__
+    original_prepare = adapter._cad_module.prepare_render_data
 
     def recording_init(self, *args, **kwargs):
         seen_threads.append(threading.current_thread())
         return original_init(self, *args, **kwargs)
 
+    def recording_prepare(*args, **kwargs):
+        preparation_threads.append(threading.current_thread())
+        return original_prepare(*args, **kwargs)
+
     monkeypatch.setattr(snap_cls, "__init__", recording_init)
+    monkeypatch.setattr(adapter._cad_module, "prepare_render_data", recording_prepare)
 
     done = []
-    adapter.import_dxf_async(big_dxf, None, lambda units: done.append(units))
+    callback_threads = []
+
+    def on_done(units):
+        callback_threads.append(threading.current_thread())
+        done.append(units)
+
+    adapter.import_dxf_async(big_dxf, None, on_done)
 
     assert wait_until(qapp, lambda: bool(done)), "async import never completed"
+    assert callback_threads == [gui_thread], (
+        "worker completion callback must run on the Qt GUI thread; "
+        f"got {[thread.name for thread in callback_threads]}"
+    )
     assert seen_threads, "SnapIndex was never constructed"
     assert all(t is not gui_thread for t in seen_threads), (
         "SnapIndex was built on the GUI thread: "
         f"{[t.name for t in seen_threads]}"
+    )
+    assert preparation_threads, "render descriptors were never prepared"
+    assert all(t is not gui_thread for t in preparation_threads), (
+        "render descriptors were prepared on the GUI thread: "
+        f"{[t.name for t in preparation_threads]}"
     )
 
 
@@ -238,6 +260,10 @@ def test_rooms_are_refreshed_once_per_import(qapp, adapter, big_dxf, monkeypatch
     pump(qapp, 0.1)
 
     assert len(calls) == 1, f"refresh_rooms ran {len(calls)} times for one import"
+    worker = getattr(adapter.viewer, "_worker", None)
+    assert worker is None or not worker.isRunning(), (
+        "async import callback completed while its QThread was still running"
+    )
 
 
 def test_unit_apply_only_re_measures_when_the_scale_really_changes(

@@ -121,6 +121,56 @@ def build_snap_data(drawing):
     return snap_segments, index
 
 
+def prepare_render_data(drawing, snap_data=None):
+    """Build CAD painter paths off the GUI thread; return render descriptors."""
+    if snap_data is None:
+        snap_data = build_snap_data(drawing)
+
+    tmp = {}
+    for pl in drawing.polylines:
+        tmp.setdefault(pl.layer, []).extend(pl.points)
+    layer_pts = {key: np.asarray(points, dtype=float) for key, points in tmp.items()}
+    layer_vis = {name: layer.visible for name, layer in drawing.layers.items()}
+
+    arrays = [points for points in layer_pts.values() if len(points)]
+    all_points = (np.concatenate(arrays) if arrays
+                  else np.empty((0, 2), dtype=float))
+    tile = 1.0
+    if len(all_points):
+        main_bounds = main_cluster_rect(all_points)
+        tile = max(main_bounds.width(), main_bounds.height(), 1e-6) / 24.0
+    snap_arr = None if snap_data[1] is not None else all_points
+    visible_arrays = [layer_pts[name] for name, visible in layer_vis.items()
+                      if visible and name in layer_pts and len(layer_pts[name])]
+    fit_rect = (main_cluster_rect(np.concatenate(visible_arrays))
+                if visible_arrays else None)
+
+    paths = {}
+    for pl in drawing.polylines:
+        if len(pl.points) == 0:
+            continue
+        x0, y0 = pl.points[0]
+        key = (pl.layer, pl.color, int(x0 // tile), int(y0 // tile))
+        painter_path = paths.setdefault(key, QPainterPath())
+        painter_path.moveTo(*pl.points[0])
+        for point in pl.points[1:]:
+            painter_path.lineTo(*point)
+        if getattr(pl, "closed", False) and len(pl.points) > 2:
+            painter_path.closeSubpath()
+
+    path_items = [("path", layer, color, painter_path)
+                  for (layer, color, _ix, _iy), painter_path in paths.items()]
+    text_items = [("text", t.layer, t.text, t.height, t.color, t.rotation, t.x, t.y)
+                  for t in drawing.texts]
+    return {
+        "snap_data": snap_data,
+        "layer_pts": layer_pts,
+        "layer_vis": layer_vis,
+        "snap_arr": snap_arr,
+        "fit_rect": fit_rect,
+        "render_items": path_items + text_items,
+    }
+
 class Worker(QThread):
     """Runs a heavy function off the GUI thread so the window never freezes."""
     finished_ok = Signal(object)
@@ -260,88 +310,147 @@ class CadView(QGraphicsView):
                         (self.viewport().height() - self.empty.height()) // 2)
 
     # ---------- Load drawing ----------
-    def load(self, drawing, snap_data=None):
-        sc = self.scene()
-        sc.clear()
+    def _add_render_batch(self, generation, on_finished=None):
+        if generation != self._render_generation:
+            return
+        stop = min(self._render_index + self._render_chunk_size, len(self._render_items))
+        while self._render_index < stop:
+            spec = self._render_items[self._render_index]
+            self._render_index += 1
+            if spec[0] == "path":
+                _, layer, color, painter_path = spec
+                item = QGraphicsPathItem(painter_path)
+                pen = QPen(QColor(*color))
+                pen.setCosmetic(True)
+                item.setPen(pen)
+            else:
+                _, layer, text, height, color, rotation, x, y = spec
+                item = LodText(text)
+                font = QFont()
+                font.setPixelSize(max(1, int(height * 10)))
+                item.setFont(font)
+                item.setBrush(QBrush(QColor(*color)))
+                item.setScale(0.1)
+                item.setTransform(item.transform().scale(1, -1))
+                item.setRotation(-rotation)
+                item.setPos(x, y)
+            item.setVisible(self.layer_vis.get(layer, True))
+            self.scene().addItem(item)
+            self.layer_items.setdefault(layer, []).append(item)
+        if self._render_index < len(self._render_items):
+            QTimer.singleShot(0, lambda: self._add_render_batch(generation, on_finished))
+            return
+        for name, visible in self.layer_vis.items():
+            self.set_layer_visible(name, visible)
+        self._rendering = False
+        self._render_items = []
+        self.empty.hide()
+        rect = self.scene().itemsBoundingRect()
+        if not rect.isNull():
+            self.scene().setSceneRect(rect.adjusted(
+                -8 * rect.width(), -8 * rect.height(),
+                8 * rect.width(), 8 * rect.height()))
+            base = min(self.viewport().width() / max(rect.width(), 1e-9),
+                       self.viewport().height() / max(rect.height(), 1e-9))
+            self._lo, self._hi = base * 0.3, base * 100000
+        if self._prepared_fit_rect is not None and not self._prepared_fit_rect.isNull():
+            self._fit_rect(self._prepared_fit_rect)
+        else:
+            self.fit_all()
+        if on_finished is not None:
+            on_finished()
+
+    def cancel_incremental_render(self):
+        """Invalidate queued render callbacks, for example when the window closes."""
+        self._render_generation = getattr(self, "_render_generation", 0) + 1
+        self._render_items = []
+        self._render_index = 0
+        self._rendering = False
+
+    def load_incremental(self, drawing, prepared, chunk_size=64, on_finished=None):
+        """Populate the scene in short GUI-thread batches; stale loads are cancelled."""
+        self._render_generation = getattr(self, "_render_generation", 0) + 1
+        generation = self._render_generation
+        self.scene().clear()
+        self.empty.hide()
         self._magic_preview, self._seed_item = [], None
-        self.layer_items = {n: [] for n in drawing.layers}
+        self.layer_items = {name: [] for name in drawing.layers}
         self.room_items, self.room_labels, self.room_pts = [], [], []
         self._rubber, self._draw_pts = None, []
         self._rect_start, self._rect_item = None, None
         self._last_hover = -1
         self._handles, self._edit_idx, self.room_holes = [], -1, []
+        self.layer_pts = prepared["layer_pts"]
+        self.layer_vis = prepared["layer_vis"]
+        self.snap_segments, self.snap_index = prepared["snap_data"]
+        self.snap_arr = prepared["snap_arr"]
+        self._prepared_fit_rect = prepared["fit_rect"]
+        self._render_items = prepared["render_items"]
+        self._render_index = 0
+        self._render_chunk_size = max(1, int(chunk_size))
+        self._rendering = True
+        self._add_render_batch(generation, on_finished)
+        return generation
 
-        tmp = {}
-        for pl in drawing.polylines:
-            tmp.setdefault(pl.layer, []).extend(pl.points)
-        self.layer_pts = {k: np.asarray(v, dtype=float) for k, v in tmp.items()}
-        self.layer_vis = {n: l.visible for n, l in drawing.layers.items()}
-
-        # Segment endpoints (extended-intersection snap, Extend-Wall) and the
-        # spatial snap index.  Both are pure data, so a caller that already has
-        # them -- typically built on the DXF worker thread -- can pass them in
-        # via ``snap_data``; otherwise build them here for the standalone path.
-        if snap_data is None:
-            snap_data = build_snap_data(drawing)
-        self.snap_segments, self.snap_index = snap_data
-
-        allp = (np.concatenate([a for a in self.layer_pts.values() if len(a)])
-                if any(len(a) for a in self.layer_pts.values()) else np.empty((0, 2)))
-        tile = 1.0
-        if len(allp):
-            r0 = main_cluster_rect(allp)
-            tile = max(r0.width(), r0.height(), 1e-6) / 24.0
-        # SnapIndex is the canonical lookup path for loaded drawings. Keep
-        # snap_arr only for the legacy no-index fallback; otherwise this
-        # second full point matrix needlessly duplicates layer_pts for large
-        # DXF files. ``allp`` is released after tile sizing below.
-        self.snap_arr = None if self.snap_index is not None else allp
-        if self.snap_index is not None:
-            del allp
-
-        # Divide lines into tiles: Qt draws only the tiles visible on screen
-        paths = {}
-        for pl in drawing.polylines:
-            x0, y0 = pl.points[0]
-            key = (pl.layer, pl.color, int(x0 // tile), int(y0 // tile))
-            p = paths.setdefault(key, QPainterPath())
-            p.moveTo(*pl.points[0])
-            for pt in pl.points[1:]:
-                p.lineTo(*pt)
-            if getattr(pl, "closed", False) and len(pl.points) > 2:
-                p.closeSubpath()
-        for (layer, color, _ix, _iy), p in paths.items():
-            pen = QPen(QColor(*color))
-            pen.setCosmetic(True)
-            item = QGraphicsPathItem(p)
-            item.setPen(pen)
-            sc.addItem(item)
+    def load(self, drawing, snap_data=None):
+        """Synchronous compatibility path for existing callers and small fixtures."""
+        prepared = prepare_render_data(drawing, snap_data)
+        self._render_generation = getattr(self, "_render_generation", 0) + 1
+        self.scene().clear()
+        self._magic_preview, self._seed_item = [], None
+        self.layer_items = {name: [] for name in drawing.layers}
+        self.room_items, self.room_labels, self.room_pts = [], [], []
+        self._rubber, self._draw_pts = None, []
+        self._rect_start, self._rect_item = None, None
+        self._last_hover = -1
+        self._handles, self._edit_idx, self.room_holes = [], -1, []
+        self.layer_pts = prepared["layer_pts"]
+        self.layer_vis = prepared["layer_vis"]
+        self.snap_segments, self.snap_index = prepared["snap_data"]
+        self.snap_arr = prepared["snap_arr"]
+        self._prepared_fit_rect = prepared["fit_rect"]
+        self._render_items = prepared["render_items"]
+        self._render_index = 0
+        self._rendering = True
+        while self._render_index < len(self._render_items):
+            spec = self._render_items[self._render_index]
+            self._render_index += 1
+            if spec[0] == "path":
+                _, layer, color, painter_path = spec
+                item = QGraphicsPathItem(painter_path)
+                pen = QPen(QColor(*color))
+                pen.setCosmetic(True)
+                item.setPen(pen)
+            else:
+                _, layer, text, height, color, rotation, x, y = spec
+                item = LodText(text)
+                font = QFont()
+                font.setPixelSize(max(1, int(height * 10)))
+                item.setFont(font)
+                item.setBrush(QBrush(QColor(*color)))
+                item.setScale(0.1)
+                item.setTransform(item.transform().scale(1, -1))
+                item.setRotation(-rotation)
+                item.setPos(x, y)
+            self.scene().addItem(item)
             self.layer_items.setdefault(layer, []).append(item)
-
-        for t in drawing.texts:
-            item = LodText(t.text)
-            f = QFont()
-            f.setPixelSize(max(1, int(t.height * 10)))
-            item.setFont(f)
-            item.setBrush(QBrush(QColor(*t.color)))
-            item.setScale(0.1)
-            item.setTransform(item.transform().scale(1, -1))
-            item.setRotation(-t.rotation)
-            item.setPos(t.x, t.y)
-            sc.addItem(item)
-            self.layer_items.setdefault(t.layer, []).append(item)
-
-        for name, layer in drawing.layers.items():
-            self.set_layer_visible(name, layer.visible)
+        for name, visible in self.layer_vis.items():
+            self.set_layer_visible(name, visible)
+        self._rendering = False
+        self._render_items = []
         self.empty.hide()
-        r = sc.itemsBoundingRect()
-        if not r.isNull():
-            # Allow a large pan area so zooming near the edges and panning are not constrained
-            sc.setSceneRect(r.adjusted(-8 * r.width(), -8 * r.height(), 8 * r.width(), 8 * r.height()))
-            base = min(self.viewport().width() / max(r.width(), 1e-9),
-                       self.viewport().height() / max(r.height(), 1e-9))
+        rect = self.scene().itemsBoundingRect()
+        if not rect.isNull():
+            self.scene().setSceneRect(rect.adjusted(
+                -8 * rect.width(), -8 * rect.height(),
+                8 * rect.width(), 8 * rect.height()))
+            base = min(self.viewport().width() / max(rect.width(), 1e-9),
+                       self.viewport().height() / max(rect.height(), 1e-9))
             self._lo, self._hi = base * 0.3, base * 100000
-        self.fit()
+        if self._prepared_fit_rect is not None and not self._prepared_fit_rect.isNull():
+            self._fit_rect(self._prepared_fit_rect)
+        else:
+            self.fit_all()
 
     def set_layer_visible(self, name, visible):
         self.layer_vis[name] = visible
@@ -1585,43 +1694,62 @@ class Main(QMainWindow):
     def open_file(self, path):
         def load():
             drawing = open_drawing(path)
-            # Build the snap index here, on the worker thread: it is the most
-            # expensive part of loading a large drawing and must never run on
-            # the GUI thread.
-            return drawing, build_snap_data(drawing)
+            snap_data = build_snap_data(drawing)
+            prepared = prepare_render_data(drawing, snap_data)
+            return drawing, prepared
 
         def apply(result):
-            drawing, snap_data = result
-            self._apply_drawing(path, drawing, snap_data)
+            drawing, prepared = result
+            self._apply_drawing(path, drawing, prepared)
 
         self._run_bg("Opening CAD drawing…", load, apply)
 
-    def _apply_drawing(self, path, d, snap_data=None):
-        """Apply an already parsed drawing on the GUI thread only.
+    def _apply_drawing(self, path, d, prepared=None, on_rendered=None,
+                       incremental=True):
+        """Apply drawing metadata and populate the scene safely.
 
-        ``snap_data`` is the ``(snap_segments, snap_index)`` pair from
-        :func:`build_snap_data`, normally built on the worker thread.  When it
-        is ``None`` the index is built here, which keeps the standalone path
-        working but blocks the GUI thread for large drawings.
+        incremental=False preserves the synchronous adapter contract used by
+        standalone callers and explicitly synchronous operations. Normal GUI
+        imports use the incremental renderer and signal completion only after
+        room refresh has finished.
         """
         self.drawing, self.rooms = d, []
         self.layer_list.blockSignals(True)
         self.layer_list.clear()
-        for name, l in sorted(d.layers.items()):
-            it = QListWidgetItem(name)
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(Qt.Checked if l.visible else Qt.Unchecked)
-            it.setForeground(QColor(*l.color))
-            self.layer_list.addItem(it)
+        for name, layer in sorted(d.layers.items()):
+            item = QListWidgetItem(name)
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Checked if layer.visible else Qt.Unchecked)
+            item.setForeground(QColor(*layer.color))
+            self.layer_list.addItem(item)
         self.layer_list.blockSignals(False)
         idx = min(range(len(UNITS)), key=lambda i: abs(UNITS[i][1] - d.unit_scale))
         self.units.blockSignals(True)
         self.units.setCurrentIndex(idx)
         self.units.blockSignals(False)
         d.unit_scale = UNITS[idx][1]
-        self.view.load(d, snap_data)
-        self.refresh_rooms()
         self.setWindowTitle(f"CAD Viewer — {path}")
+
+        if not incremental:
+            snap_data = prepared.get("snap_data") if isinstance(prepared, dict) else prepared
+            self.view.load(d, snap_data)
+            self.refresh_rooms()
+            self.statusBar().showMessage(f"Loaded CAD drawing: {path}", 5000)
+            if on_rendered is not None:
+                on_rendered()
+            return
+
+        if prepared is None:
+            prepared = prepare_render_data(d)
+
+        def rendered():
+            self.refresh_rooms()
+            self.statusBar().showMessage(f"Loaded CAD drawing: {path}", 5000)
+            if on_rendered is not None:
+                on_rendered()
+
+        self.statusBar().showMessage("Rendering CAD geometry…")
+        self.view.load_incremental(d, prepared, on_finished=rendered)
 
     # ---------- Rooms ----------
     def _need_drawing(self):
@@ -1643,6 +1771,12 @@ class Main(QMainWindow):
         self._worker = w
 
         def cleanup():
+            # QThread.finished is emitted just before the native thread has
+            # completely returned. Join it here (the GUI receives this queued
+            # callback after the signal) before dropping the last application
+            # reference; otherwise closing the parent can destroy a still-
+            # finishing QThread and crash the interpreter.
+            w.wait()
             QApplication.restoreOverrideCursor()
             for act in (self.a_detect, self.a_open):
                 act.setEnabled(True)
@@ -1652,11 +1786,18 @@ class Main(QMainWindow):
         # Result/error handlers run on the GUI thread, but cleanup is tied to
         # QThread.finished so closeEvent never mistakes an emitted result for
         # a fully stopped thread.
-        w.finished_ok.connect(on_done)
-        w.failed.connect(lambda msg: (
-            on_error(msg) if on_error is not None
-            else QMessageBox.critical(self, "Error", msg)))
-        w.finished.connect(cleanup)
+        # These handlers touch Qt widgets and viewer state.  The slots are
+        # local Python callables (not QObject-bound methods), so make the
+        # thread boundary explicit instead of relying on AutoConnection's
+        # receiver-affinity inference for Python callables.
+        w.finished_ok.connect(on_done, Qt.ConnectionType.QueuedConnection)
+        w.failed.connect(
+            lambda msg: (
+                on_error(msg) if on_error is not None
+                else QMessageBox.critical(self, "Error", msg)),
+            Qt.ConnectionType.QueuedConnection,
+        )
+        w.finished.connect(cleanup, Qt.ConnectionType.QueuedConnection)
         w.finished.connect(w.deleteLater)
         w.start()
 
@@ -2493,6 +2634,7 @@ class Main(QMainWindow):
             QTimer.singleShot(50, self._finish_close_after_worker)
             return
         self._close_after_worker = False
+        self.view.cancel_incremental_render()
         super().closeEvent(event)
 
     def _finish_close_after_worker(self):
