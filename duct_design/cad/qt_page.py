@@ -416,6 +416,7 @@ class CadIntegrationPage(QWidget):
         self._p6_snapshot_provider = None
         self._p6_package: RoutedCadPackage | None = None
         self._p6_routing_result = None
+        self._p6_dimension_overrides = {}
         self._p6_obstacles = ()
         self._p6_options = RoutingOptions()
 
@@ -1111,6 +1112,7 @@ class CadIntegrationPage(QWidget):
         self._p6_snapshot = None
         self._p6_package = None
         self._p6_routing_result = None
+        self._p6_dimension_overrides = {}
         self.p6_preview.clear_package()
         self.p6_segment_selector.clear()
         self.p6_segment_selector.setEnabled(False)
@@ -1132,6 +1134,7 @@ class CadIntegrationPage(QWidget):
         self._p6_snapshot_provider = provider
         self._p6_package = None
         self._p6_routing_result = None
+        self._p6_dimension_overrides = {}
         self.p6_preview.clear_package()
         self.p6_segment_selector.clear()
         self.p6_segment_selector.setEnabled(False)
@@ -1149,6 +1152,7 @@ class CadIntegrationPage(QWidget):
         self._p6_snapshot = snapshot
         self._p6_package = None
         self._p6_routing_result = None
+        self._p6_dimension_overrides = {}
         self.p6_preview.clear_package()
         self.p6_segment_selector.clear()
         self.p6_segment_selector.setEnabled(False)
@@ -1167,6 +1171,7 @@ class CadIntegrationPage(QWidget):
         """Generate routes only from explicit snapshot placements and approved obstacles."""
         self._p6_package = None
         self._p6_routing_result = None
+        self._p6_dimension_overrides = {}
         self.p6_preview.clear_package()
         self.p6_segment_selector.clear()
         self.p6_segment_selector.setEnabled(False)
@@ -1228,6 +1233,7 @@ class CadIntegrationPage(QWidget):
         except Exception as exc:
             self._p6_package = None
             self._p6_routing_result = None
+            self._p6_dimension_overrides = {}
             self.p6_preview.clear_package()
             self.p6_export_button.setEnabled(False)
             self.p6_schedule_button.setEnabled(False)
@@ -1235,6 +1241,7 @@ class CadIntegrationPage(QWidget):
             return False
         self._p6_package = package
         self._p6_routing_result = result
+        self._p6_dimension_overrides = dimension_overrides
         self._p6_obstacles = obstacles
         self._populate_p6_route_edit_controls()
         self.p6_export_button.setEnabled(True)
@@ -1243,8 +1250,9 @@ class CadIntegrationPage(QWidget):
         self.p6_status.setText(
             f"Generated {segment_count} duct segment route(s) across {len(result.networks)} "
             f"network(s), with {len(package.fitting_schedule)} preliminary fitting schedule "
-            "entry/entries. Width outlines are plan-view only; pressure budget, fitting "
-            "coefficients, vertical routing, and 3D coordination remain incomplete."
+            "entry/entries. Duct sections were reselected and routed widths were clearance-checked. "
+            "Width outlines are plan-view only; verified fitting coefficients, terminal losses, "
+            "fan-static acceptance, vertical routing, and 3D coordination remain incomplete."
         )
         return True
 
@@ -1303,7 +1311,10 @@ class CadIntegrationPage(QWidget):
                 segment_id=selection[1],
                 points_m=points,
             )
-            package = build_routed_cad_package(updated, self._p6_snapshot.networks)
+            package = build_routed_cad_package(
+                updated, self._p6_snapshot.networks,
+                segment_dimension_overrides_in=self._p6_dimension_overrides,
+            )
             self.p6_preview.set_package(package)
         except (TypeError, ValueError, KeyError, RuntimeError) as exc:
             self.p6_status.setText(f"Manual route edit rejected: {exc}")
