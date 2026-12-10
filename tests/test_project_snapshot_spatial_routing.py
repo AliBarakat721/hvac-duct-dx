@@ -12,7 +12,10 @@ from integration.project_cad_export import (
     TerminalPlacementSnapshot,
 )
 from duct_design.routing import route_project_snapshot
-from duct_design.routing.project_snapshot_adapter import _route_intersection_diagnostics
+from duct_design.routing.project_snapshot_adapter import (
+    _route_intersection_diagnostics,
+    _topology_diagnostics,
+)
 from duct_design.routing.spatial_router import RoutedSegment
 
 
@@ -568,3 +571,153 @@ def test_supply_and_return_routes_share_only_a_bounded_indoor_unit_connection_zo
     result = route_project_snapshot(snapshot=snapshot)
     assert result.is_complete
     assert {item.network_type for item in result.networks} == {"SUPPLY", "RETURN"}
+
+
+def test_project_snapshot_rejects_disconnected_orphan_component():
+    snapshot = _project_snapshot()
+    network = snapshot.networks[0]
+    network = replace(
+        network,
+        nodes=(*network.nodes, DuctNodeSnapshot("ORPHAN-A", "JUNCTION"),
+               DuctNodeSnapshot("ORPHAN-B", "TERMINAL")),
+        segments=(*network.segments,
+                  DuctSegmentSnapshot("ORPHAN-BRANCH", "ORPHAN-A", "ORPHAN-B",
+                                      4.0, 100.0, 8.0, 8.0)),
+    )
+    result = route_project_snapshot(snapshot=replace(snapshot, networks=(network,)))
+    codes = {item.code for item in result.networks[0].diagnostics}
+    assert "TERMINAL_UNREACHABLE" in codes
+    assert "ORPHAN_SEGMENT" in codes
+    assert result.networks[0].routes == ()
+
+
+def test_project_snapshot_rejects_wrong_supply_segment_direction():
+    snapshot = _project_snapshot()
+    network = snapshot.networks[0]
+    reversed_main = replace(network.segments[0], start_node_id="J", end_node_id="SRC")
+    network = replace(network, segments=(reversed_main, *network.segments[1:]))
+    result = route_project_snapshot(snapshot=replace(snapshot, networks=(network,)))
+    assert any(item.code == "TERMINAL_UNREACHABLE"
+               for item in result.networks[0].diagnostics)
+    assert result.networks[0].routes == ()
+
+
+def test_project_snapshot_rejects_zero_length_segment():
+    snapshot = _project_snapshot()
+    network = snapshot.networks[0]
+    zero = replace(network.segments[0], length_ft=0.0)
+    network = replace(network, segments=(zero, *network.segments[1:]))
+    result = route_project_snapshot(snapshot=replace(snapshot, networks=(network,)))
+    assert any(item.code == "ZERO_LENGTH_SEGMENT"
+               for item in result.networks[0].diagnostics)
+    assert result.networks[0].routes == ()
+
+
+def test_project_snapshot_rejects_coincident_generated_junction_waypoint():
+    snapshot = _project_snapshot(include_second_terminal=False)
+    equipment = replace(snapshot.equipment[0], placement=_placement(10.0, 0.0))
+    snapshot = replace(snapshot, equipment=(equipment,))
+    result = route_project_snapshot(snapshot=snapshot)
+    assert any(item.code == "JUNCTION_WAYPOINT_DEGENERATE"
+               for item in result.networks[0].diagnostics)
+    assert result.networks[0].routes == ()
+
+
+def test_return_topology_reachability_follows_reverse_flow_toward_ahu():
+    snapshot = _project_snapshot()
+    network = snapshot.networks[0]
+    return_segments = (
+        replace(network.segments[0], start_node_id="J", end_node_id="SRC"),
+        replace(network.segments[1], start_node_id="NA", end_node_id="J"),
+        replace(network.segments[2], start_node_id="NB", end_node_id="J"),
+    )
+    return_network = replace(
+        network, network_type="RETURN", sink_node_id="SRC",
+        segments=return_segments,
+    )
+    diagnostics = _topology_diagnostics(return_network, "SRC")
+    assert not any(item.code in {"TERMINAL_UNREACHABLE", "ORPHAN_SEGMENT"}
+                   for item in diagnostics)
+
+
+def test_nested_junction_chain_is_reachable_without_flattening_topology():
+    snapshot = _project_snapshot()
+    network = snapshot.networks[0]
+    nested = replace(
+        network,
+        nodes=(*network.nodes, DuctNodeSnapshot("J-OUTER", "JUNCTION")),
+        segments=(
+            replace(network.segments[0], end_node_id="J-OUTER"),
+            DuctSegmentSnapshot("INNER-MAIN", "J-OUTER", "J", 5.0, 200.0, 12.0, 8.0),
+            *network.segments[1:],
+        ),
+    )
+    diagnostics = _topology_diagnostics(nested, "SRC")
+    assert not any(item.code in {"TERMINAL_UNREACHABLE", "ORPHAN_SEGMENT"}
+                   for item in diagnostics)
+
+
+def test_project_snapshot_rejects_explicit_junction_to_terminal_coincident_placement():
+    snapshot = _project_snapshot()
+    network = snapshot.networks[0]
+    nodes = tuple(
+        replace(node, placement=_placement(10.0, 0.0)) if node.node_id == "J" else node
+        for node in network.nodes
+    )
+    network = replace(network, nodes=nodes)
+    result = route_project_snapshot(snapshot=replace(snapshot, networks=(network,)))
+    assert any(
+        item.code == "COINCIDENT_EXPLICIT_NODE_PLACEMENTS"
+        for item in result.networks[0].diagnostics
+    )
+    assert result.networks[0].routes == ()
+
+
+def test_project_snapshot_rejects_explicit_junction_to_junction_coincident_placement():
+    snapshot = _project_snapshot()
+    network = snapshot.networks[0]
+    junction_xy = _placement(5.0, 5.0)
+    nodes = tuple(
+        replace(node, placement=junction_xy) if node.node_id == "J" else node
+        for node in network.nodes
+    )
+    nodes = (*nodes, DuctNodeSnapshot("J-OUTER", "JUNCTION", placement=junction_xy))
+    segments = (
+        replace(network.segments[0], end_node_id="J-OUTER"),
+        DuctSegmentSnapshot("INNER-MAIN", "J-OUTER", "J", 5.0, 200.0, 12.0, 8.0),
+        *network.segments[1:],
+    )
+    network = replace(network, nodes=nodes, segments=segments)
+    result = route_project_snapshot(snapshot=replace(snapshot, networks=(network,)))
+    assert any(
+        item.code == "COINCIDENT_EXPLICIT_NODE_PLACEMENTS"
+        for item in result.networks[0].diagnostics
+    )
+    assert result.networks[0].routes == ()
+
+
+def test_nested_junction_network_routes_end_to_end():
+    snapshot = _project_snapshot(include_second_terminal=False)
+    network = snapshot.networks[0]
+    outer_xy = _placement(3.0, 5.0)
+    inner_xy = _placement(6.0, 5.0)
+    nodes = tuple(
+        replace(node, placement=inner_xy) if node.node_id == "J" else node
+        for node in network.nodes
+    )
+    nodes = (*nodes, DuctNodeSnapshot("J-OUTER", "JUNCTION", placement=outer_xy))
+    segments = (
+        replace(network.segments[0], end_node_id="J-OUTER"),
+        DuctSegmentSnapshot("OUTER-INNER", "J-OUTER", "J", 5.0, 200.0, 12.0, 8.0),
+        *network.segments[1:],
+    )
+    network = replace(network, nodes=nodes, segments=segments)
+    result = route_project_snapshot(snapshot=replace(snapshot, networks=(network,)))
+    assert result.is_complete
+    routed = result.networks[0]
+    assert {route.segment_id for route in routed.routes} == {
+        "MAIN", "OUTER-INNER", "BR-A"
+    }
+    route_map = {route.segment_id: route for route in routed.routes}
+    assert route_map["MAIN"].points_m[-1] == route_map["OUTER-INNER"].points_m[0]
+    assert route_map["OUTER-INNER"].points_m[-1] == route_map["BR-A"].points_m[0]

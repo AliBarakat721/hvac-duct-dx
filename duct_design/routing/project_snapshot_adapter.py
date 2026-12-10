@@ -173,6 +173,114 @@ def _terminal_anchors(snapshot: ProjectCadExportSnapshot, network: DuctNetworkEx
     return anchors, diagnostics
 
 
+def _topology_diagnostics(
+    network: DuctNetworkExportSnapshot,
+    anchor_node_id: str,
+) -> list[NetworkRoutingDiagnostic]:
+    """Validate directed reachability and basic integrity of the P4 network graph."""
+    diagnostics: list[NetworkRoutingDiagnostic] = []
+    node_ids = [node.node_id for node in network.nodes]
+    known_nodes = set(node_ids)
+    if len(known_nodes) != len(node_ids):
+        diagnostics.append(NetworkRoutingDiagnostic(
+            "DUPLICATE_NETWORK_NODE_ID",
+            "Network snapshot contains duplicate node identities.",
+            network.network_id,
+        ))
+    if len({segment.segment_id for segment in network.segments}) != len(network.segments):
+        diagnostics.append(NetworkRoutingDiagnostic(
+            "DUPLICATE_NETWORK_SEGMENT_ID",
+            "Network snapshot contains duplicate segment identities.",
+            network.network_id,
+        ))
+    if anchor_node_id not in known_nodes:
+        return diagnostics
+
+    adjacency: dict[str, list[str]] = defaultdict(list)
+    for segment in network.segments:
+        if segment.start_node_id not in known_nodes or segment.end_node_id not in known_nodes:
+            continue
+        if network.network_type == "RETURN":
+            adjacency[segment.end_node_id].append(segment.start_node_id)
+        else:
+            adjacency[segment.start_node_id].append(segment.end_node_id)
+
+    reachable = {anchor_node_id}
+    queue = deque([anchor_node_id])
+    while queue:
+        current = queue.popleft()
+        for neighbour in adjacency.get(current, ()):
+            if neighbour not in reachable:
+                reachable.add(neighbour)
+                queue.append(neighbour)
+
+    for node in network.nodes:
+        if node.node_type == "TERMINAL" and node.node_id not in reachable:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "TERMINAL_UNREACHABLE",
+                "Terminal node is not directionally reachable from the equipment-side anchor.",
+                node.node_id,
+            ))
+    for segment in network.segments:
+        traversal_start = (
+            segment.end_node_id if network.network_type == "RETURN" else segment.start_node_id
+        )
+        if (
+            segment.start_node_id in known_nodes
+            and segment.end_node_id in known_nodes
+            and traversal_start not in reachable
+        ):
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "ORPHAN_SEGMENT",
+                "Duct segment belongs to a component disconnected from the equipment-side anchor.",
+                segment.segment_id,
+            ))
+        if (
+            segment.start_node_id == segment.end_node_id
+            or not isfinite(segment.length_ft)
+            or segment.length_ft <= 0
+        ):
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "ZERO_LENGTH_SEGMENT",
+                "Duct segment must connect distinct nodes and have a positive finite design length.",
+                segment.segment_id,
+            ))
+    return diagnostics
+
+
+def _coincident_explicit_placement_diagnostics(
+    network: DuctNetworkExportSnapshot,
+    terminal_anchors: dict[str, tuple[float, float]],
+) -> list[NetworkRoutingDiagnostic]:
+    """Reject explicitly placed junctions that coincide with another network node."""
+    node_types = {node.node_id: node.node_type for node in network.nodes}
+    placements: dict[str, tuple[float, float]] = {}
+    for node in network.nodes:
+        xy = _available_xy(node.placement)
+        if xy is not None:
+            placements[node.node_id] = xy
+    placements.update(terminal_anchors)
+
+    junction_ids = {
+        node_id for node_id, node_type in node_types.items() if node_type == "JUNCTION"
+    }
+    diagnostics: list[NetworkRoutingDiagnostic] = []
+    placed_ids = sorted(placements)
+    for index, first_id in enumerate(placed_ids):
+        for second_id in placed_ids[index + 1:]:
+            if (
+                placements[first_id] == placements[second_id]
+                and (first_id in junction_ids or second_id in junction_ids)
+            ):
+                diagnostics.append(NetworkRoutingDiagnostic(
+                    "COINCIDENT_EXPLICIT_NODE_PLACEMENTS",
+                    f"Explicit placements for nodes {first_id!r} and {second_id!r} "
+                    "share the same coordinates; junction geometry must be distinct.",
+                    first_id,
+                ))
+    return diagnostics
+
+
 def _junction_waypoints(
     network: DuctNetworkExportSnapshot,
     coordinates: dict[str, tuple[float, float]],
@@ -478,6 +586,8 @@ def route_project_snapshot(
             coordinates[source_node_id] = source_xy
 
         terminal_node_ids = set(terminal_anchors)
+        diagnostics.extend(_coincident_explicit_placement_diagnostics(network, terminal_anchors))
+        diagnostics.extend(_topology_diagnostics(network, source_node_id))
         node_ids = {node.node_id for node in network.nodes}
         if source_node_id not in node_ids:
             diagnostics.append(NetworkRoutingDiagnostic(
