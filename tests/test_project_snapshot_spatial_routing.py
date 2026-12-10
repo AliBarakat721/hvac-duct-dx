@@ -16,9 +16,12 @@ from duct_design.routing.project_snapshot_adapter import (
     _route_intersection_diagnostics,
     _topology_diagnostics,
 )
-from duct_design.routing.project_snapshot_adapter import _main_trunk_segment_ids
+from duct_design.routing.project_snapshot_adapter import (
+    _external_network_reservations,
+    _main_trunk_segment_ids,
+)
 import duct_design.routing.project_snapshot_adapter as snapshot_adapter
-from duct_design.routing.spatial_router import RoutedSegment
+from duct_design.routing.spatial_router import RouteSegment, RoutedSegment
 
 
 def _placement(x, y):
@@ -757,3 +760,37 @@ def test_main_trunk_detection_traverses_return_toward_sink():
         segments=(DuctSegmentSnapshot("RET-SEG", "NA", "SRC", 12.0, 396.0, 12.0, 8.0),),
     )
     assert _main_trunk_segment_ids(return_network) == ("RET-SEG",)
+
+
+def test_cross_network_reservation_opens_only_the_shared_root_segment():
+    snapshot = _project_snapshot(include_second_terminal=False)
+    supply = snapshot.networks[0]
+    accepted = RoutedNetwork(
+        "SUP-1", "SUPPLY",
+        (RoutedSegment("MAIN", ((0.0, 5.0), (5.0, 5.0)), 5.0, 0, 0.4),),
+        (),
+        expected_source_segment_ids=("MAIN",),
+    )
+    source_connections = {
+        "SUP-1": ("IDU-1", (0.0, 5.0), 0.4),
+        "RET-1": ("IDU-1", (0.0, 5.0), 0.3),
+    }
+    return_network = replace(
+        supply, network_id="RET-1", network_type="RETURN",
+        source_node_id="SRC", sink_node_id="SRC",
+    )
+    root_segment = RouteSegment("RET-MAIN", "NA", "SRC", 0.3)
+    branch_segment = RouteSegment("RET-BRANCH", "J", "NA", 0.2)
+    previous = ((supply, accepted),)
+
+    root_reservations = _external_network_reservations(
+        return_network, previous, source_connections, root_segment, RoutingOptions()
+    )
+    branch_reservations = _external_network_reservations(
+        return_network, previous, source_connections, branch_segment, RoutingOptions()
+    )
+
+    assert root_reservations
+    assert any(item.holes for item in root_reservations)
+    assert branch_reservations
+    assert all(not item.holes for item in branch_reservations)
