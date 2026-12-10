@@ -67,9 +67,10 @@ def route_and_size_project(
     widths. The result is accepted only when the route's occupied width equals
     the newly selected width and all coordinated collision checks pass.
 
-    This does not manufacture fitting coefficients, terminal losses, or fan
-    static-pressure boundary conditions. Those remain mandatory inputs for a
-    final pressure-budget decision.
+    Aggregate fitting K selections must be explicitly supplied with source and
+    reference provenance for every segment. Provenance-backed terminal losses
+    and confirmed equipment available ESP are consumed from the project snapshot.
+    No fitting coefficient or fan boundary condition is inferred.
     """
     if not isinstance(snapshot, ProjectCadExportSnapshot):
         raise TypeError("snapshot must be a ProjectCadExportSnapshot.")
@@ -77,6 +78,16 @@ def route_and_size_project(
         raise ValueError("max_iterations must be a positive integer.")
     if not isinstance(design_options, DuctDesignOptions):
         raise TypeError("design_options must be a DuctDesignOptions instance.")
+    if fitting_loss_selections is not None:
+        if not isinstance(fitting_loss_selections, Mapping):
+            raise TypeError("fitting_loss_selections must map network IDs to segment evidence mappings.")
+        unknown_networks = set(fitting_loss_selections) - {
+            item.network_id for item in snapshot.networks
+        }
+        if unknown_networks:
+            raise ValueError(f"Fitting loss evidence references unknown networks: {sorted(unknown_networks)}.")
+        if any(not isinstance(value, Mapping) for value in fitting_loss_selections.values()):
+            raise TypeError("Each network fitting loss selection must be a segment evidence mapping.")
 
     routing = route_project_snapshot(
         snapshot=snapshot, obstacles=obstacles, options=routing_options,
@@ -136,8 +147,8 @@ def route_and_size_project(
             )
             return ProjectRoutedEngineeringResult(
                 routing, accepted, iteration,
-                ("Duct widths converged with routed envelopes; pressure-budget acceptance remains incomplete "
-                 "until verified fitting, terminal, and fan data are supplied.",),
+                ("Duct widths converged with routed envelopes; pressure-budget acceptance is gated by complete "
+                 "provenance-backed fitting K selections, terminal losses, and confirmed fan ESP.",),
             )
 
         if iteration == max_iterations:
