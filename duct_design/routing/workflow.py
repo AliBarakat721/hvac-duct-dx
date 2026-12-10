@@ -159,10 +159,23 @@ def route_and_size_project(
                 )
                 for network_id, assessment in latest_assessments
             )
+            pressure_complete = bool(accepted) and all(
+                assessment.pressure_budget_complete for _, assessment in accepted
+            )
+            fan_adequate = pressure_complete and all(
+                assessment.fan_static_adequate for _, assessment in accepted
+            )
+            if fan_adequate:
+                completion_note = "Route sizing and clearance converged; pressure budget and fan-static acceptance passed."
+            elif pressure_complete:
+                completion_note = "Route sizing and clearance converged; pressure budget is complete but fan static is inadequate."
+            else:
+                completion_note = (
+                    "Route sizing and clearance converged; pressure budget remains incomplete pending "
+                    "verified fitting K, terminal losses, and confirmed fan ESP."
+                )
             return ProjectRoutedEngineeringResult(
-                routing, accepted, iteration,
-                ("Duct widths converged with routed envelopes; pressure-budget acceptance is gated by complete "
-                 "provenance-backed fitting K selections, terminal losses, and confirmed fan ESP.",),
+                routing, accepted, iteration, (completion_note,),
             )
 
         if iteration == max_iterations:
