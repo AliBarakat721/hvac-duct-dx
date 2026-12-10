@@ -32,6 +32,7 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QFont,
+    QFontMetrics,
     QImage,
     QKeySequence,
     QIcon,
@@ -463,19 +464,33 @@ def _line(app, label, value="", tip=None, placeholder="Enter value"):
 
 
 class StatusLabel(QLabel):
-    """Status-bar label. Collapses the multi-line messages the backend
-    writes into one compact line (full text stays in the tooltip)."""
+    """Status-bar label that elides long messages while retaining full details."""
 
     def __init__(self, *args, **kwargs):
+        self._full_text = ""
         super().__init__(*args, **kwargs)
         # A long backend message must never widen the window.
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.setMinimumWidth(0)
+        self.setText(self.text())
 
     def setText(self, text):
-        full = str(text)
-        super().setText(" │ ".join(p.strip() for p in full.splitlines() if p.strip()))
-        self.setToolTip(full)
+        self._full_text = " │ ".join(
+            part.strip() for part in str(text).splitlines() if part.strip()
+        )
+        self.setToolTip(str(text))
+        self._update_elided_text()
+
+    def _update_elided_text(self):
+        available_width = max(0, self.contentsRect().width())
+        visible = QFontMetrics(self.font()).elidedText(
+            self._full_text, Qt.ElideRight, available_width
+        )
+        super().setText(visible)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._update_elided_text()
 
 
 class StatCard(QFrame):

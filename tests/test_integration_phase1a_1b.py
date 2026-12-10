@@ -199,6 +199,7 @@ def test_app_startup_runs_one_read_only_verification_pass(qapp, monkeypatch):
                 break
         assert len(calls) == 1
         assert window.selection_engine is not None
-        assert window.catalog_status_indicator.text() == "Catalogs: "
+        assert window.catalog_status_indicator.text() == "Catalogs: no data"
+        assert window.catalog_status_indicator.toolTip() == ""
     finally:
         window.close()

@@ -147,3 +147,91 @@ def test_sidebar_toggle_button_menu_shortcut_and_preference(qapp):
         else:
             settings.remove(width_key)
         settings.sync()
+
+
+def test_status_bar_message_elides_to_available_width_and_keeps_full_tooltip(qapp):
+    import ui_shell
+
+    label = ui_shell.StatusLabel()
+    full_message = (
+        "Optional components unavailable: PyVista/VTK 3D room view is unavailable; "
+        "related features are disabled. Tesseract OCR is unavailable."
+    )
+    normalized_message = full_message
+    label.resize(180, 24)
+    label.setText(full_message)
+    label.show()
+    qapp.processEvents()
+
+    assert label.text() != full_message
+    assert label.text().endswith("…")
+    assert label.toolTip() == full_message
+    assert label.sizePolicy().horizontalPolicy().name == "Ignored"
+
+    label.resize(1600, 24)
+    qapp.processEvents()
+    assert label.text() == normalized_message
+    assert label.toolTip() == full_message
+
+
+def test_catalog_status_indicator_uses_compact_summary_and_full_tooltip(qapp):
+    from types import SimpleNamespace
+
+    import main
+    from catalog_verification import CatalogVerificationResult, VerificationStatus
+    from PySide6.QtWidgets import QLabel
+
+    indicator = QLabel()
+    app = SimpleNamespace(catalog_status_indicator=indicator)
+    results = (
+        CatalogVerificationResult(
+            catalog_id="qdmt", manufacturer="QDMT",
+            status=VerificationStatus.MATCH,
+            message="Source and database fingerprints match.", sources=(),
+        ),
+        CatalogVerificationResult(
+            catalog_id="miraco", manufacturer="Miraco",
+            status=VerificationStatus.SOURCE_CHANGED,
+            message="Workbook differs from the recorded import.",
+            sources=(), details=("Review the updated workbook.",),
+        ),
+        CatalogVerificationResult(
+            catalog_id="rooftop", manufacturer="Carrier",
+            status=VerificationStatus.DATABASE_PROVENANCE_MISSING,
+            message="No historical source fingerprint is available.", sources=(),
+        ),
+    )
+
+    main.App._on_catalog_verification_done(app, results)
+    assert indicator.text() == "Catalogs: 1/3 OK · 2 review"
+    tooltip = indicator.toolTip()
+    assert "QDMT — MATCH" in tooltip
+    assert "MIRACO — SOURCE_CHANGED" in tooltip
+    assert "Review the updated workbook." in tooltip
+    assert "ROOFTOP — DATABASE_PROVENANCE_MISSING" in tooltip
+    assert "#fbbf24" in indicator.styleSheet()
+
+    verified = tuple(
+        CatalogVerificationResult(
+            catalog_id=catalog_id, manufacturer=catalog_id,
+            status=VerificationStatus.MATCH, message="Verified.", sources=(),
+        )
+        for catalog_id in ("qdmt", "miraco", "rooftop")
+    )
+    main.App._on_catalog_verification_done(app, verified)
+    assert indicator.text() == "Catalogs: 3 verified"
+    assert "#86efac" in indicator.styleSheet()
+
+
+def test_catalog_status_indicator_error_keeps_details_in_tooltip(qapp):
+    from types import SimpleNamespace
+
+    import main
+    from PySide6.QtWidgets import QLabel
+
+    indicator = QLabel()
+    app = SimpleNamespace(catalog_status_indicator=indicator)
+    main.App._on_catalog_verification_error(app, "database is locked")
+    assert indicator.text() == "Catalogs: error"
+    assert "database is locked" in indicator.toolTip()
+    assert "#fbbf24" in indicator.styleSheet()
