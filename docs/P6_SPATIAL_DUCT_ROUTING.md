@@ -1,77 +1,55 @@
-# P6 Spatial Duct Routing — routing kernel, project adapter, and DXF centerlines
+# P6 Spatial Duct Routing — current implementation and acceptance boundary
 
-## Scope delivered in this change
+## Implemented in the P6 routing branch
 
-The deterministic orthogonal centerline router in `duct_design.routing`
-accepts metre-based node coordinates, duct widths, and polygonal obstacles.
-It expands obstacles by half the duct width plus configured clearance, then
-uses an orthogonal visibility grid and shortest-path search with a bend
-penalty. A segment that cannot be routed produces a diagnostic; it is never
-replaced by a guessed straight line.
+- Deterministic orthogonal 2D centerline routing in metres.
+- Per-segment obstacle inflation by half duct width plus configured clearance.
+- Verified source and terminal anchors from the immutable project export snapshot.
+- Exact P4 relationship matching for indoor unit, room, terminal, network, and node identities.
+- Explicit diagnostics for stale, missing, conflicting, or ambiguous spatial evidence.
+- P4 width conversion from inches to metres without mutation of P4 engineering data.
+- Inter-duct width-envelope collision diagnostics. Shared-node overlap is permitted only in a bounded fitting zone; collisions outside that zone block a complete result.
+- Explicit conversion of caller-approved closed CAD polylines into routing obstacles, using the drawing's verified source-to-metre scale. Curved/bulged or invalid obstacle boundaries are rejected rather than approximated.
+- DXF-ready centerline and duct-width envelope generation with traceable source references.
+- Topology-derived preliminary fitting schedule entries for orthogonal elbows, tees, and rectangular size transitions.
+- A DXF writer round-trip test is included for the generated centerline and width-envelope package.
 
-Two adapters now sit above the routing kernel:
+## Spatial anchor and topology rules
 
-- `route_export_networks` routes immutable P4
-  `DuctNetworkExportSnapshot` values when node coordinates already exist.
-- `route_project_snapshot` resolves exact source equipment and terminal
-  anchors from a complete `ProjectCadExportSnapshot`. The source indoor unit
-  must be uniquely linked to the network's mapped rooms through resolved
-  `ROOM_INDOOR_UNIT` relationships. Terminal nodes must match exact
-  network/system/node IDs and carry current, available metre placements.
-  Stale, ambiguous, mismatched, or unavailable evidence blocks routing.
+`route_project_snapshot` uses only current, explicit source equipment and terminal placements. A source is linked through resolved `ROOM_INDOOR_UNIT` relationships. Supply terminals require diffuser identities; return terminals require return-grille identities. Both `ROOM_TERMINAL` and `TERMINAL_NETWORK` relationships must match the P4 network and node exactly.
 
-For a junction without an explicit placement, the project adapter creates a
-deterministic routing waypoint at the coordinate-wise median of its reachable
-placed terminal subtree (downstream for supply, upstream for return). This
-is generated design geometry, not a claim that the junction has been surveyed
-or placed in CAD. If the topology cannot resolve a terminal subtree, routing
-is blocked with a diagnostic.
+Missing junction coordinates are generated as deterministic coordinate-median waypoints from their reachable terminal subtree. These are design waypoints, not surveyed or verified CAD placements. This is a heuristic for the fixed P4 topology; it is not a global Steiner-tree optimizer. Projects requiring exact trunk placement should provide explicit junction coordinates.
 
-P4 segment widths are converted from inches to metres. P4 engineering
-lengths, airflow, topology, and fingerprints remain unchanged. Routing
-geometry is generated separately and does not mutate the project snapshot.
+## CAD output and fitting schedule
 
-## DXF centerline export
+`build_routed_cad_package` returns:
+- supply/return centerline polylines;
+- closed duct-width envelopes generated from the routed centerlines;
+- a traceable preliminary fitting schedule for each orthogonal route bend, each three-port junction, and each dimension change.
 
-`build_routed_duct_geometry` converts a complete, diagnostic-free routing
-result into traceable metre-based `LWPOLYLINE` centerlines on separate
-`HVAC_DUCT_SUPPLY` and `HVAC_DUCT_RETURN` layers. The output can be merged
-with the existing verified `ProjectCadGeometry` using
-`merge_routed_duct_geometry`, then written through the existing atomic
-`write_project_cad_dxf` writer. Each route carries source references to its
-P4 segment and network.
+The fitting schedule does not fabricate or select elbows, tees, reducers, transitions, turning vanes, dampers, or manufacturer products. Fitting radii, transition lengths, branch angles, access requirements, fitting coefficients, and route-dependent pressure losses still require engineering selection/verification. Four-or-more-port junctions are explicitly marked unsupported for automatic fitting selection.
 
-This is a centerline overlay only. It does not yet draw duct-width outlines,
-fittings, annotations, elevation/vertical transitions, or fabrication
-geometry.
+`route_obstacles_from_snapshot` only treats entities on exact caller-approved layers as obstacles. It accepts closed straight-edged polylines with verified drawing scale. It does not infer wall/beam/fire/access meaning from arbitrary layer names. The caller must classify obstacle layers and provide complete architectural, structural, and MEP obstacle coverage.
 
-## Remaining P6 scope
+The existing `write_project_cad_dxf` writer serializes the package in metres and preserves source traceability in XDATA. Width outlines are plan-view envelopes only; they do not encode duct height, elevation, insulation, access clearances, vertical risers, or fabrication seams.
 
-This is not full P6 acceptance. Remaining work includes:
-- coordinated multi-branch optimization and prevention of route overlaps /
-  self-intersections between separate ducts;
-- fitting generation: elbows, tees, transitions, reducers, dampers, and
-  fitting schedules;
-- validated obstacle envelopes from architectural, structural, and MEP
-  geometry, including ceiling voids, beams, fire compartments, access zones,
-  and vertical risers;
-- integration with P4 sizing and pressure calculations for route-dependent
-  engineering checks;
-- Qt route preview/editing and 3D visualization;
-- duct-width outlines and full CAD annotation/fitting representation.
+## Explicitly not claimed as complete P6
 
-All route geometry is in metres. Shapely is already a required dependency.
-The implementation is not a fabrication-ready design and must not be treated
-as full P6 acceptance until the remaining engineering checks and CAD workflow
-are completed.
+- Automatic discovery/classification of every architectural, structural, fire, access, ceiling, and MEP obstacle.
+- Global multi-branch/trunk optimization or automatic rerouting around previously routed ducts. Inter-duct conflicts are detected and reported, not silently resolved.
+- Fitting fabrication geometry, detailed fitting dimensions, damper placement, fitting coefficient selection, and fitting pressure-loss integration.
+- Route-dependent P4 re-sizing and full critical-path / fan-static validation after generated path lengths and fittings are known.
+- Vertical routing, elevations, risers, ceiling-space coordination, and 3D model output.
+- Interactive Qt route preview, editing, drag handles, and user-approved reroute workflow.
+- Full project-UI workflow from imported floor plan through route approval and export.
 
-## Verification
+These limitations must remain visible in UI and reports. A centerline or width envelope is not a fabrication-ready HVAC design.
 
-Run:
+## Verification plan
 
 ```bash
-QT_QPA_PLATFORM=offscreen pytest -q tests/test_spatial_duct_router.py tests/test_project_spatial_routing_adapter.py tests/test_project_snapshot_spatial_routing.py tests/test_project_cad_routing_export.py
-ruff check duct_design/routing integration/project_cad_routing_export.py tests/test_spatial_duct_router.py tests/test_project_spatial_routing_adapter.py tests/test_project_snapshot_spatial_routing.py tests/test_project_cad_routing_export.py
+QT_QPA_PLATFORM=offscreen pytest -q tests/test_spatial_duct_router.py tests/test_project_spatial_routing_adapter.py tests/test_project_snapshot_spatial_routing.py tests/test_project_cad_routing_export.py tests/test_routed_cad_package.py
+ruff check duct_design/routing integration/project_cad_routing_export.py tests/test_spatial_duct_router.py tests/test_project_spatial_routing_adapter.py tests/test_project_snapshot_spatial_routing.py tests/test_project_cad_routing_export.py tests/test_routed_cad_package.py
 ```
 
-No local test execution is claimed by this change.
+CI has intentionally not been run during this implementation pass.
