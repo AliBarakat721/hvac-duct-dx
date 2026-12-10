@@ -332,6 +332,10 @@ def assess_routed_network_engineering(
         diagnostics.append("One or more terminal pressure losses are missing or lack provenance.")
     if fan_available_esp is None:
         diagnostics.append("A confirmed indoor-unit available ESP with provenance is required for fan-static acceptance.")
+    elif fan_static_margin is not None and fan_static_margin < 0:
+        diagnostics.append(
+            f"Fan available ESP is short of the modeled critical path by {-fan_static_margin:.4f} in.w.g."
+        )
     return RoutedEngineeringAssessment(
         network_result=calculation, critical_path=critical_path,
         route_lengths_ft=tuple(route_lengths), diagnostics=tuple(diagnostics),
