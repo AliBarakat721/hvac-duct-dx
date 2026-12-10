@@ -107,7 +107,7 @@ def _snapshot():
         metadata={
             "cad_source_entities": {
                 "DRAW-1": {
-                    "source_to_m_scale": 1.0,
+                    "target_to_m_scale": 1.0,
                     "entities": (obstacle,),
                 },
             },
