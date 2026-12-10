@@ -199,25 +199,21 @@ def assess_routed_network_engineering(
                 f"Terminal {terminal.air_terminal_id!r} relationship evidence does not match P4."
             )
             continue
-        terminal_pressure_loss = terminal.pressure_loss_inwg
-        terminal_pressure_provenance = terminal.pressure_loss_provenance
-        if terminal_pressure_loss is None:
-            terminal_pressure_loss = terminal.metadata.get("pressure_loss_inwg")
-        if not terminal_pressure_provenance:
-            terminal_pressure_provenance = terminal.metadata.get("pressure_loss_provenance")
+        terminal_pressure_loss = terminal.metadata.get("pressure_loss_inwg")
+        terminal_pressure_provenance = terminal.metadata.get("pressure_loss_provenance")
         if terminal_pressure_loss is not None and not isinstance(terminal_pressure_loss, (int, float)):
             pressure_diagnostics.append(
                 f"Terminal {terminal.air_terminal_id!r} pressure loss must be a finite numeric in.w.g. value."
             )
-            continue
-        if terminal_pressure_loss is not None and (
+            terminal_pressure_loss = None
+        elif terminal_pressure_loss is not None and (
             isinstance(terminal_pressure_loss, bool) or not isfinite(terminal_pressure_loss)
             or terminal_pressure_loss < 0
         ):
             pressure_diagnostics.append(
                 f"Terminal {terminal.air_terminal_id!r} pressure loss must be finite and non-negative."
             )
-            continue
+            terminal_pressure_loss = None
         if terminal_pressure_loss is not None and not terminal_pressure_provenance:
             pressure_diagnostics.append(
                 f"Terminal {terminal.air_terminal_id!r} pressure loss has no provenance and is not accepted."
