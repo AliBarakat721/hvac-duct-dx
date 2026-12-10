@@ -9,7 +9,7 @@
 - Explicit diagnostics for stale, missing, conflicting, or ambiguous spatial evidence.
 - P4 width conversion from inches to metres without mutation of P4 engineering data.
 - Inter-duct width-envelope collision diagnostics within each network and between separate supply/return networks. Shared-node overlap is permitted only in a bounded fitting zone; cross-network overlap and collisions outside that zone block a complete result.
-- Explicit conversion of caller-approved closed CAD polylines into routing obstacles, using the drawing's verified source-to-metre scale. Curved/bulged or invalid obstacle boundaries are rejected rather than approximated.
+- Explicit conversion of caller-approved closed CAD polylines into routing obstacles, using the drawing's verified target-unit-to-metre scale. Curved/bulged or invalid obstacle boundaries are rejected rather than approximated.
 - DXF-ready centerline and duct-width envelope generation with traceable source references.
 - Route-dependent P4 section re-sizing and provisional critical-path analysis using generated centerline lengths and explicitly supplied original sizing options.
 - A read-only Qt plan preview for centerlines, width envelopes, and the preliminary fitting schedule.
