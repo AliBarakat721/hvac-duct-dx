@@ -111,6 +111,21 @@ def route_export_networks(
         network_blocked = bool(diagnostics)
 
         node_map = {node.node_id: node for node in network.nodes}
+        if len(node_map) != len(network.nodes):
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "DUPLICATE_NODE_ID",
+                "P4 network contains duplicate node identities; routing is blocked.",
+                network.network_id,
+            ))
+            network_blocked = True
+        segment_ids = [item.segment_id for item in network.segments]
+        if len(set(segment_ids)) != len(segment_ids):
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "DUPLICATE_SEGMENT_ID",
+                "P4 network contains duplicate segment identities; routing is blocked.",
+                network.network_id,
+            ))
+            network_blocked = True
         route_nodes: dict[str, RouteNode] = {}
         for node in network.nodes:
             placement = node.placement
