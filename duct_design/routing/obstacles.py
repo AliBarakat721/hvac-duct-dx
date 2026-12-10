@@ -6,6 +6,7 @@ beam, fire zone, or service obstruction.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from math import isfinite
 from typing import Iterable
 
@@ -32,12 +33,12 @@ def route_obstacles_from_snapshot(
     if not layers or any(not isinstance(item, str) or not item.strip() for item in layers):
         raise ValueError("At least one non-empty, explicitly approved obstacle layer is required.")
     drawings = snapshot.metadata.get("cad_source_entities", {})
-    if not isinstance(drawings, dict):
+    if not isinstance(drawings, Mapping):
         raise ValueError("Snapshot does not contain structured CAD source entities.")
     obstacles: list[RouteObstacle] = []
     seen: set[str] = set()
     for drawing_id, drawing in sorted(drawings.items()):
-        if not isinstance(drawing, dict):
+        if not isinstance(drawing, Mapping):
             raise ValueError(f"CAD drawing {drawing_id!r} metadata is invalid.")
         scale = drawing.get("source_to_m_scale")
         if (
@@ -49,7 +50,7 @@ def route_obstacles_from_snapshot(
             )
         entities = drawing.get("entities", ())
         for entity in entities:
-            if not isinstance(entity, dict) or entity.get("layer") not in layers:
+            if not isinstance(entity, Mapping) or entity.get("layer") not in layers:
                 continue
             handle = entity.get("handle")
             entity_id = f"{drawing_id}:{handle}"
