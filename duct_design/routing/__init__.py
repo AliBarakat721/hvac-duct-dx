@@ -4,9 +4,15 @@ from .spatial_router import (
     RoutingDiagnostic, RoutingError, RoutingOptions,
     SpatialRoutingResult, route_duct_network,
 )
+from .project_adapter import (
+    NetworkRoutingDiagnostic, ProjectRoutingResult, RoutedNetwork,
+    route_export_networks,
+)
 
 __all__ = [
     "RouteNode", "RouteObstacle", "RouteSegment", "RoutedSegment",
     "RoutingDiagnostic", "RoutingError", "RoutingOptions",
     "SpatialRoutingResult", "route_duct_network",
+    "NetworkRoutingDiagnostic", "ProjectRoutingResult", "RoutedNetwork",
+    "route_export_networks",
 ]
