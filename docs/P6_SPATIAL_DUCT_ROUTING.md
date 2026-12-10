@@ -32,7 +32,7 @@ Missing junction coordinates are generated as deterministic coordinate-median wa
 
 The fitting schedule does not fabricate or select elbows, tees, reducers, transitions, turning vanes, dampers, or manufacturer products. Fitting radii, transition lengths, branch angles, access requirements, fitting coefficients, and route-dependent pressure losses still require engineering selection/verification. Four-or-more-port junctions are explicitly marked unsupported for automatic fitting selection.
 
-`route_obstacles_from_snapshot` only treats entities on exact caller-approved layers as obstacles. It accepts closed straight-edged polylines with verified drawing scale. It does not infer wall/beam/fire/access meaning from arbitrary layer names. The caller must classify obstacle layers and provide complete architectural, structural, and MEP obstacle coverage.
+`route_obstacles_from_snapshot` only treats entities on exact caller-approved layers as obstacles. It accepts closed straight-edged polylines with verified drawing scale. It does not infer wall/beam/fire/access meaning from arbitrary layer names. Exactly one aligned drawing is currently supported; multiple drawing coordinate frames are rejected until explicit registration transforms exist. The caller must classify obstacle layers and provide complete architectural, structural, and MEP obstacle coverage.
 
 The existing `write_project_cad_dxf` writer serializes the package in metres and preserves source traceability in XDATA. Width outlines are plan-view envelopes only; they do not encode duct height, elevation, insulation, access clearances, vertical risers, or fabrication seams.
 
