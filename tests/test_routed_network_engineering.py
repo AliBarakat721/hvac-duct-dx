@@ -5,12 +5,12 @@ from duct_design.routing.engineering import assess_routed_network_engineering
 from duct_design.routing.project_adapter import RoutedNetwork
 from duct_design.routing.spatial_router import RoutedSegment
 from integration.project_cad_export import (
+    ConfirmedSelectionSummary,
     DataAvailability,
     DuctNetworkExportSnapshot,
     DuctNodeSnapshot,
     DuctSegmentSnapshot,
     EquipmentPlacementSnapshot,
-    ConfirmedSelectionSummary,
     ProjectCadExportSnapshot,
     RelationshipExportSnapshot,
     TerminalPlacementSnapshot,
