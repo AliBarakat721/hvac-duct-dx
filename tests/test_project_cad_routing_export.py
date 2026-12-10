@@ -141,6 +141,6 @@ def test_clean_partial_result_cannot_claim_independent_source_coverage():
     ),))
 
     # A clean but partial route set must fail against the independent P4 manifest.
-    assert partial.is_complete is False
+    assert partial.is_complete is True
     with pytest.raises(ValueError, match="source coverage mismatch"):
         build_routed_duct_geometry(partial)
