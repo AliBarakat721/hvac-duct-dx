@@ -841,7 +841,9 @@ class CadIntegrationPage(QWidget):
         self._network = None
         self._engineering_result = None
         self.results.clear()
-        self.export_button.setEnabled(False)
+        self._set_export_available(
+            False, "The CAD result is unavailable or stale. Re-import or rebuild the mapped network before exporting."
+        )
         if hasattr(self, "status") and self._cad is not None:
             self.status.setText("Mapping inputs changed; prior CAD-derived result invalidated.")
         self.project_changed.emit()
@@ -1438,7 +1440,7 @@ class CadIntegrationPage(QWidget):
             self.results.setPlainText(json.dumps(to_primitive({
                 "room_assignments": self._room_assignments, "engineering_result": result,
             }), indent=2, ensure_ascii=False))
-            self.export_button.setEnabled(True)
+            self._set_export_available(True)
             self.status.setText("Restored and recalculated saved CAD-derived engineering network.")
         else:
             self._network = None
