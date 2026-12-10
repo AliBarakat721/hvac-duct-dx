@@ -1713,6 +1713,9 @@ class App(QMainWindow):
         if self._project_loading:
             return
         self._project_dirty = True
+        cad_page = getattr(self, "cad_page", None)
+        if cad_page is not None and hasattr(cad_page, "invalidate_spatial_routes"):
+            cad_page.invalidate_spatial_routes()
         path_name = Path(self._project_path).name if self._project_path else "Untitled"
         self.setWindowTitle(f"{path_name} * — Duct DX Equipment Selector")
 
