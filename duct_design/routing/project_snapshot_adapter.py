@@ -46,15 +46,15 @@ def _available_xy(placement: object) -> tuple[float, float] | None:
 
 def _source_equipment(snapshot: ProjectCadExportSnapshot, network: DuctNetworkExportSnapshot):
     room_ids = set(network.mapped_room_ids)
-    indoor_ids = {
-        rel.indoor_unit_id
-        for rel in snapshot.relationships
+    relevant = [
+        rel for rel in snapshot.relationships
         if rel.relationship_type == "room_indoor_unit"
-        and rel.status == "resolved"
         and rel.system_id == network.system_id
         and rel.room_id in room_ids
-        and rel.indoor_unit_id
-    }
+    ]
+    if any(rel.status != "resolved" for rel in relevant):
+        return None, "SOURCE_RELATIONSHIP_NOT_RESOLVED"
+    indoor_ids = {rel.indoor_unit_id for rel in relevant if rel.indoor_unit_id}
     if len(indoor_ids) != 1:
         return None, "SOURCE_EQUIPMENT_AMBIGUOUS" if indoor_ids else "SOURCE_EQUIPMENT_UNMAPPED"
     indoor_id = next(iter(indoor_ids))
@@ -75,6 +75,7 @@ def _source_equipment(snapshot: ProjectCadExportSnapshot, network: DuctNetworkEx
 
 def _terminal_anchors(snapshot: ProjectCadExportSnapshot, network: DuctNetworkExportSnapshot):
     expected_kind = "diffuser" if network.network_type == "SUPPLY" else "return_grille"
+    node_ids = {node.node_id for node in network.nodes}
     anchors: dict[str, tuple[float, float]] = {}
     diagnostics: list[NetworkRoutingDiagnostic] = []
     candidates = [
@@ -109,6 +110,38 @@ def _terminal_anchors(snapshot: ProjectCadExportSnapshot, network: DuctNetworkEx
             diagnostics.append(NetworkRoutingDiagnostic(
                 "TERMINAL_NODE_UNMAPPED",
                 "Verified terminal has no exact P4 node mapping.",
+                terminal.terminal_id,
+            ))
+            continue
+        if terminal.node_id not in node_ids:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "TERMINAL_NODE_UNKNOWN",
+                "Terminal relationship references a node absent from the P4 network.",
+                terminal.node_id,
+            ))
+            continue
+        room_terminal = any(
+            rel.relationship_type == "room_terminal"
+            and rel.status == "resolved"
+            and rel.room_id == terminal.project_room_id
+            and rel.system_id == network.system_id
+            and rel.terminal_id == terminal.terminal_id
+            and rel.air_terminal_id == terminal.air_terminal_id
+            for rel in snapshot.relationships
+        )
+        terminal_network = any(
+            rel.relationship_type == "terminal_network"
+            and rel.status == "resolved"
+            and rel.system_id == network.system_id
+            and rel.terminal_id == terminal.terminal_id
+            and rel.network_id == network.network_id
+            and rel.node_id == terminal.node_id
+            for rel in snapshot.relationships
+        )
+        if not room_terminal or not terminal_network:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "TERMINAL_RELATIONSHIP_UNVERIFIED",
+                "Both resolved ROOM_TERMINAL and TERMINAL_NETWORK relationships must match the P4 topology.",
                 terminal.terminal_id,
             ))
             continue
@@ -204,6 +237,12 @@ def route_project_snapshot(
     results: list[RoutedNetwork] = []
     for network in snapshot.networks:
         diagnostics: list[NetworkRoutingDiagnostic] = []
+        if not network.segments:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "NETWORK_HAS_NO_SEGMENTS",
+                "P4 network has no duct segments to route.",
+                network.network_id,
+            ))
         if network.network_type not in {"SUPPLY", "RETURN"}:
             diagnostics.append(NetworkRoutingDiagnostic(
                 "UNSUPPORTED_NETWORK_TYPE",
@@ -261,9 +300,15 @@ def route_project_snapshot(
             coordinates[source_node_id] = source_xy
 
         terminal_node_ids = set(terminal_anchors)
+        node_ids = {node.node_id for node in network.nodes}
+        if source_node_id not in node_ids:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "SOURCE_NODE_UNKNOWN",
+                "The related indoor unit maps to a source/sink node absent from the P4 topology.",
+                source_node_id,
+            ))
         diagnostics.extend(_junction_waypoints(network, coordinates, terminal_node_ids))
 
-        node_ids = {node.node_id for node in network.nodes}
         for segment in network.segments:
             for node_id in (segment.start_node_id, segment.end_node_id):
                 if node_id not in node_ids:
