@@ -1,4 +1,5 @@
 from dataclasses import replace
+from shapely.geometry import Point, Polygon
 
 from integration.project_cad_export import (
     DataAvailability,
@@ -792,9 +793,17 @@ def test_cross_network_reservation_opens_only_the_shared_root_segment():
     )
 
     assert root_reservations
-    assert any(item.holes for item in root_reservations)
     assert branch_reservations
-    assert all(not item.holes for item in branch_reservations)
+    root_polygon = Polygon(
+        root_reservations[0].exterior,
+        holes=root_reservations[0].holes or None,
+    )
+    branch_polygon = Polygon(
+        branch_reservations[0].exterior,
+        holes=branch_reservations[0].holes or None,
+    )
+    assert not root_polygon.covers(Point(0.0, 5.0))
+    assert branch_polygon.covers(Point(0.0, 5.0))
 
 
 def test_project_snapshot_routes_return_around_previously_routed_supply_network():
