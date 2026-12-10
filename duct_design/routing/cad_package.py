@@ -113,6 +113,19 @@ def _validate_route_against_p4(
             raise ValueError(f"Route {route.segment_id!r} stored length disagrees with its geometry.")
         if route.bend_count != len(points) - 2:
             raise ValueError(f"Route {route.segment_id!r} bend count disagrees with its geometry.")
+        for node_id, point in (
+            (source.start_node_id, points[0]),
+            (source.end_node_id, points[-1]),
+        ):
+            node_placement = nodes[node_id].placement
+            if node_placement.has_coordinates and (
+                not isclose(point[0], node_placement.x_m, rel_tol=0.0, abs_tol=1e-8)
+                or not isclose(point[1], node_placement.y_m, rel_tol=0.0, abs_tol=1e-8)
+            ):
+                raise ValueError(
+                    f"Route {route.segment_id!r} endpoint does not match the explicit "
+                    f"spatial placement of P4 node {node_id!r}."
+                )
         endpoints.setdefault(source.start_node_id, []).append((points[0][0], points[0][1], source.segment_id))
         endpoints.setdefault(source.end_node_id, []).append((points[-1][0], points[-1][1], source.segment_id))
     for node_id, claims in endpoints.items():
