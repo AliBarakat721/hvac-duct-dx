@@ -3024,6 +3024,16 @@ def build_project_cad_export_snapshot(
             ))
             continue
         metadata_value = dict(terminal["metadata"])
+        pressure_loss_inwg = terminal.get("pressure_loss_inwg")
+        pressure_loss_provenance = terminal.get("pressure_loss_provenance")
+        for source_key in ("network_terminal", "return_terminal"):
+            source_terminal = metadata_value.get(source_key)
+            if not isinstance(source_terminal, Mapping):
+                continue
+            if pressure_loss_inwg is None:
+                pressure_loss_inwg = source_terminal.get("pressure_loss_inwg")
+            if not pressure_loss_provenance:
+                pressure_loss_provenance = source_terminal.get("pressure_loss_provenance")
         if room_id not in room_ids:
             unsupported.append(ExportUnsupportedEntry(
                 entity_type="air_terminal",
@@ -3055,6 +3065,8 @@ def build_project_cad_export_snapshot(
             input_fingerprint=terminal.get("input_fingerprint"),
             result_fingerprint=terminal.get("result_fingerprint"),
             metadata=metadata_value,
+            pressure_loss_inwg=pressure_loss_inwg,
+            pressure_loss_provenance=pressure_loss_provenance or {},
         ))
 
     layer_categories = cad_layer_categories or {}
