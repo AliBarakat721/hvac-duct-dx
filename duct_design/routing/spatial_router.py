@@ -224,16 +224,22 @@ def route_duct_network(
     segments: Sequence[RouteSegment],
     obstacles: Sequence[RouteObstacle] = (),
     options: RoutingOptions = RoutingOptions(),
+    coordinate_routes: bool = False,
 ) -> SpatialRoutingResult:
-    """Route every directed network edge as an orthogonal 2D centerline.
+    """Route orthogonal edges, optionally reserving space for earlier ducts.
 
-    Segment topology and endpoint identities are preserved. Each route is
-    checked against obstacle polygons inflated by half the duct width plus
-    the requested clearance. A failed segment is reported and never replaced
-    with a guessed straight line.
+    With coordinate_routes enabled, wider sections are routed first (then
+    segment ID for deterministic tie-breaking). Each later section treats
+    previously routed duct envelopes as obstacles, except for a bounded local
+    fitting zone at an explicitly shared P4 node. This is deterministic
+    priority-based coordination, not a globally optimal Steiner-tree solver;
+    failed later routes are reported rather than silently displacing approved
+    earlier routes.
     """
     if not isinstance(options, RoutingOptions):
         raise TypeError("options must be a RoutingOptions instance.")
+    if not isinstance(coordinate_routes, bool):
+        raise TypeError("coordinate_routes must be a bool.")
     node_map: dict[str, RouteNode] = {}
     for node in nodes:
         if not node.node_id or node.node_id in node_map:
@@ -241,8 +247,7 @@ def route_duct_network(
         _finite_point(node.x_m, node.y_m, f"Node {node.node_id}")
         node_map[node.node_id] = node
     segment_ids: set[str] = set()
-    routes: list[RoutedSegment] = []
-    diagnostics: list[RoutingDiagnostic] = []
+    segment_map: dict[str, RouteSegment] = {}
     for segment in segments:
         if not segment.segment_id or segment.segment_id in segment_ids:
             raise RoutingError("Segment IDs must be non-empty and unique.")
@@ -251,29 +256,62 @@ def route_duct_network(
             raise RoutingError(f"Segment {segment.segment_id} width_m must be positive and finite.")
         if segment.start_node_id not in node_map or segment.end_node_id not in node_map:
             raise RoutingError(f"Segment {segment.segment_id} references an unknown node.")
+        segment_map[segment.segment_id] = segment
+
+    input_order = {item.segment_id: index for index, item in enumerate(segments)}
+    route_order = (
+        sorted(segments, key=lambda item: (-item.width_m, item.segment_id))
+        if coordinate_routes else list(segments)
+    )
+    routes: list[RoutedSegment] = []
+    diagnostics: list[RoutingDiagnostic] = []
+    for segment in route_order:
         start_node, end_node = node_map[segment.start_node_id], node_map[segment.end_node_id]
         inflation = segment.width_m / 2.0 + options.clearance_m
-        inflated = _make_obstacles(obstacles, inflation)
+        inflated = list(_make_obstacles(obstacles, inflation))
+        if coordinate_routes:
+            for prior in routes:
+                prior_segment = segment_map[prior.segment_id]
+                shared_node_ids = {
+                    segment.start_node_id, segment.end_node_id,
+                }.intersection({
+                    prior_segment.start_node_id, prior_segment.end_node_id,
+                })
+                reserved = LineString(prior.points_m).buffer(
+                    prior.required_width_m / 2.0 + segment.width_m / 2.0
+                    + 2.0 * options.clearance_m,
+                    cap_style="flat", join_style="mitre",
+                )
+                for node_id in sorted(shared_node_ids):
+                    shared_node = node_map[node_id]
+                    fitting_radius = (
+                        prior.required_width_m / 2.0 + segment.width_m / 2.0
+                        + 2.0 * options.clearance_m + 1e-6
+                    )
+                    reserved = reserved.difference(
+                        Point(shared_node.x_m, shared_node.y_m).buffer(fitting_radius)
+                    )
+                parts = list(reserved.geoms) if hasattr(reserved, "geoms") else [reserved]
+                inflated.extend(
+                    part for part in parts
+                    if isinstance(part, Polygon) and not part.is_empty and part.area > 1e-10
+                )
         try:
             points, length, bends = _route_one(
                 (start_node.x_m, start_node.y_m),
                 (end_node.x_m, end_node.y_m),
-                inflated,
+                tuple(inflated),
                 options,
             )
         except RoutingError as exc:
-            diagnostics.append(RoutingDiagnostic(
-                "ROUTE_NOT_FOUND", str(exc), segment.segment_id
-            ))
+            diagnostics.append(RoutingDiagnostic("ROUTE_NOT_FOUND", str(exc), segment.segment_id))
             continue
         routes.append(RoutedSegment(
             segment.segment_id, points, length, bends, segment.width_m
         ))
-    # Validate occupied duct envelopes as a coordinated network, not just
-    # each centerline against architectural obstacles. Shared-node overlap is
-    # permitted only inside the local fitting zone; overlap beyond it is a
-    # hard routing diagnostic.
-    segment_map = {item.segment_id: item for item in segments}
+
+    routes.sort(key=lambda item: input_order[item.segment_id])
+    # Final independent occupied-envelope validation remains authoritative.
     for index, first in enumerate(routes):
         first_segment = segment_map[first.segment_id]
         first_line = LineString(first.points_m)
@@ -300,10 +338,8 @@ def route_duct_network(
             for node_id in sorted(shared_node_ids):
                 node = node_map[node_id]
                 radius = (
-                    first.required_width_m / 2.0
-                    + second.required_width_m / 2.0
-                    + 2.0 * options.clearance_m
-                    + 1e-6
+                    first.required_width_m / 2.0 + second.required_width_m / 2.0
+                    + 2.0 * options.clearance_m + 1e-6
                 )
                 zone = Point(node.x_m, node.y_m).buffer(radius)
                 allowed = zone if allowed is None else allowed.union(zone)
@@ -316,7 +352,6 @@ def route_duct_network(
                     first.segment_id,
                 ))
     return SpatialRoutingResult(tuple(routes), tuple(diagnostics))
-
 
 __all__ = [
     "RouteNode", "RouteObstacle", "RouteSegment", "RoutedSegment",
