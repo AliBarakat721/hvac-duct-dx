@@ -1780,9 +1780,9 @@ class App(QMainWindow):
 
     def _build_p6_spatial_snapshot(self):
         """Build a fresh detached snapshot from the live canonical project state."""
-        from integration.project_cad_export import (
-            VerifiedSpatialPlacement,
-            build_project_cad_export_snapshot,
+        from integration.project_cad_export import build_project_cad_export_snapshot
+        from integration.project_cad_mapping_placements import (
+            build_explicit_cad_mapping_placements,
         )
         from integration.project_cad_export_sources import build_project_cad_export_sources
 
@@ -1864,21 +1864,6 @@ class App(QMainWindow):
             if not isinstance(raw_mapping, dict):
                 raise ValueError("The active CAD mapping must be a JSON object.")
 
-            def to_metres_xy(raw_coordinate, label):
-                if (
-                    not isinstance(raw_coordinate, (list, tuple))
-                    or len(raw_coordinate) != 2
-                    or any(
-                        isinstance(value, bool) or not isinstance(value, (int, float))
-                        for value in raw_coordinate
-                    )
-                ):
-                    raise ValueError(f"{label} must contain two numeric coordinates.")
-                coordinates = tuple(float(value) * scale for value in raw_coordinate)
-                if not all(math.isfinite(value) for value in coordinates):
-                    raise ValueError(f"{label} must contain finite coordinates.")
-                return coordinates
-
             def add_verified_placement(candidate):
                 identity = (
                     candidate.entity_type, candidate.entity_id,
@@ -1901,78 +1886,15 @@ class App(QMainWindow):
                     return
                 verified_placements.append(candidate)
 
-            root_coordinate = raw_mapping.get("source_or_sink_coordinate")
-            root_xy = to_metres_xy(
-                root_coordinate, "The active CAD source/sink coordinate"
-            )
-            room_ids = set(mapped_room_ids)
-            source_relationships = [
-                rel for rel in self.project_relationships.relationships
-                if getattr(rel.relationship_type, "value", rel.relationship_type) == "room_indoor_unit"
-                and getattr(rel.status, "value", rel.status) == "resolved"
-                and rel.system_id == active_system_id
-                and rel.room_id in room_ids
-            ]
-            indoor_ids = {
-                rel.indoor_unit_id for rel in source_relationships if rel.indoor_unit_id
-            }
-            if len(indoor_ids) != 1:
-                raise ValueError(
-                    "The active CAD network needs one uniquely resolved indoor-unit relationship "
-                    "before its source/sink coordinate can be used."
-                )
-            add_verified_placement(VerifiedSpatialPlacement(
-                entity_type="indoor_unit",
-                entity_id=next(iter(indoor_ids)),
+            mapping_placements = build_explicit_cad_mapping_placements(
+                mapping=raw_mapping,
+                target_to_m_scale=scale,
                 system_id=active_system_id,
-                x_m=root_xy[0],
-                y_m=root_xy[1],
-                anchor="duct_connection",
-                source="explicit_cad_network_mapping",
-            ))
-            terminal_mappings = raw_mapping.get("terminal_mappings", ())
-            if not isinstance(terminal_mappings, (list, tuple)):
-                raise ValueError("Active CAD terminal_mappings must be an array.")
-            for terminal_mapping in terminal_mappings:
-                if not isinstance(terminal_mapping, dict):
-                    raise ValueError("Active CAD terminal mapping rows must be objects.")
-                terminal_id = terminal_mapping.get("terminal_id")
-                room_id = terminal_mapping.get("room_id")
-                node_coordinate = terminal_mapping.get("node_coordinate")
-                if (
-                    not isinstance(terminal_id, str) or not terminal_id
-                    or not isinstance(room_id, str) or not room_id
-                    or not isinstance(node_coordinate, (list, tuple))
-                    or len(node_coordinate) != 2
-                ):
-                    raise ValueError("A CAD terminal mapping lacks its exact terminal, room, or coordinate.")
-                terminal_xy = to_metres_xy(
-                    node_coordinate, f"CAD terminal {terminal_id!r} coordinate"
-                )
-                terminal_relationships = [
-                    rel for rel in self.project_relationships.relationships
-                    if getattr(rel.relationship_type, "value", rel.relationship_type) == "room_terminal"
-                    and getattr(rel.status, "value", rel.status) == "resolved"
-                    and rel.system_id == active_system_id
-                    and rel.room_id == room_id
-                    and rel.terminal_id == terminal_id
-                    and rel.air_terminal_id
-                ]
-                air_terminal_ids = {rel.air_terminal_id for rel in terminal_relationships}
-                if len(air_terminal_ids) != 1:
-                    raise ValueError(
-                        f"CAD terminal {terminal_id!r} has no unique resolved ROOM_TERMINAL identity."
-                    )
-                add_verified_placement(VerifiedSpatialPlacement(
-                    entity_type="air_terminal",
-                    entity_id=next(iter(air_terminal_ids)),
-                    system_id=active_system_id,
-                    room_id=room_id,
-                    x_m=terminal_xy[0],
-                    y_m=terminal_xy[1],
-                    anchor="terminal_center",
-                    source="explicit_cad_network_mapping",
-                ))
+                mapped_room_ids=mapped_room_ids,
+                relationships=self.project_relationships.relationships,
+            )
+            for candidate in mapping_placements:
+                add_verified_placement(candidate)
         return build_project_cad_export_snapshot(
             project_room_service=self.project_room_service,
             project_relationships=self.project_relationships,
