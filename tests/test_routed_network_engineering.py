@@ -7,6 +7,8 @@ from integration.project_cad_export import (
     DuctNetworkExportSnapshot,
     DuctNodeSnapshot,
     DuctSegmentSnapshot,
+    EquipmentPlacementSnapshot,
+    ConfirmedSelectionSummary,
     ProjectCadExportSnapshot,
     RelationshipExportSnapshot,
     TerminalPlacementSnapshot,
@@ -20,6 +22,7 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
         network_type="SUPPLY",
         source_node_id="SRC",
         system_id="SYS-1",
+        mapped_room_ids=("ROOM-1",),
         source_airflow_cfm=500.0,
         dependency_status="CURRENT",
         nodes=(
@@ -46,11 +49,27 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
         network_id="SUP-1",
         node_id="TERM",
         airflow_cfm=500.0,
+        pressure_loss_inwg=0.05,
+        pressure_loss_provenance={"source": "manufacturer_submittal", "reference": "DIFF-1"},
         placement=SpatialPlacement(DataAvailability.AVAILABLE, x_m=10.0, y_m=0.0),
         dependency_status="CURRENT",
     )
+    equipment = EquipmentPlacementSnapshot(
+        equipment_role="indoor_unit",
+        persistent_id="IDU-1",
+        identity_availability=DataAvailability.AVAILABLE,
+        system_id="SYS-1",
+        confirmed_selection=ConfirmedSelectionSummary(
+            selection_id="SEL-1", equipment_id="IDU-1", system_id="SYS-1",
+            room_id="ROOM-1", available_esp_inwg=1.0,
+            available_esp_provenance={"source": "manufacturer_submittal", "reference": "AHU-1"},
+            selection_confirmed=True, confirmation_status="confirmed",
+            dependency_status="CURRENT",
+        ),
+    )
     snapshot = ProjectCadExportSnapshot(
         dependency_status="CURRENT",
+        equipment=(equipment,),
         terminals=(terminal,),
         relationships=(
             RelationshipExportSnapshot(
@@ -94,6 +113,9 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     segment_result = assessment.network_result.segments[0]
     assert segment_result.sizing_result.length_ft == 10.0 / 0.3048
     assert assessment.critical_path is not None
+    assert assessment.fan_available_esp_inwg == 1.0
+    assert assessment.fan_static_margin_inwg is not None
+    assert assessment.critical_path.terminal_paths[0].terminal_pressure_loss_inwg == 0.05
     assert not assessment.pressure_budget_complete
     assert not assessment.fitting_losses_fully_selected
     assert assessment.duct_dimensions_reselected
