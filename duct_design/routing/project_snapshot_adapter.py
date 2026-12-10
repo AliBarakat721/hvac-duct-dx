@@ -1,0 +1,324 @@
+"""Route complete project export snapshots using verified equipment/terminal placements.
+
+Only exact, current relationship identities are used to anchor source and
+terminal nodes. Unplaced junctions are generated as routing waypoints from
+their connected terminal coordinates; these are design geometry, not claimed
+surveyed/CAD placements.
+"""
+from __future__ import annotations
+
+from collections import defaultdict, deque
+from dataclasses import dataclass
+from math import isfinite
+from statistics import median
+from typing import Sequence
+
+from integration.project_cad_export import (
+    DataAvailability,
+    DuctNetworkExportSnapshot,
+    ProjectCadExportSnapshot,
+)
+from .spatial_router import (
+    RouteNode,
+    RouteObstacle,
+    RouteSegment,
+    RoutedSegment,
+    RoutingOptions,
+    route_duct_network,
+)
+from .project_adapter import (
+    NetworkRoutingDiagnostic,
+    ProjectRoutingResult,
+    RoutedNetwork,
+)
+
+
+def _available_xy(placement: object) -> tuple[float, float] | None:
+    if (
+        getattr(placement, "availability", None) is DataAvailability.AVAILABLE
+        and getattr(placement, "has_coordinates", False)
+    ):
+        x, y = getattr(placement, "x_m", None), getattr(placement, "y_m", None)
+        if x is not None and y is not None and isfinite(x) and isfinite(y):
+            return float(x), float(y)
+    return None
+
+
+def _source_equipment(snapshot: ProjectCadExportSnapshot, network: DuctNetworkExportSnapshot):
+    room_ids = set(network.mapped_room_ids)
+    indoor_ids = {
+        rel.indoor_unit_id
+        for rel in snapshot.relationships
+        if rel.relationship_type == "room_indoor_unit"
+        and rel.status == "resolved"
+        and rel.system_id == network.system_id
+        and rel.room_id in room_ids
+        and rel.indoor_unit_id
+    }
+    if len(indoor_ids) != 1:
+        return None, "SOURCE_EQUIPMENT_AMBIGUOUS" if indoor_ids else "SOURCE_EQUIPMENT_UNMAPPED"
+    indoor_id = next(iter(indoor_ids))
+    matches = [
+        item for item in snapshot.equipment
+        if item.equipment_role == "indoor_unit"
+        and item.persistent_id == indoor_id
+        and item.system_id == network.system_id
+        and item.identity_availability is DataAvailability.AVAILABLE
+    ]
+    if len(matches) != 1:
+        return None, "SOURCE_EQUIPMENT_SNAPSHOT_MISSING"
+    xy = _available_xy(matches[0].placement)
+    if xy is None:
+        return None, "SOURCE_EQUIPMENT_PLACEMENT_UNAVAILABLE"
+    return xy, None
+
+
+def _terminal_anchors(snapshot: ProjectCadExportSnapshot, network: DuctNetworkExportSnapshot):
+    expected_kind = "diffuser" if network.network_type == "SUPPLY" else "return_grille"
+    anchors: dict[str, tuple[float, float]] = {}
+    diagnostics: list[NetworkRoutingDiagnostic] = []
+    candidates = [
+        terminal for terminal in snapshot.terminals
+        if terminal.network_id == network.network_id
+        and terminal.system_id == network.system_id
+    ]
+    for terminal in candidates:
+        if terminal.air_terminal_kind != expected_kind:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "TERMINAL_KIND_MISMATCH",
+                f"Terminal {terminal.air_terminal_id!r} is {terminal.air_terminal_kind!r}; "
+                f"{network.network_type} requires {expected_kind!r}.",
+                terminal.air_terminal_id,
+            ))
+            continue
+        if terminal.identity_availability is not DataAvailability.AVAILABLE:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "TERMINAL_IDENTITY_UNAVAILABLE",
+                "Terminal identity is not verified in the project snapshot.",
+                terminal.terminal_id,
+            ))
+            continue
+        if terminal.dependency_status != "CURRENT":
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "TERMINAL_NOT_CURRENT",
+                f"Terminal dependency status is {terminal.dependency_status!r}.",
+                terminal.terminal_id,
+            ))
+            continue
+        if not terminal.node_id:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "TERMINAL_NODE_UNMAPPED",
+                "Verified terminal has no exact P4 node mapping.",
+                terminal.terminal_id,
+            ))
+            continue
+        xy = _available_xy(terminal.placement)
+        if xy is None:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "TERMINAL_PLACEMENT_UNAVAILABLE",
+                "Terminal has no verified metre-based placement.",
+                terminal.air_terminal_id,
+            ))
+            continue
+        previous = anchors.get(terminal.node_id)
+        if previous is not None and previous != xy:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "CONFLICTING_TERMINAL_NODE_PLACEMENTS",
+                "Multiple terminal placements claim different coordinates for one P4 node.",
+                terminal.node_id,
+            ))
+            anchors.pop(terminal.node_id, None)
+            continue
+        anchors[terminal.node_id] = xy
+    return anchors, diagnostics
+
+
+def _junction_waypoints(
+    network: DuctNetworkExportSnapshot,
+    coordinates: dict[str, tuple[float, float]],
+    terminal_node_ids: set[str],
+) -> list[NetworkRoutingDiagnostic]:
+    """Place missing junctions at coordinate medians of their terminal subtree."""
+    diagnostics: list[NetworkRoutingDiagnostic] = []
+    outgoing: dict[str, list[str]] = defaultdict(list)
+    for segment in network.segments:
+        outgoing[segment.start_node_id].append(segment.end_node_id)
+
+    if network.network_type == "RETURN":
+        # Return air flows from grilles toward the AHU sink; inspect reverse edges
+        # to find the terminal subtree feeding each junction.
+        traversal: dict[str, list[str]] = defaultdict(list)
+        for segment in network.segments:
+            traversal[segment.end_node_id].append(segment.start_node_id)
+    else:
+        traversal = outgoing
+
+    node_types = {node.node_id: node.node_type for node in network.nodes}
+    for node_id, node_type in node_types.items():
+        if node_id in coordinates or node_type != "JUNCTION":
+            continue
+        queue = deque(traversal.get(node_id, ()))
+        visited: set[str] = set()
+        terminal_points: list[tuple[float, float]] = []
+        while queue:
+            current = queue.popleft()
+            if current in visited:
+                continue
+            visited.add(current)
+            if current in terminal_node_ids and current in coordinates:
+                terminal_points.append(coordinates[current])
+                continue
+            queue.extend(traversal.get(current, ()))
+        if not terminal_points:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "JUNCTION_WAYPOINT_UNRESOLVED",
+                "Junction has no reachable, spatially placed terminal subtree; "
+                "an explicit node placement is required.",
+                node_id,
+            ))
+            continue
+        coordinates[node_id] = (
+            float(median(point[0] for point in terminal_points)),
+            float(median(point[1] for point in terminal_points)),
+        )
+    return diagnostics
+
+
+def route_project_snapshot(
+    *,
+    snapshot: ProjectCadExportSnapshot,
+    obstacles: Sequence[RouteObstacle] = (),
+    options: RoutingOptions = RoutingOptions(),
+) -> ProjectRoutingResult:
+    """Generate connected 2D routes for each P4 network in a project snapshot.
+
+    Source anchors come from the uniquely related indoor unit; terminal anchors
+    come from exact terminal-to-network/node mappings. Missing junctions are
+    generated as deterministic median waypoints from terminal coordinates.
+    """
+    if not isinstance(snapshot, ProjectCadExportSnapshot):
+        raise TypeError("snapshot must be a ProjectCadExportSnapshot.")
+    if not isinstance(options, RoutingOptions):
+        raise TypeError("options must be a RoutingOptions instance.")
+
+    results: list[RoutedNetwork] = []
+    for network in snapshot.networks:
+        diagnostics: list[NetworkRoutingDiagnostic] = []
+        if network.network_type not in {"SUPPLY", "RETURN"}:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "UNSUPPORTED_NETWORK_TYPE",
+                f"Unsupported network type {network.network_type!r}.",
+                network.network_id,
+            ))
+        if network.dependency_status != "CURRENT":
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "NETWORK_NOT_CURRENT",
+                f"Network dependency status is {network.dependency_status!r}.",
+                network.network_id,
+            ))
+        if diagnostics:
+            results.append(RoutedNetwork(network.network_id, network.network_type, (), tuple(diagnostics)))
+            continue
+
+        coordinates: dict[str, tuple[float, float]] = {}
+        for node in network.nodes:
+            xy = _available_xy(node.placement)
+            if xy is not None:
+                coordinates[node.node_id] = xy
+
+        terminal_anchors, terminal_diagnostics = _terminal_anchors(snapshot, network)
+        diagnostics.extend(terminal_diagnostics)
+        for node_id, xy in terminal_anchors.items():
+            if node_id in coordinates and coordinates[node_id] != xy:
+                diagnostics.append(NetworkRoutingDiagnostic(
+                    "NODE_TERMINAL_COORDINATE_CONFLICT",
+                    "P4 node placement conflicts with its verified terminal placement.",
+                    node_id,
+                ))
+            else:
+                coordinates[node_id] = xy
+
+        source_xy, source_error = _source_equipment(snapshot, network)
+        source_node_id = (
+            network.source_node_id
+            if network.network_type == "SUPPLY"
+            else (network.sink_node_id or network.source_node_id)
+        )
+        if source_error:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                source_error,
+                "A unique, current, spatially placed indoor unit could not be resolved "
+                "through the network's mapped rooms and ROOM_INDOOR_UNIT relationships.",
+                network.network_id,
+            ))
+        elif source_node_id in coordinates and coordinates[source_node_id] != source_xy:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "SOURCE_NODE_COORDINATE_CONFLICT",
+                "P4 source node placement conflicts with the related indoor-unit placement.",
+                source_node_id,
+            ))
+        else:
+            coordinates[source_node_id] = source_xy
+
+        terminal_node_ids = set(terminal_anchors)
+        diagnostics.extend(_junction_waypoints(network, coordinates, terminal_node_ids))
+
+        node_ids = {node.node_id for node in network.nodes}
+        for segment in network.segments:
+            for node_id in (segment.start_node_id, segment.end_node_id):
+                if node_id not in node_ids:
+                    diagnostics.append(NetworkRoutingDiagnostic(
+                        "UNKNOWN_NETWORK_NODE",
+                        "P4 segment references a node absent from its network snapshot.",
+                        segment.segment_id,
+                    ))
+                elif node_id not in coordinates:
+                    diagnostics.append(NetworkRoutingDiagnostic(
+                        "NODE_PLACEMENT_UNAVAILABLE",
+                        "No verified placement or generated junction waypoint is available.",
+                        node_id,
+                    ))
+            if segment.width_in is None or not isfinite(segment.width_in) or segment.width_in <= 0:
+                diagnostics.append(NetworkRoutingDiagnostic(
+                    "DUCT_WIDTH_UNAVAILABLE",
+                    "A positive finite P4 width is required for spatial clearance.",
+                    segment.segment_id,
+                ))
+
+        routes: tuple[RoutedSegment, ...] = ()
+        if not diagnostics:
+            route_nodes = tuple(
+                RouteNode(node_id, xy[0], xy[1])
+                for node_id, xy in sorted(coordinates.items())
+            )
+            route_segments = tuple(
+                RouteSegment(
+                    segment.segment_id,
+                    segment.start_node_id,
+                    segment.end_node_id,
+                    segment.width_in * 0.0254,
+                )
+                for segment in network.segments
+            )
+            routed = route_duct_network(
+                nodes=route_nodes,
+                segments=route_segments,
+                obstacles=obstacles,
+                options=options,
+            )
+            routes = routed.routes
+            diagnostics.extend(
+                NetworkRoutingDiagnostic(item.code, item.message, item.element_id)
+                for item in routed.diagnostics
+            )
+
+        results.append(RoutedNetwork(
+            network_id=network.network_id,
+            network_type=network.network_type,
+            routes=routes,
+            diagnostics=tuple(diagnostics),
+        ))
+    return ProjectRoutingResult(tuple(results))
+
+
+__all__ = ["route_project_snapshot"]
