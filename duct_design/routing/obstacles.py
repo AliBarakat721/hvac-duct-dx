@@ -23,7 +23,8 @@ def route_obstacles_from_snapshot(
 ) -> tuple[RouteObstacle, ...]:
     """Convert explicitly classified closed CAD polylines into metre obstacles.
 
-    CAD source geometry is scaled using the verified drawing source_to_m_scale.
+    CAD source geometry is already expressed in the import's target units; it is
+    scaled using the verified target_to_m_scale captured in the project snapshot.
     Bulged polylines are rejected because arc tessellation would otherwise
     introduce an undocumented clearance approximation.
     """
@@ -40,13 +41,13 @@ def route_obstacles_from_snapshot(
     for drawing_id, drawing in sorted(drawings.items()):
         if not isinstance(drawing, Mapping):
             raise ValueError(f"CAD drawing {drawing_id!r} metadata is invalid.")
-        scale = drawing.get("source_to_m_scale")
+        scale = drawing.get("target_to_m_scale")
         if (
             isinstance(scale, bool) or not isinstance(scale, (int, float))
             or not isfinite(scale) or scale <= 0
         ):
             raise ValueError(
-                f"CAD drawing {drawing_id!r} has no verified positive source-to-metre scale."
+                f"CAD drawing {drawing_id!r} has no verified positive target-to-metre scale."
             )
         entities = drawing.get("entities", ())
         for entity in entities:
