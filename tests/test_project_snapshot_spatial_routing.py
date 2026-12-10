@@ -795,3 +795,54 @@ def test_cross_network_reservation_opens_only_the_shared_root_segment():
     assert any(item.holes for item in root_reservations)
     assert branch_reservations
     assert all(not item.holes for item in branch_reservations)
+
+
+def test_project_snapshot_routes_return_around_previously_routed_supply_network():
+    base = _project_snapshot(include_second_terminal=False)
+    supply = base.networks[0]
+    supply_terminal = replace(base.terminals[0], placement=_placement(10.0, 5.0))
+    return_network = replace(
+        supply,
+        network_id="RET-1",
+        network_type="RETURN",
+        source_node_id="SRC",
+        sink_node_id="SRC",
+        nodes=(DuctNodeSnapshot("NA", "TERMINAL"), DuctNodeSnapshot("SRC", "SINK")),
+        segments=(DuctSegmentSnapshot("RET-SEG", "NA", "SRC", 12.0, 396.0, 12.0, 8.0),),
+    )
+    return_terminal = replace(
+        supply_terminal,
+        air_terminal_id="RG-A",
+        air_terminal_kind="return_grille",
+        terminal_id="TS-R",
+        network_id="RET-1",
+        placement=_placement(10.0, 0.0),
+    )
+    return_relationships = (
+        RelationshipExportSnapshot(
+            relationship_id="ROOM-TERM-R", relationship_type="room_terminal",
+            status="resolved", source="manual", room_id="ROOM-A", system_id="SYS-1",
+            terminal_id="TS-R", air_terminal_id="RG-A", air_terminal_kind="return_grille",
+        ),
+        RelationshipExportSnapshot(
+            relationship_id="TERM-NET-R", relationship_type="terminal_network",
+            status="resolved", source="manual", system_id="SYS-1", terminal_id="TS-R",
+            network_id="RET-1", node_id="NA",
+        ),
+    )
+    snapshot = replace(
+        base,
+        terminals=(supply_terminal, return_terminal),
+        relationships=(*base.relationships, *return_relationships),
+        networks=(supply, return_network),
+    )
+
+    result = route_project_snapshot(snapshot=snapshot)
+
+    assert result.is_complete
+    return_route = next(
+        route for route in result.networks[1].routes if route.segment_id == "RET-SEG"
+    )
+    assert return_route.points_m[0] == (10.0, 0.0)
+    assert return_route.points_m[-1] == (0.0, 5.0)
+    assert len(return_route.points_m) > 2
