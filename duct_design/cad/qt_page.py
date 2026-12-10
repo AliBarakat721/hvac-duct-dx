@@ -1248,12 +1248,22 @@ class CadIntegrationPage(QWidget):
         self.p6_export_button.setEnabled(True)
         self.p6_schedule_button.setEnabled(True)
         segment_count = sum(len(item.routes) for item in result.networks)
+        pressure_accepted = (
+            workflow.pressure_budget_complete
+            and all(assessment.fan_static_adequate for _, assessment in workflow.assessments)
+        )
+        if pressure_accepted:
+            pressure_note = "Pressure budget complete and fan static margin is non-negative."
+        elif workflow.pressure_budget_complete:
+            pressure_note = "Pressure budget calculated, but fan available ESP is insufficient."
+        else:
+            pressure_note = "Pressure budget remains incomplete pending verified fitting/terminal/fan evidence."
         self.p6_status.setText(
             f"Generated {segment_count} duct segment route(s) across {len(result.networks)} "
             f"network(s), with {len(package.fitting_schedule)} preliminary fitting schedule "
             "entry/entries. Duct sections were reselected and routed widths were clearance-checked. "
             "Width outlines are plan-view only; verified fitting coefficients, terminal losses, "
-            "fan-static acceptance, vertical routing, and 3D coordination remain incomplete."
+            f"{pressure_note} Vertical routing and 3D coordination remain incomplete."
         )
         return True
 
