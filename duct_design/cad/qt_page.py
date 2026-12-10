@@ -36,8 +36,8 @@ from integration.project_room_service import ProjectRoomService
 from integration.project_cad_export import ProjectCadExportRequest, ProjectCadExportSnapshot
 from integration.project_cad_dxf import write_project_cad_dxf
 from duct_design.routing import (
-    build_routed_cad_package, route_obstacles_from_snapshot, route_project_snapshot,
-    write_fitting_schedule_csv,
+    RoutingOptions, apply_manual_route_edit, build_routed_cad_package,
+    route_obstacles_from_snapshot, route_project_snapshot, write_fitting_schedule_csv,
 )
 from duct_design.routing.cad_package import RoutedCadPackage
 from duct_design.routing.qt_preview import RoutedDuctPreviewWidget
@@ -415,6 +415,8 @@ class CadIntegrationPage(QWidget):
         self._p6_snapshot_provider = None
         self._p6_package: RoutedCadPackage | None = None
         self._p6_routing_result = None
+        self._p6_obstacles = ()
+        self._p6_options = RoutingOptions()
 
         layout = QVBoxLayout(self)
         title = QLabel("CAD Geometry → Engineering Network")
@@ -504,6 +506,31 @@ class CadIntegrationPage(QWidget):
         p6_actions.addWidget(self.p6_export_button)
         p6_actions.addWidget(self.p6_schedule_button)
         p6_layout.addLayout(p6_actions)
+        p6_edit_layout = QVBoxLayout()
+        p6_edit_label = QLabel(
+            "Manual waypoint edit (metres): select a segment, edit its XY point list, "
+            "then apply. Verified endpoints cannot be moved; obstacle and duct-width clearances are rechecked."
+        )
+        p6_edit_label.setWordWrap(True)
+        p6_edit_layout.addWidget(p6_edit_label)
+        self.p6_segment_selector = QComboBox()
+        self.p6_segment_selector.setEnabled(False)
+        self.p6_segment_selector.currentIndexChanged.connect(
+            self._load_selected_p6_route_edit
+        )
+        p6_edit_layout.addWidget(self.p6_segment_selector)
+        self.p6_waypoints = QPlainTextEdit()
+        self.p6_waypoints.setPlaceholderText('[[x0, y0], [x1, y1], ...]  # metres')
+        self.p6_waypoints.setMaximumHeight(90)
+        self.p6_waypoints.setEnabled(False)
+        p6_edit_layout.addWidget(self.p6_waypoints)
+        self.p6_apply_edit_button = QPushButton("Apply validated waypoint edit")
+        self.p6_apply_edit_button.setEnabled(False)
+        self.p6_apply_edit_button.clicked.connect(
+            lambda checked=False: self.apply_selected_p6_route_edit()
+        )
+        p6_edit_layout.addWidget(self.p6_apply_edit_button)
+        p6_layout.addLayout(p6_edit_layout)
         self.p6_status = QLabel(
             "P6 routing unavailable until the application supplies a current project export snapshot."
         )
@@ -1084,6 +1111,12 @@ class CadIntegrationPage(QWidget):
         self._p6_package = None
         self._p6_routing_result = None
         self.p6_preview.clear_package()
+        self.p6_segment_selector.clear()
+        self.p6_segment_selector.setEnabled(False)
+        self.p6_waypoints.clear()
+        self.p6_waypoints.setEnabled(False)
+        self.p6_apply_edit_button.setEnabled(False)
+        self._p6_obstacles = ()
         self.p6_export_button.setEnabled(False)
         self.p6_schedule_button.setEnabled(False)
         self.p6_route_button.setEnabled(self._p6_snapshot_provider is not None)
@@ -1124,6 +1157,11 @@ class CadIntegrationPage(QWidget):
         self._p6_package = None
         self._p6_routing_result = None
         self.p6_preview.clear_package()
+        self.p6_segment_selector.clear()
+        self.p6_segment_selector.setEnabled(False)
+        self.p6_waypoints.clear()
+        self.p6_waypoints.setEnabled(False)
+        self.p6_apply_edit_button.setEnabled(False)
         self.p6_export_button.setEnabled(False)
         self.p6_schedule_button.setEnabled(False)
         try:
@@ -1148,7 +1186,10 @@ class CadIntegrationPage(QWidget):
             return False
         try:
             obstacles = route_obstacles_from_snapshot(snapshot, obstacle_layers=layers)
-            result = route_project_snapshot(snapshot=snapshot, obstacles=obstacles)
+            self._p6_options = RoutingOptions()
+            result = route_project_snapshot(
+                snapshot=snapshot, obstacles=obstacles, options=self._p6_options,
+            )
             if not result.is_complete:
                 details = [
                     f"{network.network_id}: "
@@ -1168,6 +1209,8 @@ class CadIntegrationPage(QWidget):
             return False
         self._p6_package = package
         self._p6_routing_result = result
+        self._p6_obstacles = obstacles
+        self._populate_p6_route_edit_controls()
         self.p6_export_button.setEnabled(True)
         self.p6_schedule_button.setEnabled(True)
         segment_count = sum(len(item.routes) for item in result.networks)
@@ -1176,6 +1219,75 @@ class CadIntegrationPage(QWidget):
             f"network(s), with {len(package.fitting_schedule)} preliminary fitting schedule "
             "entry/entries. Width outlines are plan-view only; pressure budget, fitting "
             "coefficients, vertical routing, and 3D coordination remain incomplete."
+        )
+        return True
+
+    def _populate_p6_route_edit_controls(self) -> None:
+        self.p6_segment_selector.blockSignals(True)
+        self.p6_segment_selector.clear()
+        for network in self._p6_routing_result.networks:
+            for route in network.routes:
+                self.p6_segment_selector.addItem(
+                    f"{network.network_id} / {route.segment_id}",
+                    (network.network_id, route.segment_id),
+                )
+        self.p6_segment_selector.blockSignals(False)
+        enabled = self.p6_segment_selector.count() > 0
+        self.p6_segment_selector.setEnabled(enabled)
+        self.p6_waypoints.setEnabled(enabled)
+        self.p6_apply_edit_button.setEnabled(enabled)
+        if enabled:
+            self._load_selected_p6_route_edit()
+
+    def _load_selected_p6_route_edit(self, _index: int = -1) -> None:
+        selection = self.p6_segment_selector.currentData()
+        if not selection or self._p6_routing_result is None:
+            self.p6_waypoints.clear()
+            self.p6_apply_edit_button.setEnabled(False)
+            return
+        network_id, segment_id = selection
+        network = next(
+            item for item in self._p6_routing_result.networks
+            if item.network_id == network_id
+        )
+        route = next(item for item in network.routes if item.segment_id == segment_id)
+        self.p6_waypoints.setPlainText(json.dumps(route.points_m, indent=2))
+        self.p6_apply_edit_button.setEnabled(True)
+
+    def apply_selected_p6_route_edit(self) -> bool:
+        if (
+            self._p6_snapshot is None
+            or self._p6_routing_result is None
+            or self._p6_package is None
+        ):
+            self.p6_status.setText("Generate a P6 route package before editing waypoints.")
+            return False
+        selection = self.p6_segment_selector.currentData()
+        if not selection:
+            self.p6_status.setText("Select a routed P4 segment before editing.")
+            return False
+        try:
+            points = json.loads(self.p6_waypoints.toPlainText())
+            updated = apply_manual_route_edit(
+                result=self._p6_routing_result,
+                networks=self._p6_snapshot.networks,
+                obstacles=self._p6_obstacles,
+                options=self._p6_options,
+                network_id=selection[0],
+                segment_id=selection[1],
+                points_m=points,
+            )
+            package = build_routed_cad_package(updated, self._p6_snapshot.networks)
+            self.p6_preview.set_package(package)
+        except (TypeError, ValueError, KeyError, RuntimeError) as exc:
+            self.p6_status.setText(f"Manual route edit rejected: {exc}")
+            return False
+        self._p6_routing_result = updated
+        self._p6_package = package
+        self._populate_p6_route_edit_controls()
+        self.p6_status.setText(
+            f"Manual waypoint edit accepted for {selection[0]}/{selection[1]}. "
+            "Anchors, obstacles, and duct-width clearances were preserved."
         )
         return True
 
