@@ -19,11 +19,6 @@ from integration.project_cad_geometry import (
     ProjectCadGeometry,
 )
 from integration.project_cad_export import DuctNetworkExportSnapshot
-from integration.project_cad_routing_export import (
-    RETURN_DUCT_LAYER,
-    SUPPLY_DUCT_LAYER,
-)
-
 SUPPLY_OUTLINE_LAYER = "HVAC_DUCT_SUPPLY_OUTLINE"
 RETURN_OUTLINE_LAYER = "HVAC_DUCT_RETURN_OUTLINE"
 
@@ -77,7 +72,7 @@ def build_routed_cad_package(
         raise TypeError("result must be a ProjectRoutingResult.")
     if not result.networks or not result.is_complete:
         raise ValueError("A complete, diagnostic-free routing result is required.")
-    if outline_resolution < 1:
+    if isinstance(outline_resolution, bool) or not isinstance(outline_resolution, int) or outline_resolution < 1:
         raise ValueError("outline_resolution must be a positive integer.")
     network_map = {item.network_id: item for item in networks}
     if len(network_map) != len(tuple(networks)):
@@ -105,7 +100,6 @@ def build_routed_cad_package(
             else RETURN_OUTLINE_LAYER
         )
         for route in routed_network.routes:
-            source_segment = source_segments[route.segment_id]
             source_refs = (
                 GeometrySourceReference(
                     "duct_segment", route.segment_id, "generated_spatial_route"
@@ -177,34 +171,40 @@ def build_routed_cad_package(
                 segment_id: _segment_dimensions(source_segments[segment_id])
                 for segment_id in unique
             }
-            ordered = sorted(unique)
-            reference = dimensions[ordered[0]]
-            for segment_id in ordered[1:]:
-                other = dimensions[segment_id]
-                same_width = (
-                    reference[0] is not None and other[0] is not None
-                    and isclose(reference[0], other[0], rel_tol=0.0, abs_tol=1e-6)
-                )
-                same_height = (
-                    reference[1] is not None and other[1] is not None
-                    and isclose(reference[1], other[1], rel_tol=0.0, abs_tol=1e-6)
-                )
-                if not (same_width and same_height):
+            if len(unique) == 2:
+                left_id, right_id = unique
+                left_size, right_size = dimensions[left_id], dimensions[right_id]
+                if left_size != right_size:
                     schedule.append(FittingScheduleEntry(
-                        fitting_id=f"{routed_network.network_id}:{node_id}:TRANSITION:{segment_id}",
+                        fitting_id=f"{routed_network.network_id}:{node_id}:TRANSITION",
                         network_id=routed_network.network_id,
                         fitting_type="RECTANGULAR_TRANSITION",
                         node_id=node_id,
                         segment_id=None,
                         connected_segment_ids=unique,
                         location_m=node_xy[node_id],
-                        inlet_width_in=reference[0],
-                        inlet_height_in=reference[1],
-                        outlet_width_in=other[0],
-                        outlet_height_in=other[1],
+                        inlet_width_in=left_size[0],
+                        inlet_height_in=left_size[1],
+                        outlet_width_in=right_size[0],
+                        outlet_height_in=right_size[1],
+                        status=(
+                            "PRELIMINARY_REQUIRES_TRANSITION_LENGTH_AND_OFFSET_SELECTION"
+                            if all(value is not None for value in (*left_size, *right_size))
+                            else "SIZE_DATA_INCOMPLETE_MANUAL_REVIEW"
+                        ),
                     ))
-                    reference = other
-            if len(unique) >= 3:
+            elif len(unique) >= 3:
+                run_id = max(
+                    unique,
+                    key=lambda segment_id: (
+                        source_segments[segment_id].airflow_cfm or 0.0,
+                        segment_id,
+                    ),
+                )
+                branch_ids = tuple(item for item in unique if item != run_id)
+                run_size = dimensions[run_id]
+                branch_sizes = tuple(dimensions[item] for item in branch_ids)
+                branch_size = branch_sizes[0]
                 schedule.append(FittingScheduleEntry(
                     fitting_id=f"{routed_network.network_id}:{node_id}:TEE",
                     network_id=routed_network.network_id,
@@ -213,14 +213,14 @@ def build_routed_cad_package(
                     segment_id=None,
                     connected_segment_ids=unique,
                     location_m=node_xy[node_id],
-                    inlet_width_in=None,
-                    inlet_height_in=None,
-                    outlet_width_in=None,
-                    outlet_height_in=None,
+                    inlet_width_in=run_size[0],
+                    inlet_height_in=run_size[1],
+                    outlet_width_in=branch_size[0],
+                    outlet_height_in=branch_size[1],
                     status=(
                         "PRELIMINARY_REQUIRES_BRANCH_ORIENTATION_AND_LOSS_SELECTION"
-                        if len(unique) == 3
-                        else "UNSUPPORTED_MULTI_PORT_JUNCTION_REQUIRES_MANUAL_DESIGN"
+                        if len(unique) == 3 and len(set(branch_sizes)) == 1
+                        else "UNSUPPORTED_MULTI_PORT_OR_NONUNIFORM_BRANCH_JUNCTION"
                     ),
                 ))
 
