@@ -82,6 +82,11 @@ def assess_routed_network_engineering(
         diagnostics.append("Routed network identity/type does not match the P4 network.")
     if not routed.is_complete:
         diagnostics.append("Routed network contains missing routes or routing diagnostics.")
+    snapshot_networks = [
+        item for item in snapshot.networks if item.network_id == network.network_id
+    ]
+    if len(snapshot_networks) != 1 or snapshot_networks[0] != network:
+        diagnostics.append("P4 network snapshot is not the unique matching network in the project snapshot.")
     source_segments = {item.segment_id: item for item in network.segments}
     routed_segments = {item.segment_id: item for item in routed.routes}
     if set(source_segments) != set(routed_segments):
@@ -151,7 +156,7 @@ def assess_routed_network_engineering(
     if diagnostics:
         return RoutedEngineeringAssessment(None, None, (), tuple(diagnostics))
 
-    node_models: list = []
+    node_models: list[DuctNode] = []
     node_ids: set[str] = set()
     aliases = {"SINK": NodeType.END, "SOURCE": NodeType.SOURCE}
     for node in network.nodes:
