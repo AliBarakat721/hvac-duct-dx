@@ -131,6 +131,18 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     assert any("routed again" in item for item in assessment.diagnostics)
     assert len(assessment.diagnostics) == 1
 
+    invalid_fitting_evidence = assess_routed_network_engineering(
+        snapshot=snapshot,
+        network=network,
+        routed=routed,
+        options=DuctDesignOptions(),
+        fitting_loss_selections={
+            "SEG-1": (-0.1, "manufacturer_submittal", "invalid negative coefficient"),
+        },
+    )
+    assert invalid_fitting_evidence.network_result is None
+    assert any("non-negative finite K" in item for item in invalid_fitting_evidence.diagnostics)
+
 
 def test_route_dependent_sizing_rejects_missing_terminal_airflow():
     network = DuctNetworkExportSnapshot(
