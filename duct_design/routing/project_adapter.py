@@ -41,6 +41,9 @@ class RoutedNetwork:
     network_type: str
     routes: tuple[RoutedSegment, ...]
     diagnostics: tuple[NetworkRoutingDiagnostic, ...]
+    # Immutable inventory copied from the P4 export snapshot before routing.
+    # None means legacy/unverifiable data and is rejected by CAD exporters.
+    expected_source_segment_ids: tuple[str, ...] | None = None
 
     @property
     def is_complete(self) -> bool:
@@ -174,6 +177,7 @@ def route_export_networks(
             network_type=network.network_type,
             routes=routes,
             diagnostics=tuple(diagnostics),
+            expected_source_segment_ids=tuple(segment.segment_id for segment in network.segments),
         ))
 
     for collision in find_inter_network_collisions(results, clearance_m=options.clearance_m):
