@@ -1,6 +1,7 @@
 """Iterative project-level route, resize, and clearance-validation workflow."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from math import isclose
 
@@ -56,6 +57,7 @@ def route_and_size_project(
     obstacles: tuple[RouteObstacle, ...] = (),
     routing_options: RoutingOptions = RoutingOptions(),
     design_options: DuctDesignOptions = DuctDesignOptions(),
+    fitting_loss_selections: Mapping[str, Mapping[str, tuple[float, str, str]]] | None = None,
     max_iterations: int = 4,
 ) -> ProjectRoutedEngineeringResult:
     """Iterate route-dependent section sizing until widths and routes agree.
@@ -98,6 +100,10 @@ def route_and_size_project(
                 network=network,
                 routed=routed,
                 options=design_options,
+                fitting_loss_selections=(
+                    fitting_loss_selections.get(network.network_id)
+                    if fitting_loss_selections is not None else None
+                ),
             )
             assessment_rows.append((network.network_id, assessment))
             if assessment.network_result is None or not assessment.duct_dimensions_reselected:
