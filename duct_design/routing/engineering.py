@@ -158,6 +158,7 @@ def assess_routed_network_engineering(
         diagnostics.append("No project terminal snapshots are mapped to this network.")
     expected_kind = "diffuser" if network.network_type == "SUPPLY" else "return_grille"
     terminal_models: list[DuctTerminal] = []
+    pressure_diagnostics: list[str] = []
     for terminal in terminals:
         if terminal.air_terminal_kind != expected_kind:
             diagnostics.append(
@@ -205,7 +206,7 @@ def assess_routed_network_engineering(
         if not terminal_pressure_provenance:
             terminal_pressure_provenance = terminal.metadata.get("pressure_loss_provenance")
         if terminal_pressure_loss is not None and not isinstance(terminal_pressure_loss, (int, float)):
-            diagnostics.append(
+            pressure_diagnostics.append(
                 f"Terminal {terminal.air_terminal_id!r} pressure loss must be a finite numeric in.w.g. value."
             )
             continue
@@ -213,12 +214,12 @@ def assess_routed_network_engineering(
             isinstance(terminal_pressure_loss, bool) or not isfinite(terminal_pressure_loss)
             or terminal_pressure_loss < 0
         ):
-            diagnostics.append(
+            pressure_diagnostics.append(
                 f"Terminal {terminal.air_terminal_id!r} pressure loss must be finite and non-negative."
             )
             continue
         if terminal_pressure_loss is not None and not terminal_pressure_provenance:
-            diagnostics.append(
+            pressure_diagnostics.append(
                 f"Terminal {terminal.air_terminal_id!r} pressure loss has no provenance and is not accepted."
             )
             terminal_pressure_loss = None
@@ -357,8 +358,9 @@ def assess_routed_network_engineering(
         )
         for item in terminals
     )
+    diagnostics.extend(pressure_diagnostics)
     if not terminal_losses_complete:
-        diagnostics.append("One or more terminal pressure losses are missing or lack provenance.")
+        diagnostics.append("One or more terminal pressure losses are missing, invalid, or lack provenance.")
     if fan_available_esp is None:
         diagnostics.append("A confirmed indoor-unit available ESP with provenance is required for fan-static acceptance.")
     elif fan_static_margin is not None and fan_static_margin < 0:
