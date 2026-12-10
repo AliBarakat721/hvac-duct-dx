@@ -375,3 +375,37 @@ def test_nested_junction_waypoints_use_the_local_parent_anchor():
     assert routes["TRUNK-2"].points_m[0] == (5.0, 2.5)
     assert routes["TRUNK-2"].points_m[-1] == (7.5, 1.25)
     assert routes["BR-A"].points_m[0] == (7.5, 1.25)
+
+
+
+def test_waypoint_generation_rejects_cyclic_p4_topology():
+    snapshot = _project_snapshot(include_second_terminal=False)
+    source = snapshot.networks[0]
+    cyclic = DuctNetworkExportSnapshot(
+        network_id="SUP-1",
+        network_type="SUPPLY",
+        source_node_id="SRC",
+        system_id="SYS-1",
+        mapped_room_ids=("ROOM-A",),
+        nodes=(
+            DuctNodeSnapshot("SRC", "SOURCE"),
+            DuctNodeSnapshot("J", "JUNCTION"),
+            DuctNodeSnapshot("NA", "TERMINAL"),
+        ),
+        segments=(
+            DuctSegmentSnapshot("MAIN", "SRC", "J", 10.0, 500.0, 18.0, 10.0),
+            DuctSegmentSnapshot("CYCLE", "J", "SRC", 2.0, 500.0, 18.0, 10.0),
+            DuctSegmentSnapshot("BR-A", "J", "NA", 8.0, 500.0, 10.0, 8.0),
+        ),
+        dependency_status="CURRENT",
+    )
+    snapshot = ProjectCadExportSnapshot(
+        dependency_status=snapshot.dependency_status,
+        equipment=snapshot.equipment,
+        terminals=snapshot.terminals,
+        relationships=snapshot.relationships,
+        networks=(cyclic,),
+    )
+    result = route_project_snapshot(snapshot=snapshot)
+    assert not result.is_complete
+    assert any(item.code == "TOPOLOGY_CYCLE" for item in result.networks[0].diagnostics)
