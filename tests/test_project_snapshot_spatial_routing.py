@@ -1,0 +1,184 @@
+from integration.project_cad_export import (
+    DataAvailability,
+    DuctNetworkExportSnapshot,
+    DuctNodeSnapshot,
+    DuctSegmentSnapshot,
+    EquipmentPlacementSnapshot,
+    ProjectCadExportSnapshot,
+    RelationshipExportSnapshot,
+    SpatialPlacement,
+    TerminalPlacementSnapshot,
+)
+from duct_design.routing import route_project_snapshot
+
+
+def _placement(x, y):
+    return SpatialPlacement(DataAvailability.AVAILABLE, x_m=x, y_m=y)
+
+
+def _project_snapshot(*, terminal_dependency="CURRENT", include_second_terminal=True):
+    network = DuctNetworkExportSnapshot(
+        network_id="SUP-1",
+        network_type="SUPPLY",
+        source_node_id="SRC",
+        system_id="SYS-1",
+        mapped_room_ids=("ROOM-A", "ROOM-B") if include_second_terminal else ("ROOM-A",),
+        nodes=(
+            DuctNodeSnapshot("SRC", "SOURCE"),
+            DuctNodeSnapshot("J", "JUNCTION"),
+            DuctNodeSnapshot("NA", "TERMINAL"),
+            *(
+                (DuctNodeSnapshot("NB", "TERMINAL"),)
+                if include_second_terminal else ()
+            ),
+        ),
+        segments=(
+            DuctSegmentSnapshot("MAIN", "SRC", "J", 20.0, 992.0, 18.0, 10.0),
+            DuctSegmentSnapshot("BR-A", "J", "NA", 12.0, 396.0, 10.0, 8.0),
+            *(
+                (DuctSegmentSnapshot("BR-B", "J", "NB", 14.0, 596.0, 12.0, 8.0),)
+                if include_second_terminal else ()
+            ),
+        ),
+        dependency_status="CURRENT",
+    )
+    equipment = EquipmentPlacementSnapshot(
+        equipment_role="indoor_unit",
+        persistent_id="IDU-1",
+        identity_availability=DataAvailability.AVAILABLE,
+        system_id="SYS-1",
+        placement=_placement(0.0, 5.0),
+    )
+    relationships = (
+        RelationshipExportSnapshot(
+            relationship_id="REL-A",
+            relationship_type="room_indoor_unit",
+            status="resolved",
+            source="manual",
+            room_id="ROOM-A",
+            indoor_unit_id="IDU-1",
+            system_id="SYS-1",
+        ),
+        *(
+            (RelationshipExportSnapshot(
+                relationship_id="REL-B",
+                relationship_type="room_indoor_unit",
+                status="resolved",
+                source="manual",
+                room_id="ROOM-B",
+                indoor_unit_id="IDU-1",
+                system_id="SYS-1",
+            ),)
+            if include_second_terminal else ()
+        ),
+    )
+    terminals = (
+        TerminalPlacementSnapshot(
+            air_terminal_id="DIFF-A",
+            identity_availability=DataAvailability.AVAILABLE,
+            air_terminal_kind="diffuser",
+            project_room_id="ROOM-A",
+            system_id="SYS-1",
+            terminal_id="TS-A",
+            network_id="SUP-1",
+            node_id="NA",
+            placement=_placement(10.0, 0.0),
+            dependency_status=terminal_dependency,
+        ),
+        *(
+            (TerminalPlacementSnapshot(
+                air_terminal_id="DIFF-B",
+                identity_availability=DataAvailability.AVAILABLE,
+                air_terminal_kind="diffuser",
+                project_room_id="ROOM-B",
+                system_id="SYS-1",
+                terminal_id="TS-B",
+                network_id="SUP-1",
+                node_id="NB",
+                placement=_placement(10.0, 10.0),
+                dependency_status=terminal_dependency,
+            ),)
+            if include_second_terminal else ()
+        ),
+    )
+    return ProjectCadExportSnapshot(
+        dependency_status="CURRENT",
+        equipment=(equipment,),
+        terminals=terminals,
+        relationships=relationships,
+        networks=(network,),
+    )
+
+
+def test_project_snapshot_routes_source_main_and_terminal_branches():
+    result = route_project_snapshot(snapshot=_project_snapshot())
+    assert result.is_complete
+    routed = result.networks[0]
+    assert routed.network_type == "SUPPLY"
+    assert {item.segment_id for item in routed.routes} == {"MAIN", "BR-A", "BR-B"}
+    main = next(item for item in routed.routes if item.segment_id == "MAIN")
+    assert main.points_m[0] == (0.0, 5.0)
+    assert main.points_m[-1] == (10.0, 5.0)
+    assert main.required_width_m == 18.0 * 0.0254
+
+
+def test_project_snapshot_rejects_stale_terminal_placement():
+    result = route_project_snapshot(
+        snapshot=_project_snapshot(terminal_dependency="STALE")
+    )
+    assert not result.is_complete
+    assert result.networks[0].routes == ()
+    assert any(item.code == "TERMINAL_NOT_CURRENT" for item in result.networks[0].diagnostics)
+
+
+def test_project_snapshot_requires_unique_indoor_unit_relationship():
+    snapshot = _project_snapshot()
+    duplicate = RelationshipExportSnapshot(
+        relationship_id="REL-C",
+        relationship_type="room_indoor_unit",
+        status="resolved",
+        source="manual",
+        room_id="ROOM-B",
+        indoor_unit_id="IDU-OTHER",
+        system_id="SYS-1",
+    )
+    snapshot = ProjectCadExportSnapshot(
+        dependency_status=snapshot.dependency_status,
+        equipment=snapshot.equipment,
+        terminals=snapshot.terminals,
+        relationships=(*snapshot.relationships, duplicate),
+        networks=snapshot.networks,
+    )
+    result = route_project_snapshot(snapshot=snapshot)
+    assert not result.is_complete
+    assert any(item.code == "SOURCE_EQUIPMENT_AMBIGUOUS" for item in result.networks[0].diagnostics)
+
+
+def test_project_snapshot_does_not_guess_missing_terminal_coordinates():
+    snapshot = _project_snapshot()
+    first = snapshot.terminals[0]
+    missing = TerminalPlacementSnapshot(
+        air_terminal_id=first.air_terminal_id,
+        identity_availability=first.identity_availability,
+        air_terminal_kind=first.air_terminal_kind,
+        project_room_id=first.project_room_id,
+        system_id=first.system_id,
+        terminal_id=first.terminal_id,
+        network_id=first.network_id,
+        node_id=first.node_id,
+        placement=SpatialPlacement.unavailable(DataAvailability.COORDINATE_UNAVAILABLE),
+        dependency_status="CURRENT",
+    )
+    snapshot = ProjectCadExportSnapshot(
+        dependency_status=snapshot.dependency_status,
+        equipment=snapshot.equipment,
+        terminals=(missing, *snapshot.terminals[1:]),
+        relationships=snapshot.relationships,
+        networks=snapshot.networks,
+    )
+    result = route_project_snapshot(snapshot=snapshot)
+    assert not result.is_complete
+    assert any(
+        item.code == "TERMINAL_PLACEMENT_UNAVAILABLE"
+        for item in result.networks[0].diagnostics
+    )
