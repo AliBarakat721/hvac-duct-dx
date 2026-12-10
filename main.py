@@ -66,6 +66,7 @@ try:
         QMainWindow,
         QMessageBox,
         QPushButton,
+        QSizePolicy,
         QSpinBox,
         QTableWidget,
         QTableWidgetItem,
@@ -1073,6 +1074,11 @@ class App(QMainWindow):
         if not hasattr(self, "catalog_status_indicator"):
             self.catalog_status_indicator = QLabel()
             self.catalog_status_indicator.setObjectName("catalogStatusIndicator")
+            self.catalog_status_indicator.setMinimumWidth(0)
+            self.catalog_status_indicator.setMaximumWidth(220)
+            self.catalog_status_indicator.setSizePolicy(
+                QSizePolicy.Maximum, QSizePolicy.Preferred
+            )
             self.statusBar().addPermanentWidget(self.catalog_status_indicator)
         if self._catalog_verification_worker is not None:
             return
@@ -1085,15 +1091,26 @@ class App(QMainWindow):
         worker.start(QThread.LowPriority)
 
     def _on_catalog_verification_done(self, results):
-        warning = any(
-            result.status is not VerificationStatus.MATCH for result in results)
-        self.catalog_status_indicator.setText(format_status_summary(results))
+        matched = sum(
+            result.status is VerificationStatus.MATCH for result in results
+        )
+        total = len(results)
+        issues = total - matched
+        if not total:
+            summary = "Catalogs: no data"
+        elif issues:
+            summary = f"Catalogs: {matched}/{total} OK · {issues} review"
+        else:
+            summary = f"Catalogs: {total} verified"
+
+        warning = issues > 0
+        self.catalog_status_indicator.setText(summary)
         self.catalog_status_indicator.setToolTip(format_status_tooltip(results))
         self.catalog_status_indicator.setStyleSheet(
             "color: #fbbf24;" if warning else "color: #86efac;")
 
     def _on_catalog_verification_error(self, message):
-        self.catalog_status_indicator.setText("Catalogs: verification error")
+        self.catalog_status_indicator.setText("Catalogs: error")
         self.catalog_status_indicator.setToolTip(
             f"Catalog verification could not be completed: {message}")
         self.catalog_status_indicator.setStyleSheet("color: #fbbf24;")
