@@ -1,0 +1,216 @@
+"""Route-dependent P4 re-sizing and provisional critical-path assessment."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import isfinite
+from typing import Sequence
+
+from duct_design.engine import DuctDesignOptions
+from duct_design.network.models import (
+    DuctNetwork,
+    DuctNetworkResult,
+    DuctNetworkSegment,
+    DuctTerminal,
+    NodeType,
+    NetworkType,
+    NetworkValidationPolicy,
+)
+from duct_design.network.network_engine import calculate_duct_network
+from duct_design.network.pressure_analysis import (
+    CriticalPathAnalysisResult,
+    analyze_critical_path,
+)
+from integration.project_cad_export import (
+    DataAvailability,
+    DuctNetworkExportSnapshot,
+    ProjectCadExportSnapshot,
+)
+from duct_design.routing.project_adapter import RoutedNetwork
+
+
+@dataclass(frozen=True)
+class RoutedEngineeringAssessment:
+    """Route-length recalculation with explicit pressure/fitting completeness."""
+
+    network_result: DuctNetworkResult | None
+    critical_path: CriticalPathAnalysisResult | None
+    route_lengths_ft: tuple[tuple[str, float], ...]
+    diagnostics: tuple[str, ...]
+    fitting_losses_fully_selected: bool = False
+    pressure_budget_complete: bool = False
+
+    @property
+    def is_valid(self) -> bool:
+        return (
+            self.network_result is not None
+            and not self.diagnostics
+            and self.network_result.validation.is_valid
+        )
+
+
+def assess_routed_network_engineering(
+    *,
+    snapshot: ProjectCadExportSnapshot,
+    network: DuctNetworkExportSnapshot,
+    routed: RoutedNetwork,
+    options: DuctDesignOptions,
+    validation_policy: NetworkValidationPolicy = NetworkValidationPolicy(),
+) -> RoutedEngineeringAssessment:
+    """Re-run P4 sizing with generated centerline lengths and analyze pressure paths.
+
+    The caller must pass the same explicit P4 sizing options used for the source
+    calculation. Segment width, height, airflow, and existing fitting K are
+    preserved; only length_ft is replaced by routed centerline length. Because
+    generated fitting coefficients and terminal pressure losses are not yet
+    selected from verified engineering sources, the returned pressure analysis
+    is always marked as an incomplete pressure budget.
+    """
+    if not isinstance(snapshot, ProjectCadExportSnapshot):
+        raise TypeError("snapshot must be a ProjectCadExportSnapshot.")
+    if not isinstance(network, DuctNetworkExportSnapshot):
+        raise TypeError("network must be a DuctNetworkExportSnapshot.")
+    if not isinstance(routed, RoutedNetwork):
+        raise TypeError("routed must be a RoutedNetwork.")
+    if not isinstance(options, DuctDesignOptions):
+        raise TypeError("options must be a DuctDesignOptions instance.")
+    diagnostics: list[str] = []
+    if snapshot.dependency_status != "CURRENT":
+        diagnostics.append("Project export snapshot is not current.")
+    if network.dependency_status != "CURRENT":
+        diagnostics.append("P4 network snapshot is not current.")
+    if routed.network_id != network.network_id or routed.network_type != network.network_type:
+        diagnostics.append("Routed network identity/type does not match the P4 network.")
+    if not routed.is_complete:
+        diagnostics.append("Routed network contains missing routes or routing diagnostics.")
+    source_segments = {item.segment_id: item for item in network.segments}
+    routed_segments = {item.segment_id: item for item in routed.routes}
+    if set(source_segments) != set(routed_segments):
+        diagnostics.append("Routed segment inventory does not exactly match P4 segment inventory.")
+    if diagnostics:
+        return RoutedEngineeringAssessment(None, None, (), tuple(diagnostics))
+
+    terminals = tuple(
+        item for item in snapshot.terminals
+        if item.network_id == network.network_id
+        and item.system_id == network.system_id
+    )
+    if not terminals:
+        diagnostics.append("No project terminal snapshots are mapped to this network.")
+    expected_kind = "diffuser" if network.network_type == "SUPPLY" else "return_grille"
+    terminal_models: list[DuctTerminal] = []
+    for terminal in terminals:
+        if terminal.air_terminal_kind != expected_kind:
+            diagnostics.append(
+                f"Terminal {terminal.air_terminal_id!r} has kind {terminal.air_terminal_kind!r}; "
+                f"{network.network_type} requires {expected_kind!r}."
+            )
+            continue
+        if terminal.identity_availability is not DataAvailability.AVAILABLE:
+            diagnostics.append(f"Terminal {terminal.air_terminal_id!r} identity is unavailable.")
+            continue
+        if not terminal.terminal_id or not terminal.node_id:
+            diagnostics.append(f"Terminal {terminal.air_terminal_id!r} has no exact P4 terminal/node mapping.")
+            continue
+        if terminal.airflow_unit != "CFM" or terminal.airflow_cfm is None:
+            diagnostics.append(f"Terminal {terminal.air_terminal_id!r} has no CFM airflow demand.")
+            continue
+        terminal_models.append(DuctTerminal(
+            terminal_id=terminal.terminal_id,
+            node_id=terminal.node_id,
+            required_airflow_cfm=terminal.airflow_cfm,
+            room_id=terminal.project_room_id,
+            pressure_loss_inwg=None,
+        ))
+    if diagnostics:
+        return RoutedEngineeringAssessment(None, None, (), tuple(diagnostics))
+
+    node_models: list = []
+    node_ids: set[str] = set()
+    aliases = {"SINK": NodeType.END, "SOURCE": NodeType.SOURCE}
+    for node in network.nodes:
+        try:
+            node_type = aliases.get(node.node_type, NodeType(node.node_type))
+        except ValueError:
+            diagnostics.append(
+                f"P4 node {node.node_id!r} has unsupported node type {node.node_type!r}."
+            )
+            continue
+        if node.node_id in node_ids:
+            diagnostics.append(f"Duplicate P4 node ID {node.node_id!r}.")
+            continue
+        node_ids.add(node.node_id)
+        from duct_design.network.models import DuctNode
+        node_models.append(DuctNode(node.node_id, node_type, node.name))
+    if diagnostics:
+        return RoutedEngineeringAssessment(None, None, (), tuple(diagnostics))
+
+    segment_models: list[DuctNetworkSegment] = []
+    route_lengths: list[tuple[str, float]] = []
+    for segment_id, source in sorted(source_segments.items()):
+        route = routed_segments[segment_id]
+        if source.width_in is None or source.height_in is None:
+            diagnostics.append(
+                f"Segment {segment_id!r} lacks explicit rectangular dimensions for route-dependent re-sizing."
+            )
+            continue
+        length_ft = route.centerline_length_m / 0.3048
+        if not isfinite(length_ft) or length_ft <= 0:
+            diagnostics.append(f"Segment {segment_id!r} has an invalid routed centerline length.")
+            continue
+        route_lengths.append((segment_id, length_ft))
+        segment_models.append(DuctNetworkSegment(
+            segment_id=segment_id,
+            start_node_id=source.start_node_id,
+            end_node_id=source.end_node_id,
+            length_ft=length_ft,
+            airflow_cfm=source.airflow_cfm,
+            width_in=source.width_in,
+            height_in=source.height_in,
+            fitting_k=source.fitting_k,
+        ))
+    if diagnostics:
+        return RoutedEngineeringAssessment(None, None, tuple(route_lengths), tuple(diagnostics))
+    if any(
+        terminal.node_id not in node_ids for terminal in terminal_models
+    ):
+        return RoutedEngineeringAssessment(
+            None, None, tuple(route_lengths),
+            ("A terminal references a node absent from the P4 network.",),
+        )
+
+    try:
+        model = DuctNetwork(
+            network_id=network.network_id,
+            network_type=NetworkType(network.network_type),
+            nodes=tuple(node_models),
+            segments=tuple(segment_models),
+            terminals=tuple(terminal_models),
+            source_node_id=network.source_node_id,
+            source_airflow_cfm=network.source_airflow_cfm,
+            sink_node_id=network.sink_node_id,
+        )
+        calculation = calculate_duct_network(model, options, validation_policy)
+        critical_path = analyze_critical_path(model, calculation)
+    except (TypeError, ValueError, ArithmeticError) as exc:
+        return RoutedEngineeringAssessment(
+            None, None, tuple(route_lengths),
+            (f"Route-dependent P4 engineering calculation failed: {exc}",),
+        )
+
+    warnings = (
+        "Existing P4 fitting_k values were preserved; generated elbows/tees/transitions "
+        "do not yet have verified loss coefficients and are not added to the pressure model.",
+        "Terminal pressure losses are unavailable in the project spatial snapshot; "
+        "critical-path pressure budget is incomplete.",
+    )
+    return RoutedEngineeringAssessment(
+        network_result=calculation,
+        critical_path=critical_path,
+        route_lengths_ft=tuple(route_lengths),
+        diagnostics=warnings,
+        fitting_losses_fully_selected=False,
+        pressure_budget_complete=False,
+    )
+
+
+__all__ = ["RoutedEngineeringAssessment", "assess_routed_network_engineering"]
