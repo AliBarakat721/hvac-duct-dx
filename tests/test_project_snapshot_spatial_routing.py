@@ -735,14 +735,17 @@ def test_supply_network_coordinator_is_used_by_project_snapshot_adapter(monkeypa
     original = snapshot_adapter.coordinate_duct_network
 
     def recording_coordinator(**kwargs):
-        calls.append(kwargs["main_trunk_segment_ids"])
+        calls.append((
+            kwargs["main_trunk_segment_ids"],
+            kwargs["options"].max_backtracking_states,
+        ))
         return original(**kwargs)
 
     monkeypatch.setattr(snapshot_adapter, "coordinate_duct_network", recording_coordinator)
     result = route_project_snapshot(snapshot=_project_snapshot())
 
     assert result.is_complete
-    assert calls == [("MAIN",)]
+    assert calls == [(("MAIN",), 1000)]
 
 
 def test_main_trunk_detection_stops_at_first_supply_branch():
