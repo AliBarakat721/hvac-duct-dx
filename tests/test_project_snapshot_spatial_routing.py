@@ -208,6 +208,85 @@ def test_project_snapshot_requires_unique_indoor_unit_relationship():
     assert any(item.code == "SOURCE_EQUIPMENT_AMBIGUOUS" for item in result.networks[0].diagnostics)
 
 
+def test_conflicting_terminal_node_placements_remain_ambiguous_after_later_candidates():
+    snapshot = _project_snapshot(include_second_terminal=False)
+    first = snapshot.terminals[0]
+    conflicting = replace(
+        first,
+        air_terminal_id="DIFF-C",
+        terminal_id="TS-C",
+        placement=_placement(11.0, 0.0),
+    )
+    later = replace(
+        first,
+        air_terminal_id="DIFF-D",
+        terminal_id="TS-D",
+        placement=_placement(10.0, 0.0),
+    )
+    relationships = (
+        *snapshot.relationships,
+        RelationshipExportSnapshot(
+            relationship_id="ROOM-TERM-C",
+            relationship_type="room_terminal",
+            status="resolved",
+            source="manual",
+            room_id="ROOM-A",
+            system_id="SYS-1",
+            terminal_id="TS-C",
+            air_terminal_id="DIFF-C",
+            air_terminal_kind="diffuser",
+        ),
+        RelationshipExportSnapshot(
+            relationship_id="TERM-NET-C",
+            relationship_type="terminal_network",
+            status="resolved",
+            source="manual",
+            system_id="SYS-1",
+            terminal_id="TS-C",
+            network_id="SUP-1",
+            node_id="NA",
+        ),
+        RelationshipExportSnapshot(
+            relationship_id="ROOM-TERM-D",
+            relationship_type="room_terminal",
+            status="resolved",
+            source="manual",
+            room_id="ROOM-A",
+            system_id="SYS-1",
+            terminal_id="TS-D",
+            air_terminal_id="DIFF-D",
+            air_terminal_kind="diffuser",
+        ),
+        RelationshipExportSnapshot(
+            relationship_id="TERM-NET-D",
+            relationship_type="terminal_network",
+            status="resolved",
+            source="manual",
+            system_id="SYS-1",
+            terminal_id="TS-D",
+            network_id="SUP-1",
+            node_id="NA",
+        ),
+    )
+    snapshot = replace(
+        snapshot,
+        terminals=(first, conflicting, later),
+        relationships=relationships,
+    )
+
+    result = route_project_snapshot(snapshot=snapshot)
+
+    assert not result.is_complete
+    assert any(
+        item.code == "CONFLICTING_TERMINAL_NODE_PLACEMENTS"
+        for item in result.networks[0].diagnostics
+    )
+    assert any(
+        item.code == "NODE_PLACEMENT_UNAVAILABLE" and item.element_id == "NA"
+        for item in result.networks[0].diagnostics
+    )
+
+
 def test_project_snapshot_does_not_guess_missing_terminal_coordinates():
     snapshot = _project_snapshot()
     first = snapshot.terminals[0]
