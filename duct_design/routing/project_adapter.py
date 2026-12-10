@@ -1,0 +1,195 @@
+"""Adapters from immutable P4 duct-network snapshots to P6 spatial routes.
+
+This layer consumes only explicit metre-based node placements already present
+in the export snapshot. It never derives coordinates from topology, room
+centroids, terminal proximity, or engineering lengths.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import isfinite
+from typing import Sequence
+
+from integration.project_cad_export import (
+    DuctNetworkExportSnapshot,
+    DataAvailability,
+)
+from .spatial_router import (
+    RouteNode,
+    RouteObstacle,
+    RouteSegment,
+    RoutedSegment,
+    RoutingOptions,
+    route_duct_network,
+)
+
+
+_INCH_TO_M = 0.0254
+
+
+@dataclass(frozen=True)
+class NetworkRoutingDiagnostic:
+    code: str
+    message: str
+    element_id: str | None = None
+
+
+@dataclass(frozen=True)
+class RoutedNetwork:
+    network_id: str
+    network_type: str
+    routes: tuple[RoutedSegment, ...]
+    diagnostics: tuple[NetworkRoutingDiagnostic, ...]
+
+    @property
+    def is_complete(self) -> bool:
+        return not self.diagnostics and bool(self.routes)
+
+
+@dataclass(frozen=True)
+class ProjectRoutingResult:
+    networks: tuple[RoutedNetwork, ...]
+
+    @property
+    def is_complete(self) -> bool:
+        return bool(self.networks) and all(item.is_complete for item in self.networks)
+
+
+def route_export_networks(
+    *,
+    networks: Sequence[DuctNetworkExportSnapshot],
+    obstacles: Sequence[RouteObstacle] = (),
+    options: RoutingOptions = RoutingOptions(),
+) -> ProjectRoutingResult:
+    """Route P4 snapshot edges using only explicit, current spatial evidence.
+
+    P4 segment width is stored in inches and converted to metres for the
+    router. P4 engineering length, airflow, topology and fingerprints are
+    preserved by leaving the source snapshot untouched. A segment with
+    missing placement or width is reported, never guessed.
+    """
+    if not isinstance(options, RoutingOptions):
+        raise TypeError("options must be a RoutingOptions instance.")
+
+    results: list[RoutedNetwork] = []
+    seen_networks: set[str] = set()
+    for network in networks:
+        if not isinstance(network, DuctNetworkExportSnapshot):
+            raise TypeError("networks must contain DuctNetworkExportSnapshot values.")
+        if network.network_id in seen_networks:
+            raise ValueError(f"Duplicate network ID {network.network_id!r}.")
+        seen_networks.add(network.network_id)
+
+        diagnostics: list[NetworkRoutingDiagnostic] = []
+        if network.network_type not in {"SUPPLY", "RETURN"}:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "UNSUPPORTED_NETWORK_TYPE",
+                f"Network type {network.network_type!r} is not SUPPLY or RETURN.",
+                network.network_id,
+            ))
+        if network.dependency_status != "CURRENT":
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "NETWORK_NOT_CURRENT",
+                f"Network dependency status is {network.dependency_status!r}; current P4 results are required.",
+                network.network_id,
+            ))
+
+        node_map = {node.node_id: node for node in network.nodes}
+        route_nodes: dict[str, RouteNode] = {}
+        for node in network.nodes:
+            placement = node.placement
+            if (
+                placement.availability is DataAvailability.AVAILABLE
+                and placement.has_coordinates
+                and placement.x_m is not None
+                and placement.y_m is not None
+                and isfinite(placement.x_m)
+                and isfinite(placement.y_m)
+            ):
+                route_nodes[node.node_id] = RouteNode(
+                    node.node_id, placement.x_m, placement.y_m
+                )
+
+        route_segments: list[RouteSegment] = []
+        blocked_segment_ids: set[str] = set()
+        for segment in network.segments:
+            if segment.start_node_id not in node_map or segment.end_node_id not in node_map:
+                diagnostics.append(NetworkRoutingDiagnostic(
+                    "UNKNOWN_NETWORK_NODE",
+                    "P4 segment references a node absent from its network snapshot.",
+                    segment.segment_id,
+                ))
+                blocked_segment_ids.add(segment.segment_id)
+                continue
+            missing = [
+                node_id for node_id in (segment.start_node_id, segment.end_node_id)
+                if node_id not in route_nodes
+            ]
+            if missing:
+                diagnostics.append(NetworkRoutingDiagnostic(
+                    "NODE_PLACEMENT_UNAVAILABLE",
+                    "Explicit verified metre coordinates are missing for node(s): "
+                    + ", ".join(missing),
+                    segment.segment_id,
+                ))
+                blocked_segment_ids.add(segment.segment_id)
+                continue
+            width_in = segment.width_in
+            if (
+                width_in is None
+                or not isfinite(width_in)
+                or width_in <= 0
+            ):
+                diagnostics.append(NetworkRoutingDiagnostic(
+                    "DUCT_WIDTH_UNAVAILABLE",
+                    "A positive, finite P4 segment width is required for spatial clearance.",
+                    segment.segment_id,
+                ))
+                blocked_segment_ids.add(segment.segment_id)
+                continue
+            route_segments.append(RouteSegment(
+                segment_id=segment.segment_id,
+                start_node_id=segment.start_node_id,
+                end_node_id=segment.end_node_id,
+                width_m=width_in * _INCH_TO_M,
+            ))
+
+        routed = None
+        if route_segments and not diagnostics:
+            routed = route_duct_network(
+                nodes=tuple(route_nodes.values()),
+                segments=tuple(route_segments),
+                obstacles=obstacles,
+                options=options,
+            )
+        elif route_segments and diagnostics:
+            # Keep independent valid edges routable while preserving blockers.
+            routed = route_duct_network(
+                nodes=tuple(route_nodes.values()),
+                segments=tuple(route_segments),
+                obstacles=obstacles,
+                options=options,
+            )
+
+        routes = routed.routes if routed is not None else ()
+        if routed is not None:
+            diagnostics.extend(
+                NetworkRoutingDiagnostic(item.code, item.message, item.element_id)
+                for item in routed.diagnostics
+            )
+        results.append(RoutedNetwork(
+            network_id=network.network_id,
+            network_type=network.network_type,
+            routes=routes,
+            diagnostics=tuple(diagnostics),
+        ))
+
+    return ProjectRoutingResult(tuple(results))
+
+
+__all__ = [
+    "NetworkRoutingDiagnostic",
+    "ProjectRoutingResult",
+    "RoutedNetwork",
+    "route_export_networks",
+]
