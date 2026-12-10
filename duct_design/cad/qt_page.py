@@ -1085,6 +1085,7 @@ class CadIntegrationPage(QWidget):
         self._p6_snapshot = snapshot
         self._p6_package = None
         self._p6_routing_result = None
+        self.p6_preview.clear_package()
         self.p6_export_button.setEnabled(False)
         self.p6_route_button.setEnabled(True)
         self.p6_status.setText(
@@ -1129,6 +1130,7 @@ class CadIntegrationPage(QWidget):
         except (TypeError, ValueError, RuntimeError) as exc:
             self._p6_package = None
             self._p6_routing_result = None
+            self.p6_preview.clear_package()
             self.p6_export_button.setEnabled(False)
             self.p6_status.setText(f"P6 routing blocked: {exc}")
             return False
