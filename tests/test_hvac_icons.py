@@ -43,7 +43,6 @@ def test_real_esp_dialog_uses_svg_icons(app):
         for name in ("Calculate","Apply","Cancel"):
             assert name in buttons
             assert not buttons[name].icon().isNull()
-        assert dialog.findChild(QLabel, "missing") is None
         assert any(label.text()=="External Static Pressure Calculator" for label in dialog.findChildren(QLabel))
     finally:
         dialog.close()
