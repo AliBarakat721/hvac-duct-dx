@@ -178,9 +178,25 @@ def build_routed_cad_package(
                 for segment_id in unique
             }
             if len(unique) == 2:
-                left_id, right_id = unique
-                left_size, right_size = dimensions[left_id], dimensions[right_id]
-                if left_size != right_size:
+                incoming = [
+                    segment_id for segment_id in unique
+                    if source_segments[segment_id].end_node_id == node_id
+                ]
+                outgoing = [
+                    segment_id for segment_id in unique
+                    if source_segments[segment_id].start_node_id == node_id
+                ]
+                flow_direction_known = len(incoming) == 1 and len(outgoing) == 1
+                inlet_id = incoming[0] if flow_direction_known else unique[0]
+                outlet_id = outgoing[0] if flow_direction_known else unique[1]
+                inlet_size, outlet_size = dimensions[inlet_id], dimensions[outlet_id]
+                if inlet_size != outlet_size:
+                    if not flow_direction_known:
+                        status = "FLOW_DIRECTION_UNRESOLVED_MANUAL_REVIEW"
+                    elif all(value is not None for value in (*inlet_size, *outlet_size)):
+                        status = "PRELIMINARY_REQUIRES_TRANSITION_LENGTH_AND_OFFSET_SELECTION"
+                    else:
+                        status = "SIZE_DATA_INCOMPLETE_MANUAL_REVIEW"
                     schedule.append(FittingScheduleEntry(
                         fitting_id=f"{routed_network.network_id}:{node_id}:TRANSITION",
                         network_id=routed_network.network_id,
@@ -189,15 +205,11 @@ def build_routed_cad_package(
                         segment_id=None,
                         connected_segment_ids=unique,
                         location_m=node_xy[node_id],
-                        inlet_width_in=left_size[0],
-                        inlet_height_in=left_size[1],
-                        outlet_width_in=right_size[0],
-                        outlet_height_in=right_size[1],
-                        status=(
-                            "PRELIMINARY_REQUIRES_TRANSITION_LENGTH_AND_OFFSET_SELECTION"
-                            if all(value is not None for value in (*left_size, *right_size))
-                            else "SIZE_DATA_INCOMPLETE_MANUAL_REVIEW"
-                        ),
+                        inlet_width_in=inlet_size[0],
+                        inlet_height_in=inlet_size[1],
+                        outlet_width_in=outlet_size[0],
+                        outlet_height_in=outlet_size[1],
+                        status=status,
                     ))
             elif len(unique) >= 3:
                 run_id = max(
@@ -214,7 +226,10 @@ def build_routed_cad_package(
                 schedule.append(FittingScheduleEntry(
                     fitting_id=f"{routed_network.network_id}:{node_id}:TEE",
                     network_id=routed_network.network_id,
-                    fitting_type="RECTANGULAR_TEE",
+                    fitting_type=(
+                        "RECTANGULAR_TEE" if len(unique) == 3
+                        else "UNSUPPORTED_MULTI_PORT_JUNCTION"
+                    ),
                     node_id=node_id,
                     segment_id=None,
                     connected_segment_ids=unique,
