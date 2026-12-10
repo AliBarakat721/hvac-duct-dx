@@ -409,3 +409,85 @@ def test_waypoint_generation_rejects_cyclic_p4_topology():
     result = route_project_snapshot(snapshot=snapshot)
     assert not result.is_complete
     assert any(item.code == "TOPOLOGY_CYCLE" for item in result.networks[0].diagnostics)
+
+
+
+def test_supply_and_return_routes_share_only_a_bounded_indoor_unit_connection_zone():
+    base = _project_snapshot(include_second_terminal=False)
+    supply = base.networks[0]
+    equipment = replace(
+        base.equipment[0],
+        placement=_placement(0.0, 0.0),
+    )
+    return_network = DuctNetworkExportSnapshot(
+        network_id="RET-1",
+        network_type="RETURN",
+        source_node_id="RSINK",
+        sink_node_id="RSINK",
+        system_id="SYS-1",
+        mapped_room_ids=("ROOM-B",),
+        nodes=(
+            DuctNodeSnapshot("RTERM", "TERMINAL"),
+            DuctNodeSnapshot("RSINK", "SINK"),
+        ),
+        segments=(
+            DuctSegmentSnapshot("RET-SEG", "RTERM", "RSINK", 12.0, 396.0, 12.0, 8.0),
+        ),
+        dependency_status="CURRENT",
+    )
+    return_terminal = TerminalPlacementSnapshot(
+        air_terminal_id="RG-B",
+        identity_availability=DataAvailability.AVAILABLE,
+        air_terminal_kind="return_grille",
+        project_room_id="ROOM-B",
+        system_id="SYS-1",
+        terminal_id="TS-B",
+        network_id="RET-1",
+        node_id="RTERM",
+        airflow_cfm=396.0,
+        placement=_placement(0.0, 10.0),
+        dependency_status="CURRENT",
+    )
+    relationships = (
+        *base.relationships,
+        RelationshipExportSnapshot(
+            relationship_id="ROOM-IDU-B",
+            relationship_type="room_indoor_unit",
+            status="resolved",
+            source="manual",
+            room_id="ROOM-B",
+            indoor_unit_id="IDU-1",
+            system_id="SYS-1",
+        ),
+        RelationshipExportSnapshot(
+            relationship_id="ROOM-RET-B",
+            relationship_type="room_terminal",
+            status="resolved",
+            source="manual",
+            room_id="ROOM-B",
+            system_id="SYS-1",
+            terminal_id="TS-B",
+            air_terminal_id="RG-B",
+            air_terminal_kind="return_grille",
+        ),
+        RelationshipExportSnapshot(
+            relationship_id="RET-NET-B",
+            relationship_type="terminal_network",
+            status="resolved",
+            source="manual",
+            system_id="SYS-1",
+            terminal_id="TS-B",
+            network_id="RET-1",
+            node_id="RTERM",
+        ),
+    )
+    snapshot = ProjectCadExportSnapshot(
+        dependency_status="CURRENT",
+        equipment=(equipment,),
+        terminals=(*base.terminals, return_terminal),
+        relationships=relationships,
+        networks=(supply, return_network),
+    )
+    result = route_project_snapshot(snapshot=snapshot)
+    assert result.is_complete
+    assert {item.network_type for item in result.networks} == {"SUPPLY", "RETURN"}
