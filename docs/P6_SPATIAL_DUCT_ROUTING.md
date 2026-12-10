@@ -11,7 +11,7 @@
 - Inter-duct width-envelope collision diagnostics within each network and between separate supply/return networks. Shared-node overlap is permitted only in a bounded fitting zone; supply/return overlap at the same uniquely resolved indoor-unit anchor is permitted only inside a local equipment connection zone. Other cross-network overlap blocks a complete result.
 - Explicit conversion of caller-approved closed CAD polylines into routing obstacles, using the drawing's verified target-unit-to-metre scale. Curved/bulged or invalid obstacle boundaries are rejected rather than approximated.
 - DXF-ready centerline and duct-width envelope generation with traceable source references.
-- Route-length-based P4 recalculation/validation and provisional critical-path analysis using generated centerline lengths and explicitly supplied original sizing options. Existing width/height are preserved; this operation does not reselect duct dimensions and is not final duct sizing.
+- Iterative route-dependent section sizing: downstream terminal demand and generated centerline lengths feed the existing P4 sizing engine; selected widths are then re-routed and clearance-checked until widths converge or the iteration limit is reached. The result remains provisional until fitting, terminal, and fan pressure inputs are verified.
 - A read-only Qt plan preview for centerlines, width envelopes, and the preliminary fitting schedule.
 - CAD page integration: the live App snapshot provider rebuilds a detached P6 snapshot from canonical rooms, relationships, selected equipment/cart, P4 state, dependencies, current CAD drawing, and verified placements. The CAD page exposes Generate Routes, preview, DXF export, and fitting-schedule CSV export. Derived route packages are invalidated whenever canonical project/CAD mapping inputs change, preventing stale export. For the active CAD-built P4 network, the provider converts the user's explicit source/sink and terminal mapping coordinates from the selected target units into metre-based verified placements, and requires uniquely resolved indoor-unit and terminal relationships.
 - Topology-derived preliminary fitting schedule entries for orthogonal elbows, tees, and rectangular size transitions.
@@ -39,9 +39,9 @@ The existing `write_project_cad_dxf` writer serializes the package in metres and
 ## Explicitly not claimed as complete P6
 
 - Automatic discovery/classification of every architectural, structural, fire, access, ceiling, and MEP obstacle.
-- Global multi-branch/trunk optimization or automatic rerouting around previously routed ducts. Inter-duct conflicts are detected and reported, not silently resolved.
-- Fitting fabrication geometry, detailed fitting dimensions, damper placement, fitting coefficient selection, and fitting pressure-loss integration.
-- Full critical-path / fan-static acceptance after generated fitting coefficients, terminal pressure losses, and fan boundary conditions are verified. Route-dependent section sizing and provisional path analysis are available, but the pressure budget is explicitly incomplete.
+- Globally optimal multi-branch/trunk or Steiner-tree optimization. The current coordinated router prioritizes wider ducts and routes later ducts around earlier occupied envelopes; it is deterministic priority routing, not a global optimum. If a later branch cannot fit, it reports failure rather than displacing earlier routes.
+- Fitting fabrication geometry, detailed fitting dimensions, damper placement, verified fitting coefficient selection, and fitting pressure-loss integration.
+- Full critical-path / fan-static acceptance after generated fitting coefficients, terminal pressure losses, and verified fan available-static boundary conditions are supplied. Iterative route-dependent section sizing and provisional path analysis are available, but the pressure budget is explicitly incomplete.
 - Vertical routing, elevations, risers, ceiling-space coordination, and 3D model output.
 - Graphical drag handles, multi-route approval workflow, and automatic rerouting remain unavailable; manual waypoint edits are accepted only after endpoint, orthogonality, obstacle, and duct-width validation.
 
@@ -54,4 +54,4 @@ QT_QPA_PLATFORM=offscreen pytest -q tests/test_spatial_duct_router.py tests/test
 ruff check duct_design/routing duct_design/cad/qt_page.py integration/project_cad_export.py integration/project_cad_mapping_placements.py integration/project_cad_routing_export.py main.py ui_shell.py tests/test_spatial_duct_router.py tests/test_project_spatial_routing_adapter.py tests/test_project_snapshot_spatial_routing.py tests/test_project_cad_routing_export.py tests/test_routed_cad_package.py tests/test_routed_network_engineering.py tests/test_routed_duct_qt_preview.py tests/test_p6_spatial_ui_integration.py tests/test_project_cad_mapping_placements.py tests/test_routed_route_editing.py
 ```
 
-Final CI verification is pending for the frozen implementation head. The package-level validation regressions cover width mismatch, stale length metadata, disconnected shared-node endpoints, and non-orthogonal geometry.
+Final CI verification is pending for the frozen implementation head. Added regressions cover route-dependent dimension reselection and re-route convergence, coordinated duct-envelope avoidance, duplicate P4 identities, explicit multi-drawing affine registration, and the existing package-level geometry validation cases.
