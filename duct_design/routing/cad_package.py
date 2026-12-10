@@ -240,8 +240,12 @@ def build_routed_cad_package(
                     outlet_height_in=branch_size[1],
                     status=(
                         "PRELIMINARY_REQUIRES_BRANCH_ORIENTATION_AND_LOSS_SELECTION"
-                        if len(unique) == 3 and len(set(branch_sizes)) == 1
-                        else "UNSUPPORTED_MULTI_PORT_OR_NONUNIFORM_BRANCH_JUNCTION"
+                        if (
+                            len(unique) == 3
+                            and source_segments[run_id].airflow_cfm is not None
+                            and len(set(branch_sizes)) == 1
+                        )
+                        else "UNSUPPORTED_MULTI_PORT_OR_UNRESOLVED_RUN_OR_BRANCH_SIZES"
                     ),
                 ))
 
