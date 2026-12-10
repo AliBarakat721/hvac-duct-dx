@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from duct_design.engine import DuctDesignOptions
 from duct_design.routing.engineering import assess_routed_network_engineering
 from duct_design.routing.project_adapter import RoutedNetwork
@@ -146,6 +148,28 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     )
     assert invalid_fitting_evidence.network_result is None
     assert any("non-negative finite K" in item for item in invalid_fitting_evidence.diagnostics)
+
+    unproven_terminal = replace(
+        terminal,
+        metadata={"pressure_loss_inwg": 0.05},
+    )
+    unproven_snapshot = replace(snapshot, terminals=(unproven_terminal,))
+    unproven_assessment = assess_routed_network_engineering(
+        snapshot=unproven_snapshot,
+        network=network,
+        routed=routed,
+        options=DuctDesignOptions(),
+        fitting_loss_selections={
+            "SEG-1": (0.0, "manufacturer_submittal", "AHU-1 straight duct fitting schedule"),
+        },
+    )
+    assert unproven_assessment.network_result is not None
+    assert not unproven_assessment.pressure_budget_complete
+    assert not unproven_assessment.fan_static_adequate
+    assert any(
+        "terminal pressure losses are missing or lack provenance" in item
+        for item in unproven_assessment.diagnostics
+    )
 
 
 def test_route_dependent_sizing_rejects_missing_terminal_airflow():
