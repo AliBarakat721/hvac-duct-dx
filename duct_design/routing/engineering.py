@@ -18,6 +18,22 @@ from integration.project_cad_export import (
 from duct_design.routing.project_adapter import RoutedNetwork
 
 
+def _has_verified_esp_provenance(value: object, provenance: object) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and isfinite(value)
+        and value >= 0
+        and isinstance(provenance, Mapping)
+        and provenance.get("status") == "VERIFIED_CATALOG_OPERATING_POINT"
+        and provenance.get("value_inwg") == value
+        and all(
+            isinstance(provenance.get(key), str) and bool(provenance.get(key, "").strip())
+            for key in ("source", "catalog_id", "catalog_version", "catalog_sha256")
+        )
+    )
+
+
 def _has_source_reference_provenance(value: object) -> bool:
     return (
         isinstance(value, Mapping)
@@ -332,9 +348,10 @@ def assess_routed_network_engineering(
                 selection.selection_confirmed
                 and selection.confirmation_status.casefold() in {"confirmed", "verified"}
                 and selection.dependency_status == "CURRENT"
-                and selection.available_esp_inwg is not None
-                and selection.available_esp_inwg >= 0
-                and bool(selection.available_esp_provenance)
+                and _has_verified_esp_provenance(
+                    selection.available_esp_inwg,
+                    selection.available_esp_provenance,
+                )
             ):
                 fan_available_esp = selection.available_esp_inwg
     fan_static_margin = None
