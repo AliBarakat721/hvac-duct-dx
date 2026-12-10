@@ -67,6 +67,15 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
         terminals=(terminal,),
         relationships=(
             RelationshipExportSnapshot(
+                relationship_id="ROOM-IDU",
+                relationship_type="room_indoor_unit",
+                status="resolved",
+                source="manual",
+                room_id="ROOM-1",
+                indoor_unit_id="IDU-1",
+                system_id="SYS-1",
+            ),
+            RelationshipExportSnapshot(
                 relationship_id="ROOM-TERM",
                 relationship_type="room_terminal",
                 status="resolved",
