@@ -169,7 +169,7 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     assert not unproven_assessment.pressure_budget_complete
     assert not unproven_assessment.fan_static_adequate
     assert any(
-        "terminal pressure losses are missing" in item
+        "provenance" in item.casefold()
         for item in unproven_assessment.diagnostics
     )
 
