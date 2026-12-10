@@ -11,6 +11,8 @@
 - Inter-duct width-envelope collision diagnostics. Shared-node overlap is permitted only in a bounded fitting zone; collisions outside that zone block a complete result.
 - Explicit conversion of caller-approved closed CAD polylines into routing obstacles, using the drawing's verified source-to-metre scale. Curved/bulged or invalid obstacle boundaries are rejected rather than approximated.
 - DXF-ready centerline and duct-width envelope generation with traceable source references.
+- Route-dependent P4 section re-sizing and provisional critical-path analysis using generated centerline lengths and explicitly supplied original sizing options.
+- A read-only Qt plan preview for centerlines, width envelopes, and the preliminary fitting schedule.
 - Topology-derived preliminary fitting schedule entries for orthogonal elbows, tees, and rectangular size transitions.
 - A DXF writer round-trip test is included for the generated centerline and width-envelope package.
 
@@ -38,9 +40,9 @@ The existing `write_project_cad_dxf` writer serializes the package in metres and
 - Automatic discovery/classification of every architectural, structural, fire, access, ceiling, and MEP obstacle.
 - Global multi-branch/trunk optimization or automatic rerouting around previously routed ducts. Inter-duct conflicts are detected and reported, not silently resolved.
 - Fitting fabrication geometry, detailed fitting dimensions, damper placement, fitting coefficient selection, and fitting pressure-loss integration.
-- Route-dependent P4 re-sizing and full critical-path / fan-static validation after generated path lengths and fittings are known.
+- Full critical-path / fan-static acceptance after generated fitting coefficients, terminal pressure losses, and fan boundary conditions are verified. Route-dependent section sizing and provisional path analysis are available, but the pressure budget is explicitly incomplete.
 - Vertical routing, elevations, risers, ceiling-space coordination, and 3D model output.
-- Interactive Qt route preview, editing, drag handles, and user-approved reroute workflow.
+- Interactive Qt route editing, drag handles, and user-approved reroute workflow. The current Qt component is read-only preview.
 - Full project-UI workflow from imported floor plan through route approval and export.
 
 These limitations must remain visible in UI and reports. A centerline or width envelope is not a fabrication-ready HVAC design.
