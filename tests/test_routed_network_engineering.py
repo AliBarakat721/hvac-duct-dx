@@ -1,5 +1,4 @@
 from duct_design.engine import DuctDesignOptions
-from duct_design.network.models import ValidationStatus
 from duct_design.routing.engineering import assess_routed_network_engineering
 from duct_design.routing.project_adapter import RoutedNetwork
 from duct_design.routing.spatial_router import RoutedSegment
@@ -9,6 +8,7 @@ from integration.project_cad_export import (
     DuctNodeSnapshot,
     DuctSegmentSnapshot,
     ProjectCadExportSnapshot,
+    RelationshipExportSnapshot,
     TerminalPlacementSnapshot,
     SpatialPlacement,
 )
@@ -46,6 +46,29 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     snapshot = ProjectCadExportSnapshot(
         dependency_status="CURRENT",
         terminals=(terminal,),
+        relationships=(
+            RelationshipExportSnapshot(
+                relationship_id="ROOM-TERM",
+                relationship_type="room_terminal",
+                status="resolved",
+                source="manual",
+                room_id="ROOM-1",
+                system_id="SYS-1",
+                terminal_id="T-1",
+                air_terminal_id="DIFF-1",
+                air_terminal_kind="diffuser",
+            ),
+            RelationshipExportSnapshot(
+                relationship_id="TERM-NET",
+                relationship_type="terminal_network",
+                status="resolved",
+                source="manual",
+                system_id="SYS-1",
+                terminal_id="T-1",
+                network_id="SUP-1",
+                node_id="TERM",
+            ),
+        ),
         networks=(network,),
     )
     routed = RoutedNetwork(
