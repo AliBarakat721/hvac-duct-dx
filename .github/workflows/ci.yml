@@ -37,6 +37,18 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install ".[dev]"
 
+      - name: Record native runtime versions
+        run: |
+          python - <<'PY'
+          from importlib.metadata import PackageNotFoundError, version
+
+          for package in ("PySide6", "shiboken6", "numpy", "opencv-python-headless", "PyMuPDF"):
+              try:
+                  print(f"{package}=={version(package)}")
+              except PackageNotFoundError:
+                  print(f"{package}: not installed")
+          PY
+
       - name: Verify GUI prerequisites
         run: |
           python - <<'PY'

@@ -54,10 +54,18 @@ repair:
 - `duct_design/duct_design_page_fixed.py` remains exported from
   `duct_design.__init__` and has compatibility tests; deleting it would break
   the public import surface.
-- `diffuser_selection/service.py` is a separately tested domain service. It is
-  not yet the active `main.py` selection-cart implementation, so it remains a
-  library API rather than being wired into the legacy cart as a second source of
-  truth.
+- `diffuser_selection/service.py` is the catalog-driven domain engine for
+  allocation-backed diffuser selection. The production `main.py` path dispatches
+  validated P4 allocations through
+  `integration.duct_network_integration.run_room_diffuser_selection`, records
+  per-room results in `_p4_state`, and persists the corresponding cart summary.
+  The legacy selector remains available for workflows without a validated P4
+  allocation; the two engines must not be run as competing sources of truth.
+- P4 selection determines catalog model, neck, quantity, airflow operating point,
+  pressure and available acoustic/throw screening data. It does **not** place
+  diffusers in room geometry or calculate ADPI/throw coverage. Those remain
+  separate spatial-design acceptance steps, and the UI must continue to mark
+  them unverified until actual placements and coverage checks are supplied.
 - `update_718_catalog.py` is a one-off maintenance script and is intentionally
   not part of the installed application package.
 - `diffuser_airflow.py` is not added as a top-level wheel module until its

@@ -63,7 +63,10 @@ def test_dynamic_catalog_can_be_added_and_disabled_without_engine_change():
     assert selected.catalog_airflow_cfm == pytest.approx(500)
     assert selected.pressure_drop_inwg == pytest.approx(0.11)
     assert selected.throw_max_ft == pytest.approx(17)
-    assert selected.nc_numeric == pytest.approx(24.5)
+    assert selected.nc_numeric == pytest.approx(25.0)
+    assert selected.candidate["nc_interpolation_policy"] == "maximum_verified_bracket_endpoint"
+    assert selected.candidate["nc_bracket_values"] == [24.0, 25.0]
+    assert any("worse verified endpoint" in warning for warning in selected.warnings)
     assert selected.candidate["curve_bracket_cfm"] == [400.0, 500.0]
     assert any("interpolated" in warning for warning in selected.warnings)
     registry.set_enabled("aurora_diffusers", False)
@@ -168,3 +171,34 @@ def test_quality_gate_rejects_unresolved_operating_point_data(overrides, require
 
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
     assert any(expected in reason for reason in result.rejection_reasons)
+
+def test_interpolated_nc_uses_worse_verified_bracket_endpoint_for_limit():
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="acoustic-bracket", manufacturer="Vendor", version="1",
+        records=(
+            {"model_id": "X", "family": "supply", "neck_size": "10 in",
+             "airflow_cfm": 400, "total_pressure_inwg": 0.10,
+             "throw_max_ft": 12, "nc_numeric": 24,
+             "verification_status": "verified", "nc_basis_verified": True},
+            {"model_id": "X", "family": "supply", "neck_size": "10 in",
+             "airflow_cfm": 500, "total_pressure_inwg": 0.20,
+             "throw_max_ft": 20, "nc_numeric": 25,
+             "verification_status": "verified", "nc_basis_verified": True},
+        ),
+    ),))
+    service = DiffuserSelectionService(registry)
+    request = DiffuserSelectionRequest(
+        room_id="ROOM-1", equipment_id="AHU-1", room_airflow_cfm=450,
+        equipment_airflow_cfm=600, catalog_id="acoustic-bracket",
+        family="supply", max_nc=24.9,
+    )
+
+    rejected = service.select(request)
+    assert rejected.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("NC limit" in reason for reason in rejected.rejection_reasons)
+
+    accepted = service.select(DiffuserSelectionRequest(
+        **{**request.__dict__, "max_nc": 25.0},
+    ))
+    assert accepted.status is DiffuserSelectionStatus.SELECTED
+    assert accepted.nc_numeric == pytest.approx(25.0)

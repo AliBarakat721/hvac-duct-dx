@@ -5,7 +5,8 @@
 # sudo apt-get install libxcb-cursor0 tesseract-ocr
 
 # Core GUI and numerical/data processing
-PySide6>=6.6,<7
+# Keep Qt below 6.12 until the Python 3.11 teardown crash is resolved upstream.
+PySide6>=6.6,<6.12
 ezdxf>=1.2,<2
 numpy>=1.24
 pandas>=2.0
