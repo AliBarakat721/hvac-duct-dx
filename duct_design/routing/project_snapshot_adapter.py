@@ -636,7 +636,20 @@ def route_project_snapshot(
             )
             for network in snapshot.networks
         ))
-    for network in snapshot.networks:
+    # Process networks in a canonical order so cross-network reservations do not
+    # depend on the order in which an upstream snapshot happened to serialize them.
+    original_network_order = {
+        network.network_id: index for index, network in enumerate(snapshot.networks)
+    }
+    processing_networks = sorted(
+        snapshot.networks,
+        key=lambda network: (
+            network.system_id,
+            0 if network.network_type == "SUPPLY" else 1 if network.network_type == "RETURN" else 2,
+            network.network_id,
+        ),
+    )
+    for network in processing_networks:
         diagnostics: list[NetworkRoutingDiagnostic] = []
         if not network.segments:
             diagnostics.append(NetworkRoutingDiagnostic(
@@ -811,6 +824,8 @@ def route_project_snapshot(
             expected_source_segment_ids=tuple(segment.segment_id for segment in network.segments),
         ))
         previously_routed.append((network, results[-1]))
+    # Keep the public result ordering compatible with the source snapshot.
+    results.sort(key=lambda item: original_network_order[item.network_id])
     shared_anchor_zones: list[tuple[str, str, float, float, float]] = []
     network_ids = [item.network_id for item in snapshot.networks]
     for index, first_id in enumerate(network_ids):
