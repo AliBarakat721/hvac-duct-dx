@@ -4,7 +4,7 @@ from .spatial_router import (
     RoutingDiagnostic, RoutingError, RoutingOptions,
     SpatialRoutingResult, route_duct_network,
 )
-from .project_adapter import (
+from .project_snapshot_adapter import route_project_snapshot\nfrom .project_adapter import (
     NetworkRoutingDiagnostic, ProjectRoutingResult, RoutedNetwork,
     route_export_networks,
 )
@@ -14,5 +14,5 @@ __all__ = [
     "RoutingDiagnostic", "RoutingError", "RoutingOptions",
     "SpatialRoutingResult", "route_duct_network",
     "NetworkRoutingDiagnostic", "ProjectRoutingResult", "RoutedNetwork",
-    "route_export_networks",
+    "route_export_networks", "route_project_snapshot",
 ]
