@@ -112,7 +112,6 @@ def route_export_networks(
                 )
 
         route_segments: list[RouteSegment] = []
-        blocked_segment_ids: set[str] = set()
         for segment in network.segments:
             if segment.start_node_id not in node_map or segment.end_node_id not in node_map:
                 diagnostics.append(NetworkRoutingDiagnostic(
@@ -120,7 +119,6 @@ def route_export_networks(
                     "P4 segment references a node absent from its network snapshot.",
                     segment.segment_id,
                 ))
-                blocked_segment_ids.add(segment.segment_id)
                 continue
             missing = [
                 node_id for node_id in (segment.start_node_id, segment.end_node_id)
