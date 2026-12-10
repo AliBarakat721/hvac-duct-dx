@@ -153,6 +153,8 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
 
     unproven_terminal = replace(
         terminal,
+        pressure_loss_inwg=None,
+        pressure_loss_provenance={},
         metadata={"pressure_loss_inwg": 0.05},
     )
     unproven_snapshot = replace(snapshot, terminals=(unproven_terminal,))
