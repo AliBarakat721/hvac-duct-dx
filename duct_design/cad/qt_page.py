@@ -1208,6 +1208,7 @@ class CadIntegrationPage(QWidget):
                 obstacles=obstacles,
                 routing_options=self._p6_options,
                 design_options=DuctDesignOptions(),
+                fitting_loss_selections=snapshot.metadata.get("fitting_loss_selections"),
             )
             result = workflow.routing
             if not workflow.is_complete:
