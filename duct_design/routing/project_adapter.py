@@ -131,7 +131,6 @@ def route_export_networks(
                     + ", ".join(missing),
                     segment.segment_id,
                 ))
-                blocked_segment_ids.add(segment.segment_id)
                 continue
             width_in = segment.width_in
             if (
@@ -144,7 +143,6 @@ def route_export_networks(
                     "A positive, finite P4 segment width is required for spatial clearance.",
                     segment.segment_id,
                 ))
-                blocked_segment_ids.add(segment.segment_id)
                 continue
             route_segments.append(RouteSegment(
                 segment_id=segment.segment_id,
