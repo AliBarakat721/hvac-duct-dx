@@ -146,7 +146,9 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
             "SEG-1": (-0.1, "manufacturer_submittal", "invalid negative coefficient"),
         },
     )
-    assert invalid_fitting_evidence.network_result is None
+    assert invalid_fitting_evidence.network_result is not None
+    assert invalid_fitting_evidence.duct_dimensions_reselected
+    assert not invalid_fitting_evidence.pressure_budget_complete
     assert any("non-negative finite K" in item for item in invalid_fitting_evidence.diagnostics)
 
     unproven_terminal = replace(
