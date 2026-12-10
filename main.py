@@ -80,6 +80,8 @@ except ImportError as exc:
         "PySide6 is required to run Duct DX. Install it with: python -m pip install PySide6"
     ) from exc
 
+from hvac_icons import icons
+
 try:
     import pymupdf as fitz
 except ImportError:
@@ -359,9 +361,9 @@ class ESPDialog(QDialog):
     def build_ui(self):
         root = QVBoxLayout(self)
 
-        title = QLabel("🌬️ External Static Pressure Calculator")
+        title = icons.icon_label("airflow", "External Static Pressure Calculator")
         title.setStyleSheet("font-size: 18px; font-weight: bold; color: #60a5fa;")
-        title.setAlignment(Qt.AlignCenter)
+        root.setAlignment(title, Qt.AlignCenter)
         root.addWidget(title)
 
         hint = QLabel(
@@ -391,7 +393,7 @@ class ESPDialog(QDialog):
         preset_group_layout.addWidget(self.preset_info)
         preset_layout.addWidget(preset_group)
         preset_layout.addStretch()
-        tabs.addTab(tab_preset, "📋 Presets")
+        tabs.addTab(tab_preset, icons.icon("presets"), "Presets")
 
         # Detailed Tab
         tab_detail = QWidget()
@@ -449,7 +451,7 @@ class ESPDialog(QDialog):
         custom_layout.addRow("Additional ESP:", self.custom)
         detail_layout.addWidget(custom_group)
         detail_layout.addStretch()
-        tabs.addTab(tab_detail, "📐 Detailed Calculation")
+        tabs.addTab(tab_detail, icons.icon("detailed"), "Detailed Calculation")
 
         root.addWidget(tabs)
 
@@ -469,14 +471,17 @@ class ESPDialog(QDialog):
         root.addWidget(result_group)
 
         button_row = QHBoxLayout()
-        calculate_button = QPushButton("🧮 Calculate")
+        calculate_button = QPushButton("Calculate")
+        icons.set_button(calculate_button, "calculate")
         calculate_button.clicked.connect(self.calculate)
         button_row.addWidget(calculate_button)
-        self.apply_btn = QPushButton("✅ Apply")
+        self.apply_btn = QPushButton("Apply")
+        icons.set_button(self.apply_btn, "apply")
         self.apply_btn.clicked.connect(self.accept)
         self.apply_btn.setEnabled(False)
         button_row.addWidget(self.apply_btn)
-        cancel_button = QPushButton("❌ Cancel")
+        cancel_button = QPushButton("Cancel")
+        icons.set_button(cancel_button, "cancel", role="default")
         cancel_button.setStyleSheet("background: #6b7280;")
         cancel_button.clicked.connect(self.reject)
         button_row.addWidget(cancel_button)
