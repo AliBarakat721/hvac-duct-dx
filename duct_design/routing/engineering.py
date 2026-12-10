@@ -18,6 +18,16 @@ from integration.project_cad_export import (
 from duct_design.routing.project_adapter import RoutedNetwork
 
 
+def _has_source_reference_provenance(value: object) -> bool:
+    return (
+        isinstance(value, Mapping)
+        and isinstance(value.get("source"), str)
+        and bool(value.get("source", "").strip())
+        and isinstance(value.get("reference"), str)
+        and bool(value.get("reference", "").strip())
+    )
+
+
 @dataclass(frozen=True)
 class RoutedEngineeringAssessment:
     """Route-length sizing candidates and an explicitly provisional pressure assessment."""
@@ -218,9 +228,11 @@ def assess_routed_network_engineering(
                 f"Terminal {terminal.air_terminal_id!r} pressure loss must be finite and non-negative."
             )
             terminal_pressure_loss = None
-        if terminal_pressure_loss is not None and not terminal_pressure_provenance:
+        if terminal_pressure_loss is not None and not _has_source_reference_provenance(
+            terminal_pressure_provenance
+        ):
             pressure_diagnostics.append(
-                f"Terminal {terminal.air_terminal_id!r} pressure loss has no provenance and is not accepted."
+                f"Terminal {terminal.air_terminal_id!r} pressure loss lacks valid source/reference provenance."
             )
             terminal_pressure_loss = None
         terminal_models.append(DuctTerminal(
@@ -360,7 +372,7 @@ def assess_routed_network_engineering(
             or not isinstance(pressure_loss, (int, float))
             or not isfinite(pressure_loss)
             or pressure_loss < 0
-            or not pressure_provenance
+            or not _has_source_reference_provenance(pressure_provenance)
         ):
             terminal_losses_complete = False
             break
