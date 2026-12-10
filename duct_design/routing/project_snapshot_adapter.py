@@ -299,6 +299,20 @@ def route_project_snapshot(
         raise TypeError("options must be a RoutingOptions instance.")
 
     results: list[RoutedNetwork] = []
+    if snapshot.dependency_status != "CURRENT":
+        return ProjectRoutingResult(tuple(
+            RoutedNetwork(
+                network.network_id,
+                network.network_type,
+                (),
+                (NetworkRoutingDiagnostic(
+                    "PROJECT_SNAPSHOT_NOT_CURRENT",
+                    "A current project export snapshot is required for spatial routing.",
+                    network.network_id,
+                ),),
+            )
+            for network in snapshot.networks
+        ))
     for network in snapshot.networks:
         diagnostics: list[NetworkRoutingDiagnostic] = []
         if not network.segments:
