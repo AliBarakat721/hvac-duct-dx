@@ -103,6 +103,14 @@ def test_sidebar_toggle_button_menu_shortcut_and_preference(qapp):
         action = window.sidebar_toggle_action
         original_stack = window.stack
         assert button is not None
+        from PySide6.QtWidgets import QFrame
+        header = window.findChild(QFrame, "header")
+        assert header is not None
+        assert header.layout().itemAt(0).widget() is button
+        assert button.toolButtonStyle() == Qt.ToolButtonIconOnly
+        assert not button.icon().isNull()
+        assert button.accessibleName() == "Toggle project sidebar"
+        assert action.text() == "Hide Project Sidebar"
         assert action.isCheckable()
         assert action.isChecked()
         assert window._sidebar_visible
@@ -113,6 +121,7 @@ def test_sidebar_toggle_button_menu_shortcut_and_preference(qapp):
         assert not window._sidebar_visible
         assert window.sidebar_frame.isHidden()
         assert not action.isChecked()
+        assert action.text() == "Show Project Sidebar"
         assert settings.value(visible_key, type=bool) is False
 
         action.trigger()
@@ -120,6 +129,7 @@ def test_sidebar_toggle_button_menu_shortcut_and_preference(qapp):
         assert window._sidebar_visible
         assert not window.sidebar_frame.isHidden()
         assert action.isChecked()
+        assert action.text() == "Hide Project Sidebar"
 
         QTest.keyClick(window, Qt.Key_B, Qt.ControlModifier)
         qapp.processEvents()
