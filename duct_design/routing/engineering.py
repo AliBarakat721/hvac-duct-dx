@@ -347,14 +347,23 @@ def assess_routed_network_engineering(
             "Verified aggregate fitting K selections with source/reference provenance are required "
             "for every P4 segment; generated fitting losses are otherwise incomplete."
         )
-    terminal_losses_complete = all(
-        isinstance(item.metadata.get("pressure_loss_inwg"), (int, float))
-        and not isinstance(item.metadata.get("pressure_loss_inwg"), bool)
-        and isfinite(item.metadata.get("pressure_loss_inwg"))
-        and item.metadata.get("pressure_loss_inwg") >= 0
-        and bool(item.metadata.get("pressure_loss_provenance"))
-        for item in terminals
-    )
+    terminal_losses_complete = True
+    for terminal in terminals:
+        pressure_loss = terminal.pressure_loss_inwg
+        pressure_provenance = terminal.pressure_loss_provenance
+        if pressure_loss is None:
+            pressure_loss = terminal.metadata.get("pressure_loss_inwg")
+        if not pressure_provenance:
+            pressure_provenance = terminal.metadata.get("pressure_loss_provenance")
+        if (
+            isinstance(pressure_loss, bool)
+            or not isinstance(pressure_loss, (int, float))
+            or not isfinite(pressure_loss)
+            or pressure_loss < 0
+            or not pressure_provenance
+        ):
+            terminal_losses_complete = False
+            break
     diagnostics.extend(pressure_diagnostics)
     if not terminal_losses_complete:
         diagnostics.append("One or more terminal pressure losses are missing, invalid, or lack provenance.")
