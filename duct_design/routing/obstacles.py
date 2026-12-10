@@ -64,6 +64,8 @@ def route_obstacles_from_snapshot(
 
     drawing_ids = {str(item) for item in drawings}
     if drawing_transforms is None:
+        drawing_transforms = snapshot.metadata.get("cad_drawing_transforms")
+    if drawing_transforms is None:
         if len(drawings) != 1:
             raise ValueError(
                 "Multiple CAD drawings require explicit registration transforms into one project frame."
