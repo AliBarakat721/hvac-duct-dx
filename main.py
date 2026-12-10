@@ -1778,6 +1778,38 @@ class App(QMainWindow):
             "cad_drawings": cad_drawings,
         }
 
+    def _build_p6_spatial_snapshot(self):
+        """Build a fresh detached snapshot from the live canonical project state."""
+        from integration.project_cad_export import build_project_cad_export_snapshot
+        from integration.project_cad_export_sources import build_project_cad_export_sources
+
+        cad_data = self.cad_page.to_project_data()
+        sources = build_project_cad_export_sources(
+            cad_source_path=cad_data.get("source_path"),
+            cad_target_units=self.cad_page.unit_combo.currentData(),
+            project_room_service=self.project_room_service,
+            project_relationships=self.project_relationships,
+            cart=self.cart,
+        )
+        return build_project_cad_export_snapshot(
+            project_room_service=self.project_room_service,
+            project_relationships=self.project_relationships,
+            confirmed_selections=self._confirmed_selections,
+            cart=self.cart,
+            project_components=self.project_components,
+            p4_state=self._p4_state,
+            unified_dependencies=self._unified_dependencies,
+            project_key=(
+                str(Path(self._project_path).resolve()) if self._project_path else None
+            ),
+            project_name=(
+                Path(self._project_path).stem if self._project_path else None
+            ),
+            units="meters",
+            cad_drawings=sources.cad_drawings,
+            verified_placements=sources.verified_placements,
+        )
+
     def _current_cad_drawing_contexts(self):
         from hashlib import sha256
 
