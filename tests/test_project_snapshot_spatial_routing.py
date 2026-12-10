@@ -877,7 +877,11 @@ def test_project_workflow_resizes_then_reroutes_until_widths_converge():
     assert not result.pressure_budget_complete
     assert not result.is_final_design
     assert "remains incomplete" in result.diagnostics[0]
-    assert not any("routed again" in item for _, item in result.assessments for item in item.diagnostics)
+    assert not any(
+        "routed again" in diagnostic
+        for _, assessment in result.assessments
+        for diagnostic in assessment.diagnostics
+    )
     selected = {
         segment_id: width_in
         for segment_id, width_in, _height_in in assessment.selected_dimensions_in
