@@ -282,6 +282,53 @@ def test_stale_result_is_rejected_when_network_geometry_changes():
     assert any(item.code == "network_result_stale" for item in result.diagnostics)
 
 
+@pytest.mark.parametrize(
+    "change",
+    (
+        "terminal_airflow",
+        "terminal_pressure",
+        "segment_width",
+        "segment_height",
+        "source_airflow",
+        "topology",
+    ),
+)
+def test_fingerprint_rejects_each_engineering_input_change_independently(change):
+    network, sized = calculate()
+    if change == "terminal_airflow":
+        changed = replace(
+            network,
+            terminals=(replace(network.terminals[0], required_airflow_cfm=401), *network.terminals[1:]),
+        )
+    elif change == "terminal_pressure":
+        changed = replace(
+            network,
+            terminals=(replace(network.terminals[0], pressure_loss_inwg=0.1), *network.terminals[1:]),
+        )
+    elif change == "segment_width":
+        changed = replace(
+            network,
+            segments=(replace(network.segments[0], width_in=11), *network.segments[1:]),
+        )
+    elif change == "segment_height":
+        changed = replace(
+            network,
+            segments=(replace(network.segments[0], height_in=11), *network.segments[1:]),
+        )
+    elif change == "source_airflow":
+        changed = replace(network, source_airflow_cfm=801)
+    else:
+        low, high = network.segments[1:]
+        changed = replace(
+            network,
+            segments=(network.segments[0], replace(low, end_node_id="T2N"), replace(high, end_node_id="T1N")),
+        )
+
+    result = analyze_critical_path(changed, sized)
+    assert result.status is PressureAnalysisStatus.INVALID
+    assert any(item.code == "network_result_stale" for item in result.diagnostics)
+
+
 def test_zero_flow_terminal_has_no_sizing_and_is_not_silently_zero_loss():
     network = DuctNetwork(
         "ZERO", NetworkType.SUPPLY,
