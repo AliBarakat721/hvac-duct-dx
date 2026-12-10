@@ -76,6 +76,7 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
         "SUPPLY",
         (RoutedSegment("SEG-1", ((0.0, 0.0), (10.0, 0.0)), 10.0, 0, 0.4572),),
         (),
+        expected_source_segment_ids=("SEG-1",),
     )
     assessment = assess_routed_network_engineering(
         snapshot=snapshot,
@@ -126,6 +127,7 @@ def test_route_dependent_sizing_rejects_missing_terminal_airflow():
         "SUP-1", "SUPPLY",
         (RoutedSegment("SEG-1", ((0.0, 0.0), (1.0, 0.0)), 1.0, 0, 0.4572),),
         (),
+        expected_source_segment_ids=("SEG-1",),
     )
     assessment = assess_routed_network_engineering(
         snapshot=snapshot, network=network, routed=routed, options=DuctDesignOptions()
