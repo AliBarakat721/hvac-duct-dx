@@ -9,7 +9,6 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from pathlib import Path
-from math import isclose
 from typing import Sequence
 
 from shapely.geometry import LineString
