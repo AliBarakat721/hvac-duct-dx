@@ -80,6 +80,7 @@ def _terminal_anchors(snapshot: ProjectCadExportSnapshot, network: DuctNetworkEx
     expected_kind = "diffuser" if network.network_type == "SUPPLY" else "return_grille"
     node_ids = {node.node_id for node in network.nodes}
     anchors: dict[str, tuple[float, float]] = {}
+    ambiguous_node_ids: set[str] = set()
     diagnostics: list[NetworkRoutingDiagnostic] = []
     candidates = [
         terminal for terminal in snapshot.terminals
