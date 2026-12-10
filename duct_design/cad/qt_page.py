@@ -37,6 +37,7 @@ from integration.project_cad_export import ProjectCadExportRequest, ProjectCadEx
 from integration.project_cad_dxf import write_project_cad_dxf
 from duct_design.routing import (
     build_routed_cad_package, route_obstacles_from_snapshot, route_project_snapshot,
+    write_fitting_schedule_csv,
 )
 from duct_design.routing.cad_package import RoutedCadPackage
 from duct_design.routing.qt_preview import RoutedDuctPreviewWidget
@@ -494,8 +495,14 @@ class CadIntegrationPage(QWidget):
         self.p6_export_button.clicked.connect(
             lambda checked=False: self.export_spatial_routes()
         )
+        self.p6_schedule_button = QPushButton("Export fitting schedule CSV")
+        self.p6_schedule_button.setEnabled(False)
+        self.p6_schedule_button.clicked.connect(
+            lambda checked=False: self.export_fitting_schedule()
+        )
         p6_actions.addWidget(self.p6_route_button)
         p6_actions.addWidget(self.p6_export_button)
+        p6_actions.addWidget(self.p6_schedule_button)
         p6_layout.addLayout(p6_actions)
         self.p6_status = QLabel(
             "P6 routing unavailable until the application supplies a current project export snapshot."
@@ -1080,6 +1087,7 @@ class CadIntegrationPage(QWidget):
         self._p6_routing_result = None
         self.p6_preview.clear_package()
         self.p6_export_button.setEnabled(False)
+        self.p6_schedule_button.setEnabled(False)
         self.p6_route_button.setEnabled(True)
 
     def set_spatial_routing_snapshot(self, snapshot: ProjectCadExportSnapshot) -> None:
@@ -1103,6 +1111,7 @@ class CadIntegrationPage(QWidget):
         self._p6_routing_result = None
         self.p6_preview.clear_package()
         self.p6_export_button.setEnabled(False)
+        self.p6_schedule_button.setEnabled(False)
         try:
             if self._p6_snapshot_provider is not None:
                 self.set_spatial_routing_snapshot(self._p6_snapshot_provider())
@@ -1140,11 +1149,13 @@ class CadIntegrationPage(QWidget):
             self._p6_routing_result = None
             self.p6_preview.clear_package()
             self.p6_export_button.setEnabled(False)
+            self.p6_schedule_button.setEnabled(False)
             self.p6_status.setText(f"P6 routing blocked: {exc}")
             return False
         self._p6_package = package
         self._p6_routing_result = result
         self.p6_export_button.setEnabled(True)
+        self.p6_schedule_button.setEnabled(True)
         segment_count = sum(len(item.routes) for item in result.networks)
         self.p6_status.setText(
             f"Generated {segment_count} duct segment route(s) across {len(result.networks)} "
@@ -1180,6 +1191,28 @@ class CadIntegrationPage(QWidget):
         self.p6_status.setText(
             f"Routed duct DXF exported: {written.path} ({len(written.entities)} traceable entities). "
             "This is a preliminary plan-view drawing, not fabrication output."
+        )
+        return True
+
+    def export_fitting_schedule(self, path: str | None = None) -> bool:
+        """Export the generated preliminary fitting inventory to CSV."""
+        if self._p6_package is None:
+            self.p6_status.setText("Generate a P6 route package before exporting its fitting schedule.")
+            return False
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Export P6 Fitting Schedule", "routed-duct-fittings.csv", "CSV (*.csv)",
+            )
+            if not path:
+                return False
+        try:
+            written = write_fitting_schedule_csv(self._p6_package, path)
+        except (OSError, TypeError, ValueError) as exc:
+            self.p6_status.setText(f"P6 fitting schedule export failed: {exc}")
+            return False
+        self.p6_status.setText(
+            f"Preliminary fitting schedule exported: {written}. "
+            "Fitting sizes, radii, coefficients, and fabrication details still require engineering selection."
         )
         return True
 
