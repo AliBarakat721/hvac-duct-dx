@@ -35,9 +35,10 @@ from integration.project_relationships import RelationshipStatus
 from integration.project_room_service import ProjectRoomService
 from integration.project_cad_export import ProjectCadExportRequest, ProjectCadExportSnapshot
 from integration.project_cad_dxf import write_project_cad_dxf
+from duct_design.engine import DuctDesignOptions
 from duct_design.routing import (
     RoutingOptions, apply_manual_route_edit, build_routed_cad_package,
-    route_obstacles_from_snapshot, route_project_snapshot, write_fitting_schedule_csv,
+    route_and_size_project, route_obstacles_from_snapshot, write_fitting_schedule_csv,
 )
 from duct_design.routing.cad_package import RoutedCadPackage
 from duct_design.routing.qt_preview import RoutedDuctPreviewWidget
@@ -1197,17 +1198,32 @@ class CadIntegrationPage(QWidget):
         try:
             obstacles = route_obstacles_from_snapshot(snapshot, obstacle_layers=layers)
             self._p6_options = RoutingOptions()
-            result = route_project_snapshot(
-                snapshot=snapshot, obstacles=obstacles, options=self._p6_options,
+            workflow = route_and_size_project(
+                snapshot=snapshot,
+                obstacles=obstacles,
+                routing_options=self._p6_options,
+                design_options=DuctDesignOptions(),
             )
-            if not result.is_complete:
+            result = workflow.routing
+            if not workflow.is_complete:
                 details = [
                     f"{network.network_id}: "
                     + "; ".join(item.message for item in network.diagnostics)
                     for network in result.networks
                 ]
-                raise ValueError("Routing is incomplete: " + " | ".join(details))
-            package = build_routed_cad_package(result, snapshot.networks)
+                raise ValueError(
+                    "Route/size/clearance workflow is incomplete: "
+                    + " | ".join(details + list(workflow.diagnostics))
+                )
+            dimension_overrides = {
+                (network_id, segment_id): (width_in, height_in)
+                for network_id, assessment in workflow.assessments
+                for segment_id, width_in, height_in in assessment.selected_dimensions_in
+            }
+            package = build_routed_cad_package(
+                result, snapshot.networks,
+                segment_dimension_overrides_in=dimension_overrides,
+            )
             self.p6_preview.set_package(package)
         except Exception as exc:
             self._p6_package = None
