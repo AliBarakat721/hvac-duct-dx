@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import isfinite
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from shapely.geometry import LineString, Point
 from shapely.geometry.base import BaseGeometry
@@ -219,6 +219,7 @@ def coordinate_duct_network(
     segments: Sequence[RouteSegment],
     main_trunk_segment_ids: Sequence[str],
     obstacles: Sequence[RouteObstacle] = (),
+    additional_obstacles_by_segment: Mapping[str, Sequence[RouteObstacle]] | None = None,
     options: NetworkCoordinatorOptions = NetworkCoordinatorOptions(),
 ) -> NetworkRoutingResult:
     """Route the trunk first and route each branch around all accepted ducts.
@@ -271,7 +272,11 @@ def coordinate_duct_network(
             routed = route_duct_network(
                 nodes=nodes,
                 segments=(segment,),
-                obstacles=tuple(obstacles) + reservations,
+                obstacles=(
+                    tuple(obstacles)
+                    + tuple((additional_obstacles_by_segment or {}).get(segment_id, ()))
+                    + reservations
+                ),
                 options=options.routing,
             )
         except (TypeError, ValueError) as exc:
