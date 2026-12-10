@@ -31,12 +31,19 @@ class NetworkCoordinatorOptions:
 
     routing: RoutingOptions = RoutingOptions()
     reservation_epsilon_m: float = 1e-6
+    max_backtracking_states: int = 1000
 
     def __post_init__(self) -> None:
         if not isinstance(self.routing, RoutingOptions):
             raise TypeError("routing must be a RoutingOptions instance.")
         if not isfinite(self.reservation_epsilon_m) or self.reservation_epsilon_m <= 0:
             raise ValueError("reservation_epsilon_m must be positive and finite.")
+        if (
+            isinstance(self.max_backtracking_states, bool)
+            or not isinstance(self.max_backtracking_states, int)
+            or self.max_backtracking_states <= 0
+        ):
+            raise ValueError("max_backtracking_states must be a positive integer.")
 
 
 @dataclass(frozen=True)
@@ -45,6 +52,7 @@ class NetworkRoutingResult:
 
     routes: tuple[RoutedSegment, ...]
     diagnostics: tuple[RoutingDiagnostic, ...]
+    explored_states: int = 0
 
     @property
     def is_complete(self) -> bool:
@@ -52,10 +60,10 @@ class NetworkRoutingResult:
 
     @property
     def failed_segment_ids(self) -> tuple[str, ...]:
-        return tuple(
+        return tuple(dict.fromkeys(
             item.element_id for item in self.diagnostics
             if item.element_id is not None
-        )
+        ))
 
 
 def _shared_endpoint(first: RouteSegment, second: RouteSegment) -> str | None:
