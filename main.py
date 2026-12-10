@@ -29,7 +29,6 @@ from app_meta import application_root, database_path, version_label
 from calculation_context import CalculationContext
 from catalog_verification import (
     VerificationStatus,
-    format_status_summary,
     format_status_tooltip,
     verify_all_catalogs,
 )
