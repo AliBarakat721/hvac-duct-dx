@@ -511,6 +511,7 @@ def _external_network_reservations(
     network: DuctNetworkExportSnapshot,
     previously_routed: Sequence[tuple[DuctNetworkExportSnapshot, RoutedNetwork]],
     source_connections: dict[str, tuple[str, tuple[float, float], float]],
+    candidate_segment: RouteSegment,
     options: RoutingOptions,
 ) -> tuple[RouteObstacle, ...]:
     """Reserve previously routed networks; open only a shared indoor-unit zone."""
@@ -520,7 +521,6 @@ def _external_network_reservations(
         if network.network_type == "SUPPLY"
         else (network.sink_node_id or network.source_node_id)
     )
-    current_segments = {item.segment_id: item for item in network.segments}
     reservations: list[RouteObstacle] = []
 
     for previous_network, previous_result in previously_routed:
@@ -548,36 +548,19 @@ def _external_network_reservations(
                 cap_style="flat",
                 join_style="mitre",
             )
-            current_root_widths = [
-                item.width_in * 0.0254
-                for item in network.segments
-                if current_root in {item.start_node_id, item.end_node_id}
-                and item.width_in is not None
-                and isfinite(item.width_in)
-                and item.width_in > 0
-            ]
-            opens_shared_zone = (
-                same_equipment_anchor
-                and previous_root in {previous_segment.start_node_id, previous_segment.end_node_id}
-                and current_root in {
-                    current_segments[item.segment_id].start_node_id,
-                    current_segments[item.segment_id].end_node_id,
-                }
-                if False else False
-            )
-            # A route incident to the previous equipment root may share a
-            # bounded connection zone with a route incident to this root.
-            current_root_incident = any(
-                current_root in {item.start_node_id, item.end_node_id}
-                for item in current_segments.values()
-            )
+            # Only the candidate segment incident to the shared equipment
+            # root may use the local connection opening. Other branches keep
+            # the complete external reservation as a hard obstacle.
+            candidate_root_incident = current_root in {
+                candidate_segment.start_node_id,
+                candidate_segment.end_node_id,
+            }
             if (
                 same_equipment_anchor
                 and previous_root in {previous_segment.start_node_id, previous_segment.end_node_id}
-                and current_root_incident
-                and current_root_widths
+                and candidate_root_incident
             ):
-                candidate_width = max(current_root_widths)
+                candidate_width = candidate_segment.width_m
                 allowed_radius = (
                     route.required_width_m / 2.0
                     + candidate_width / 2.0
@@ -798,12 +781,17 @@ def route_project_snapshot(
                 nodes=route_nodes,
                 segments=route_segments,
                 main_trunk_segment_ids=_main_trunk_segment_ids(network),
-                obstacles=(
-                    *obstacles,
-                    *_external_network_reservations(
-                        network, previously_routed, source_connections, options
-                    ),
-                ),
+                obstacles=obstacles,
+                additional_obstacles_by_segment={
+                    segment.segment_id: _external_network_reservations(
+                        network,
+                        previously_routed,
+                        source_connections,
+                        segment,
+                        options,
+                    )
+                    for segment in route_segments
+                },
                 options=NetworkCoordinatorOptions(routing=options),
             )
             routes = coordinated.routes
