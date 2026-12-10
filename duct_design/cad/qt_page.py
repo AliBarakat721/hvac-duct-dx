@@ -1132,6 +1132,11 @@ class CadIntegrationPage(QWidget):
         self._p6_package = None
         self._p6_routing_result = None
         self.p6_preview.clear_package()
+        self.p6_segment_selector.clear()
+        self.p6_segment_selector.setEnabled(False)
+        self.p6_waypoints.clear()
+        self.p6_waypoints.setEnabled(False)
+        self.p6_apply_edit_button.setEnabled(False)
         self.p6_export_button.setEnabled(False)
         self.p6_schedule_button.setEnabled(False)
         self.p6_route_button.setEnabled(True)
@@ -1144,6 +1149,11 @@ class CadIntegrationPage(QWidget):
         self._p6_package = None
         self._p6_routing_result = None
         self.p6_preview.clear_package()
+        self.p6_segment_selector.clear()
+        self.p6_segment_selector.setEnabled(False)
+        self.p6_waypoints.clear()
+        self.p6_waypoints.setEnabled(False)
+        self.p6_apply_edit_button.setEnabled(False)
         self.p6_export_button.setEnabled(False)
         self.p6_schedule_button.setEnabled(False)
         self.p6_route_button.setEnabled(True)
