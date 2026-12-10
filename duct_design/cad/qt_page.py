@@ -1402,7 +1402,8 @@ class CadIntegrationPage(QWidget):
         self._populate_p6_route_edit_controls()
         self.p6_status.setText(
             f"Manual waypoint edit accepted for {selection[0]}/{selection[1]}. "
-            "Anchors, obstacles, and duct-width clearances were preserved."
+            "Route-dependent sizing and duct-width clearances were revalidated. "
+            "Regenerate the project assessment before relying on any pressure-budget or fan-static result."
         )
         return True
 
