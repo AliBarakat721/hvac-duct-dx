@@ -19,6 +19,9 @@ from integration.project_cad_geometry import (
     ProjectCadGeometry,
 )
 from integration.project_cad_export import DuctNetworkExportSnapshot
+
+SUPPLY_DUCT_LAYER = "HVAC_DUCT_SUPPLY"
+RETURN_DUCT_LAYER = "HVAC_DUCT_RETURN"
 SUPPLY_OUTLINE_LAYER = "HVAC_DUCT_SUPPLY_OUTLINE"
 RETURN_OUTLINE_LAYER = "HVAC_DUCT_RETURN_OUTLINE"
 
