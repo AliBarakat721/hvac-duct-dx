@@ -7,6 +7,7 @@ from .spatial_router import (
 from .project_snapshot_adapter import route_project_snapshot
 from .cad_package import (
     FittingScheduleEntry, RoutedCadPackage, build_routed_cad_package,
+    write_fitting_schedule_csv,
 )
 from .obstacles import route_obstacles_from_snapshot
 from .engineering import (
@@ -24,6 +25,7 @@ __all__ = [
     "NetworkRoutingDiagnostic", "ProjectRoutingResult", "RoutedNetwork",
     "route_export_networks", "route_project_snapshot",
     "FittingScheduleEntry", "RoutedCadPackage", "build_routed_cad_package",
+    "write_fitting_schedule_csv",
     "route_obstacles_from_snapshot",
     "RoutedEngineeringAssessment", "assess_routed_network_engineering",
 ]
