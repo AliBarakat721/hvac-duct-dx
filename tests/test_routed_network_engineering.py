@@ -112,9 +112,14 @@ def test_route_dependent_sizing_rejects_missing_terminal_airflow():
         terminal_id="T-1",
         network_id="SUP-1",
         node_id="TERM",
+        placement=SpatialPlacement(DataAvailability.AVAILABLE, x_m=1.0, y_m=0.0),
         dependency_status="CURRENT",
     )
-    snapshot = ProjectCadExportSnapshot(dependency_status="CURRENT", terminals=(terminal,))
+    snapshot = ProjectCadExportSnapshot(
+        dependency_status="CURRENT",
+        terminals=(terminal,),
+        networks=(network,),
+    )
     routed = RoutedNetwork(
         "SUP-1", "SUPPLY",
         (RoutedSegment("SEG-1", ((0.0, 0.0), (1.0, 0.0)), 1.0, 0, 0.4572),),
