@@ -1,0 +1,114 @@
+"""Read-only Qt preview for generated spatial duct CAD packages."""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (
+    QGraphicsScene,
+    QGraphicsView,
+    QHeaderView,
+    QLabel,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from duct_design.routing.cad_package import (
+    RETURN_OUTLINE_LAYER,
+    SUPPLY_OUTLINE_LAYER,
+    RoutedCadPackage,
+)
+
+
+class RoutedDuctPreviewWidget(QWidget):
+    """Display plan-view duct envelopes/centerlines and the preliminary fitting schedule.
+
+    This component is deliberately read-only. It does not move verified anchors,
+    edit route waypoints, or approve a manually altered route.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._package: RoutedCadPackage | None = None
+        self.scene = QGraphicsScene(self)
+        self.view = QGraphicsView(self.scene, self)
+        self.view.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        self.view.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
+        self.view.setMinimumHeight(280)
+        self.status = QLabel("No routed duct package loaded.")
+        self.status.setWordWrap(True)
+        self.schedule = QTableWidget(0, 6, self)
+        self.schedule.setHorizontalHeaderLabels((
+            "Fitting ID", "Type", "Node", "Segments", "Location (m)", "Status",
+        ))
+        self.schedule.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.schedule.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.schedule.setAlternatingRowColors(True)
+        self.schedule.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.schedule.horizontalHeader().setStretchLastSection(True)
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.status)
+        layout.addWidget(self.view, 1)
+        layout.addWidget(self.schedule)
+
+    def clear_package(self) -> None:
+        """Clear the old drawing when its source snapshot changes or routing fails."""
+        self._package = None
+        self.scene.clear()
+        self.schedule.setRowCount(0)
+        self.status.setText("No routed duct package loaded.")
+
+    def set_package(self, package: RoutedCadPackage) -> None:
+        if not isinstance(package, RoutedCadPackage):
+            raise TypeError("package must be a RoutedCadPackage.")
+        self._package = package
+        self.scene.clear()
+        for entity in package.geometry.entities:
+            path = QPainterPath()
+            first_x, first_y = entity.points_m[0]
+            path.moveTo(first_x, -first_y)
+            for x, y in entity.points_m[1:]:
+                path.lineTo(x, -y)
+            if entity.closed:
+                path.closeSubpath()
+            if entity.layer == SUPPLY_OUTLINE_LAYER:
+                pen = QPen(QColor("#238b57"), 0.015)
+                brush = QBrush(QColor(35, 139, 87, 45))
+            elif entity.layer == RETURN_OUTLINE_LAYER:
+                pen = QPen(QColor("#2774b8"), 0.015)
+                brush = QBrush(QColor(39, 116, 184, 45))
+            elif "SUPPLY" in entity.layer:
+                pen = QPen(QColor("#16834a"), 0.025)
+                brush = QBrush(Qt.BrushStyle.NoBrush)
+            else:
+                pen = QPen(QColor("#2166ac"), 0.025)
+                brush = QBrush(Qt.BrushStyle.NoBrush)
+            self.scene.addPath(path, pen, brush)
+        self.schedule.setRowCount(len(package.fitting_schedule))
+        for row, fitting in enumerate(package.fitting_schedule):
+            values = (
+                fitting.fitting_id,
+                fitting.fitting_type,
+                fitting.node_id or "—",
+                ", ".join(fitting.connected_segment_ids),
+                f"({fitting.location_m[0]:.3f}, {fitting.location_m[1]:.3f})",
+                fitting.status,
+            )
+            for column, value in enumerate(values):
+                self.schedule.setItem(row, column, QTableWidgetItem(str(value)))
+        self.schedule.resizeRowsToContents()
+        bounds = self.scene.itemsBoundingRect()
+        if not bounds.isNull():
+            self.scene.setSceneRect(bounds.adjusted(-0.5, -0.5, 0.5, 0.5))
+            self.view.fitInView(self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+        self.status.setText(
+            f"Read-only plan preview: {len(package.geometry.entities)} CAD entities; "
+            f"{len(package.fitting_schedule)} preliminary fitting schedule entries. "
+            "Not fabrication-ready; route editing and vertical/3D coordination are not provided."
+        )
+
+
+__all__ = ["RoutedDuctPreviewWidget"]

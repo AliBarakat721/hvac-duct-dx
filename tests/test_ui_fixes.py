@@ -76,6 +76,77 @@ def test_room_designer_action_buttons_follow_room_state(qapp):
     finally:
         dialog.done(0)
 
+def test_sidebar_toggle_button_menu_shortcut_and_preference(qapp):
+    import main
+    from PySide6.QtCore import QSettings, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QToolButton
+
+    settings = QSettings("AliBarakat", "HVAC Duct DX")
+    visible_key = "ui/sidebar_visible"
+    width_key = "ui/sidebar_width"
+    previous_visible = settings.value(visible_key, None)
+    previous_width = settings.value(width_key, None)
+    had_visible = settings.contains(visible_key)
+    had_width = settings.contains(width_key)
+    settings.setValue(visible_key, True)
+    settings.setValue(width_key, 300)
+    settings.sync()
+
+    window = main.App()
+    try:
+        window.resize(1400, 900)
+        window.show()
+        qapp.processEvents()
+
+        button = window.findChild(QToolButton, "sidebarToggle")
+        action = window.sidebar_toggle_action
+        original_stack = window.stack
+        assert button is not None
+        from PySide6.QtWidgets import QFrame
+        header = window.findChild(QFrame, "header")
+        assert header is not None
+        assert header.layout().itemAt(0).widget() is button
+        assert button.toolButtonStyle() == Qt.ToolButtonIconOnly
+        assert not button.icon().isNull()
+        assert button.accessibleName() == "Toggle project sidebar"
+        assert action.text() == "Hide Project Sidebar"
+        assert action.isCheckable()
+        assert action.isChecked()
+        assert window._sidebar_visible
+        assert not window.sidebar_frame.isHidden()
+
+        button.click()
+        qapp.processEvents()
+        assert not window._sidebar_visible
+        assert window.sidebar_frame.isHidden()
+        assert not action.isChecked()
+        assert action.text() == "Show Project Sidebar"
+        assert settings.value(visible_key, type=bool) is False
+
+        action.trigger()
+        qapp.processEvents()
+        assert window._sidebar_visible
+        assert not window.sidebar_frame.isHidden()
+        assert action.isChecked()
+        assert action.text() == "Hide Project Sidebar"
+
+        QTest.keyClick(window, Qt.Key_B, Qt.ControlModifier)
+        qapp.processEvents()
+        assert not window._sidebar_visible
+        assert not action.isChecked()
+        assert window.stack is original_stack
+    finally:
+        window.close()
+        if had_visible:
+            settings.setValue(visible_key, previous_visible)
+        else:
+            settings.remove(visible_key)
+        if had_width:
+            settings.setValue(width_key, previous_width)
+        else:
+            settings.remove(width_key)
+        settings.sync()
 
 
 def test_status_bar_message_elides_to_available_width_and_keeps_full_tooltip(qapp):
@@ -97,8 +168,6 @@ def test_status_bar_message_elides_to_available_width_and_keeps_full_tooltip(qap
     assert label.toolTip() == full_message
     assert label.sizePolicy().horizontalPolicy().name == "Ignored"
 
-    # A wider status area must restore the complete visible message, not keep
-    # the previously elided string.
     label.resize(1600, 24)
     qapp.processEvents()
     assert label.text() == normalized_message
@@ -109,10 +178,7 @@ def test_catalog_status_indicator_uses_compact_summary_and_full_tooltip(qapp):
     from types import SimpleNamespace
 
     import main
-    from catalog_verification import (
-        CatalogVerificationResult,
-        VerificationStatus,
-    )
+    from catalog_verification import CatalogVerificationResult, VerificationStatus
     from PySide6.QtWidgets import QLabel
 
     indicator = QLabel()
@@ -137,7 +203,6 @@ def test_catalog_status_indicator_uses_compact_summary_and_full_tooltip(qapp):
     )
 
     main.App._on_catalog_verification_done(app, results)
-
     assert indicator.text() == "Catalogs: 1/3 OK · 2 review"
     tooltip = indicator.toolTip()
     assert "QDMT — MATCH" in tooltip
@@ -166,9 +231,7 @@ def test_catalog_status_indicator_error_keeps_details_in_tooltip(qapp):
 
     indicator = QLabel()
     app = SimpleNamespace(catalog_status_indicator=indicator)
-
     main.App._on_catalog_verification_error(app, "database is locked")
-
     assert indicator.text() == "Catalogs: error"
     assert "database is locked" in indicator.toolTip()
     assert "#fbbf24" in indicator.styleSheet()

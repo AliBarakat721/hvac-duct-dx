@@ -1,0 +1,288 @@
+from __future__ import annotations
+
+import ezdxf
+import pytest
+
+from duct_design.routing.cad_package import (
+    write_fitting_schedule_csv,
+    SUPPLY_OUTLINE_LAYER,
+    build_routed_cad_package,
+)
+from duct_design.routing.obstacles import route_obstacles_from_snapshot
+from duct_design.routing.project_adapter import ProjectRoutingResult, RoutedNetwork
+from duct_design.routing.spatial_router import RoutedSegment
+from integration.project_cad_dxf import write_project_cad_dxf
+from integration.project_cad_export import (
+    DuctNetworkExportSnapshot,
+    DuctNodeSnapshot,
+    DuctSegmentSnapshot,
+    DataAvailability,
+    SpatialPlacement,
+    ProjectCadExportRequest,
+    ProjectCadExportSnapshot,
+)
+
+
+def _network():
+    return DuctNetworkExportSnapshot(
+        network_id="SUP-1",
+        network_type="SUPPLY",
+        source_node_id="SRC",
+        system_id="SYS-1",
+        nodes=(
+            DuctNodeSnapshot("SRC", "SOURCE"),
+            DuctNodeSnapshot("J", "JUNCTION"),
+            DuctNodeSnapshot("T1", "TERMINAL"),
+            DuctNodeSnapshot("T2", "TERMINAL"),
+        ),
+        segments=(
+            DuctSegmentSnapshot("MAIN", "SRC", "J", 10.0, 900.0, 18.0, 10.0),
+            DuctSegmentSnapshot("B1", "J", "T1", 8.0, 400.0, 12.0, 8.0),
+            DuctSegmentSnapshot("B2", "J", "T2", 8.0, 500.0, 14.0, 8.0),
+        ),
+    )
+
+
+def _result():
+    return ProjectRoutingResult((
+        RoutedNetwork("SUP-1", "SUPPLY", (
+            RoutedSegment("MAIN", ((0.0, 5.0), (4.0, 5.0)), 4.0, 0, 18.0 * 0.0254),
+            RoutedSegment("B1", ((4.0, 5.0), (4.0, 0.0), (10.0, 0.0)), 11.0, 1, 12.0 * 0.0254),
+            RoutedSegment("B2", ((4.0, 5.0), (4.0, 10.0), (10.0, 10.0)), 11.0, 1, 14.0 * 0.0254),
+        ), ()),
+    ))
+
+
+def test_width_outlines_and_fitting_schedule_are_generated():
+    package = build_routed_cad_package(_result(), (_network(),))
+    assert package.is_complete
+    assert len(package.geometry.entities) == 6
+    outlines = [item for item in package.geometry.entities if item.layer == SUPPLY_OUTLINE_LAYER]
+    assert len(outlines) == 3
+    assert all(item.closed and len(item.points_m) >= 4 for item in outlines)
+    assert sum(item.fitting_type == "ELBOW_90_RECTANGULAR" for item in package.fitting_schedule) == 2
+    assert sum(item.fitting_type == "RECTANGULAR_TEE" for item in package.fitting_schedule) == 1
+    assert sum(item.fitting_type == "RECTANGULAR_TRANSITION" for item in package.fitting_schedule) == 0
+
+
+def test_package_rejects_route_width_that_disagrees_with_p4():
+    result = _result()
+    network = _network()
+    routed = result.networks[0]
+    bad_route = RoutedSegment(
+        "MAIN", ((0.0, 5.0), (4.0, 5.0)), 4.0, 0, 0.30,
+    )
+    bad = ProjectRoutingResult((
+        RoutedNetwork("SUP-1", "SUPPLY", (bad_route, *routed.routes[1:]), ()),
+    ))
+    with pytest.raises(ValueError, match="width does not match"):
+        build_routed_cad_package(bad, (network,))
+
+
+def test_package_rejects_route_length_that_disagrees_with_centerline():
+    result = _result()
+    routed = result.networks[0]
+    bad_route = RoutedSegment(
+        "MAIN", ((0.0, 5.0), (4.0, 5.0)), 99.0, 0, 18.0 * 0.0254,
+    )
+    bad = ProjectRoutingResult((
+        RoutedNetwork("SUP-1", "SUPPLY", (bad_route, *routed.routes[1:]), ()),
+    ))
+    with pytest.raises(ValueError, match="stored length"):
+        build_routed_cad_package(bad, (_network(),))
+
+
+def test_package_rejects_incident_segments_with_disconnected_junction_coordinates():
+    result = _result()
+    routed = result.networks[0]
+    disconnected_branch = RoutedSegment(
+        "B1", ((4.25, 5.0), (4.25, 0.0), (10.0, 0.0)),
+        10.75, 1, 12.0 * 0.0254,
+    )
+    bad = ProjectRoutingResult((
+        RoutedNetwork("SUP-1", "SUPPLY", (routed.routes[0], disconnected_branch, routed.routes[2]), ()),
+    ))
+    with pytest.raises(ValueError, match="geometric junction"):
+        build_routed_cad_package(bad, (_network(),))
+
+
+def test_package_rejects_non_orthogonal_route_geometry():
+    result = _result()
+    routed = result.networks[0]
+    diagonal = RoutedSegment(
+        "MAIN", ((0.0, 5.0), (4.0, 6.0)), (17.0 ** 0.5), 0, 18.0 * 0.0254,
+    )
+    bad = ProjectRoutingResult((
+        RoutedNetwork("SUP-1", "SUPPLY", (diagonal, *routed.routes[1:]), ()),
+    ))
+    with pytest.raises(ValueError, match="non-orthogonal"):
+        build_routed_cad_package(bad, (_network(),))
+
+
+
+
+def test_package_rejects_route_endpoint_that_disagrees_with_explicit_p4_node_placement():
+    network = _network()
+    nodes = tuple(
+        type(node)(
+            node.node_id,
+            node.node_type,
+            node.name,
+            SpatialPlacement(
+                DataAvailability.AVAILABLE, x_m=0.0, y_m=5.0
+            ) if node.node_id == "SRC" else node.placement,
+            node.cad_ref,
+        )
+        for node in network.nodes
+    )
+    anchored_network = type(network)(
+        network_id=network.network_id,
+        network_type=network.network_type,
+        source_node_id=network.source_node_id,
+        system_id=network.system_id,
+        nodes=nodes,
+        segments=network.segments,
+    )
+    result = _result()
+    routed = result.networks[0]
+    shifted_source = RoutedSegment(
+        "MAIN", ((0.1, 5.0), (4.0, 5.0)), 3.9, 0, 18.0 * 0.0254,
+    )
+    bad = ProjectRoutingResult((
+        RoutedNetwork("SUP-1", "SUPPLY", (shifted_source, *routed.routes[1:]), ()),
+    ))
+    with pytest.raises(ValueError, match="explicit spatial placement"):
+        build_routed_cad_package(bad, (anchored_network,))
+
+
+def test_package_exports_through_real_dxf_writer_with_traceable_geometry(tmp_path):
+    package = build_routed_cad_package(_result(), (_network(),))
+    destination = tmp_path / "routed_ducts.dxf"
+    written = write_project_cad_dxf(
+        package.geometry,
+        ProjectCadExportRequest(destination, project_key="PROJECT-1"),
+    )
+    document = ezdxf.readfile(written.path)
+    modelspace = document.modelspace()
+    assert document.header["$INSUNITS"] == 6
+    assert len(modelspace.query("LWPOLYLINE")) == 6
+    assert len(modelspace.query(f'LWPOLYLINE[layer=="{SUPPLY_OUTLINE_LAYER}"]')) == 3
+    assert len(written.entities) == 6
+    assert all(trace.sources for trace in written.entities)
+
+
+def test_obstacle_conversion_requires_explicit_layer_and_verified_scale():
+    polygon = {
+        "handle": "WALL-1",
+        "kind": "LWPOLYLINE",
+        "layer": "A-WALL",
+        "geometry": ((0, 0), (1000, 0), (1000, 200), (0, 200), (0, 0)),
+        "bulges": (0, 0, 0, 0, 0),
+        "closed": True,
+    }
+    snapshot = ProjectCadExportSnapshot(
+        metadata={
+            "cad_source_entities": {
+                "DRAW-1": {
+                    "source_to_m_scale": 0.0254,
+                    "target_to_m_scale": 0.001,
+                    "entities": (polygon,),
+                },
+            },
+        },
+    )
+    obstacles = route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
+    assert len(obstacles) == 1
+    assert obstacles[0].exterior[1] == (1.0, 0.0)
+
+
+def test_obstacle_conversion_rejects_curved_or_unclosed_geometry():
+    polygon = {
+        "handle": "WALL-1",
+        "kind": "LWPOLYLINE",
+        "layer": "A-WALL",
+        "geometry": ((0, 0), (1, 0), (1, 1), (0, 1), (0, 0)),
+        "bulges": (0.5, 0, 0, 0, 0),
+        "closed": True,
+    }
+    snapshot = ProjectCadExportSnapshot(
+        metadata={"cad_source_entities": {"D": {"target_to_m_scale": 1.0, "entities": (polygon,)}}},
+    )
+    with pytest.raises(ValueError, match="bulges"):
+        route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
+
+
+
+def test_two_port_dimension_change_generates_transition_schedule():
+    network = DuctNetworkExportSnapshot(
+        network_id="SUP-TRANS",
+        network_type="SUPPLY",
+        source_node_id="A",
+        nodes=(
+            DuctNodeSnapshot("A", "SOURCE"),
+            DuctNodeSnapshot("B", "JUNCTION"),
+            DuctNodeSnapshot("C", "TERMINAL"),
+        ),
+        segments=(
+            DuctSegmentSnapshot("Z-IN", "A", "B", 5.0, 600.0, 18.0, 10.0),
+            DuctSegmentSnapshot("A-OUT", "B", "C", 5.0, 600.0, 12.0, 8.0),
+        ),
+    )
+    result = ProjectRoutingResult((
+        RoutedNetwork("SUP-TRANS", "SUPPLY", (
+            RoutedSegment("Z-IN", ((0.0, 0.0), (2.0, 0.0)), 2.0, 0, 0.4572),
+            RoutedSegment("A-OUT", ((2.0, 0.0), (4.0, 0.0)), 2.0, 0, 0.3048),
+        ), ()),
+    ))
+    package = build_routed_cad_package(result, (network,))
+    transitions = [
+        item for item in package.fitting_schedule
+        if item.fitting_type == "RECTANGULAR_TRANSITION"
+    ]
+    assert len(transitions) == 1
+    assert transitions[0].status.startswith("PRELIMINARY")
+    assert transitions[0].inlet_width_in == 18.0
+    assert transitions[0].outlet_width_in == 12.0
+
+
+
+def test_obstacle_conversion_refuses_empty_approved_layer_set():
+    snapshot = ProjectCadExportSnapshot(
+        metadata={
+            "cad_source_entities": {
+                "DRAW-1": {
+                    "target_to_m_scale": 1.0,
+                    "entities": (),
+                },
+            },
+        },
+    )
+    with pytest.raises(ValueError, match="No obstacle geometry"):
+        route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
+
+
+
+def test_fitting_schedule_csv_is_traceable_and_refuses_overwrite(tmp_path):
+    package = build_routed_cad_package(_result(), (_network(),))
+    destination = tmp_path / "fittings.csv"
+    written = write_fitting_schedule_csv(package, destination)
+    content = written.read_text(encoding="utf-8-sig")
+    assert "fitting_id,network_id,fitting_type" in content
+    assert "ELBOW_90_RECTANGULAR" in content
+    assert "RECTANGULAR_TEE" in content
+    with pytest.raises(FileExistsError):
+        write_fitting_schedule_csv(package, destination)
+
+
+
+def test_obstacle_conversion_rejects_multiple_unregistered_drawing_frames():
+    snapshot = ProjectCadExportSnapshot(
+        metadata={
+            "cad_source_entities": {
+                "ARCH": {"target_to_m_scale": 1.0, "entities": ()},
+                "STRUCT": {"target_to_m_scale": 1.0, "entities": ()},
+            },
+        },
+    )
+    with pytest.raises(ValueError, match="exactly one aligned CAD drawing"):
+        route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))

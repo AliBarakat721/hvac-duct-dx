@@ -12,6 +12,7 @@ Duct DX Equipment Selector
 
 import csv
 import importlib.util
+import json
 import logging
 import math
 import re
@@ -1735,6 +1736,9 @@ class App(QMainWindow):
         if self._project_loading:
             return
         self._project_dirty = True
+        cad_page = getattr(self, "cad_page", None)
+        if cad_page is not None and hasattr(cad_page, "invalidate_spatial_routes"):
+            cad_page.invalidate_spatial_routes()
         path_name = Path(self._project_path).name if self._project_path else "Untitled"
         self.setWindowTitle(f"{path_name} * — Duct DX Equipment Selector")
 
@@ -1799,6 +1803,155 @@ class App(QMainWindow):
             "networks": tuple(unique_networks),
             "cad_drawings": cad_drawings,
         }
+
+    def _build_p6_spatial_snapshot(self):
+        """Build a fresh detached snapshot from the live canonical project state."""
+        from duct_design.orchestrator import to_primitive
+        from integration.project_cad_export import build_project_cad_export_snapshot
+        from integration.project_cad_mapping_placements import (
+            build_explicit_cad_mapping_placements,
+        )
+        from integration.project_cad_export_sources import build_project_cad_export_sources
+
+        cad_data = self.cad_page.to_project_data()
+        p4_state = dict(self._p4_state or {})
+        network_entries = dict(p4_state.get("networks", {}) or {})
+        active_network = getattr(self.cad_page, "_network", None)
+        if active_network is not None:
+            system_provider = getattr(self.cad_page, "_system_id_provider", None)
+            active_system_id = (
+                str(system_provider() or "").strip()
+                if callable(system_provider) else ""
+            )
+            if not active_system_id:
+                raise ValueError("The active CAD duct network has no confirmed system ID.")
+            active_result = getattr(self.cad_page, "_engineering_result", None)
+            network_result = getattr(active_result, "network_result", None)
+            validation = getattr(network_result, "validation", None)
+            dependency_status = (
+                "CURRENT" if validation is not None and validation.is_valid else "INVALID"
+            )
+            mapped_room_ids = sorted(
+                str(room_id) for room_id in getattr(self.cad_page, "_room_assignments", {})
+            )
+            network_payload = to_primitive(active_network)
+            network_id = str(getattr(active_network, "network_id", "")).strip()
+            if not network_id or not isinstance(network_payload, dict):
+                raise ValueError("The active CAD duct network has no valid serialized identity.")
+            existing = network_entries.get(network_id)
+            result_snapshot = {
+                "mapped_room_ids": mapped_room_ids,
+                "dependency_status": dependency_status,
+                "input_fingerprint": getattr(active_result, "input_fingerprint", None),
+                "result_fingerprint": getattr(active_result, "result_fingerprint", None),
+            }
+            if existing is not None:
+                if not isinstance(existing, dict):
+                    raise ValueError(f"Persisted P4 network {network_id!r} has an invalid record.")
+                if existing.get("network") != network_payload:
+                    raise ValueError(
+                        f"Active CAD network {network_id!r} conflicts with persisted P4 network data."
+                    )
+                if existing.get("system_id") != active_system_id:
+                    raise ValueError(
+                        f"Active CAD network {network_id!r} has a conflicting system identity."
+                    )
+                existing_record = dict(existing)
+                prior_result = existing_record.get("result_snapshot")
+                merged_result = dict(prior_result) if isinstance(prior_result, dict) else {}
+                merged_result.update(result_snapshot)
+                existing_record["result_snapshot"] = merged_result
+                network_entries[network_id] = existing_record
+            else:
+                network_entries[network_id] = {
+                    "network": network_payload,
+                    "system_id": active_system_id,
+                    "result_snapshot": result_snapshot,
+                }
+        p4_state["networks"] = network_entries
+        sources = build_project_cad_export_sources(
+            cad_source_path=cad_data.get("source_path"),
+            cad_target_units=self.cad_page.unit_combo.currentData(),
+            project_room_service=self.project_room_service,
+            project_relationships=self.project_relationships,
+            cart=self.cart,
+        )
+        verified_placements = list(sources.verified_placements)
+        if active_network is not None:
+            from duct_design.cad.qt_page import _TARGET_TO_METERS
+
+            units = self.cad_page.unit_combo.currentData()
+            scale = _TARGET_TO_METERS.get(units)
+            if scale is None:
+                raise ValueError("Explicit CAD target units are required for spatial route anchors.")
+            try:
+                raw_mapping = json.loads(cad_data.get("mapping_json", ""))
+            except (TypeError, json.JSONDecodeError) as exc:
+                raise ValueError("The active CAD mapping JSON is not valid.") from exc
+            if not isinstance(raw_mapping, dict):
+                raise ValueError("The active CAD mapping must be a JSON object.")
+
+            def add_verified_placement(candidate):
+                identity = (
+                    candidate.entity_type, candidate.entity_id,
+                    candidate.system_id, candidate.room_id,
+                )
+                for existing_placement in verified_placements:
+                    existing_identity = (
+                        existing_placement.entity_type, existing_placement.entity_id,
+                        existing_placement.system_id, existing_placement.room_id,
+                    )
+                    if existing_identity != identity:
+                        continue
+                    if (
+                        not math.isclose(existing_placement.x_m, candidate.x_m, rel_tol=0.0, abs_tol=1e-9)
+                        or not math.isclose(existing_placement.y_m, candidate.y_m, rel_tol=0.0, abs_tol=1e-9)
+                    ):
+                        raise ValueError(
+                            f"CAD mapping conflicts with an existing verified placement for {candidate.entity_id!r}."
+                        )
+                    return
+                verified_placements.append(candidate)
+
+            mapping_placements = build_explicit_cad_mapping_placements(
+                mapping=raw_mapping,
+                target_to_m_scale=scale,
+                system_id=active_system_id,
+                mapped_room_ids=mapped_room_ids,
+                relationships=self.project_relationships.relationships,
+            )
+            mapped_terminal_ids = {
+                row.get("terminal_id")
+                for row in raw_mapping.get("terminal_mappings", ())
+                if isinstance(row, dict)
+            }
+            network_terminal_ids = {
+                terminal.terminal_id for terminal in active_network.terminals
+            }
+            if mapped_terminal_ids != network_terminal_ids:
+                raise ValueError(
+                    "The active CAD terminal mapping must cover the P4 network's exact terminal inventory."
+                )
+            for candidate in mapping_placements:
+                add_verified_placement(candidate)
+        return build_project_cad_export_snapshot(
+            project_room_service=self.project_room_service,
+            project_relationships=self.project_relationships,
+            confirmed_selections=self._confirmed_selections,
+            cart=self.cart,
+            project_components=self.project_components,
+            p4_state=p4_state,
+            unified_dependencies=self._unified_dependencies,
+            project_key=(
+                str(Path(self._project_path).resolve()) if self._project_path else None
+            ),
+            project_name=(
+                Path(self._project_path).stem if self._project_path else None
+            ),
+            units="meters",
+            cad_drawings=sources.cad_drawings,
+            verified_placements=tuple(verified_placements),
+        )
 
     def _current_cad_drawing_contexts(self):
         from hashlib import sha256
@@ -7128,12 +7281,12 @@ class App(QMainWindow):
                 for row in previous_room_data.get("indoor_units", [])
                 if isinstance(row, dict)
             }
-            for field_name in ("diffusers", "returns", "indoor_units"):
-                for placement in item["cad_room_data"].get(field_name, []):
+            for collection_name in ("diffusers", "returns", "indoor_units"):
+                for placement in item["cad_room_data"].get(collection_name, []):
                     if not isinstance(placement, dict):
                         continue
                     placement["placement_verified"] = placement_reviewed
-                    if field_name != "indoor_units":
+                    if collection_name != "indoor_units":
                         continue
                     old = previous_indoor.get(placement.get("indoor_unit_id"))
                     position_changed = old is None or any(

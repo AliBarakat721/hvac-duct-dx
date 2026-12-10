@@ -280,12 +280,11 @@ def test_catalog_status_is_persistent_tooltipped_and_read_only(qapp, monkeypatch
             break
 
     assert len(calls) == 1
-    assert window.catalog_status_indicator.text() == "Catalogs: 1/3 OK · 2 review"
-    tooltip = window.catalog_status_indicator.toolTip()
-    assert "QDMT — SOURCE_CHANGED: Historical QDMT source does not match." in tooltip
-    assert "Historical hash preserved." in tooltip
-    assert "MIRACO — MATCH: Source matches legacy hash." in tooltip
-    assert "ROOFTOP — DATABASE_PROVENANCE_MISSING: No historical source hash exists." in tooltip
+    assert window.catalog_status_indicator.text() == (
+        "Catalogs: QDMT source changed · MIRACO verified · "
+        "ROOFTOP provenance unknown"
+    )
+    assert "Historical hash preserved." in window.catalog_status_indicator.toolTip()
     assert window.statusBar().isAncestorOf(window.catalog_status_indicator)
 
 

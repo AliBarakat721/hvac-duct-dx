@@ -477,8 +477,7 @@ class DuctDesignTab(QWidget):
             self.engineering_output.clear()
             self.engineering_status.setText("Inputs changed; connected-network result is stale. Recalculate.")
             self._set_export_available(
-                False,
-                "Inputs changed or calculation failed; recalculate a current connected network before exporting.",
+                False, "Inputs changed or calculation failed; recalculate a current connected network before exporting."
             )
 
     def _segments_from_table(self) -> tuple[DuctSegmentInput, ...]:
@@ -722,10 +721,7 @@ class DuctDesignTab(QWidget):
                 f"Restored saved Cart network snapshot for "
                 f"{cart_snapshot.get('system_name', 'unknown system')}; "
                 "historical result shown, recalculate before relying on it.")
-            self._set_export_available(
-                False,
-                "The Cart snapshot is historical only; run Calculate connected network before exporting.",
-            )
+            self.export_engineering_button.setEnabled(False)
         expected = payload.get("result_snapshot")
         if expected is None:
             if not isinstance(cart_snapshot, dict):
