@@ -8,6 +8,9 @@ from integration.project_cad_export import (
     SpatialPlacement,
 )
 from duct_design.routing import route_export_networks
+from duct_design.routing.clearance import find_inter_network_collisions
+from duct_design.routing.project_adapter import RoutedNetwork
+from duct_design.routing.spatial_router import RoutedSegment
 
 
 def _node(node_id, x=None, y=None):
@@ -90,3 +93,31 @@ def test_overlapping_supply_and_return_networks_are_both_blocked():
             item.code == "INTER_NETWORK_DUCT_ENVELOPE_COLLISION"
             for item in network.diagnostics
         )
+
+
+
+def test_shared_equipment_anchor_allows_only_local_supply_return_overlap():
+    supply = RoutedNetwork(
+        "SUP-1", "SUPPLY",
+        (RoutedSegment("S1", ((0.0, 0.0), (5.0, 0.0)), 5.0, 0, 0.4),),
+        (),
+    )
+    return_network = RoutedNetwork(
+        "RET-1", "RETURN",
+        (RoutedSegment("R1", ((0.0, 0.0), (0.0, 5.0)), 5.0, 0, 0.4),),
+        (),
+    )
+    zone = (("SUP-1", "RET-1", 0.0, 0.0, 0.5),)
+    assert not find_inter_network_collisions(
+        (supply, return_network), clearance_m=0.05,
+        shared_anchor_zones=zone,
+    )
+    overlapping_return = RoutedNetwork(
+        "RET-1", "RETURN",
+        (RoutedSegment("R1", ((0.0, 0.0), (5.0, 0.0)), 5.0, 0, 0.4),),
+        (),
+    )
+    assert find_inter_network_collisions(
+        (supply, overlapping_return), clearance_m=0.05,
+        shared_anchor_zones=zone,
+    )
