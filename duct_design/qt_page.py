@@ -477,8 +477,9 @@ class DuctDesignTab(QWidget):
             self.engineering_output.clear()
             self.engineering_status.setText("Inputs changed; connected-network result is stale. Recalculate.")
             self._set_export_available(
-            False, "The Cart snapshot is not an authoritative network calculation. Run Calculate connected network before exporting."
-        )
+                False,
+                "Inputs changed or calculation failed; recalculate a current connected network before exporting.",
+            )
 
     def _segments_from_table(self) -> tuple[DuctSegmentInput, ...]:
         segments = []

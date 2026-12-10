@@ -15,6 +15,7 @@ def qapp():
 
 def test_workflow_navigation_scrolls_without_clipping_labels(qapp):
     import main
+    import ui_shell
 
     window = main.App()
     try:

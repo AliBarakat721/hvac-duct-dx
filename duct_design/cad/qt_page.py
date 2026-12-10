@@ -1116,8 +1116,9 @@ class CadIntegrationPage(QWidget):
             self._engineering_result = None
             self.results.clear()
             self._set_export_available(
-            False, "The CAD result is unavailable or stale. Re-import or rebuild the mapped network before exporting."
-        )
+                False,
+                "The CAD result is unavailable or stale. Re-import or rebuild the mapped network before exporting.",
+            )
             self.status.setText("Saved CAD mapping restored. Re-import drawing to rebuild the network.")
         return True
 
