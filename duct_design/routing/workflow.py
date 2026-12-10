@@ -10,7 +10,8 @@ from duct_design.routing.engineering import (
     RoutedEngineeringAssessment,
     assess_routed_network_engineering,
 )
-from duct_design.routing.project_adapter import ProjectRoutingResult, route_export_networks
+from duct_design.routing.project_adapter import ProjectRoutingResult
+from duct_design.routing.project_snapshot_adapter import route_project_snapshot
 from duct_design.routing.spatial_router import RouteObstacle, RoutingOptions
 
 
@@ -75,10 +76,8 @@ def route_and_size_project(
     if not isinstance(design_options, DuctDesignOptions):
         raise TypeError("design_options must be a DuctDesignOptions instance.")
 
-    routing = route_export_networks(
-        networks=snapshot.networks,
-        obstacles=obstacles,
-        options=routing_options,
+    routing = route_project_snapshot(
+        snapshot=snapshot, obstacles=obstacles, options=routing_options,
     )
     latest_assessments: tuple[tuple[str, RoutedEngineeringAssessment], ...] = ()
     for iteration in range(1, max_iterations + 1):
@@ -141,10 +140,8 @@ def route_and_size_project(
                 ("Route-dependent duct sizing did not converge within the configured iteration limit.",),
             )
 
-        routing = route_export_networks(
-            networks=snapshot.networks,
-            obstacles=obstacles,
-            options=routing_options,
+        routing = route_project_snapshot(
+            snapshot=snapshot, obstacles=obstacles, options=routing_options,
             segment_width_overrides_in=overrides,
         )
 
