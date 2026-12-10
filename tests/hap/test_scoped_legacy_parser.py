@@ -51,9 +51,9 @@ Central Cooling Coil Sizing Data
 Total coil load 30 MBH
 Sensible coil load 27 MBH
 Coil CFM at Aug 1600 850 CFM
-Max block CFM 850 CFM
+Max block CFM 700 CFM
 Max coil load 12 MBH
-Actual max CFM 850 CFM
+Actual max CFM 920 CFM
 Outdoor Ventilation Air Data
 Design airflow CFM 145 CFM
 Zone Sizing Data
@@ -63,10 +63,7 @@ Zone 1 cooling airflow 300 CFM
     result = parse_hap_detailed(text)
 
     assert result["cfm"] == 850
-    assert result["candidates"]["cfm"]["source"] in {
-        "Coil CFM at Aug 1600 850 CFM",
-        "Actual max CFM 850 CFM",
-    }
+    assert result["candidates"]["cfm"]["source"] == "Coil CFM at Aug 1600 850 CFM"
 
 
 def test_missing_cooling_heading_keeps_coil_airflow_from_full_text_fallback():
@@ -76,7 +73,7 @@ Total coil load 30 MBH
 Sensible coil load 27 MBH
 Coil CFM at Aug 1600 850 CFM
 Supply Fan Sizing Data
-Actual max CFM 850 CFM
+Actual max CFM 920 CFM
 Fan static 0.75 in wg
 Outdoor Ventilation Air Data
 Design airflow CFM 145 CFM
@@ -86,8 +83,5 @@ Zone 1 cooling airflow 300 CFM
 
     result = parse_hap_detailed(text)
 
-    assert result["cfm"] == 850
-    assert result["candidates"]["cfm"]["source"] in {
-        "Coil CFM at Aug 1600 850 CFM",
-        "Actual max CFM 850 CFM",
-    }
+    assert result["cfm"] == 920
+    assert result["candidates"]["cfm"]["source"] == "Actual max CFM 920 CFM"
