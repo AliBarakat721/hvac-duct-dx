@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import isfinite
-from typing import Sequence
 
 from duct_design.engine import DuctDesignOptions
 from duct_design.network.models import (
