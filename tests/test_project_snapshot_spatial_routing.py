@@ -341,7 +341,6 @@ def test_return_network_routes_from_verified_return_grille_to_indoor_unit_sink()
 
 def test_nested_junction_waypoints_use_the_local_parent_anchor():
     snapshot = _project_snapshot(include_second_terminal=False)
-    network = snapshot.networks[0]
     nested = DuctNetworkExportSnapshot(
         network_id="SUP-1",
         network_type="SUPPLY",
@@ -380,7 +379,6 @@ def test_nested_junction_waypoints_use_the_local_parent_anchor():
 
 def test_waypoint_generation_rejects_cyclic_p4_topology():
     snapshot = _project_snapshot(include_second_terminal=False)
-    source = snapshot.networks[0]
     cyclic = DuctNetworkExportSnapshot(
         network_id="SUP-1",
         network_type="SUPPLY",
