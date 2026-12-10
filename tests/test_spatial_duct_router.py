@@ -97,3 +97,28 @@ def test_shared_junction_clearance_is_not_reported_as_interduct_collision():
     )
     assert len(result.routes) == 3
     assert not any(item.code == "ROUTE_ENVELOPE_COLLISION" for item in result.diagnostics)
+
+
+
+def test_coordinated_routing_reserves_previously_routed_duct_envelopes():
+    result = route_duct_network(
+        nodes=(
+            RouteNode("a", 0.0, 0.0),
+            RouteNode("b", 4.0, 4.0),
+            RouteNode("c", 0.0, 4.0),
+            RouteNode("d", 4.0, 0.0),
+        ),
+        segments=(
+            RouteSegment("east-north", "a", "b", 0.4),
+            RouteSegment("west-south", "c", "d", 0.2),
+        ),
+        options=RoutingOptions(clearance_m=0.05),
+        coordinate_routes=True,
+    )
+    assert len(result.routes) == 2
+    assert result.is_complete
+    routes = {item.segment_id: item for item in result.routes}
+    assert routes["west-south"].centerline_length_m > 4.0
+    assert routes["east-north"].points_m == ((0.0, 0.0), (4.0, 0.0), (4.0, 4.0)) or (
+        routes["east-north"].points_m == ((0.0, 0.0), (0.0, 4.0), (4.0, 4.0))
+    )
