@@ -62,3 +62,38 @@ def test_preserves_successful_routes_and_reports_failed_segment_independently():
     )
     assert [route.segment_id for route in result.routes] == ["ok"]
     assert [item.element_id for item in result.diagnostics] == ["blocked"]
+
+
+def test_rejects_intersection_of_independent_duct_width_envelopes():
+    result = route_duct_network(
+        nodes=(
+            RouteNode("a", 0.0, 0.0),
+            RouteNode("b", 4.0, 4.0),
+            RouteNode("c", 0.0, 4.0),
+            RouteNode("d", 4.0, 0.0),
+        ),
+        segments=(
+            RouteSegment("east-north", "a", "b", 0.4),
+            RouteSegment("west-south", "c", "d", 0.4),
+        ),
+    )
+    assert len(result.routes) == 2
+    assert any(item.code == "ROUTE_ENVELOPE_COLLISION" for item in result.diagnostics)
+
+
+def test_shared_junction_clearance_is_not_reported_as_interduct_collision():
+    result = route_duct_network(
+        nodes=(
+            RouteNode("source", 0.0, 0.0),
+            RouteNode("junction", 4.0, 0.0),
+            RouteNode("branch-a", 4.0, 4.0),
+            RouteNode("branch-b", 4.0, -4.0),
+        ),
+        segments=(
+            RouteSegment("main", "source", "junction", 0.4),
+            RouteSegment("branch-a", "junction", "branch-a", 0.2),
+            RouteSegment("branch-b", "junction", "branch-b", 0.2),
+        ),
+    )
+    assert len(result.routes) == 3
+    assert not any(item.code == "ROUTE_ENVELOPE_COLLISION" for item in result.diagnostics)
