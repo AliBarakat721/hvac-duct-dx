@@ -198,8 +198,12 @@ def assess_routed_network_engineering(
                 f"Terminal {terminal.air_terminal_id!r} relationship evidence does not match P4."
             )
             continue
-        terminal_pressure_loss = terminal.metadata.get("pressure_loss_inwg")
-        terminal_pressure_provenance = terminal.metadata.get("pressure_loss_provenance")
+        terminal_pressure_loss = terminal.pressure_loss_inwg
+        terminal_pressure_provenance = terminal.pressure_loss_provenance
+        if terminal_pressure_loss is None:
+            terminal_pressure_loss = terminal.metadata.get("pressure_loss_inwg")
+        if not terminal_pressure_provenance:
+            terminal_pressure_provenance = terminal.metadata.get("pressure_loss_provenance")
         if terminal_pressure_loss is not None and not isinstance(terminal_pressure_loss, (int, float)):
             diagnostics.append(
                 f"Terminal {terminal.air_terminal_id!r} pressure loss must be a finite numeric in.w.g. value."
@@ -343,8 +347,14 @@ def assess_routed_network_engineering(
             "for every P4 segment; generated fitting losses are otherwise incomplete."
         )
     terminal_losses_complete = all(
-        item.metadata.get("pressure_loss_inwg") is not None
-        and bool(item.metadata.get("pressure_loss_provenance"))
+        (
+            item.pressure_loss_inwg is not None
+            and bool(item.pressure_loss_provenance)
+        )
+        or (
+            item.metadata.get("pressure_loss_inwg") is not None
+            and bool(item.metadata.get("pressure_loss_provenance"))
+        )
         for item in terminals
     )
     if not terminal_losses_complete:
