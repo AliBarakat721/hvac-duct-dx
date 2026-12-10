@@ -7,6 +7,19 @@ from pathlib import Path
 from .orchestrator import EngineeringCalculationResult, to_primitive
 
 
+ENGINEERING_SCOPE_NOTICE = (
+    "PRELIMINARY ENGINEERING SCREENING ONLY — NOT A CONSTRUCTION-READY DESIGN OR "
+    "SMACNA COMPLIANCE CERTIFICATION. Duct dimensions and losses depend on the "
+    "entered network, airflow, geometry, fitting coefficients, and assumptions. "
+    "This report does not establish duct gauge, reinforcement, leakage class, "
+    "sealing, supports, insulation, acoustic compliance, or complete fan external "
+    "static pressure. Filters, coils, dampers, louvers, equipment internals, and "
+    "other system components are excluded unless explicitly represented with "
+    "verified inputs. Fixed-flow balancing requirements are not damper settings "
+    "or a nonlinear airflow-balancing solution. Engineer review against the "
+    "project criteria and adopted standards is required before construction."
+)
+
 HEADERS = (
     "Record", "ID", "Airflow (CFM)", "Straight loss (in.w.g.)",
     "Fitting loss (in.w.g.)", "Total loss (in.w.g.)", "Status",
@@ -43,9 +56,13 @@ def engineering_report_table(result: EngineeringCalculationResult) -> tuple[tupl
             *item.close_coupling_reasons,
             *item.uncertainty_reasons,
         ]
+        # Typed fitting losses are already included in the parent duct segment's
+        # fitting_loss_inwg and total_modeled_loss_inwg by the orchestrator.
+        # Keep this row as traceability-only detail so spreadsheet totals cannot
+        # count the same physical loss a second time.
+        details.append(f"pressure_loss_included_in_segment_inwg={item.pressure_loss_inwg:.9g}")
         rows.append(("Typed fitting", item.fitting_id, None, None,
-                     item.pressure_loss_inwg, item.pressure_loss_inwg,
-                     "; ".join(details),
+                     None, None, "; ".join(details),
                      item.pressure_loss_standard_uncertainty_inwg))
     if result.critical_path is not None:
         path_status = result.critical_path.status.value
@@ -90,7 +107,10 @@ def engineering_report_table(result: EngineeringCalculationResult) -> tuple[tupl
         f"Result fingerprint ({result.result_fingerprint_schema}): {result.result_fingerprint}. "
         "Values are copied from the authoritative engineering result model; this report does not recalculate."
         " Uncertainty is reported only when explicit independent input uncertainties were supplied. "
-        "Legacy aggregate ΣK values are not fitting-specific verified coefficients."
+        "Legacy aggregate ΣK values are not fitting-specific verified coefficients. "
+        "Typed fitting detail rows are informational only; their losses are already "
+        "included in the corresponding duct-segment totals and must not be summed again. "
+        + ENGINEERING_SCOPE_NOTICE
     )
     return HEADERS, rows, summary
 
@@ -111,7 +131,10 @@ def export_engineering_report(result: EngineeringCalculationResult, path: str | 
             "input_fingerprint": result.input_fingerprint,
             "result_fingerprint_schema": result.result_fingerprint_schema,
             "result_fingerprint": result.result_fingerprint,
-            "summary": "Authoritative result model; no recalculation.",
+            "summary": (
+                "Authoritative result model; no recalculation. "
+                + ENGINEERING_SCOPE_NOTICE
+            ),
             "engineering_result": to_primitive(result),
         }
         destination.write_text(json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
