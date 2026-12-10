@@ -117,7 +117,11 @@ def route_and_size_project(
                 ),
             )
             assessment_rows.append((network.network_id, assessment))
-            if assessment.network_result is None or not assessment.duct_dimensions_reselected:
+            if (
+                assessment.network_result is None
+                or not assessment.is_valid
+                or not assessment.duct_dimensions_reselected
+            ):
                 dimensions_available = False
                 continue
             for segment_id, width_in, _height_in in assessment.selected_dimensions_in:
