@@ -8,7 +8,7 @@
 - Exact P4 relationship matching for indoor unit, room, terminal, network, and node identities.
 - Explicit diagnostics for stale, missing, conflicting, or ambiguous spatial evidence.
 - P4 width conversion from inches to metres without mutation of P4 engineering data.
-- Inter-duct width-envelope collision diagnostics. Shared-node overlap is permitted only in a bounded fitting zone; collisions outside that zone block a complete result.
+- Inter-duct width-envelope collision diagnostics within each network and between separate supply/return networks. Shared-node overlap is permitted only in a bounded fitting zone; cross-network overlap and collisions outside that zone block a complete result.
 - Explicit conversion of caller-approved closed CAD polylines into routing obstacles, using the drawing's verified source-to-metre scale. Curved/bulged or invalid obstacle boundaries are rejected rather than approximated.
 - DXF-ready centerline and duct-width envelope generation with traceable source references.
 - Route-dependent P4 section re-sizing and provisional critical-path analysis using generated centerline lengths and explicitly supplied original sizing options.
@@ -52,7 +52,7 @@ These limitations must remain visible in UI and reports. A centerline or width e
 
 ```bash
 QT_QPA_PLATFORM=offscreen pytest -q tests/test_spatial_duct_router.py tests/test_project_spatial_routing_adapter.py tests/test_project_snapshot_spatial_routing.py tests/test_project_cad_routing_export.py tests/test_routed_cad_package.py tests/test_routed_network_engineering.py tests/test_routed_duct_qt_preview.py tests/test_p6_spatial_ui_integration.py
-ruff check duct_design/routing integration/project_cad_routing_export.py tests/test_spatial_duct_router.py tests/test_project_spatial_routing_adapter.py tests/test_project_snapshot_spatial_routing.py tests/test_project_cad_routing_export.py tests/test_routed_cad_package.py tests/test_routed_network_engineering.py tests/test_routed_duct_qt_preview.py
+ruff check duct_design/routing integration/project_cad_routing_export.py tests/test_spatial_duct_router.py tests/test_project_spatial_routing_adapter.py tests/test_project_snapshot_spatial_routing.py tests/test_project_cad_routing_export.py tests/test_routed_cad_package.py tests/test_routed_network_engineering.py tests/test_routed_duct_qt_preview.py tests/test_p6_spatial_ui_integration.py
 ```
 
 CI has intentionally not been run during this implementation pass.
