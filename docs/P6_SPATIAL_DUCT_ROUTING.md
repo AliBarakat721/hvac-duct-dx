@@ -55,3 +55,35 @@ ruff check duct_design/routing duct_design/cad/qt_page.py integration/project_ca
 ```
 
 Final CI verification is pending for the frozen implementation head.
+## P6.1 legacy routing-result CAD centerline export
+
+The P6.1 `build_routed_duct_geometry` API converts a validated
+`ProjectRoutingResult` into metre-based `LWPOLYLINE` centerlines on separate
+`HVAC_DUCT_SUPPLY` and `HVAC_DUCT_RETURN` layers. It can be merged with an
+existing `ProjectCadGeometry` using `merge_routed_duct_geometry`. This legacy
+export path is centerline-only; it does not replace the broader routed CAD
+package and fitting-schedule capabilities described above.
+
+The exporter rejects empty networks, routing diagnostics, unsupported
+network types, duplicate network/segment IDs, malformed numeric field types
+(including strings, booleans, and nulls), non-finite coordinates, zero-length
+edges, invalid widths/lengths/bend counts, and declared lengths inconsistent
+with the supplied centerline points. Every exported route carries one
+segment reference and one network reference. Coordinates remain in metres.
+
+### Independent source-coverage boundary
+
+The current `ProjectRoutingResult` / `RoutedNetwork` contract has no
+independent manifest of expected source Segment IDs per network. The legacy
+`ProjectRoutingResult.is_complete` flag describes only the routes and
+diagnostics present in the result; it does not compare them against an
+independent source manifest. Consequently, a clean result and successful
+centerline export can contain only a subset of source segments while still
+appearing complete. This exporter does not report or imply independent
+source-coverage verification. That guarantee requires an agreed manifest
+contract in the routing adapter/result model, confirmed by its owner before
+any shared adapter/model file is changed.
+
+This legacy export path emits 2D centerlines only. It does not generate duct
+bodies, width outlines, fitting geometry, fabrication data, shop drawings,
+or fabrication-ready output.
