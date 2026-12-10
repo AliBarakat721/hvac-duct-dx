@@ -11,7 +11,7 @@
 - Inter-duct width-envelope collision diagnostics within each network and between separate supply/return networks. Shared-node overlap is permitted only in a bounded fitting zone; supply/return overlap at the same uniquely resolved indoor-unit anchor is permitted only inside a local equipment connection zone. Other cross-network overlap blocks a complete result.
 - Explicit conversion of caller-approved closed CAD polylines into routing obstacles, using the drawing's verified target-unit-to-metre scale. Curved/bulged or invalid obstacle boundaries are rejected rather than approximated.
 - DXF-ready centerline and duct-width envelope generation with traceable source references.
-- Route-dependent P4 section re-sizing and provisional critical-path analysis using generated centerline lengths and explicitly supplied original sizing options.
+- Route-length-based P4 recalculation/validation and provisional critical-path analysis using generated centerline lengths and explicitly supplied original sizing options. Existing width/height are preserved; this operation does not reselect duct dimensions and is not final duct sizing.
 - A read-only Qt plan preview for centerlines, width envelopes, and the preliminary fitting schedule.
 - CAD page integration: the live App snapshot provider rebuilds a detached P6 snapshot from canonical rooms, relationships, selected equipment/cart, P4 state, dependencies, current CAD drawing, and verified placements. The CAD page exposes Generate Routes, preview, DXF export, and fitting-schedule CSV export. Derived route packages are invalidated whenever canonical project/CAD mapping inputs change, preventing stale export. For the active CAD-built P4 network, the provider converts the user's explicit source/sink and terminal mapping coordinates from the selected target units into metre-based verified placements, and requires uniquely resolved indoor-unit and terminal relationships.
 - Topology-derived preliminary fitting schedule entries for orthogonal elbows, tees, and rectangular size transitions.
@@ -25,7 +25,7 @@ Missing junction coordinates are generated as deterministic coordinate-median wa
 
 ## CAD output and fitting schedule
 
-`build_routed_cad_package` returns:
+Before producing CAD geometry, `build_routed_cad_package` validates each route against P4: exact segment inventory and network type, unique node/segment IDs, positive matching width, finite orthogonal non-degenerate centerline, stored length and bend-count consistency, and coincident endpoints for all segments sharing a P4 node. Any mismatch blocks package generation.\n\n`build_routed_cad_package` returns:
 - supply/return centerline polylines;
 - closed duct-width envelopes generated from the routed centerlines;
 - a traceable preliminary fitting schedule for each orthogonal route bend, each three-port junction, and each dimension change.
@@ -54,4 +54,4 @@ QT_QPA_PLATFORM=offscreen pytest -q tests/test_spatial_duct_router.py tests/test
 ruff check duct_design/routing duct_design/cad/qt_page.py integration/project_cad_export.py integration/project_cad_mapping_placements.py integration/project_cad_routing_export.py main.py ui_shell.py tests/test_spatial_duct_router.py tests/test_project_spatial_routing_adapter.py tests/test_project_snapshot_spatial_routing.py tests/test_project_cad_routing_export.py tests/test_routed_cad_package.py tests/test_routed_network_engineering.py tests/test_routed_duct_qt_preview.py tests/test_p6_spatial_ui_integration.py tests/test_project_cad_mapping_placements.py tests/test_routed_route_editing.py
 ```
 
-Final CI verification is pending for the frozen implementation head.
+Final CI verification is pending for the frozen implementation head. The package-level validation regressions cover width mismatch, stale length metadata, disconnected shared-node endpoints, and non-orthogonal geometry.
