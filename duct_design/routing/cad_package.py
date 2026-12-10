@@ -183,19 +183,13 @@ def build_routed_cad_package(
     if routed_ids != set(network_map):
         raise ValueError("Routed networks and source network snapshots must match exactly.")
 
-    dimension_overrides = dict(segment_dimension_overrides_in or {})
     if segment_dimension_overrides_in is not None and not isinstance(segment_dimension_overrides_in, Mapping):
         raise TypeError("segment_dimension_overrides_in must be a mapping or None.")
-    valid_keys = {
-        (network_id, segment_id)
-        for network_id, network in network_map.items()
-        for segment_id in (item.segment_id for item in network.segments)
-    }
-    if set(dimension_overrides) - valid_keys:
-        raise ValueError("Selected dimension overrides reference an unknown P4 network or segment.")
-    for key, dimensions in dimension_overrides.items():
+    dimension_overrides: dict[tuple[str, str], tuple[float, float]] = {}
+    for key, dimensions in (segment_dimension_overrides_in or {}).items():
         if (
             not isinstance(key, tuple) or len(key) != 2
+            or any(not isinstance(part, str) or not part.strip() for part in key)
             or not isinstance(dimensions, (tuple, list)) or len(dimensions) != 2
             or any(
                 isinstance(value, bool) or not isinstance(value, (int, float))
@@ -203,7 +197,18 @@ def build_routed_cad_package(
                 for value in dimensions
             )
         ):
-            raise ValueError("Selected dimension overrides must contain positive finite width/height pairs.")
+            raise ValueError(
+                "Selected dimension overrides must map (network_id, segment_id) "
+                "to positive finite width/height pairs."
+            )
+        dimension_overrides[key] = (float(dimensions[0]), float(dimensions[1]))
+    valid_keys = {
+        (network_id, segment_id)
+        for network_id, network in network_map.items()
+        for segment_id in (item.segment_id for item in network.segments)
+    }
+    if set(dimension_overrides) - valid_keys:
+        raise ValueError("Selected dimension overrides reference an unknown P4 network or segment.")
 
     entities: list[GeneratedCadGeometry] = []
     schedule: list[FittingScheduleEntry] = []
