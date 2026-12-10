@@ -1076,6 +1076,10 @@ class CadIntegrationPage(QWidget):
         if not callable(provider):
             raise TypeError("provider must be callable.")
         self._p6_snapshot_provider = provider
+        self._p6_package = None
+        self._p6_routing_result = None
+        self.p6_preview.clear_package()
+        self.p6_export_button.setEnabled(False)
         self.p6_route_button.setEnabled(True)
 
     def set_spatial_routing_snapshot(self, snapshot: ProjectCadExportSnapshot) -> None:
@@ -1095,6 +1099,10 @@ class CadIntegrationPage(QWidget):
 
     def generate_spatial_routes(self) -> bool:
         """Generate routes only from explicit snapshot placements and approved obstacles."""
+        self._p6_package = None
+        self._p6_routing_result = None
+        self.p6_preview.clear_package()
+        self.p6_export_button.setEnabled(False)
         try:
             if self._p6_snapshot_provider is not None:
                 self.set_spatial_routing_snapshot(self._p6_snapshot_provider())
@@ -1102,7 +1110,7 @@ class CadIntegrationPage(QWidget):
             if snapshot is None:
                 self.p6_status.setText("P6 routing unavailable: no project export snapshot was supplied.")
                 return False
-        except (TypeError, ValueError, RuntimeError, OSError) as exc:
+        except Exception as exc:
             self.p6_status.setText(f"Could not build a current P6 project snapshot: {exc}")
             return False
         layers = tuple(dict.fromkeys(
@@ -1127,7 +1135,7 @@ class CadIntegrationPage(QWidget):
                 raise ValueError("Routing is incomplete: " + " | ".join(details))
             package = build_routed_cad_package(result, snapshot.networks)
             self.p6_preview.set_package(package)
-        except (TypeError, ValueError, RuntimeError) as exc:
+        except Exception as exc:
             self._p6_package = None
             self._p6_routing_result = None
             self.p6_preview.clear_package()
