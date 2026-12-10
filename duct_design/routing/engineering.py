@@ -10,6 +10,7 @@ from duct_design.network.models import (
     DuctNetwork,
     DuctNetworkResult,
     DuctNetworkSegment,
+    DuctNode,
     DuctTerminal,
     NodeType,
     NetworkType,
@@ -43,7 +44,6 @@ class RoutedEngineeringAssessment:
     def is_valid(self) -> bool:
         return (
             self.network_result is not None
-            and not self.diagnostics
             and self.network_result.validation.is_valid
         )
 
@@ -129,7 +129,7 @@ def assess_routed_network_engineering(
     aliases = {"SINK": NodeType.END, "SOURCE": NodeType.SOURCE}
     for node in network.nodes:
         try:
-            node_type = aliases.get(node.node_type, NodeType(node.node_type))
+            node_type = aliases[node.node_type] if node.node_type in aliases else NodeType(node.node_type)
         except ValueError:
             diagnostics.append(
                 f"P4 node {node.node_id!r} has unsupported node type {node.node_type!r}."
@@ -139,7 +139,6 @@ def assess_routed_network_engineering(
             diagnostics.append(f"Duplicate P4 node ID {node.node_id!r}.")
             continue
         node_ids.add(node.node_id)
-        from duct_design.network.models import DuctNode
         node_models.append(DuctNode(node.node_id, node_type, node.name))
     if diagnostics:
         return RoutedEngineeringAssessment(None, None, (), tuple(diagnostics))
