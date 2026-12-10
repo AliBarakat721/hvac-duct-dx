@@ -21,11 +21,12 @@ from html import escape
 from pathlib import Path
 
 from app_meta import version_label
+from hvac_icons import icons
 from symbols.qt_render import draw_return_symbol, draw_supply_symbol
 from duct_design.cad.qt_page import CadIntegrationPage
 from duct_design.qt_page import build_duct_design_page
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QAction,
     QBrush,
@@ -897,6 +898,17 @@ class Collapsible(QWidget):
 # ═══════════════════════════════════════════════════════════════
 PAGES = ["HAP Input", "Systems", "Equipment Selection", "Selection Cart",
          "Energy & Cost", "Diffuser Selection", "Duct Design", "CAD Import", "Reports"]
+WORKFLOW_ICONS = {
+    "HAP Input": "hap_report",
+    "Systems": "database",
+    "Equipment Selection": "rooftop_unit",
+    "Selection Cart": "load",
+    "Energy & Cost": "cooling",
+    "Diffuser Selection": "diffuser",
+    "Duct Design": "duct",
+    "CAD Import": "import",
+    "Reports": "export",
+}
 P_HAP, P_SYS, P_EQ, P_CART, P_ENERGY, P_DIFF, P_DUCT, P_CAD, P_REPORT = range(9)
 
 
@@ -1291,6 +1303,8 @@ def _build_workflow(app):
     app.step_btns = []
     for i, name in enumerate(PAGES):
         b = QPushButton(name)
+        b.setIcon(icons.icon(WORKFLOW_ICONS[name]))
+        b.setIconSize(QSize(18, 18))
         b.setObjectName("step")
         b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
         b.setCursor(Qt.PointingHandCursor)
