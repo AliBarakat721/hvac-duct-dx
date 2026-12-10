@@ -1,0 +1,23 @@
+Air System Information
+Air System Name OCR-1
+Air System Type SZCAV
+Central Cooling Coil Sizing Data
+Total coil load 3O MBH
+Sensible coil load 27 MBH
+Coil CFM at Aug 1600 1,2O0 CFM
+Central Heating Coil Sizing Data
+Max coil load 12 MBH
+Coil CFM at Des Htg 1,2O0 CFM
+Supply Fan Sizing Data
+Actual max CFM 1,2O0 CFM
+Fan static 0.75 in wg
+Outdoor Ventilation Air Data
+Design airflow CFM 145 CFM
+Zone Sizing Data
+Zone 1
+22
+1200
+1200
+12
+210
+1.0

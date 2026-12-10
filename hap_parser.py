@@ -15,6 +15,56 @@ _SYSTEM = re.compile(
     re.IGNORECASE,
 )
 
+_SECTION_TITLE = re.compile(
+    r"^\s*(Air\s+System\s+Information|"
+    r"Central\s+Cooling\s+Coil\s+Sizing\s+Data|"
+    r"(?:Central\s+)?Heating\s+Coil\s+Sizing\s+Data|"
+    r"Supply\s+Fan\s+Sizing\s+Data|"
+    r"Outdoor\s+Ventilation\s+Air\s+Data|"
+    r"Zone\s+Sizing\s+Data|Space\s+Loads\s+and\s+Airflows)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _scoped_report_text(text: str) -> dict[str, str]:
+    """Return report sections keyed by engineering scope.
+
+    HAP exports put similarly named values in system, zone, space, fan, and
+    ventilation tables.  The old parser's proximity scoring is still useful
+    for OCR/plain text, but when native report headings survive extraction we
+    can eliminate cross-table matches before scoring.  Duplicate headings are
+    retained in the same scope so this also works for a single-system slice
+    containing repeated report pages.
+    """
+    lines = text.splitlines()
+    starts = []
+    for index, line in enumerate(lines):
+        match = _SECTION_TITLE.match(line)
+        if match:
+            title = re.sub(r"\s+", " ", match.group(1)).lower()
+            if "cooling" in title:
+                key = "cooling"
+            elif "heating" in title:
+                key = "heating"
+            elif "fan" in title:
+                key = "fan"
+            elif "ventilation" in title:
+                key = "ventilation"
+            elif "zone" in title:
+                key = "zone"
+            elif "space" in title:
+                key = "space"
+            else:
+                key = "information"
+            starts.append((index, key))
+    if not starts:
+        return {}
+    sections: dict[str, list[str]] = {}
+    for position, (start, key) in enumerate(starts):
+        end = starts[position + 1][0] if position + 1 < len(starts) else len(lines)
+        sections.setdefault(key, []).extend(lines[start:end])
+    return {key: "\n".join(value) for key, value in sections.items()}
+
 
 def _number(text: str) -> tuple[float, bool]:
     """Normalize OCR digits and common decimal/thousands separators."""
@@ -137,17 +187,26 @@ def parse_hap_detailed(text: str) -> dict:
     five-item tuple consumed by the desktop UI and external scripts.
     """
     text = "" if text is None else str(text)
+    sections = _scoped_report_text(text)
+    # Scope-aware input is preferred for native HAP exports.  Keep the full
+    # text as a fallback for OCR output, which commonly loses report headings.
+    cooling_text = sections.get("cooling", text)
+    heating_text = sections.get("heating", text)
+    fan_text = sections.get("fan", text)
+    cooling_and_fan_text = "\n".join(
+        part for part in (sections.get("cooling"), sections.get("fan")) if part
+    ) or text
     warnings = []
     critical_errors = []
     total_mbh, _ = _best(
-        text,
+        cooling_text,
         r"\bMBH\b|\bkW\b",
         r"Total\s+(?:coil\s+)?(?:load|capacity)|Cooling\s+load",
         excluded=r"Sensible|Heating|Htg",
         bounds=(1, 10000),
     )
     total_tons, _ = _best(
-        text,
+        cooling_text,
         r"\btons?\b",
         r"Total\s+(?:coil\s+)?(?:load|capacity)|Cooling\s+load",
         excluded=r"Sensible|Heating|Htg",
@@ -176,7 +235,7 @@ def parse_hap_detailed(text: str) -> dict:
     ) or tons_value * 12.0
 
     sensible, _ = _best(
-        text,
+        cooling_text,
         r"\bMBH\b|\bkW\b|\btons?\b|\bBtu\s*/?\s*h(?:r)?\b",
         r"Sensible\s+(?:coil\s+)?(?:load|capacity)",
         excluded=r"Total|Heating|Htg",
@@ -220,7 +279,7 @@ def parse_hap_detailed(text: str) -> dict:
     # ventilation CFM); the legacy parser must preserve the design airflow
     # contract used by the desktop application.
     cfm, _ = _best(
-        text,
+        cooling_and_fan_text,
         r"\bCFM\b|\bCPM\b|\bL\s*/?\s*s\b",
         r"Coil\s+CFM|Actual\s+max|Supply\s+air",
         excluded=r"CFM\s*/\s*(?:sq\.?\s*ft|ft2)|/\s*area",
@@ -228,7 +287,7 @@ def parse_hap_detailed(text: str) -> dict:
     )
     if cfm is None:
         cfm, _ = _best(
-            text,
+            cooling_and_fan_text,
             r"\bCFM\b|\bCPM\b|\bL\s*/?\s*s\b",
             r"Air\s*flow|Airflow",
             excluded=r"CFM\s*/\s*(?:sq\.?\s*ft|ft2)|/\s*area",
@@ -239,7 +298,7 @@ def parse_hap_detailed(text: str) -> dict:
         cfm_value *= 2.11888
 
     heating, _ = _best(
-        text,
+        heating_text,
         r"\bMBH\b|\bkW\b|\btons?\b|\bBtu\s*/?\s*h(?:r)?\b",
         r"Heating\s+(?:coil\s+)?(?:load|capacity)|Htg\s+load|Max\s+coil\s+load",
         excluded=r"Sensible|Cooling|Total",
@@ -254,14 +313,14 @@ def parse_hap_detailed(text: str) -> dict:
         heating_value /= 1000
 
     esp, _ = _best(
-        text,
+        fan_text,
         r"\bin\.?\s*wg\b|\binches?\s+water\b|\bPa\b",
         r"Fan\s+static|ESP|External\s+static|Static\s+pressure",
         excluded=r"CFM\s*/\s*(?:sq\.?\s*ft|ft2)",
         bounds=(0.05, 2.0),
     )
     if esp is None:
-        rows = text.splitlines()
+        rows = fan_text.splitlines()
         for index, line in enumerate(rows):
             if not re.search(
                 r"Fan\s+static|ESP|External\s+static|Static\s+pressure", line, re.IGNORECASE

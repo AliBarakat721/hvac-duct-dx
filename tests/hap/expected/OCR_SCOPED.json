@@ -1,0 +1,7 @@
+{
+  "total_btu": 30000.0,
+  "sensible_btu": 27000.0,
+  "cfm": 1200,
+  "heating_btu": 12000.0,
+  "esp": 0.75
+}

@@ -33,6 +33,10 @@ text layout. It preserves zone/space scope and does not merge space loads into
 system coil loads. The fixture at `tests/hap/fixtures/G01.RTF` is a minimal
 regression fixture, and `tests/hap/expected/G01.json` is its golden structured
 result. Multi-zone behavior is also exercised by `tests/hap/test_multizone.py`.
+The legacy compatibility path additionally has anonymized, text-normalized
+golden fixtures for isolated multi-system parsing (`MULTI_SYSTEM_SCOPED.txt`)
+and OCR digit correction (`OCR_SCOPED.txt`), with expected values in
+`tests/hap/expected/`.
 
 Missing optional sections become warnings, while missing required cooling values
 are validation errors. The structured result is not an approval gate for
@@ -48,9 +52,12 @@ a complete report repository or import history. There is no HAP-specific
 persistence schema, approval workflow, HAP-to-CAD mapping, or explicit
 Carrier-selection gate based on structured validation.
 
-The legacy parser remains heuristic for OCR-heavy input. Changes to its public
-contracts require compatibility tests. New engineering rules must document a
-source, scope, status, and regression test.
+The legacy parser remains heuristic for OCR-heavy input. Native HAP headings now
+scope legacy candidate selection to cooling, heating, fan, and ventilation
+sections before applying the existing scoring rules; heading-loss OCR input
+continues through the compatibility fallback. Changes to its public contracts
+require compatibility tests. New engineering rules must document a source,
+scope, status, and regression test.
 
 ## Test command
 

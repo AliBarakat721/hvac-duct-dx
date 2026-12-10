@@ -1,0 +1,47 @@
+Air System Information
+Air System Name SYS-A
+Air System Type SZCAV
+Central Cooling Coil Sizing Data
+Total coil load 24 MBH
+Sensible coil load 21 MBH
+Coil CFM at Aug 1600 800 CFM
+Central Heating Coil Sizing Data
+Max coil load 10 MBH
+Coil CFM at Des Htg 800 CFM
+Supply Fan Sizing Data
+Actual max CFM 800 CFM
+Fan static 0.65 in wg
+Outdoor Ventilation Air Data
+Design airflow CFM 120 CFM
+Zone Sizing Data
+Zone 1
+9
+450
+450
+4
+80
+1.0
+
+Air System Information
+Air System Name SYS-B
+Air System Type VAV
+Central Cooling Coil Sizing Data
+Total coil load 60 MBH
+Sensible coil load 51 MBH
+Coil CFM at Aug 1600 2000 CFM
+Central Heating Coil Sizing Data
+Max coil load 18 MBH
+Coil CFM at Des Htg 2000 CFM
+Supply Fan Sizing Data
+Actual max CFM 2000 CFM
+Fan static 1.10 in wg
+Outdoor Ventilation Air Data
+Design airflow CFM 250 CFM
+Zone Sizing Data
+Zone 1
+20
+1100
+1100
+8
+180
+1.0

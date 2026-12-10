@@ -1,0 +1,6 @@
+{
+  "systems": [
+    {"name": "SYS-A", "total_btu": 24000.0, "sensible_btu": 21000.0, "cfm": 800, "heating_btu": 10000.0, "esp": 0.65},
+    {"name": "SYS-B", "total_btu": 60000.0, "sensible_btu": 51000.0, "cfm": 2000, "heating_btu": 18000.0, "esp": 1.1}
+  ]
+}
