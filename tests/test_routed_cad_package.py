@@ -63,6 +63,60 @@ def test_width_outlines_and_fitting_schedule_are_generated():
     assert sum(item.fitting_type == "RECTANGULAR_TRANSITION" for item in package.fitting_schedule) == 0
 
 
+def test_package_rejects_route_width_that_disagrees_with_p4():
+    result = _result()
+    network = _network()
+    routed = result.networks[0]
+    bad_route = RoutedSegment(
+        "MAIN", ((0.0, 5.0), (4.0, 5.0)), 4.0, 0, 0.30,
+    )
+    bad = ProjectRoutingResult((
+        RoutedNetwork("SUP-1", "SUPPLY", (bad_route, *routed.routes[1:]), ()),
+    ))
+    with pytest.raises(ValueError, match="width does not match"):
+        build_routed_cad_package(bad, (network,))
+
+
+def test_package_rejects_route_length_that_disagrees_with_centerline():
+    result = _result()
+    routed = result.networks[0]
+    bad_route = RoutedSegment(
+        "MAIN", ((0.0, 5.0), (4.0, 5.0)), 99.0, 0, 18.0 * 0.0254,
+    )
+    bad = ProjectRoutingResult((
+        RoutedNetwork("SUP-1", "SUPPLY", (bad_route, *routed.routes[1:]), ()),
+    ))
+    with pytest.raises(ValueError, match="stored length"):
+        build_routed_cad_package(bad, (_network(),))
+
+
+def test_package_rejects_incident_segments_with_disconnected_junction_coordinates():
+    result = _result()
+    routed = result.networks[0]
+    disconnected_branch = RoutedSegment(
+        "B1", ((4.25, 5.0), (4.25, 0.0), (10.0, 0.0)),
+        10.75, 1, 12.0 * 0.0254,
+    )
+    bad = ProjectRoutingResult((
+        RoutedNetwork("SUP-1", "SUPPLY", (routed.routes[0], disconnected_branch, routed.routes[2]), ()),
+    ))
+    with pytest.raises(ValueError, match="geometric junction"):
+        build_routed_cad_package(bad, (_network(),))
+
+
+def test_package_rejects_non_orthogonal_route_geometry():
+    result = _result()
+    routed = result.networks[0]
+    diagonal = RoutedSegment(
+        "MAIN", ((0.0, 5.0), (4.0, 6.0)), (17.0 ** 0.5), 0, 18.0 * 0.0254,
+    )
+    bad = ProjectRoutingResult((
+        RoutedNetwork("SUP-1", "SUPPLY", (diagonal, *routed.routes[1:]), ()),
+    ))
+    with pytest.raises(ValueError, match="non-orthogonal"):
+        build_routed_cad_package(bad, (_network(),))
+
+
 def test_package_exports_through_real_dxf_writer_with_traceable_geometry(tmp_path):
     package = build_routed_cad_package(_result(), (_network(),))
     destination = tmp_path / "routed_ducts.dxf"
