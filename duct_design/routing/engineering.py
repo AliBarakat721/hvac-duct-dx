@@ -84,6 +84,7 @@ def assess_routed_network_engineering(
         raise TypeError("options must be a DuctDesignOptions instance.")
 
     diagnostics: list[str] = []
+    pressure_diagnostics: list[str] = []
     if snapshot.dependency_status != "CURRENT":
         diagnostics.append("Project export snapshot is not current.")
     if network.dependency_status != "CURRENT":
@@ -121,14 +122,14 @@ def assess_routed_network_engineering(
         raise TypeError("fitting_loss_selections must be a mapping or None.")
     fitting_evidence = dict(fitting_loss_selections or {})
     if set(fitting_evidence) - set(source_segments):
-        diagnostics.append("Fitting loss selections reference unknown P4 segment IDs.")
+        pressure_diagnostics.append("Fitting loss selections reference unknown P4 segment IDs.")
     valid_fitting_evidence: dict[str, float] = {}
     for segment_id, evidence in fitting_evidence.items():
         if (
             not isinstance(segment_id, str) or not isinstance(evidence, (tuple, list))
             or len(evidence) != 3
         ):
-            diagnostics.append(f"Fitting loss evidence for {segment_id!r} is malformed.")
+            pressure_diagnostics.append(f"Fitting loss evidence for {segment_id!r} is malformed.")
             continue
         coefficient, source, reference = evidence
         if (
@@ -137,7 +138,7 @@ def assess_routed_network_engineering(
             or not isinstance(source, str) or not source.strip()
             or not isinstance(reference, str) or not reference.strip()
         ):
-            diagnostics.append(
+            pressure_diagnostics.append(
                 f"Fitting loss evidence for segment {segment_id!r} needs a non-negative finite K "
                 "and non-empty source/reference provenance."
             )
@@ -158,7 +159,6 @@ def assess_routed_network_engineering(
         diagnostics.append("No project terminal snapshots are mapped to this network.")
     expected_kind = "diffuser" if network.network_type == "SUPPLY" else "return_grille"
     terminal_models: list[DuctTerminal] = []
-    pressure_diagnostics: list[str] = []
     for terminal in terminals:
         if terminal.air_terminal_kind != expected_kind:
             diagnostics.append(
