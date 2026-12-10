@@ -343,7 +343,8 @@ def assess_routed_network_engineering(
             "for every P4 segment; generated fitting losses are otherwise incomplete."
         )
     terminal_losses_complete = all(
-        item.pressure_loss_inwg is not None and bool(item.pressure_loss_provenance)
+        item.metadata.get("pressure_loss_inwg") is not None
+        and bool(item.metadata.get("pressure_loss_provenance"))
         for item in terminals
     )
     if not terminal_losses_complete:
