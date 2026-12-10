@@ -24,6 +24,11 @@ def test_cad_page_is_registered_in_real_navigation(qapp):
     ui_shell.go_page(window, ui_shell.P_CAD)
     assert window.stack.currentWidget() is window.cad_page
     assert window.cad_page.layers.count() == 0
+    assert not window.cad_page.export_button.isEnabled()
+    assert "import a dxf" in window.cad_page.export_button.toolTip().lower()
+    assert not window.cad_page.import_button.icon().isNull()
+    assert not window.cad_page.build_button.icon().isNull()
+    assert not window.cad_page.export_button.icon().isNull()
 
 
 def test_production_cad_page_uses_typed_room_matching_and_assignment_merge(qapp):

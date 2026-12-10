@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 from PySide6.QtCore import Signal
+from hvac_icons import icons
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QListWidget,
     QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
@@ -421,6 +422,7 @@ class CadIntegrationPage(QWidget):
             self.unit_combo.addItem(unit, unit)
         layout.addWidget(self.unit_combo)
         self.import_button = QPushButton("Import DXF")
+        icons.set_button(self.import_button, "import", role="default")
         # ``clicked`` emits ``checked: bool``; discard it so it can never be
         # mistaken for the optional ``path`` argument.
         self.import_button.clicked.connect(lambda checked=False: self.import_file())
@@ -440,11 +442,15 @@ class CadIntegrationPage(QWidget):
         self.mapping_json.setMinimumHeight(230)
         layout.addWidget(self.mapping_json, 1)
         self.build_button = QPushButton("Build and calculate mapped network")
+        icons.set_button(self.build_button, "calculate", role="on_primary")
         self.build_button.setObjectName("success")
         self.build_button.clicked.connect(self.build_and_calculate)
         layout.addWidget(self.build_button)
         self.export_button = QPushButton("Export CAD-derived engineering report")
-        self.export_button.setEnabled(False)
+        icons.set_button(self.export_button, "export", role="default")
+        self._set_export_available(
+            False, "Import a DXF, resolve the mapping, and build a valid network before exporting."
+        )
         # ``clicked`` emits ``checked: bool``; discard it so it can never be
         # mistaken for the optional ``path`` argument.
         self.export_button.clicked.connect(lambda checked=False: self.export_report())
@@ -663,11 +669,20 @@ class CadIntegrationPage(QWidget):
                 f"Import failed; prior calculation and report were invalidated: {exc}")
             self.project_changed.emit()
 
+    def _set_export_available(self, available: bool, reason: str | None = None) -> None:
+        self.export_button.setEnabled(available)
+        self.export_button.setToolTip(
+            "Export the current CAD-derived engineering report."
+            if available else (reason or "Rebuild a current mapped network before exporting.")
+        )
+
     def _invalidate_engineering_result(self) -> None:
         self._network = None
         self._engineering_result = None
         self.results.clear()
-        self.export_button.setEnabled(False)
+        self._set_export_available(
+            False, "The CAD result is unavailable or stale. Re-import or rebuild the mapped network before exporting."
+        )
 
     def _set_mapping_template(self, entity_lines: list[dict], suggested: LayerMapping) -> None:
         """Refresh CAD suggestions without discarding surviving manual mappings."""
@@ -743,7 +758,9 @@ class CadIntegrationPage(QWidget):
         self._network = None
         self._engineering_result = None
         self.results.clear()
-        self.export_button.setEnabled(False)
+        self._set_export_available(
+            False, "The CAD result is unavailable or stale. Re-import or rebuild the mapped network before exporting."
+        )
         if hasattr(self, "status") and self._cad is not None:
             self.status.setText("Mapping inputs changed; prior CAD-derived result invalidated.")
         self.project_changed.emit()
@@ -1018,7 +1035,7 @@ class CadIntegrationPage(QWidget):
             f"{result.network_result.calculated_airflow_cfm:g} CFM; "
             f"{len(rooms)} validated CAD room(s); result fingerprint {result.input_fingerprint[:12]}."
         )
-        self.export_button.setEnabled(True)
+        self._set_export_available(True)
         self.project_changed.emit()
         return True
 
@@ -1092,13 +1109,15 @@ class CadIntegrationPage(QWidget):
             self.results.setPlainText(json.dumps(to_primitive({
                 "room_assignments": self._room_assignments, "engineering_result": result,
             }), indent=2, ensure_ascii=False))
-            self.export_button.setEnabled(True)
+            self._set_export_available(True)
             self.status.setText("Restored and recalculated saved CAD-derived engineering network.")
         else:
             self._network = None
             self._engineering_result = None
             self.results.clear()
-            self.export_button.setEnabled(False)
+            self._set_export_available(
+            False, "The CAD result is unavailable or stale. Re-import or rebuild the mapped network before exporting."
+        )
             self.status.setText("Saved CAD mapping restored. Re-import drawing to rebuild the network.")
         return True
 

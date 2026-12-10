@@ -6,6 +6,7 @@ import json
 from dataclasses import asdict
 
 from PySide6.QtCore import Qt, Signal
+from hvac_icons import icons
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
@@ -99,6 +100,7 @@ class DuctDesignTab(QWidget):
         self.integration_system_combo.setObjectName("integrationSystemCombo")
         integration_actions.addWidget(self.integration_system_combo, 1)
         self.load_cart_network_button = QPushButton("Load from Selection Cart")
+        icons.set_button(self.load_cart_network_button, "load", role="default")
         self.load_cart_network_button.setObjectName("secondary")
         self.load_cart_network_button.clicked.connect(
             lambda checked=False: self.calculate_cart_network()
@@ -107,12 +109,16 @@ class DuctDesignTab(QWidget):
         network_layout.addLayout(integration_actions)
         workflow_actions = QHBoxLayout()
         self.calculate_network_button = QPushButton("Calculate connected network")
+        icons.set_button(self.calculate_network_button, "calculate", role="on_primary")
         self.calculate_network_button.setObjectName("success")
         self.calculate_network_button.clicked.connect(self.calculate_connected_network)
         workflow_actions.addWidget(self.calculate_network_button)
         self.export_engineering_button = QPushButton("Export authoritative report")
+        icons.set_button(self.export_engineering_button, "export", role="default")
         self.export_engineering_button.setObjectName("secondary")
-        self.export_engineering_button.setEnabled(False)
+        self._set_export_available(
+            False, "Calculate a current connected network before exporting an authoritative report."
+        )
         # ``clicked`` emits ``checked: bool``; discard it so it can never be
         # mistaken for the optional ``path`` argument.
         self.export_engineering_button.clicked.connect(
@@ -376,6 +382,13 @@ class DuctDesignTab(QWidget):
         self.integration_system_combo.setEnabled(has_cart)
         self.load_cart_network_button.setEnabled(has_cart)
 
+    def _set_export_available(self, available: bool, reason: str | None = None) -> None:
+        self.export_engineering_button.setEnabled(available)
+        self.export_engineering_button.setToolTip(
+            "Export the current connected-network engineering report."
+            if available else (reason or "Recalculate a current connected network before exporting.")
+        )
+
     @staticmethod
     def _cart_network_inputs(name: str, item: dict):
         from integration.equipment_cart_integration import require_confirmed_cart_item
@@ -451,7 +464,9 @@ class DuctDesignTab(QWidget):
             f"Integrated {name}: {result.allocated_airflow_cfm:g} CFM allocated; "
             f"{result.airflow_reconciliation}; ESP {verification.status.value}."
         )
-        self.export_engineering_button.setEnabled(False)
+        self._set_export_available(
+            False, "The Cart snapshot is not an authoritative network calculation. Run Calculate connected network before exporting."
+        )
         self.project_changed.emit()
         return True
 
@@ -461,7 +476,9 @@ class DuctDesignTab(QWidget):
         if hasattr(self, "engineering_output"):
             self.engineering_output.clear()
             self.engineering_status.setText("Inputs changed; connected-network result is stale. Recalculate.")
-            self.export_engineering_button.setEnabled(False)
+            self._set_export_available(
+            False, "The Cart snapshot is not an authoritative network calculation. Run Calculate connected network before exporting."
+        )
 
     def _segments_from_table(self) -> tuple[DuctSegmentInput, ...]:
         segments = []
@@ -652,7 +669,7 @@ class DuctDesignTab(QWidget):
             f"{len(result.network_result.segments)} segments; "
             f"critical terminal: {result.critical_path.critical_terminal_id if result.critical_path else 'n/a'}; {fan_text}"
         )
-        self.export_engineering_button.setEnabled(True)
+        self._set_export_available(True)
         self.project_changed.emit()
         return True
 
@@ -704,7 +721,9 @@ class DuctDesignTab(QWidget):
                 f"Restored saved Cart network snapshot for "
                 f"{cart_snapshot.get('system_name', 'unknown system')}; "
                 "historical result shown, recalculate before relying on it.")
-            self.export_engineering_button.setEnabled(False)
+            self._set_export_available(
+            False, "The Cart snapshot is not an authoritative network calculation. Run Calculate connected network before exporting."
+        )
         expected = payload.get("result_snapshot")
         if expected is None:
             if not isinstance(cart_snapshot, dict):

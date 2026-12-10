@@ -28,6 +28,11 @@ def test_workflow_navigation_scrolls_without_clipping_labels(qapp):
             "Reports",
         ]
         assert workflow.widget().sizeHint().width() > workflow.viewport().width()
+        assert all(not button.icon().isNull() for button in window.step_btns)
+        assert ui_shell.WORKFLOW_ICONS["Equipment Selection"] == "rooftop_unit"
+        assert ui_shell.WORKFLOW_ICONS["Diffuser Selection"] == "diffuser"
+        assert ui_shell.WORKFLOW_ICONS["HAP Input"] == "hap_report"
+        assert ui_shell.WORKFLOW_ICONS["Reports"] == "export"
     finally:
         window.close()
 
@@ -45,6 +50,11 @@ def test_room_designer_action_buttons_follow_room_state(qapp):
         assert not dialog.btn_del_selected.isEnabled()
         assert not dialog.btn_export_dxf.isEnabled()
         assert not dialog.btn_apply.isEnabled()
+        assert "valid closed room boundary" in dialog.btn_apply.toolTip()
+        assert "select a wall" in dialog.btn_del_wall.toolTip().lower()
+        assert not dialog.btn_indoor_unit.icon().isNull()
+        assert not dialog.btn_auto_dist.icon().isNull()
+        assert not dialog.btn_export_dxf.icon().isNull()
 
         dialog.add_manual_wall()
         assert not dialog.btn_del_wall.isEnabled()
