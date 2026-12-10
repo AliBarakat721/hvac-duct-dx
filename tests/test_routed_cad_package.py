@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import ezdxf
+import pytest
+
+from duct_design.routing.cad_package import (
+    RETURN_OUTLINE_LAYER,
+    SUPPLY_OUTLINE_LAYER,
+    build_routed_cad_package,
+)
+from duct_design.routing.obstacles import route_obstacles_from_snapshot
+from duct_design.routing.project_adapter import ProjectRoutingResult, RoutedNetwork
+from duct_design.routing.spatial_router import RoutedSegment
+from integration.project_cad_dxf import write_project_cad_dxf
+from integration.project_cad_export import (
+    DataAvailability,
+    DuctNetworkExportSnapshot,
+    DuctNodeSnapshot,
+    DuctSegmentSnapshot,
+    ProjectCadExportRequest,
+    ProjectCadExportSnapshot,
+    SpatialPlacement,
+)
+
+
+def _network():
+    return DuctNetworkExportSnapshot(
+        network_id="SUP-1",
+        network_type="SUPPLY",
+        source_node_id="SRC",
+        system_id="SYS-1",
+        nodes=(
+            DuctNodeSnapshot("SRC", "SOURCE"),
+            DuctNodeSnapshot("J", "JUNCTION"),
+            DuctNodeSnapshot("T1", "TERMINAL"),
+            DuctNodeSnapshot("T2", "TERMINAL"),
+        ),
+        segments=(
+            DuctSegmentSnapshot("MAIN", "SRC", "J", 10.0, 900.0, 18.0, 10.0),
+            DuctSegmentSnapshot("B1", "J", "T1", 8.0, 400.0, 12.0, 8.0),
+            DuctSegmentSnapshot("B2", "J", "T2", 8.0, 500.0, 14.0, 8.0),
+        ),
+    )
+
+
+def _result():
+    return ProjectRoutingResult((
+        RoutedNetwork("SUP-1", "SUPPLY", (
+            RoutedSegment("MAIN", ((0.0, 5.0), (4.0, 5.0)), 4.0, 0, 18.0 * 0.0254),
+            RoutedSegment("B1", ((4.0, 5.0), (4.0, 0.0), (10.0, 0.0)), 11.0, 1, 12.0 * 0.0254),
+            RoutedSegment("B2", ((4.0, 5.0), (4.0, 10.0), (10.0, 10.0)), 11.0, 1, 14.0 * 0.0254),
+        ), ()),
+    ))
+
+
+def test_width_outlines_and_fitting_schedule_are_generated():
+    package = build_routed_cad_package(_result(), (_network(),))
+    assert package.is_complete
+    assert len(package.geometry.entities) == 6
+    outlines = [item for item in package.geometry.entities if item.layer == SUPPLY_OUTLINE_LAYER]
+    assert len(outlines) == 3
+    assert all(item.closed and len(item.points_m) >= 4 for item in outlines)
+    assert sum(item.fitting_type == "ELBOW_90_RECTANGULAR" for item in package.fitting_schedule) == 2
+    assert sum(item.fitting_type == "RECTANGULAR_TEE" for item in package.fitting_schedule) == 1
+    assert sum(item.fitting_type == "RECTANGULAR_TRANSITION" for item in package.fitting_schedule) == 2
+
+
+def test_package_exports_through_real_dxf_writer_with_traceable_geometry(tmp_path):
+    package = build_routed_cad_package(_result(), (_network(),))
+    destination = tmp_path / "routed_ducts.dxf"
+    written = write_project_cad_dxf(
+        package.geometry,
+        ProjectCadExportRequest(destination, project_key="PROJECT-1"),
+    )
+    document = ezdxf.readfile(written.path)
+    modelspace = document.modelspace()
+    assert document.header["$INSUNITS"] == 6
+    assert len(modelspace.query("LWPOLYLINE")) == 6
+    assert len(modelspace.query(f'LWPOLYLINE[layer=="{SUPPLY_OUTLINE_LAYER}"]')) == 3
+    assert len(written.entities) == 6
+    assert all(trace.sources for trace in written.entities)
+
+
+def test_obstacle_conversion_requires_explicit_layer_and_verified_scale():
+    polygon = {
+        "handle": "WALL-1",
+        "kind": "LWPOLYLINE",
+        "layer": "A-WALL",
+        "geometry": ((0, 0), (1000, 0), (1000, 200), (0, 200), (0, 0)),
+        "bulges": (0, 0, 0, 0, 0),
+        "closed": True,
+    }
+    snapshot = ProjectCadExportSnapshot(
+        metadata={
+            "cad_source_entities": {
+                "DRAW-1": {
+                    "source_to_m_scale": 0.001,
+                    "entities": (polygon,),
+                },
+            },
+        },
+    )
+    obstacles = route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
+    assert len(obstacles) == 1
+    assert obstacles[0].exterior[1] == (1.0, 0.0)
+
+
+def test_obstacle_conversion_rejects_curved_or_unclosed_geometry():
+    polygon = {
+        "handle": "WALL-1",
+        "kind": "LWPOLYLINE",
+        "layer": "A-WALL",
+        "geometry": ((0, 0), (1, 0), (1, 1), (0, 1), (0, 0)),
+        "bulges": (0.5, 0, 0, 0, 0),
+        "closed": True,
+    }
+    snapshot = ProjectCadExportSnapshot(
+        metadata={"cad_source_entities": {"D": {"source_to_m_scale": 1.0, "entities": (polygon,)}}},
+    )
+    with pytest.raises(ValueError, match="bulges"):
+        route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
