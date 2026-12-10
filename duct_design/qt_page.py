@@ -723,8 +723,9 @@ class DuctDesignTab(QWidget):
                 f"{cart_snapshot.get('system_name', 'unknown system')}; "
                 "historical result shown, recalculate before relying on it.")
             self._set_export_available(
-            False, "The Cart snapshot is not an authoritative network calculation. Run Calculate connected network before exporting."
-        )
+                False,
+                "The Cart snapshot is historical only; run Calculate connected network before exporting.",
+            )
         expected = payload.get("result_snapshot")
         if expected is None:
             if not isinstance(cart_snapshot, dict):
