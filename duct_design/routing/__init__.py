@@ -18,6 +18,7 @@ from .project_adapter import (
     NetworkRoutingDiagnostic, ProjectRoutingResult, RoutedNetwork,
     route_export_networks,
 )
+from .workflow import ProjectRoutedEngineeringResult, route_and_size_project
 
 __all__ = [
     "RouteNode", "RouteObstacle", "RouteSegment", "RoutedSegment",
@@ -29,4 +30,5 @@ __all__ = [
     "write_fitting_schedule_csv",
     "route_obstacles_from_snapshot", "apply_manual_route_edit",
     "RoutedEngineeringAssessment", "assess_routed_network_engineering",
+    "ProjectRoutedEngineeringResult", "route_and_size_project",
 ]
