@@ -266,3 +266,16 @@ def test_unconnected_centerline_crossings_are_reported():
     )
     assert len(diagnostics) == 1
     assert diagnostics[0].code == "ROUTE_INTERSECTION"
+
+
+
+def test_single_terminal_junction_gets_non_degenerate_generated_waypoint():
+    result = route_project_snapshot(
+        snapshot=_project_snapshot(include_second_terminal=False)
+    )
+    assert result.is_complete
+    main = next(item for item in result.networks[0].routes if item.segment_id == "MAIN")
+    branch = next(item for item in result.networks[0].routes if item.segment_id == "BR-A")
+    assert main.points_m[-1] == branch.points_m[0]
+    assert main.points_m[-1] == (5.0, 2.5)
+    assert branch.centerline_length_m > 0
