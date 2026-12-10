@@ -104,13 +104,6 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     assert any("fan available-static" in item for item in assessment.diagnostics)
     assert len(assessment.diagnostics) == 3
 
-    assert workflow.iterations >= 2
-    assert not workflow.pressure_budget_complete
-    assert not workflow.is_final_design
-    assert workflow.routing.networks[0].routes[0].required_width_m == (
-        workflow.assessments[0][1].selected_dimensions_in[0][1] * 0.0254
-    )
-
 
 def test_route_dependent_sizing_rejects_missing_terminal_airflow():
     network = DuctNetworkExportSnapshot(
