@@ -147,3 +147,19 @@ def test_two_port_dimension_change_generates_transition_schedule():
     ]
     assert len(transitions) == 1
     assert transitions[0].status.startswith("PRELIMINARY")
+
+
+
+def test_obstacle_conversion_refuses_empty_approved_layer_set():
+    snapshot = ProjectCadExportSnapshot(
+        metadata={
+            "cad_source_entities": {
+                "DRAW-1": {
+                    "source_to_m_scale": 1.0,
+                    "entities": (),
+                },
+            },
+        },
+    )
+    with pytest.raises(ValueError, match="No obstacle geometry"):
+        route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
