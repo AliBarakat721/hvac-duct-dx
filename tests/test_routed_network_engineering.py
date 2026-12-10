@@ -142,6 +142,29 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     assert not assessment.is_final_design
     assert len(assessment.diagnostics) == 1
 
+    unverified_selection = replace(
+        equipment.confirmed_selection,
+        available_esp_provenance={
+            "status": "VERIFIED_CATALOG_OPERATING_POINT",
+            "value_inwg": 1.0,
+        },
+    )
+    unverified_equipment = replace(equipment, confirmed_selection=unverified_selection)
+    unverified_fan_snapshot = replace(snapshot, equipment=(unverified_equipment,))
+    unverified_fan = assess_routed_network_engineering(
+        snapshot=unverified_fan_snapshot,
+        network=network,
+        routed=routed,
+        options=DuctDesignOptions(),
+        fitting_loss_selections={
+            "SEG-1": (0.0, "manufacturer_submittal", "AHU-1 straight duct fitting schedule"),
+        },
+    )
+    assert unverified_fan.network_result is not None
+    assert unverified_fan.fan_available_esp_inwg is None
+    assert not unverified_fan.pressure_budget_complete
+    assert not unverified_fan.fan_static_adequate
+
     invalid_fitting_evidence = assess_routed_network_engineering(
         snapshot=snapshot,
         network=network,
