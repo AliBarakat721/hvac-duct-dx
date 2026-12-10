@@ -26,7 +26,7 @@ from symbols.qt_render import draw_return_symbol, draw_supply_symbol
 from duct_design.cad.qt_page import CadIntegrationPage
 from duct_design.qt_page import build_duct_design_page
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QSettings
 from PySide6.QtGui import (
     QAction,
     QBrush,
@@ -961,8 +961,13 @@ def build_shell(app):
     body.addWidget(app.stack)
     body.setStretchFactor(0, 0)
     body.setStretchFactor(1, 1)
-    body.setSizes([300, 1300])
+    app._sidebar_width = _read_sidebar_width()
+    app._sidebar_visible = _read_sidebar_visible(_avail.width() >= 1340)
+    body.setSizes([app._sidebar_width, 1300])
+    if not app._sidebar_visible:
+        app.sidebar_frame.hide()
     app.body_splitter = body
+    body.splitterMoved.connect(lambda *_: _remember_sidebar_width(app))
     root.addWidget(body, 1)
 
     app.setCentralWidget(central)
@@ -1004,9 +1009,6 @@ def build_shell(app):
 
     _install_table_menus(app)
     enable_file_drop(app)
-
-    if _avail.width() < 1340:       # narrow screen: start with sidebar hidden
-        app.sidebar_frame.setVisible(False)
 
     go_page(app, P_HAP)
 
@@ -1056,8 +1058,77 @@ def _step_system(app, delta):
     app._select_system_row((cur + delta) % n if cur >= 0 else 0)
 
 
+def _sidebar_settings():
+    """Use a stable application settings namespace for persistent UI preferences."""
+    return QSettings("AliBarakat", "HVAC Duct DX")
+
+
+def _read_sidebar_visible(default):
+    value = _sidebar_settings().value("ui/sidebar_visible", None)
+    if value is None:
+        return bool(default)
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _read_sidebar_width():
+    value = _sidebar_settings().value("ui/sidebar_width", 300)
+    try:
+        return max(240, min(340, int(value)))
+    except (TypeError, ValueError):
+        return 300
+
+
+def _remember_sidebar_width(app):
+    """Remember the user's splitter width without changing visibility."""
+    if not getattr(app, "_sidebar_visible", False):
+        return
+    sizes = app.body_splitter.sizes()
+    if sizes and sizes[0] > 0:
+        app._sidebar_width = max(240, min(340, int(sizes[0])))
+        _sidebar_settings().setValue("ui/sidebar_width", app._sidebar_width)
+
+
+def _set_sidebar_visible(app, visible, persist=True):
+    """Synchronize the header button, View action, splitter and saved preference."""
+    visible = bool(visible)
+    splitter = app.body_splitter
+
+    if not visible:
+        sizes = splitter.sizes()
+        if sizes and sizes[0] > 0:
+            app._sidebar_width = max(240, min(340, int(sizes[0])))
+        app.sidebar_frame.hide()
+    else:
+        app.sidebar_frame.show()
+        total_width = splitter.width()
+        sidebar_width = max(240, min(340, int(getattr(app, "_sidebar_width", 300))))
+        if total_width > 0:
+            # Keep a useful minimum width for the engineering workspace.
+            sidebar_width = min(sidebar_width, max(240, total_width - 480))
+            splitter.setSizes([sidebar_width, max(1, total_width - sidebar_width)])
+
+    app._sidebar_visible = visible
+    action = getattr(app, "sidebar_toggle_action", None)
+    if action is not None:
+        action.blockSignals(True)
+        action.setChecked(visible)
+        action.setText("◀ Hide Sidebar" if visible else "▶ Show Sidebar")
+        action.setToolTip(
+            "Hide the project sidebar (Ctrl+B)" if visible
+            else "Show the project sidebar (Ctrl+B)"
+        )
+        action.blockSignals(False)
+
+    if persist:
+        settings = _sidebar_settings()
+        settings.setValue("ui/sidebar_visible", visible)
+        settings.setValue("ui/sidebar_width", int(getattr(app, "_sidebar_width", 300)))
+
+
 def _toggle_sidebar(app):
-    app.sidebar_frame.setVisible(not app.sidebar_frame.isVisible())
+    _set_sidebar_visible(app, not getattr(app, "_sidebar_visible", True))
 
 
 def input_signature(app):
@@ -1152,7 +1223,18 @@ def _build_menus(app):
     _act(app, t, "&Find System…", lambda: _focus_filter(app), "Ctrl+F")
 
     v = mb.addMenu("&View")
-    _act(app, v, "Toggle &Sidebar", lambda: _toggle_sidebar(app), "Ctrl+B")
+    app.sidebar_toggle_action = QAction(
+        "◀ Hide Sidebar" if app._sidebar_visible else "▶ Show Sidebar", app)
+    app.sidebar_toggle_action.setCheckable(True)
+    app.sidebar_toggle_action.setChecked(app._sidebar_visible)
+    app.sidebar_toggle_action.setShortcut(QKeySequence("Ctrl+B"))
+    app.sidebar_toggle_action.setToolTip(
+        "Hide the project sidebar (Ctrl+B)" if app._sidebar_visible
+        else "Show the project sidebar (Ctrl+B)")
+    app.sidebar_toggle_action.toggled.connect(
+        lambda visible: _set_sidebar_visible(app, visible))
+    app.sidebar_toggle_button.setDefaultAction(app.sidebar_toggle_action)
+    v.addAction(app.sidebar_toggle_action)
 
     h = mb.addMenu("&Help")
     _act(app, h, "&Keyboard Shortcuts", lambda: _show_shortcuts(app), "F1")
@@ -1280,6 +1362,13 @@ def _build_header(app):
     right.setSpacing(0)
     right.addWidget(app.hdr_project, 0, Qt.AlignRight)
     right.addWidget(app.hdr_stats, 0, Qt.AlignRight)
+    app.sidebar_toggle_button = QToolButton()
+    app.sidebar_toggle_button.setObjectName("sidebarToggle")
+    app.sidebar_toggle_button.setToolButtonStyle(Qt.ToolButtonTextOnly)
+    app.sidebar_toggle_button.setAutoRaise(True)
+    app.sidebar_toggle_button.setCursor(Qt.PointingHandCursor)
+    app.sidebar_toggle_button.setMinimumWidth(126)
+    h.addWidget(app.sidebar_toggle_button)
     h.addLayout(right)
     return f
 
