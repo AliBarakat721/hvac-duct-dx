@@ -585,7 +585,7 @@ def route_project_snapshot(
                     collision.second_segment_id,
                 )
                 results[index] = replace(item, diagnostics=(*item.diagnostics, diagnostic))
-    return ProjectRoutingResult(tuple(results))
+    return ProjectRoutingResult(tuple(results), tuple(shared_anchor_zones))
 
 
 __all__ = ["route_project_snapshot"]
