@@ -42,3 +42,52 @@ def test_ocr_corrections_are_applied_inside_the_correct_engineering_sections():
     assert {key: result[key] for key in expected} == expected
     assert any("OCR digit correction applied to total_mbh" in warning for warning in result["warnings"])
     assert any("OCR digit correction applied to cfm" in warning for warning in result["warnings"])
+
+
+def test_missing_fan_heading_keeps_supply_airflow_and_ignores_zone_and_ventilation():
+    text = """Air System Information
+Air System Name OCR-FAN
+Central Cooling Coil Sizing Data
+Total coil load 30 MBH
+Sensible coil load 27 MBH
+Coil CFM at Aug 1600 850 CFM
+Max block CFM 850 CFM
+Max coil load 12 MBH
+Actual max CFM 850 CFM
+Outdoor Ventilation Air Data
+Design airflow CFM 145 CFM
+Zone Sizing Data
+Zone 1 cooling airflow 300 CFM
+"""
+
+    result = parse_hap_detailed(text)
+
+    assert result["cfm"] == 850
+    assert result["candidates"]["cfm"]["source"] in {
+        "Coil CFM at Aug 1600 850 CFM",
+        "Actual max CFM 850 CFM",
+    }
+
+
+def test_missing_cooling_heading_keeps_coil_airflow_from_full_text_fallback():
+    text = """Air System Information
+Air System Name OCR-COOL
+Total coil load 30 MBH
+Sensible coil load 27 MBH
+Coil CFM at Aug 1600 850 CFM
+Supply Fan Sizing Data
+Actual max CFM 850 CFM
+Fan static 0.75 in wg
+Outdoor Ventilation Air Data
+Design airflow CFM 145 CFM
+Zone Sizing Data
+Zone 1 cooling airflow 300 CFM
+"""
+
+    result = parse_hap_detailed(text)
+
+    assert result["cfm"] == 850
+    assert result["candidates"]["cfm"]["source"] in {
+        "Coil CFM at Aug 1600 850 CFM",
+        "Actual max CFM 850 CFM",
+    }

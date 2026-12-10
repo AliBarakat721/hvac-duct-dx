@@ -193,9 +193,14 @@ def parse_hap_detailed(text: str) -> dict:
     cooling_text = sections.get("cooling", text)
     heating_text = sections.get("heating", text)
     fan_text = sections.get("fan", text)
-    cooling_and_fan_text = "\n".join(
-        part for part in (sections.get("cooling"), sections.get("fan")) if part
-    ) or text
+    # If both headings survive, limit the search to the two engineering
+    # sections. If either heading was lost by OCR, use the complete text for
+    # airflow: the surviving label is still a strong discriminator and this
+    # preserves the other section's supply-air value.
+    if sections.get("cooling") and sections.get("fan"):
+        cooling_and_fan_text = "\n".join((sections["cooling"], sections["fan"]))
+    else:
+        cooling_and_fan_text = text
     warnings = []
     critical_errors = []
     total_mbh, _ = _best(
