@@ -121,3 +121,20 @@ def test_shared_equipment_anchor_allows_only_local_supply_return_overlap():
         (supply, overlapping_return), clearance_m=0.05,
         shared_anchor_zones=zone,
     )
+
+
+
+def test_duplicate_p4_node_and_segment_identities_fail_closed():
+    network = _network()
+    duplicate_node = replace(network, nodes=(*network.nodes, network.nodes[0]))
+    node_result = route_export_networks(networks=(duplicate_node,))
+    assert not node_result.is_complete
+    assert any(item.code == "DUPLICATE_NODE_ID" for item in node_result.networks[0].diagnostics)
+
+    duplicate_segment = replace(network, segments=(*network.segments, network.segments[0]))
+    segment_result = route_export_networks(networks=(duplicate_segment,))
+    assert not segment_result.is_complete
+    assert any(
+        item.code == "DUPLICATE_SEGMENT_ID"
+        for item in segment_result.networks[0].diagnostics
+    )
