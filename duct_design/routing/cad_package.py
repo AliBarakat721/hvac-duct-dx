@@ -92,10 +92,16 @@ def _validate_route_against_p4(
         )
         if (
             not isinstance(dimensions, (tuple, list)) or len(dimensions) != 2
-            or any(
-                isinstance(value, bool) or not isinstance(value, (int, float))
-                or not isfinite(value) or value <= 0
-                for value in dimensions
+            or isinstance(dimensions[0], bool)
+            or not isinstance(dimensions[0], (int, float))
+            or not isfinite(dimensions[0]) or dimensions[0] <= 0
+            or (
+                dimensions[1] is not None
+                and (
+                    isinstance(dimensions[1], bool)
+                    or not isinstance(dimensions[1], (int, float))
+                    or not isfinite(dimensions[1]) or dimensions[1] <= 0
+                )
             )
         ):
             raise ValueError(f"Segment {source.segment_id!r} has no valid selected duct dimensions.")
