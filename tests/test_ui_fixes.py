@@ -75,3 +75,27 @@ def test_room_designer_action_buttons_follow_room_state(qapp):
         assert dialog.btn_del_selected.isEnabled()
     finally:
         dialog.done(0)
+
+
+
+def test_status_bar_message_elides_to_available_width_and_keeps_full_tooltip(qapp):
+    import ui_shell
+
+    label = ui_shell.StatusLabel()
+    full_message = (
+        "Optional components unavailable: PyVista/VTK 3D room view is unavailable; "
+        "related features are disabled. Tesseract OCR is unavailable."
+    )
+    label.resize(180, 24)
+    label.setText(full_message)
+    label.show()
+    qapp.processEvents()
+
+    assert label.text() != full_message
+    assert label.toolTip() == full_message
+    assert label.sizePolicy().horizontalPolicy().name == "Ignored"
+
+    label.resize(700, 24)
+    qapp.processEvents()
+    assert len(label.text()) >= 1
+    assert label.toolTip() == full_message
