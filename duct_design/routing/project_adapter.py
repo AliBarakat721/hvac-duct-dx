@@ -50,6 +50,7 @@ class RoutedNetwork:
 @dataclass(frozen=True)
 class ProjectRoutingResult:
     networks: tuple[RoutedNetwork, ...]
+    shared_anchor_zones: tuple[tuple[str, str, float, float, float], ...] = ()
 
     @property
     def is_complete(self) -> bool:
