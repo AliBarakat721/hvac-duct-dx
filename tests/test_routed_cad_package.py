@@ -16,6 +16,8 @@ from integration.project_cad_export import (
     DuctNetworkExportSnapshot,
     DuctNodeSnapshot,
     DuctSegmentSnapshot,
+    DataAvailability,
+    SpatialPlacement,
     ProjectCadExportRequest,
     ProjectCadExportSnapshot,
 )
@@ -115,6 +117,42 @@ def test_package_rejects_non_orthogonal_route_geometry():
     ))
     with pytest.raises(ValueError, match="non-orthogonal"):
         build_routed_cad_package(bad, (_network(),))
+
+
+
+
+def test_package_rejects_route_endpoint_that_disagrees_with_explicit_p4_node_placement():
+    network = _network()
+    nodes = tuple(
+        type(node)(
+            node.node_id,
+            node.node_type,
+            node.name,
+            SpatialPlacement(
+                DataAvailability.AVAILABLE, x_m=0.0, y_m=5.0
+            ) if node.node_id == "SRC" else node.placement,
+            node.cad_ref,
+        )
+        for node in network.nodes
+    )
+    anchored_network = type(network)(
+        network_id=network.network_id,
+        network_type=network.network_type,
+        source_node_id=network.source_node_id,
+        system_id=network.system_id,
+        nodes=nodes,
+        segments=network.segments,
+    )
+    result = _result()
+    routed = result.networks[0]
+    shifted_source = RoutedSegment(
+        "MAIN", ((0.1, 5.0), (4.0, 5.0)), 3.9, 0, 18.0 * 0.0254,
+    )
+    bad = ProjectRoutingResult((
+        RoutedNetwork("SUP-1", "SUPPLY", (shifted_source, *routed.routes[1:]), ()),
+    ))
+    with pytest.raises(ValueError, match="explicit spatial placement"):
+        build_routed_cad_package(bad, (anchored_network,))
 
 
 def test_package_exports_through_real_dxf_writer_with_traceable_geometry(tmp_path):
