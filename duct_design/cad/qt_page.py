@@ -1099,6 +1099,7 @@ class CadIntegrationPage(QWidget):
         self._p6_routing_result = None
         self.p6_preview.clear_package()
         self.p6_export_button.setEnabled(False)
+        self.p6_schedule_button.setEnabled(False)
         self.p6_route_button.setEnabled(True)
         self.p6_status.setText(
             f"Project snapshot supplied: {len(snapshot.networks)} P4 network(s); "
