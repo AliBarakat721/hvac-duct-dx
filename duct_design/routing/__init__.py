@@ -10,6 +10,7 @@ from .cad_package import (
     write_fitting_schedule_csv,
 )
 from .obstacles import route_obstacles_from_snapshot
+from .editing import apply_manual_route_edit
 from .engineering import (
     RoutedEngineeringAssessment, assess_routed_network_engineering,
 )
@@ -26,6 +27,6 @@ __all__ = [
     "route_export_networks", "route_project_snapshot",
     "FittingScheduleEntry", "RoutedCadPackage", "build_routed_cad_package",
     "write_fitting_schedule_csv",
-    "route_obstacles_from_snapshot",
+    "route_obstacles_from_snapshot", "apply_manual_route_edit",
     "RoutedEngineeringAssessment", "assess_routed_network_engineering",
 ]
