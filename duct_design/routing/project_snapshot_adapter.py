@@ -647,7 +647,9 @@ def route_project_snapshot(
                     segment.segment_id,
                     segment.start_node_id,
                     segment.end_node_id,
-                    effective_width_in * 0.0254,
+                    width_overrides.get(
+                        (network.network_id, segment.segment_id), segment.width_in
+                    ) * 0.0254,
                 )
                 for segment in network.segments
             )
