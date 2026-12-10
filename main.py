@@ -1784,6 +1784,54 @@ class App(QMainWindow):
         from integration.project_cad_export_sources import build_project_cad_export_sources
 
         cad_data = self.cad_page.to_project_data()
+        p4_state = dict(self._p4_state or {})
+        network_entries = dict(p4_state.get("networks", {}) or {})
+        active_network = getattr(self.cad_page, "_network", None)
+        if active_network is not None:
+            system_provider = getattr(self.cad_page, "_system_id_provider", None)
+            active_system_id = (
+                str(system_provider() or "").strip()
+                if callable(system_provider) else ""
+            )
+            if not active_system_id:
+                raise ValueError("The active CAD duct network has no confirmed system ID.")
+            active_result = getattr(self.cad_page, "_engineering_result", None)
+            active_result_data = to_primitive(active_result) if active_result is not None else {}
+            network_result = getattr(active_result, "network_result", None)
+            validation = getattr(network_result, "validation", None)
+            dependency_status = (
+                "CURRENT" if validation is not None and validation.is_valid else "INVALID"
+            )
+            mapped_room_ids = sorted(
+                str(room_id) for room_id in getattr(self.cad_page, "_room_assignments", {})
+            )
+            network_payload = to_primitive(active_network)
+            network_id = str(getattr(active_network, "network_id", "")).strip()
+            if not network_id or not isinstance(network_payload, dict):
+                raise ValueError("The active CAD duct network has no valid serialized identity.")
+            existing = network_entries.get(network_id)
+            if existing is not None:
+                if existing.get("network") != network_payload:
+                    raise ValueError(
+                        f"Active CAD network {network_id!r} conflicts with persisted P4 network data."
+                    )
+                if existing.get("system_id") != active_system_id:
+                    raise ValueError(
+                        f"Active CAD network {network_id!r} has a conflicting system identity."
+                    )
+            else:
+                network_entries[network_id] = {
+                    "network": network_payload,
+                    "system_id": active_system_id,
+                    "result_snapshot": {
+                        "mapped_room_ids": mapped_room_ids,
+                        "dependency_status": dependency_status,
+                        "input_fingerprint": getattr(active_result, "input_fingerprint", None),
+                        "result_fingerprint": getattr(active_result, "result_fingerprint", None),
+                        "active_cad_calculation": active_result_data,
+                    },
+                }
+        p4_state["networks"] = network_entries
         sources = build_project_cad_export_sources(
             cad_source_path=cad_data.get("source_path"),
             cad_target_units=self.cad_page.unit_combo.currentData(),
@@ -1797,7 +1845,7 @@ class App(QMainWindow):
             confirmed_selections=self._confirmed_selections,
             cart=self.cart,
             project_components=self.project_components,
-            p4_state=self._p4_state,
+            p4_state=p4_state,
             unified_dependencies=self._unified_dependencies,
             project_key=(
                 str(Path(self._project_path).resolve()) if self._project_path else None
