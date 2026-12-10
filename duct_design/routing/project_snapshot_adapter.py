@@ -525,6 +525,7 @@ def route_project_snapshot(
                     "A current project export snapshot is required for spatial routing.",
                     network.network_id,
                 ),),
+                expected_source_segment_ids=tuple(segment.segment_id for segment in network.segments),
             )
             for network in snapshot.networks
         ))
@@ -549,7 +550,10 @@ def route_project_snapshot(
                 network.network_id,
             ))
         if diagnostics:
-            results.append(RoutedNetwork(network.network_id, network.network_type, (), tuple(diagnostics)))
+            results.append(RoutedNetwork(
+                network.network_id, network.network_type, (), tuple(diagnostics),
+                expected_source_segment_ids=tuple(segment.segment_id for segment in network.segments),
+            ))
             continue
 
         coordinates: dict[str, tuple[float, float]] = {}
@@ -687,6 +691,7 @@ def route_project_snapshot(
             network_type=network.network_type,
             routes=routes,
             diagnostics=tuple(diagnostics),
+            expected_source_segment_ids=tuple(segment.segment_id for segment in network.segments),
         ))
     shared_anchor_zones: list[tuple[str, str, float, float, float]] = []
     network_ids = [item.network_id for item in snapshot.networks]
