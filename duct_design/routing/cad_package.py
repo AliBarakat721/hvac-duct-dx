@@ -243,6 +243,7 @@ def build_routed_cad_package(
                         if (
                             len(unique) == 3
                             and source_segments[run_id].airflow_cfm is not None
+                            and all(value is not None for size in (run_size, *branch_sizes) for value in size)
                             and len(set(branch_sizes)) == 1
                         )
                         else "UNSUPPORTED_MULTI_PORT_OR_UNRESOLVED_RUN_OR_BRANCH_SIZES"
