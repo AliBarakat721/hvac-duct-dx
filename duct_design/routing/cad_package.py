@@ -105,6 +105,7 @@ def build_routed_cad_package(
             else RETURN_OUTLINE_LAYER
         )
         for route in routed_network.routes:
+            source_segment = source_segments[route.segment_id]
             source_refs = (
                 GeometrySourceReference(
                     "duct_segment", route.segment_id, "generated_spatial_route"
