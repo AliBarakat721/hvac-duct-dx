@@ -71,7 +71,13 @@ class ProjectRoutingResult:
 
     @property
     def is_complete(self) -> bool:
-        return bool(self.networks) and all(item.is_complete for item in self.networks)
+        network_ids = tuple(item.network_id for item in self.networks)
+        return (
+            bool(network_ids)
+            and all(isinstance(item, str) and item.strip() for item in network_ids)
+            and len(network_ids) == len(set(network_ids))
+            and all(item.is_complete for item in self.networks)
+        )
 
 
 def route_export_networks(
