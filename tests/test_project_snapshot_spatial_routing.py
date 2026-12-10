@@ -16,6 +16,8 @@ from duct_design.routing.project_snapshot_adapter import (
     _route_intersection_diagnostics,
     _topology_diagnostics,
 )
+from duct_design.routing.project_snapshot_adapter import _main_trunk_segment_ids
+import duct_design.routing.project_snapshot_adapter as snapshot_adapter
 from duct_design.routing.spatial_router import RoutedSegment
 
 
@@ -721,3 +723,37 @@ def test_nested_junction_network_routes_end_to_end():
     route_map = {route.segment_id: route for route in routed.routes}
     assert route_map["MAIN"].points_m[-1] == route_map["OUTER-INNER"].points_m[0]
     assert route_map["OUTER-INNER"].points_m[-1] == route_map["BR-A"].points_m[0]
+
+
+def test_supply_network_coordinator_is_used_by_project_snapshot_adapter(monkeypatch):
+    calls = []
+    original = snapshot_adapter.coordinate_duct_network
+
+    def recording_coordinator(**kwargs):
+        calls.append(kwargs["main_trunk_segment_ids"])
+        return original(**kwargs)
+
+    monkeypatch.setattr(snapshot_adapter, "coordinate_duct_network", recording_coordinator)
+    result = route_project_snapshot(snapshot=_project_snapshot())
+
+    assert result.is_complete
+    assert calls == [("MAIN",)]
+
+
+def test_main_trunk_detection_stops_at_first_supply_branch():
+    network = _project_snapshot().networks[0]
+    assert _main_trunk_segment_ids(network) == ("MAIN",)
+
+
+def test_main_trunk_detection_traverses_return_toward_sink():
+    snapshot = _project_snapshot(include_second_terminal=False)
+    source = snapshot.networks[0]
+    return_network = replace(
+        source,
+        network_type="RETURN",
+        source_node_id="SRC",
+        sink_node_id="SRC",
+        nodes=(DuctNodeSnapshot("NA", "TERMINAL"), DuctNodeSnapshot("SRC", "SINK")),
+        segments=(DuctSegmentSnapshot("RET-SEG", "NA", "SRC", 12.0, 396.0, 12.0, 8.0),),
+    )
+    assert _main_trunk_segment_ids(return_network) == ("RET-SEG",)
