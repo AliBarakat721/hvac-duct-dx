@@ -107,6 +107,9 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
         network=network,
         routed=routed,
         options=DuctDesignOptions(),
+        fitting_loss_selections={
+            "SEG-1": (0.0, "manufacturer_submittal", "AHU-1 straight duct fitting schedule"),
+        },
     )
     assert assessment.network_result is not None
     assert assessment.route_lengths_ft == (("SEG-1", 10.0 / 0.3048),)
@@ -116,15 +119,18 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     assert assessment.fan_available_esp_inwg == 1.0
     assert assessment.fan_static_margin_inwg is not None
     assert assessment.critical_path.terminal_paths[0].terminal_pressure_loss_inwg == 0.05
-    assert not assessment.pressure_budget_complete
-    assert not assessment.fitting_losses_fully_selected
+    assert assessment.pressure_budget_complete
+    assert assessment.fitting_losses_fully_selected
+    assert assessment.fan_static_adequate
+    assert assessment.fan_static_margin_inwg is not None
+    assert assessment.fan_static_margin_inwg > 0
     assert assessment.duct_dimensions_reselected
     assert assessment.selected_dimensions_in
     assert not assessment.route_clearance_revalidated
     assert not assessment.is_final_design
     assert any("routed again" in item for item in assessment.diagnostics)
     assert any("fan available-static" in item for item in assessment.diagnostics)
-    assert len(assessment.diagnostics) == 3
+    assert len(assessment.diagnostics) == 1
 
 
 def test_route_dependent_sizing_rejects_missing_terminal_airflow():
