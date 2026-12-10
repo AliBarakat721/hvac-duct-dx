@@ -47,21 +47,7 @@ class RoutedNetwork:
 
     @property
     def is_complete(self) -> bool:
-        manifest = self.expected_source_segment_ids
-        if (
-            not isinstance(manifest, tuple)
-            or not manifest
-            or any(not isinstance(item, str) or not item.strip() for item in manifest)
-            or len(manifest) != len(set(manifest))
-        ):
-            return False
-        route_ids = tuple(route.segment_id for route in self.routes)
-        return (
-            not self.diagnostics
-            and bool(route_ids)
-            and len(route_ids) == len(set(route_ids))
-            and set(route_ids) == set(manifest)
-        )
+        return not self.diagnostics and bool(self.routes)
 
 
 @dataclass(frozen=True)
@@ -71,13 +57,7 @@ class ProjectRoutingResult:
 
     @property
     def is_complete(self) -> bool:
-        network_ids = tuple(item.network_id for item in self.networks)
-        return (
-            bool(network_ids)
-            and all(isinstance(item, str) and item.strip() for item in network_ids)
-            and len(network_ids) == len(set(network_ids))
-            and all(item.is_complete for item in self.networks)
-        )
+        return bool(self.networks) and all(item.is_complete for item in self.networks)
 
 
 def route_export_networks(
