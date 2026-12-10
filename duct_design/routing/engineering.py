@@ -108,11 +108,38 @@ def assess_routed_network_engineering(
         if terminal.identity_availability is not DataAvailability.AVAILABLE:
             diagnostics.append(f"Terminal {terminal.air_terminal_id!r} identity is unavailable.")
             continue
+        if terminal.dependency_status != "CURRENT":
+            diagnostics.append(f"Terminal {terminal.air_terminal_id!r} is not current.")
+            continue
+        if not terminal.placement.has_coordinates:
+            diagnostics.append(f"Terminal {terminal.air_terminal_id!r} has no verified placement.")
+            continue
         if not terminal.terminal_id or not terminal.node_id:
             diagnostics.append(f"Terminal {terminal.air_terminal_id!r} has no exact P4 terminal/node mapping.")
             continue
         if terminal.airflow_unit != "CFM" or terminal.airflow_cfm is None:
             diagnostics.append(f"Terminal {terminal.air_terminal_id!r} has no CFM airflow demand.")
+            continue
+        room_terminal = any(
+            rel.relationship_type == "room_terminal"
+            and rel.status == "resolved"
+            and rel.room_id == terminal.project_room_id
+            and rel.system_id == network.system_id
+            and rel.terminal_id == terminal.terminal_id
+            and rel.air_terminal_id == terminal.air_terminal_id
+            for rel in snapshot.relationships
+        )
+        terminal_network = any(
+            rel.relationship_type == "terminal_network"
+            and rel.status == "resolved"
+            and rel.system_id == network.system_id
+            and rel.terminal_id == terminal.terminal_id
+            and rel.network_id == network.network_id
+            and rel.node_id == terminal.node_id
+            for rel in snapshot.relationships
+        )
+        if not room_terminal or not terminal_network:
+            diagnostics.append(f"Terminal {terminal.air_terminal_id!r} relationship evidence does not match P4.")
             continue
         terminal_models.append(DuctTerminal(
             terminal_id=terminal.terminal_id,
