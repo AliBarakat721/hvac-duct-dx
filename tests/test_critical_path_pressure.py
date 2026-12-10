@@ -271,6 +271,17 @@ def test_duplicate_result_and_mismatched_network_are_reported():
     assert {item.code for item in result.diagnostics} >= {"duplicate_segment_result", "network_result_mismatch"}
 
 
+def test_stale_result_is_rejected_when_network_geometry_changes():
+    network, sized = calculate()
+    changed = replace(
+        network,
+        segments=(replace(network.segments[0], length_ft=200), *network.segments[1:]),
+    )
+    result = analyze_critical_path(changed, sized)
+    assert result.status is PressureAnalysisStatus.INVALID
+    assert any(item.code == "network_result_stale" for item in result.diagnostics)
+
+
 def test_zero_flow_terminal_has_no_sizing_and_is_not_silently_zero_loss():
     network = DuctNetwork(
         "ZERO", NetworkType.SUPPLY,

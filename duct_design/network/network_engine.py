@@ -1,8 +1,11 @@
 """Orchestration of network validation, airflow, and existing section sizing."""
 from __future__ import annotations
 
+import hashlib
+import json
 import math
-from dataclasses import replace
+from dataclasses import asdict, replace
+from enum import Enum
 
 from ..engine import (
     DuctDesignCalculationError,
@@ -11,6 +14,7 @@ from ..engine import (
     DuctSizingResult,
     evaluate_rectangular_duct,
     run_design,
+    validate_design_options,
     validate_design_inputs,
 )
 from .flow_solver import _solve_topology
@@ -31,6 +35,32 @@ from .models import (
 from .topology import build_network_topology
 from .validation import DuctNetworkCalculationError
 from .return_flow import is_explicit_return, return_as_supply_network
+
+
+def _network_fingerprint(network: DuctNetwork) -> str:
+    """Fingerprint all engineering network inputs, independent of collection order."""
+    def primitive(value: object) -> object:
+        if isinstance(value, Enum):
+            return value.value
+        if isinstance(value, dict):
+            return {str(key): primitive(item) for key, item in value.items()}
+        if isinstance(value, (tuple, list)):
+            return [primitive(item) for item in value]
+        return value
+
+    payload = {
+        "schema": "hvac-duct-dx:network-input:v1",
+        "network_id": network.network_id,
+        "network_type": network.network_type,
+        "source_node_id": network.source_node_id,
+        "source_airflow_cfm": network.source_airflow_cfm,
+        "sink_node_id": network.sink_node_id,
+        "nodes": sorted((asdict(item) for item in network.nodes), key=lambda item: item["node_id"]),
+        "segments": sorted((asdict(item) for item in network.segments), key=lambda item: item["segment_id"]),
+        "terminals": sorted((asdict(item) for item in network.terminals), key=lambda item: item["terminal_id"]),
+    }
+    encoded = json.dumps(primitive(payload), sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _validate_policy(policy: NetworkValidationPolicy) -> None:
@@ -139,6 +169,7 @@ def _calculate_explicit_return_network(
         source_node_id=sink_id,
         segments=segment_results,
         terminals=terminal_results,
+        network_fingerprint=_network_fingerprint(network),
     )
 
 
@@ -155,6 +186,7 @@ def calculate_duct_network(
     path pressure and fan external static pressure are not calculated.
     """
     _validate_policy(validation_policy)
+    validate_design_options(options)
     if is_explicit_return(network):
         return _calculate_explicit_return_network(network, options, validation_policy)
     topology = build_network_topology(network)
@@ -376,4 +408,5 @@ def calculate_duct_network(
         validation=validation,
         warnings=tuple(item.message for item in all_diagnostics if item.severity is DiagnosticSeverity.WARNING),
         calculation_status=calculation_status,
+        network_fingerprint=_network_fingerprint(network),
     )
