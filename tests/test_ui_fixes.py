@@ -109,9 +109,13 @@ def test_catalog_status_indicator_uses_compact_summary_and_full_tooltip(qapp):
     from types import SimpleNamespace
 
     import main
-    from catalog_verification import CatalogVerificationResult, VerificationStatus
+    from catalog_verification import (
+        CatalogVerificationResult,
+        VerificationStatus,
+    )
+    from PySide6.QtWidgets import QLabel
 
-    indicator = __import__("PySide6.QtWidgets", fromlist=["QLabel"]).QLabel()
+    indicator = QLabel()
     app = SimpleNamespace(catalog_status_indicator=indicator)
     results = (
         CatalogVerificationResult(
