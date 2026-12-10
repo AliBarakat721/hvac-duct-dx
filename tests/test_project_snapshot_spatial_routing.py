@@ -11,7 +11,9 @@ from integration.project_cad_export import (
     SpatialPlacement,
     TerminalPlacementSnapshot,
 )
-from duct_design.routing import route_project_snapshot
+from duct_design.engine import DuctDesignOptions
+from duct_design.routing import route_and_size_project, route_project_snapshot
+from duct_design.routing.spatial_router import RoutingOptions
 from duct_design.routing.project_snapshot_adapter import (
     _route_intersection_diagnostics,
     _topology_diagnostics,
@@ -139,6 +141,7 @@ def _project_snapshot(*, terminal_dependency="CURRENT", include_second_terminal=
             terminal_id="TS-A",
             network_id="SUP-1",
             node_id="NA",
+            airflow_cfm=396.0,
             placement=_placement(10.0, 0.0),
             dependency_status=terminal_dependency,
         ),
@@ -152,6 +155,7 @@ def _project_snapshot(*, terminal_dependency="CURRENT", include_second_terminal=
                 terminal_id="TS-B",
                 network_id="SUP-1",
                 node_id="NB",
+                airflow_cfm=596.0,
                 placement=_placement(10.0, 10.0),
                 dependency_status=terminal_dependency,
             ),)
@@ -721,3 +725,29 @@ def test_nested_junction_network_routes_end_to_end():
     route_map = {route.segment_id: route for route in routed.routes}
     assert route_map["MAIN"].points_m[-1] == route_map["OUTER-INNER"].points_m[0]
     assert route_map["OUTER-INNER"].points_m[-1] == route_map["BR-A"].points_m[0]
+
+
+
+def test_project_workflow_resizes_then_reroutes_until_widths_converge():
+    result = route_and_size_project(
+        snapshot=_project_snapshot(),
+        routing_options=RoutingOptions(clearance_m=0.05),
+        design_options=DuctDesignOptions(),
+        max_iterations=4,
+    )
+    assert result.is_complete
+    assert result.iterations >= 2
+    assert len(result.assessments) == 1
+    assessment = result.assessments[0][1]
+    assert assessment.duct_dimensions_reselected
+    assert assessment.route_clearance_revalidated
+    assert not result.pressure_budget_complete
+    assert not result.is_final_design
+    selected = {
+        segment_id: width_in
+        for segment_id, width_in, _height_in in assessment.selected_dimensions_in
+    }
+    routes = {route.segment_id: route for route in result.routing.networks[0].routes}
+    assert set(routes) == set(selected)
+    for segment_id, route in routes.items():
+        assert route.required_width_m == selected[segment_id] * 0.0254
