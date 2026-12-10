@@ -60,7 +60,14 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
         confirmed_selection=ConfirmedSelectionSummary(
             selection_id="SEL-1", equipment_id="IDU-1", system_id="SYS-1",
             room_id="ROOM-1", available_esp_inwg=1.0,
-            available_esp_provenance={"source": "manufacturer_submittal", "reference": "AHU-1"},
+            available_esp_provenance={
+                    "status": "VERIFIED_CATALOG_OPERATING_POINT",
+                    "value_inwg": 1.0,
+                    "source": "selected catalog airflow operating point",
+                    "catalog_id": "CAT-1",
+                    "catalog_version": "v1",
+                    "catalog_sha256": "abc123",
+                },
             selection_confirmed=True, confirmation_status="confirmed",
             dependency_status="CURRENT",
         ),
