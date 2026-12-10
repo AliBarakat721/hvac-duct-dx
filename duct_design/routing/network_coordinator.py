@@ -1,9 +1,9 @@
-"""Coordinate deterministic, reservation-aware routing of a complete duct network.
+"""Coordinate deterministic, bounded global backtracking for duct networks.
 
-All geometry is two-dimensional and expressed in metres. The coordinator
-routes the main trunk first, then branches in stable ID order. Accepted ducts
-remain reservations for every later route; a connected segment receives only
-a small, width-aware opening around its shared junction endpoint.
+All geometry is two-dimensional and expressed in metres. Main-trunk segments
+retain supplied priority; branch order is searched globally within a bounded
+state budget. Accepted ducts remain reservations, with only a local,
+width-aware opening around an explicitly shared junction endpoint.
 """
 from __future__ import annotations
 
@@ -253,9 +253,17 @@ def coordinate_duct_network(
     unknown_trunks = set(trunk_ids).difference(segment_by_id)
     if unknown_trunks:
         raise ValueError(f"Unknown main-trunk segment IDs: {sorted(unknown_trunks)!r}")
-    for segment in segments:
-        if segment.start_node_id not in node_by_id or segment.end_node_id not in node_by_id:
-            raise ValueError(f"Segment {segment.segment_id!r} references a missing node.")
+    missing_node_diagnostics = tuple(
+        RoutingDiagnostic(
+            "NETWORK_NODE_MISSING",
+            "Segment references a node absent from the supplied network.",
+            segment.segment_id,
+        )
+        for segment in segments
+        if segment.start_node_id not in node_by_id or segment.end_node_id not in node_by_id
+    )
+    if missing_node_diagnostics:
+        return NetworkRoutingResult((), missing_node_diagnostics)
 
     branch_ids = tuple(sorted(set(segment_by_id).difference(trunk_ids)))
     accepted_trunk: list[RoutedSegment] = []
