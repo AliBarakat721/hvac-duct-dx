@@ -17,10 +17,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -57,6 +57,22 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q -rs
+
+      - name: Benchmark synchronous real-world DXF baseline
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python tests/benchmarks/benchmark_real_dxf_import.py \
+            tests/fixtures/dxf/SchoolProjectEngineersHouse.dxf \
+            --mode sync --units m --timeout 300
+
+      - name: Benchmark complete real-world DXF import
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python tests/benchmarks/benchmark_real_dxf_import.py \
+            tests/fixtures/dxf/SchoolProjectEngineersHouse.dxf \
+            --mode async --units m --timeout 300 --max-gui-gap 2.0
 
       - name: Ruff lint
         run: python -m ruff check .
