@@ -43,8 +43,12 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
         network_id="SUP-1",
         node_id="TERM",
         airflow_cfm=500.0,
-        pressure_loss_inwg=0.05,
-        pressure_loss_provenance={"source": "manufacturer_submittal", "reference": "DIFF-1"},
+        metadata={
+            "pressure_loss_inwg": 0.05,
+            "pressure_loss_provenance": {
+                "source": "manufacturer_submittal", "reference": "DIFF-1",
+            },
+        },
         placement=SpatialPlacement(DataAvailability.AVAILABLE, x_m=10.0, y_m=0.0),
         dependency_status="CURRENT",
     )
