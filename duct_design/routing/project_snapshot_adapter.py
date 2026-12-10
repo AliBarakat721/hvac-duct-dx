@@ -28,7 +28,10 @@ from .spatial_router import (
     RoutedSegment,
     RoutingOptions,
 )
-from .network_coordinator import NetworkCoordinatorOptions, coordinate_duct_network
+from .network_coordinator import (
+    NetworkCoordinatorOptions,
+    coordinate_duct_network,
+)
 from .project_adapter import (
     NetworkRoutingDiagnostic,
     ProjectRoutingResult,
@@ -473,12 +476,20 @@ def _main_trunk_segment_ids(network: DuctNetworkExportSnapshot) -> tuple[str, ..
     segments = tuple(network.segments)
     if network.network_type == "SUPPLY":
         root = network.source_node_id
-        candidates = lambda node_id: [s for s in segments if s.start_node_id == node_id]
-        advance = lambda s: s.end_node_id
+
+        def candidates(node_id: str):
+            return [segment for segment in segments if segment.start_node_id == node_id]
+
+        def advance(segment: object) -> str:
+            return segment.end_node_id
     else:
         root = network.sink_node_id or network.source_node_id
-        candidates = lambda node_id: [s for s in segments if s.end_node_id == node_id]
-        advance = lambda s: s.start_node_id
+
+        def candidates(node_id: str):
+            return [segment for segment in segments if segment.end_node_id == node_id]
+
+        def advance(segment: object) -> str:
+            return segment.start_node_id
     ordered: list[str] = []
     visited_nodes = {root}
     current = root
