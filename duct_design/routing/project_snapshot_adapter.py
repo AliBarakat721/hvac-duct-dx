@@ -506,6 +506,118 @@ def _main_trunk_segment_ids(network: DuctNetworkExportSnapshot) -> tuple[str, ..
         current = next_node
     return tuple(ordered)
 
+
+def _external_network_reservations(
+    network: DuctNetworkExportSnapshot,
+    previously_routed: Sequence[tuple[DuctNetworkExportSnapshot, RoutedNetwork]],
+    source_connections: dict[str, tuple[str, tuple[float, float], float]],
+    options: RoutingOptions,
+) -> tuple[RouteObstacle, ...]:
+    """Reserve previously routed networks; open only a shared indoor-unit zone."""
+    current_source = source_connections.get(network.network_id)
+    current_root = (
+        network.source_node_id
+        if network.network_type == "SUPPLY"
+        else (network.sink_node_id or network.source_node_id)
+    )
+    current_segments = {item.segment_id: item for item in network.segments}
+    reservations: list[RouteObstacle] = []
+
+    for previous_network, previous_result in previously_routed:
+        previous_source = source_connections.get(previous_network.network_id)
+        same_equipment_anchor = (
+            current_source is not None
+            and previous_source is not None
+            and current_source[0] == previous_source[0]
+            and isclose(current_source[1][0], previous_source[1][0], rel_tol=0.0, abs_tol=1e-9)
+            and isclose(current_source[1][1], previous_source[1][1], rel_tol=0.0, abs_tol=1e-9)
+        )
+        previous_root = (
+            previous_network.source_node_id
+            if previous_network.network_type == "SUPPLY"
+            else (previous_network.sink_node_id or previous_network.source_node_id)
+        )
+        previous_segments = {item.segment_id: item for item in previous_network.segments}
+
+        for route in previous_result.routes:
+            previous_segment = previous_segments.get(route.segment_id)
+            if previous_segment is None:
+                continue
+            envelope = LineString(route.points_m).buffer(
+                route.required_width_m / 2.0 + options.clearance_m + 1e-6,
+                cap_style="flat",
+                join_style="mitre",
+            )
+            current_root_widths = [
+                item.width_in * 0.0254
+                for item in network.segments
+                if current_root in {item.start_node_id, item.end_node_id}
+                and item.width_in is not None
+                and isfinite(item.width_in)
+                and item.width_in > 0
+            ]
+            opens_shared_zone = (
+                same_equipment_anchor
+                and previous_root in {previous_segment.start_node_id, previous_segment.end_node_id}
+                and current_root in {
+                    current_segments[item.segment_id].start_node_id,
+                    current_segments[item.segment_id].end_node_id,
+                }
+                if False else False
+            )
+            # A route incident to the previous equipment root may share a
+            # bounded connection zone with a route incident to this root.
+            current_root_incident = any(
+                current_root in {item.start_node_id, item.end_node_id}
+                for item in current_segments.values()
+            )
+            if (
+                same_equipment_anchor
+                and previous_root in {previous_segment.start_node_id, previous_segment.end_node_id}
+                and current_root_incident
+                and current_root_widths
+            ):
+                candidate_width = max(current_root_widths)
+                allowed_radius = (
+                    route.required_width_m / 2.0
+                    + candidate_width / 2.0
+                    + 2.0 * options.clearance_m
+                    + 1e-6
+                )
+                cut_radius = (
+                    allowed_radius
+                    + candidate_width / 2.0
+                    + options.clearance_m
+                    + options.boundary_offset_m
+                    + 1e-6
+                )
+                envelope = envelope.difference(
+                    Point(current_source[1]).buffer(cut_radius)
+                )
+
+            polygons = (
+                (envelope,) if envelope.geom_type == "Polygon"
+                else tuple(
+                    part for part in getattr(envelope, "geoms", ())
+                    if part.geom_type == "Polygon"
+                )
+            )
+            for index, polygon in enumerate(polygons):
+                if polygon.is_empty or polygon.area <= 1e-12:
+                    continue
+                reservations.append(RouteObstacle(
+                    obstacle_id=(
+                        f"external:{previous_network.network_id}:"
+                        f"{route.segment_id}:{index}"
+                    ),
+                    exterior=tuple((float(x), float(y)) for x, y in polygon.exterior.coords),
+                    holes=tuple(
+                        tuple((float(x), float(y)) for x, y in ring.coords)
+                        for ring in polygon.interiors
+                    ),
+                ))
+    return tuple(reservations)
+
 def route_project_snapshot(
     *,
     snapshot: ProjectCadExportSnapshot,
@@ -525,6 +637,7 @@ def route_project_snapshot(
 
     results: list[RoutedNetwork] = []
     source_connections: dict[str, tuple[str, tuple[float, float], float]] = {}
+    previously_routed: list[tuple[DuctNetworkExportSnapshot, RoutedNetwork]] = []
     if snapshot.dependency_status != "CURRENT":
         return ProjectRoutingResult(tuple(
             RoutedNetwork(
@@ -685,7 +798,12 @@ def route_project_snapshot(
                 nodes=route_nodes,
                 segments=route_segments,
                 main_trunk_segment_ids=_main_trunk_segment_ids(network),
-                obstacles=obstacles,
+                obstacles=(
+                    *obstacles,
+                    *_external_network_reservations(
+                        network, previously_routed, source_connections, options
+                    ),
+                ),
                 options=NetworkCoordinatorOptions(routing=options),
             )
             routes = coordinated.routes
@@ -704,6 +822,7 @@ def route_project_snapshot(
             diagnostics=tuple(diagnostics),
             expected_source_segment_ids=tuple(segment.segment_id for segment in network.segments),
         ))
+        previously_routed.append((network, results[-1]))
     shared_anchor_zones: list[tuple[str, str, float, float, float]] = []
     network_ids = [item.network_id for item in snapshot.networks]
     for index, first_id in enumerate(network_ids):
