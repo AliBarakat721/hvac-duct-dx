@@ -78,6 +78,10 @@ def route_obstacles_from_snapshot(
             if polygon.is_empty or not polygon.is_valid or polygon.area <= 0:
                 raise ValueError(f"Obstacle {entity_id!r} is not a valid polygon.")
             obstacles.append(RouteObstacle(entity_id, ring))
+    if not obstacles:
+        raise ValueError(
+            "No obstacle geometry was found on the approved CAD layers; refusing an unbounded route search."
+        )
     return tuple(obstacles)
 
 
