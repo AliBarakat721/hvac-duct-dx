@@ -14,6 +14,9 @@ from .editing import apply_manual_route_edit
 from .engineering import (
     RoutedEngineeringAssessment, assess_routed_network_engineering,
 )
+from .network_coordinator import (
+    NetworkCoordinatorOptions, NetworkRoutingResult, coordinate_duct_network,
+)
 from .project_adapter import (
     NetworkRoutingDiagnostic, ProjectRoutingResult, RoutedNetwork,
     route_export_networks,
@@ -25,6 +28,7 @@ __all__ = [
     "SpatialRoutingResult", "route_duct_network",
     "NetworkRoutingDiagnostic", "ProjectRoutingResult", "RoutedNetwork",
     "route_export_networks", "route_project_snapshot",
+    "NetworkCoordinatorOptions", "NetworkRoutingResult", "coordinate_duct_network",
     "FittingScheduleEntry", "RoutedCadPackage", "build_routed_cad_package",
     "write_fitting_schedule_csv",
     "route_obstacles_from_snapshot", "apply_manual_route_edit",

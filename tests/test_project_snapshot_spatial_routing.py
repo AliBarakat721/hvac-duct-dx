@@ -1,4 +1,5 @@
 from dataclasses import replace
+from shapely.geometry import Point, Polygon
 
 from integration.project_cad_export import (
     DataAvailability,
@@ -12,11 +13,17 @@ from integration.project_cad_export import (
     TerminalPlacementSnapshot,
 )
 from duct_design.routing import route_project_snapshot
+from duct_design.routing.project_adapter import RoutedNetwork
 from duct_design.routing.project_snapshot_adapter import (
     _route_intersection_diagnostics,
     _topology_diagnostics,
 )
-from duct_design.routing.spatial_router import RoutedSegment
+from duct_design.routing.project_snapshot_adapter import (
+    _external_network_reservations,
+    _main_trunk_segment_ids,
+)
+import duct_design.routing.project_snapshot_adapter as snapshot_adapter
+from duct_design.routing.spatial_router import RouteSegment, RoutedSegment, RoutingOptions
 
 
 def _placement(x, y):
@@ -721,3 +728,130 @@ def test_nested_junction_network_routes_end_to_end():
     route_map = {route.segment_id: route for route in routed.routes}
     assert route_map["MAIN"].points_m[-1] == route_map["OUTER-INNER"].points_m[0]
     assert route_map["OUTER-INNER"].points_m[-1] == route_map["BR-A"].points_m[0]
+
+
+def test_supply_network_coordinator_is_used_by_project_snapshot_adapter(monkeypatch):
+    calls = []
+    original = snapshot_adapter.coordinate_duct_network
+
+    def recording_coordinator(**kwargs):
+        calls.append(kwargs["main_trunk_segment_ids"])
+        return original(**kwargs)
+
+    monkeypatch.setattr(snapshot_adapter, "coordinate_duct_network", recording_coordinator)
+    result = route_project_snapshot(snapshot=_project_snapshot())
+
+    assert result.is_complete
+    assert calls == [("MAIN",)]
+
+
+def test_main_trunk_detection_stops_at_first_supply_branch():
+    network = _project_snapshot().networks[0]
+    assert _main_trunk_segment_ids(network) == ("MAIN",)
+
+
+def test_main_trunk_detection_traverses_return_toward_sink():
+    snapshot = _project_snapshot(include_second_terminal=False)
+    source = snapshot.networks[0]
+    return_network = replace(
+        source,
+        network_type="RETURN",
+        source_node_id="SRC",
+        sink_node_id="SRC",
+        nodes=(DuctNodeSnapshot("NA", "TERMINAL"), DuctNodeSnapshot("SRC", "SINK")),
+        segments=(DuctSegmentSnapshot("RET-SEG", "NA", "SRC", 12.0, 396.0, 12.0, 8.0),),
+    )
+    assert _main_trunk_segment_ids(return_network) == ("RET-SEG",)
+
+
+def test_cross_network_reservation_opens_only_the_shared_root_segment():
+    snapshot = _project_snapshot(include_second_terminal=False)
+    supply = snapshot.networks[0]
+    accepted = RoutedNetwork(
+        "SUP-1", "SUPPLY",
+        (RoutedSegment("MAIN", ((0.0, 5.0), (5.0, 5.0)), 5.0, 0, 0.4),),
+        (),
+        expected_source_segment_ids=("MAIN",),
+    )
+    source_connections = {
+        "SUP-1": ("IDU-1", (0.0, 5.0), 0.4),
+        "RET-1": ("IDU-1", (0.0, 5.0), 0.3),
+    }
+    return_network = replace(
+        supply, network_id="RET-1", network_type="RETURN",
+        source_node_id="SRC", sink_node_id="SRC",
+    )
+    root_segment = RouteSegment("RET-MAIN", "NA", "SRC", 0.3)
+    branch_segment = RouteSegment("RET-BRANCH", "J", "NA", 0.2)
+    previous = ((supply, accepted),)
+
+    root_reservations = _external_network_reservations(
+        return_network, previous, source_connections, root_segment, RoutingOptions()
+    )
+    branch_reservations = _external_network_reservations(
+        return_network, previous, source_connections, branch_segment, RoutingOptions()
+    )
+
+    assert root_reservations
+    assert branch_reservations
+    root_polygon = Polygon(
+        root_reservations[0].exterior,
+        holes=root_reservations[0].holes or None,
+    )
+    branch_polygon = Polygon(
+        branch_reservations[0].exterior,
+        holes=branch_reservations[0].holes or None,
+    )
+    assert not root_polygon.covers(Point(0.0, 5.0))
+    assert branch_polygon.covers(Point(0.0, 5.0))
+
+
+def test_project_snapshot_routes_return_around_previously_routed_supply_network():
+    base = _project_snapshot(include_second_terminal=False)
+    supply = base.networks[0]
+    supply_terminal = replace(base.terminals[0], placement=_placement(10.0, 5.0))
+    return_network = replace(
+        supply,
+        network_id="RET-1",
+        network_type="RETURN",
+        source_node_id="SRC",
+        sink_node_id="SRC",
+        nodes=(DuctNodeSnapshot("NA", "TERMINAL"), DuctNodeSnapshot("SRC", "SINK")),
+        segments=(DuctSegmentSnapshot("RET-SEG", "NA", "SRC", 12.0, 396.0, 12.0, 8.0),),
+    )
+    return_terminal = replace(
+        supply_terminal,
+        air_terminal_id="RG-A",
+        air_terminal_kind="return_grille",
+        terminal_id="TS-R",
+        network_id="RET-1",
+        placement=_placement(10.0, 0.0),
+    )
+    return_relationships = (
+        RelationshipExportSnapshot(
+            relationship_id="ROOM-TERM-R", relationship_type="room_terminal",
+            status="resolved", source="manual", room_id="ROOM-A", system_id="SYS-1",
+            terminal_id="TS-R", air_terminal_id="RG-A", air_terminal_kind="return_grille",
+        ),
+        RelationshipExportSnapshot(
+            relationship_id="TERM-NET-R", relationship_type="terminal_network",
+            status="resolved", source="manual", system_id="SYS-1", terminal_id="TS-R",
+            network_id="RET-1", node_id="NA",
+        ),
+    )
+    snapshot = replace(
+        base,
+        terminals=(supply_terminal, return_terminal),
+        relationships=(*base.relationships, *return_relationships),
+        networks=(supply, return_network),
+    )
+
+    result = route_project_snapshot(snapshot=snapshot)
+
+    assert result.is_complete
+    return_route = next(
+        route for route in result.networks[1].routes if route.segment_id == "RET-SEG"
+    )
+    assert return_route.points_m[0] == (10.0, 0.0)
+    assert return_route.points_m[-1] == (0.0, 5.0)
+    assert len(return_route.points_m) > 2

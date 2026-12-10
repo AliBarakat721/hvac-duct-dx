@@ -76,6 +76,7 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
         "SUPPLY",
         (RoutedSegment("SEG-1", ((0.0, 0.0), (10.0, 0.0)), 10.0, 0, 0.4572),),
         (),
+        expected_source_segment_ids=("SEG-1",),
     )
     assessment = assess_routed_network_engineering(
         snapshot=snapshot,
@@ -126,9 +127,33 @@ def test_route_dependent_sizing_rejects_missing_terminal_airflow():
         "SUP-1", "SUPPLY",
         (RoutedSegment("SEG-1", ((0.0, 0.0), (1.0, 0.0)), 1.0, 0, 0.4572),),
         (),
+        expected_source_segment_ids=("SEG-1",),
     )
     assessment = assess_routed_network_engineering(
         snapshot=snapshot, network=network, routed=routed, options=DuctDesignOptions()
     )
     assert assessment.network_result is None
     assert any("no CFM airflow" in item for item in assessment.diagnostics)
+
+
+def test_route_engineering_rejects_missing_independent_source_manifest():
+    network = DuctNetworkExportSnapshot(
+        network_id="SUP-1",
+        network_type="SUPPLY",
+        source_node_id="SRC",
+        system_id="SYS-1",
+        dependency_status="CURRENT",
+        nodes=(DuctNodeSnapshot("SRC", "SOURCE"), DuctNodeSnapshot("TERM", "TERMINAL")),
+        segments=(DuctSegmentSnapshot("SEG-1", "SRC", "TERM", 10.0, 500.0, 18.0, 10.0),),
+    )
+    snapshot = ProjectCadExportSnapshot(dependency_status="CURRENT", networks=(network,))
+    routed = RoutedNetwork(
+        "SUP-1", "SUPPLY",
+        (RoutedSegment("SEG-1", ((0.0, 0.0), (1.0, 0.0)), 1.0, 0, 0.4572),),
+        (),
+    )
+    assessment = assess_routed_network_engineering(
+        snapshot=snapshot, network=network, routed=routed, options=DuctDesignOptions()
+    )
+    assert assessment.network_result is None
+    assert any("Independent P4 source-segment manifest" in item for item in assessment.diagnostics)
