@@ -138,7 +138,15 @@ def test_qt_network_button_calculates_fan_pressure_from_critical_path(qt_app):
         "boundaries_defined": True, "known_components_complete": True,
     }
     page = DuctDesignTab()
-    page.engineering_input.setPlainText(network_json(supply_network(), fan=boundary))
+    network = supply_network()
+    network = replace(
+        network,
+        terminals=tuple(
+            replace(terminal, pressure_loss_inwg=0.0)
+            for terminal in network.terminals
+        ),
+    )
+    page.engineering_input.setPlainText(network_json(network, fan=boundary))
     QTest.mouseClick(page.calculate_network_button, Qt.MouseButton.LeftButton)
     qt_app.processEvents()
     result = page._engineering_result
@@ -159,7 +167,8 @@ def test_orchestrator_propagates_typed_fitting_once_into_critical_and_fan_result
         "FIT-RT", NetworkType.SUPPLY,
         (DuctNode("SRC", NodeType.SOURCE), DuctNode("TERM", NodeType.TERMINAL)),
         (DuctNetworkSegment("S1", "SRC", "TERM", 30),),
-        (DuctTerminal("T1", "TERM", 500),), "SRC", source_airflow_cfm=500,
+        (DuctTerminal("T1", "TERM", 500, pressure_loss_inwg=0.0),),
+        "SRC", source_airflow_cfm=500,
     )
     coefficient = FittingCoefficient(
         "TEST-K05", FittingType.OTHER, 0.5, ReferenceVelocity.USER_DEFINED,

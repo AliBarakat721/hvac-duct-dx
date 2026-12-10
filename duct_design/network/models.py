@@ -174,6 +174,7 @@ class DuctNetworkResult:
     calculation_status: CalculationStatus
     network_pressure_status: NetworkPressureStatus = NetworkPressureStatus.NOT_CALCULATED
     network_total_pressure_inwg: None = None
+    network_fingerprint: str | None = None
 
 
 @dataclass(frozen=True)

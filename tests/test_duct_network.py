@@ -596,6 +596,14 @@ def test_zero_demand_is_valid_but_does_not_run_invalid_zero_flow_sizing():
     assert segment.validation_status is ValidationStatus.PASS
 
 
+def test_zero_demand_still_rejects_invalid_design_options():
+    with pytest.raises(ValueError, match="maximum velocity must be finite and positive"):
+        calculate_duct_network(
+            _simple_network(airflow=0),
+            DuctDesignOptions(max_velocity_fpm=-1),
+        )
+
+
 def test_zero_flow_branch_is_not_sized_when_other_branch_has_demand():
     network = DuctNetwork(
         "ZERO_BRANCH",

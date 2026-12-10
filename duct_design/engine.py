@@ -87,11 +87,29 @@ def validate_design_inputs(
     rows = tuple(segments)
     if not rows:
         raise DuctDesignCalculationError("Add at least one duct segment before calculating.")
+    validate_design_options(options)
     for i, row in enumerate(rows, start=1):
         tag = row.tag.strip() or f"Segment {i}"
         _finite_positive(f"{tag}: airflow", row.airflow_cfm)
         _finite_positive(f"{tag}: length", row.length_ft)
         _finite_positive(f"{tag}: fitting K", row.fitting_k, allow_zero=True)
+    normalized_rows = tuple(
+        DuctSegmentInput(
+            row.tag.strip() or f"Segment {i}",
+            row.airflow_cfm,
+            row.length_ft,
+            row.fitting_k,
+        )
+        for i, row in enumerate(rows, start=1)
+    )
+    normalized_tags = [row.tag for row in normalized_rows]
+    if len(set(normalized_tags)) != len(normalized_tags):
+        raise DuctDesignCalculationError("Each duct segment tag must be unique.")
+    return normalized_rows
+
+
+def validate_design_options(options: DuctDesignOptions) -> None:
+    """Validate shared design criteria independently of any segment airflow."""
     positive_fields = (
         ("maximum velocity", options.max_velocity_fpm),
         ("maximum friction rate", options.max_friction_inwg_100ft),
@@ -114,19 +132,6 @@ def validate_design_inputs(
         raise DuctDesignCalculationError("Maximum width is below minimum width.")
     if options.max_aspect_ratio < 1.0:
         raise DuctDesignCalculationError("Maximum aspect ratio must be at least 1.0.")
-    normalized_rows = tuple(
-        DuctSegmentInput(
-            row.tag.strip() or f"Segment {i}",
-            row.airflow_cfm,
-            row.length_ft,
-            row.fitting_k,
-        )
-        for i, row in enumerate(rows, start=1)
-    )
-    normalized_tags = [row.tag for row in normalized_rows]
-    if len(set(normalized_tags)) != len(normalized_tags):
-        raise DuctDesignCalculationError("Each duct segment tag must be unique.")
-    return normalized_rows
 
 
 def air_properties(temperature_c: float, absolute_pressure_kpa: float) -> tuple[float, float]:

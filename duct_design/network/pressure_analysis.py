@@ -12,6 +12,7 @@ from .models import (
     NetworkDiagnostic,
     NetworkType,
 )
+from .network_engine import _network_fingerprint
 from .return_flow import is_explicit_return, return_as_supply_network
 from .topology import build_network_topology
 from .validation import DuctNetworkCalculationError
@@ -153,6 +154,19 @@ def analyze_critical_path(
         diagnostics.append(_diagnostic(
             "network_result_invalid",
             "The connected network sizing result contains validation errors.",
+            network.network_id,
+        ))
+    expected_fingerprint = _network_fingerprint(network)
+    if network_result.network_fingerprint is None:
+        diagnostics.append(_diagnostic(
+            "network_result_fingerprint_missing",
+            "The sizing result has no engineering-input fingerprint and cannot be verified against the analyzed network.",
+            network.network_id,
+        ))
+    elif network_result.network_fingerprint != expected_fingerprint:
+        diagnostics.append(_diagnostic(
+            "network_result_stale",
+            "The sizing result was calculated from different network geometry, airflow, dimensions, or topology.",
             network.network_id,
         ))
 
