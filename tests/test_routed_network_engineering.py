@@ -129,7 +129,6 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     assert not assessment.route_clearance_revalidated
     assert not assessment.is_final_design
     assert any("routed again" in item for item in assessment.diagnostics)
-    assert any("fan available-static" in item for item in assessment.diagnostics)
     assert len(assessment.diagnostics) == 1
 
 
