@@ -75,3 +75,65 @@ def test_room_designer_action_buttons_follow_room_state(qapp):
         assert dialog.btn_del_selected.isEnabled()
     finally:
         dialog.done(0)
+
+def test_sidebar_toggle_button_menu_shortcut_and_preference(qapp):
+    import main
+    from PySide6.QtCore import QSettings, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QToolButton
+
+    settings = QSettings("AliBarakat", "HVAC Duct DX")
+    visible_key = "ui/sidebar_visible"
+    width_key = "ui/sidebar_width"
+    previous_visible = settings.value(visible_key, None)
+    previous_width = settings.value(width_key, None)
+    had_visible = settings.contains(visible_key)
+    had_width = settings.contains(width_key)
+    settings.setValue(visible_key, True)
+    settings.setValue(width_key, 300)
+    settings.sync()
+
+    window = main.App()
+    try:
+        window.resize(1400, 900)
+        window.show()
+        qapp.processEvents()
+
+        button = window.findChild(QToolButton, "sidebarToggle")
+        action = window.sidebar_toggle_action
+        original_stack = window.stack
+        assert button is not None
+        assert action.isCheckable()
+        assert action.isChecked()
+        assert window._sidebar_visible
+        assert not window.sidebar_frame.isHidden()
+
+        button.click()
+        qapp.processEvents()
+        assert not window._sidebar_visible
+        assert window.sidebar_frame.isHidden()
+        assert not action.isChecked()
+        assert settings.value(visible_key, type=bool) is False
+
+        action.trigger()
+        qapp.processEvents()
+        assert window._sidebar_visible
+        assert not window.sidebar_frame.isHidden()
+        assert action.isChecked()
+
+        QTest.keyClick(window, Qt.Key_B, Qt.ControlModifier)
+        qapp.processEvents()
+        assert not window._sidebar_visible
+        assert not action.isChecked()
+        assert window.stack is original_stack
+    finally:
+        window.close()
+        if had_visible:
+            settings.setValue(visible_key, previous_visible)
+        else:
+            settings.remove(visible_key)
+        if had_width:
+            settings.setValue(width_key, previous_width)
+        else:
+            settings.remove(width_key)
+        settings.sync()
