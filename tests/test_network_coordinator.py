@@ -375,6 +375,13 @@ def test_global_backtracking_reorders_branches_after_later_branch_failure(monkey
         and any(item.startswith("reserved:branch-b") for item in obstacle_ids)
         for segment_id, obstacle_ids in calls
     )
+    reordered = coordinate_duct_network(
+        nodes=nodes,
+        segments=tuple(reversed(segments)),
+        main_trunk_segment_ids=(),
+        options=NetworkCoordinatorOptions(max_backtracking_states=10),
+    )
+    assert reordered == result
 
 
 def test_global_backtracking_limit_returns_no_partial_routes(monkeypatch):
@@ -419,3 +426,33 @@ def test_backtracking_limit_must_be_positive_integer():
         NetworkCoordinatorOptions(max_backtracking_states=0)
     with pytest.raises(ValueError, match="max_backtracking_states"):
         NetworkCoordinatorOptions(max_backtracking_states=True)
+
+
+
+def test_global_backtracking_reports_no_solution_without_partial_routes(monkeypatch):
+    import duct_design.routing.network_coordinator as coordinator_module
+    from duct_design.routing.spatial_router import (
+        RoutingDiagnostic,
+        SpatialRoutingResult,
+    )
+
+    nodes = _nodes(("a0", 0.0, 0.0), ("a1", 2.0, 0.0))
+    segments = (RouteSegment("branch-a", "a0", "a1", 0.1),)
+
+    def no_route(*, nodes, segments, obstacles=(), options):
+        return SpatialRoutingResult((), (
+            RoutingDiagnostic("ROUTE_NOT_FOUND", "No route.", segments[0].segment_id),
+        ))
+
+    monkeypatch.setattr(coordinator_module, "route_duct_network", no_route)
+    result = coordinate_duct_network(
+        nodes=nodes,
+        segments=segments,
+        main_trunk_segment_ids=(),
+        options=NetworkCoordinatorOptions(max_backtracking_states=10),
+    )
+
+    assert result.routes == ()
+    assert result.diagnostics[0].code == "NETWORK_NO_GLOBAL_SOLUTION"
+    assert result.failed_segment_ids == ("branch-a",)
+    assert result.explored_states == 1
