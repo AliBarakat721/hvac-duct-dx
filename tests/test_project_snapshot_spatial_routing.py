@@ -336,3 +336,42 @@ def test_return_network_routes_from_verified_return_grille_to_indoor_unit_sink()
     assert route.segment_id == "RET-SEG"
     assert route.points_m[0] == (10.0, 0.0)
     assert route.points_m[-1] == (0.0, 5.0)
+
+
+
+def test_nested_junction_waypoints_use_the_local_parent_anchor():
+    snapshot = _project_snapshot(include_second_terminal=False)
+    network = snapshot.networks[0]
+    nested = DuctNetworkExportSnapshot(
+        network_id="SUP-1",
+        network_type="SUPPLY",
+        source_node_id="SRC",
+        system_id="SYS-1",
+        mapped_room_ids=("ROOM-A",),
+        nodes=(
+            DuctNodeSnapshot("SRC", "SOURCE"),
+            DuctNodeSnapshot("J1", "JUNCTION"),
+            DuctNodeSnapshot("J2", "JUNCTION"),
+            DuctNodeSnapshot("NA", "TERMINAL"),
+        ),
+        segments=(
+            DuctSegmentSnapshot("MAIN", "SRC", "J1", 10.0, 500.0, 18.0, 10.0),
+            DuctSegmentSnapshot("TRUNK-2", "J1", "J2", 5.0, 500.0, 14.0, 8.0),
+            DuctSegmentSnapshot("BR-A", "J2", "NA", 8.0, 500.0, 10.0, 8.0),
+        ),
+        dependency_status="CURRENT",
+    )
+    snapshot = ProjectCadExportSnapshot(
+        dependency_status=snapshot.dependency_status,
+        equipment=snapshot.equipment,
+        terminals=snapshot.terminals,
+        relationships=snapshot.relationships,
+        networks=(nested,),
+    )
+    result = route_project_snapshot(snapshot=snapshot)
+    assert result.is_complete
+    routes = {item.segment_id: item for item in result.networks[0].routes}
+    assert routes["MAIN"].points_m[-1] == (5.0, 2.5)
+    assert routes["TRUNK-2"].points_m[0] == (5.0, 2.5)
+    assert routes["TRUNK-2"].points_m[-1] == (7.5, 1.25)
+    assert routes["BR-A"].points_m[0] == (7.5, 1.25)
