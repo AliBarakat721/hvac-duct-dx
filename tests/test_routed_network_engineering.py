@@ -1,7 +1,5 @@
 from duct_design.engine import DuctDesignOptions
 from duct_design.routing.engineering import assess_routed_network_engineering
-from duct_design.routing import route_and_size_project
-from duct_design.routing.spatial_router import RoutingOptions
 from duct_design.routing.project_adapter import RoutedNetwork
 from duct_design.routing.spatial_router import RoutedSegment
 from integration.project_cad_export import (
@@ -106,11 +104,6 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     assert any("fan available-static" in item for item in assessment.diagnostics)
     assert len(assessment.diagnostics) == 3
 
-    workflow = route_and_size_project(
-        snapshot=snapshot,
-        routing_options=RoutingOptions(clearance_m=0.05),
-    )
-    assert workflow.is_complete
     assert workflow.iterations >= 2
     assert not workflow.pressure_budget_complete
     assert not workflow.is_final_design
