@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from math import isfinite
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from integration.project_cad_export import (
     DuctNetworkExportSnapshot,
@@ -62,6 +62,7 @@ def route_export_networks(
     networks: Sequence[DuctNetworkExportSnapshot],
     obstacles: Sequence[RouteObstacle] = (),
     options: RoutingOptions = RoutingOptions(),
+    segment_width_overrides_in: Mapping[tuple[str, str], float] | None = None,
 ) -> ProjectRoutingResult:
     """Route P4 snapshot edges using only explicit, current spatial evidence.
 
@@ -72,6 +73,18 @@ def route_export_networks(
     """
     if not isinstance(options, RoutingOptions):
         raise TypeError("options must be a RoutingOptions instance.")
+
+    if segment_width_overrides_in is not None and not isinstance(segment_width_overrides_in, Mapping):
+        raise TypeError("segment_width_overrides_in must be a mapping or None.")
+    width_overrides = dict(segment_width_overrides_in or {})
+    for key, value in width_overrides.items():
+        if (
+            not isinstance(key, tuple) or len(key) != 2
+            or any(not isinstance(part, str) or not part.strip() for part in key)
+            or isinstance(value, bool) or not isinstance(value, (int, float))
+            or not isfinite(value) or value <= 0
+        ):
+            raise ValueError("Width overrides must map (network_id, segment_id) to positive finite inches.")
 
     results: list[RoutedNetwork] = []
     seen_networks: set[str] = set()
@@ -134,9 +147,10 @@ def route_export_networks(
                     segment.segment_id,
                 ))
                 continue
-            width_in = segment.width_in
+            width_in = width_overrides.get((network.network_id, segment.segment_id), segment.width_in)
             if (
                 width_in is None
+                or isinstance(width_in, bool)
                 or not isfinite(width_in)
                 or width_in <= 0
             ):
