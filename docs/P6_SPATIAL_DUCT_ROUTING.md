@@ -13,6 +13,7 @@
 - DXF-ready centerline and duct-width envelope generation with traceable source references.
 - Route-dependent P4 section re-sizing and provisional critical-path analysis using generated centerline lengths and explicitly supplied original sizing options.
 - A read-only Qt plan preview for centerlines, width envelopes, and the preliminary fitting schedule.
+- CAD page integration: the live App snapshot provider rebuilds a detached P6 snapshot from canonical rooms, relationships, selected equipment/cart, P4 state, dependencies, current CAD drawing, and verified placements. The CAD page exposes Generate Routes, preview, and DXF export.
 - Topology-derived preliminary fitting schedule entries for orthogonal elbows, tees, and rectangular size transitions.
 - A DXF writer round-trip test is included for the generated centerline and width-envelope package.
 
@@ -43,14 +44,14 @@ The existing `write_project_cad_dxf` writer serializes the package in metres and
 - Full critical-path / fan-static acceptance after generated fitting coefficients, terminal pressure losses, and fan boundary conditions are verified. Route-dependent section sizing and provisional path analysis are available, but the pressure budget is explicitly incomplete.
 - Vertical routing, elevations, risers, ceiling-space coordination, and 3D model output.
 - Interactive Qt route editing, drag handles, and user-approved reroute workflow. The current Qt component is read-only preview.
-- Full project-UI workflow from imported floor plan through route approval and export.
+- Interactive route editing/approval remains unavailable; the integrated CAD page currently generates, previews, and exports read-only preliminary routes.
 
 These limitations must remain visible in UI and reports. A centerline or width envelope is not a fabrication-ready HVAC design.
 
 ## Verification plan
 
 ```bash
-QT_QPA_PLATFORM=offscreen pytest -q tests/test_spatial_duct_router.py tests/test_project_spatial_routing_adapter.py tests/test_project_snapshot_spatial_routing.py tests/test_project_cad_routing_export.py tests/test_routed_cad_package.py tests/test_routed_network_engineering.py tests/test_routed_duct_qt_preview.py
+QT_QPA_PLATFORM=offscreen pytest -q tests/test_spatial_duct_router.py tests/test_project_spatial_routing_adapter.py tests/test_project_snapshot_spatial_routing.py tests/test_project_cad_routing_export.py tests/test_routed_cad_package.py tests/test_routed_network_engineering.py tests/test_routed_duct_qt_preview.py tests/test_p6_spatial_ui_integration.py
 ruff check duct_design/routing integration/project_cad_routing_export.py tests/test_spatial_duct_router.py tests/test_project_spatial_routing_adapter.py tests/test_project_snapshot_spatial_routing.py tests/test_project_cad_routing_export.py tests/test_routed_cad_package.py tests/test_routed_network_engineering.py tests/test_routed_duct_qt_preview.py
 ```
 
