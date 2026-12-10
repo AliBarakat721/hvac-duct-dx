@@ -90,8 +90,9 @@ def build_explicit_cad_mapping_placements(
         )
     ]
     terminal_mappings = mapping.get("terminal_mappings", ())
-    if not isinstance(terminal_mappings, (list, tuple)):
-        raise ValueError("Active CAD terminal_mappings must be an array.")
+    if not isinstance(terminal_mappings, (list, tuple)) or not terminal_mappings:
+        raise ValueError("Active CAD terminal_mappings must be a non-empty array.")
+    seen_terminal_ids: set[str] = set()
     for terminal_mapping in terminal_mappings:
         if not isinstance(terminal_mapping, Mapping):
             raise ValueError("Active CAD terminal mapping rows must be objects.")
@@ -99,8 +100,11 @@ def build_explicit_cad_mapping_placements(
         room_id = terminal_mapping.get("room_id")
         if not isinstance(terminal_id, str) or not terminal_id:
             raise ValueError("A CAD terminal mapping needs an exact terminal ID.")
-        if not isinstance(room_id, str) or not room_id:
-            raise ValueError("A CAD terminal mapping needs a canonical room ID.")
+        if not isinstance(room_id, str) or not room_id or room_id not in room_ids:
+            raise ValueError("A CAD terminal mapping needs a canonical room ID in the mapped network rooms.")
+        if terminal_id in seen_terminal_ids:
+            raise ValueError(f"CAD terminal {terminal_id!r} is mapped more than once.")
+        seen_terminal_ids.add(terminal_id)
         terminal_xy = to_metres_xy(
             terminal_mapping.get("node_coordinate"),
             f"CAD terminal {terminal_id!r} coordinate",
