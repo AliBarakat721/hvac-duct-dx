@@ -4,6 +4,7 @@ import ezdxf
 import pytest
 
 from duct_design.routing.cad_package import (
+    write_fitting_schedule_csv,
     SUPPLY_OUTLINE_LAYER,
     build_routed_cad_package,
 )
@@ -163,3 +164,16 @@ def test_obstacle_conversion_refuses_empty_approved_layer_set():
     )
     with pytest.raises(ValueError, match="No obstacle geometry"):
         route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
+
+
+
+def test_fitting_schedule_csv_is_traceable_and_refuses_overwrite(tmp_path):
+    package = build_routed_cad_package(_result(), (_network(),))
+    destination = tmp_path / "fittings.csv"
+    written = write_fitting_schedule_csv(package, destination)
+    content = written.read_text(encoding="utf-8-sig")
+    assert "fitting_id,network_id,fitting_type" in content
+    assert "ELBOW_90_RECTANGULAR" in content
+    assert "RECTANGULAR_TEE" in content
+    with pytest.raises(FileExistsError):
+        write_fitting_schedule_csv(package, destination)
