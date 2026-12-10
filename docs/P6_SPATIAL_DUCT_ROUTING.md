@@ -15,7 +15,7 @@
 - A read-only Qt plan preview for centerlines, width envelopes, and the preliminary fitting schedule.
 - CAD page integration: the live App snapshot provider rebuilds a detached P6 snapshot from canonical rooms, relationships, selected equipment/cart, P4 state, dependencies, current CAD drawing, and verified placements. The CAD page exposes Generate Routes, preview, and DXF export.
 - Topology-derived preliminary fitting schedule entries for orthogonal elbows, tees, and rectangular size transitions.
-- A DXF writer round-trip test is included for the generated centerline and width-envelope package.
+- A DXF writer round-trip test is included for the generated centerline and width-envelope package; the preliminary fitting inventory is separately exportable as CSV.
 
 ## Spatial anchor and topology rules
 
