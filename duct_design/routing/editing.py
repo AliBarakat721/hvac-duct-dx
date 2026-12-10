@@ -8,11 +8,7 @@ from typing import Sequence
 from shapely.geometry import LineString, Point, Polygon
 
 from duct_design.routing.clearance import find_inter_network_collisions
-from duct_design.routing.project_adapter import (
-    NetworkRoutingDiagnostic,
-    ProjectRoutingResult,
-    RoutedNetwork,
-)
+from duct_design.routing.project_adapter import ProjectRoutingResult, RoutedNetwork
 from duct_design.routing.spatial_router import (
     RouteObstacle,
     RoutedSegment,
@@ -42,6 +38,8 @@ def apply_manual_route_edit(
     if not isinstance(options, RoutingOptions):
         raise TypeError("options must be a RoutingOptions instance.")
     network_map = {item.network_id: item for item in networks}
+    if len(network_map) != len(tuple(networks)):
+        raise ValueError("P4 network snapshot IDs must be unique.")
     if network_id not in network_map:
         raise ValueError(f"Unknown P4 network {network_id!r}.")
     source_network = network_map[network_id]
@@ -92,6 +90,9 @@ def apply_manual_route_edit(
         or abs(points[-1][1] - original.points_m[-1][1]) > tolerance
     ):
         raise ValueError("Manual edits must preserve the verified start and end anchors.")
+    normalized[0] = original.points_m[0]
+    normalized[-1] = original.points_m[-1]
+    points = tuple(normalized)
     for first, second in zip(points, points[1:]):
         dx, dy = abs(second[0] - first[0]), abs(second[1] - first[1])
         if (dx <= tolerance) == (dy <= tolerance):
