@@ -92,7 +92,7 @@ def test_obstacle_conversion_requires_explicit_layer_and_verified_scale():
         metadata={
             "cad_source_entities": {
                 "DRAW-1": {
-                    "source_to_m_scale": 0.001,
+                    "target_to_m_scale": 0.001,
                     "entities": (polygon,),
                 },
             },
@@ -113,7 +113,7 @@ def test_obstacle_conversion_rejects_curved_or_unclosed_geometry():
         "closed": True,
     }
     snapshot = ProjectCadExportSnapshot(
-        metadata={"cad_source_entities": {"D": {"source_to_m_scale": 1.0, "entities": (polygon,)}}},
+        metadata={"cad_source_entities": {"D": {"target_to_m_scale": 1.0, "entities": (polygon,)}}},
     )
     with pytest.raises(ValueError, match="bulges"):
         route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
@@ -156,7 +156,7 @@ def test_obstacle_conversion_refuses_empty_approved_layer_set():
         metadata={
             "cad_source_entities": {
                 "DRAW-1": {
-                    "source_to_m_scale": 1.0,
+                    "target_to_m_scale": 1.0,
                     "entities": (),
                 },
             },
