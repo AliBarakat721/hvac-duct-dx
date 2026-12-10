@@ -1,3 +1,4 @@
+import json
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -125,6 +126,13 @@ def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
     assert page.p6_export_button.isEnabled()
     assert page.p6_schedule_button.isEnabled()
     assert page.p6_preview.scene.items()
+    page.p6_waypoints.setPlainText(
+        json.dumps([[0.0, 0.0], [0.0, 1.0], [10.0, 1.0], [10.0, 0.0]])
+    )
+    assert page.apply_selected_p6_route_edit()
+    edited_route = page._p6_routing_result.networks[0].routes[0]
+    assert edited_route.bend_count == 2
+    assert edited_route.centerline_length_m == 12.0
     target = tmp_path / "p6-routed.dxf"
     assert page.export_spatial_routes(str(target))
     document = ezdxf.readfile(target)
