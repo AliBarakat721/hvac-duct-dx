@@ -161,6 +161,7 @@ def route_export_networks(
                 segments=tuple(route_segments),
                 obstacles=obstacles,
                 options=options,
+                coordinate_routes=True,
             )
 
         routes = routed.routes if routed is not None else ()
