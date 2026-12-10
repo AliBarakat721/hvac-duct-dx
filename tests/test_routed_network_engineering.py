@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from duct_design.engine import DuctDesignOptions
 from duct_design.routing.engineering import assess_routed_network_engineering
 from duct_design.routing.project_adapter import RoutedNetwork
@@ -7,6 +9,8 @@ from integration.project_cad_export import (
     DuctNetworkExportSnapshot,
     DuctNodeSnapshot,
     DuctSegmentSnapshot,
+    EquipmentPlacementSnapshot,
+    ConfirmedSelectionSummary,
     ProjectCadExportSnapshot,
     RelationshipExportSnapshot,
     TerminalPlacementSnapshot,
@@ -20,6 +24,7 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
         network_type="SUPPLY",
         source_node_id="SRC",
         system_id="SYS-1",
+        mapped_room_ids=("ROOM-1",),
         source_airflow_cfm=500.0,
         dependency_status="CURRENT",
         nodes=(
@@ -40,13 +45,42 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
         network_id="SUP-1",
         node_id="TERM",
         airflow_cfm=500.0,
+        metadata={
+            "pressure_loss_inwg": 0.05,
+            "pressure_loss_provenance": {
+                "source": "manufacturer_submittal", "reference": "DIFF-1",
+            },
+        },
         placement=SpatialPlacement(DataAvailability.AVAILABLE, x_m=10.0, y_m=0.0),
         dependency_status="CURRENT",
     )
+    equipment = EquipmentPlacementSnapshot(
+        equipment_role="indoor_unit",
+        persistent_id="IDU-1",
+        identity_availability=DataAvailability.AVAILABLE,
+        system_id="SYS-1",
+        confirmed_selection=ConfirmedSelectionSummary(
+            selection_id="SEL-1", equipment_id="IDU-1", system_id="SYS-1",
+            room_id="ROOM-1", available_esp_inwg=1.0,
+            available_esp_provenance={"source": "manufacturer_submittal", "reference": "AHU-1"},
+            selection_confirmed=True, confirmation_status="confirmed",
+            dependency_status="CURRENT",
+        ),
+    )
     snapshot = ProjectCadExportSnapshot(
         dependency_status="CURRENT",
+        equipment=(equipment,),
         terminals=(terminal,),
         relationships=(
+            RelationshipExportSnapshot(
+                relationship_id="ROOM-IDU",
+                relationship_type="room_indoor_unit",
+                status="resolved",
+                source="manual",
+                room_id="ROOM-1",
+                indoor_unit_id="IDU-1",
+                system_id="SYS-1",
+            ),
             RelationshipExportSnapshot(
                 relationship_id="ROOM-TERM",
                 relationship_type="room_terminal",
@@ -83,17 +117,59 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
         network=network,
         routed=routed,
         options=DuctDesignOptions(),
+        fitting_loss_selections={
+            "SEG-1": (0.0, "manufacturer_submittal", "AHU-1 straight duct fitting schedule"),
+        },
     )
     assert assessment.network_result is not None
     assert assessment.route_lengths_ft == (("SEG-1", 10.0 / 0.3048),)
     segment_result = assessment.network_result.segments[0]
     assert segment_result.sizing_result.length_ft == 10.0 / 0.3048
     assert assessment.critical_path is not None
-    assert not assessment.pressure_budget_complete
-    assert not assessment.fitting_losses_fully_selected
-    assert not assessment.duct_dimensions_reselected
+    assert assessment.pressure_budget_complete
+    assert assessment.fitting_losses_fully_selected
+    assert assessment.fan_static_adequate
+    assert assessment.fan_available_esp_inwg == 1.0
+    assert assessment.fan_static_margin_inwg is not None
+    assert assessment.duct_dimensions_reselected
+    assert assessment.selected_dimensions_in
+    assert not assessment.route_clearance_revalidated
     assert not assessment.is_final_design
-    assert len(assessment.diagnostics) == 2
+    assert len(assessment.diagnostics) == 1
+
+    invalid_fitting_evidence = assess_routed_network_engineering(
+        snapshot=snapshot,
+        network=network,
+        routed=routed,
+        options=DuctDesignOptions(),
+        fitting_loss_selections={
+            "SEG-1": (-0.1, "manufacturer_submittal", "invalid negative coefficient"),
+        },
+    )
+    assert invalid_fitting_evidence.network_result is None
+    assert any("non-negative finite K" in item for item in invalid_fitting_evidence.diagnostics)
+
+    unproven_terminal = replace(
+        terminal,
+        metadata={"pressure_loss_inwg": 0.05},
+    )
+    unproven_snapshot = replace(snapshot, terminals=(unproven_terminal,))
+    unproven_assessment = assess_routed_network_engineering(
+        snapshot=unproven_snapshot,
+        network=network,
+        routed=routed,
+        options=DuctDesignOptions(),
+        fitting_loss_selections={
+            "SEG-1": (0.0, "manufacturer_submittal", "AHU-1 straight duct fitting schedule"),
+        },
+    )
+    assert unproven_assessment.network_result is not None
+    assert not unproven_assessment.pressure_budget_complete
+    assert not unproven_assessment.fan_static_adequate
+    assert any(
+        "terminal pressure losses are missing or lack provenance" in item
+        for item in unproven_assessment.diagnostics
+    )
 
 
 def test_route_dependent_sizing_rejects_missing_terminal_airflow():
