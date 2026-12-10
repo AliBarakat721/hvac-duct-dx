@@ -269,6 +269,52 @@ def route_duct_network(
         routes.append(RoutedSegment(
             segment.segment_id, points, length, bends, segment.width_m
         ))
+    # Validate occupied duct envelopes as a coordinated network, not just
+    # each centerline against architectural obstacles. Shared-node overlap is
+    # permitted only inside the local fitting zone; overlap beyond it is a
+    # hard routing diagnostic.
+    segment_map = {item.segment_id: item for item in segments}
+    for index, first in enumerate(routes):
+        first_segment = segment_map[first.segment_id]
+        first_line = LineString(first.points_m)
+        first_envelope = first_line.buffer(
+            first.required_width_m / 2.0 + options.clearance_m,
+            cap_style="flat", join_style="mitre",
+        )
+        for second in routes[index + 1:]:
+            second_segment = segment_map[second.segment_id]
+            second_line = LineString(second.points_m)
+            second_envelope = second_line.buffer(
+                second.required_width_m / 2.0 + options.clearance_m,
+                cap_style="flat", join_style="mitre",
+            )
+            overlap = first_envelope.intersection(second_envelope)
+            if overlap.is_empty or overlap.area <= 1e-10:
+                continue
+            shared_node_ids = {
+                first_segment.start_node_id, first_segment.end_node_id,
+            }.intersection({
+                second_segment.start_node_id, second_segment.end_node_id,
+            })
+            allowed = None
+            for node_id in sorted(shared_node_ids):
+                node = node_map[node_id]
+                radius = (
+                    first.required_width_m / 2.0
+                    + second.required_width_m / 2.0
+                    + 2.0 * options.clearance_m
+                    + 1e-6
+                )
+                zone = Point(node.x_m, node.y_m).buffer(radius)
+                allowed = zone if allowed is None else allowed.union(zone)
+            excess = overlap if allowed is None else overlap.difference(allowed)
+            if not excess.is_empty and excess.area > 1e-8:
+                diagnostics.append(RoutingDiagnostic(
+                    "ROUTE_ENVELOPE_COLLISION",
+                    f"Duct envelopes for segments {first.segment_id!r} and "
+                    f"{second.segment_id!r} overlap outside their shared fitting zone.",
+                    first.segment_id,
+                ))
     return SpatialRoutingResult(tuple(routes), tuple(diagnostics))
 
 
