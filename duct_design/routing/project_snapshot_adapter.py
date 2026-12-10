@@ -8,6 +8,7 @@ surveyed/CAD placements.
 from __future__ import annotations
 
 from collections import defaultdict, deque
+from dataclasses import replace
 from math import isfinite
 from statistics import median
 from typing import Sequence
@@ -19,6 +20,7 @@ from integration.project_cad_export import (
     DuctNetworkExportSnapshot,
     ProjectCadExportSnapshot,
 )
+from .clearance import find_inter_network_collisions
 from .spatial_router import (
     RouteNode,
     RouteObstacle,
@@ -511,6 +513,25 @@ def route_project_snapshot(
             routes=routes,
             diagnostics=tuple(diagnostics),
         ))
+    for collision in find_inter_network_collisions(results, clearance_m=options.clearance_m):
+        message = (
+            f"Network {collision.first_network_id!r} segment {collision.first_segment_id!r} "
+            f"overlaps network {collision.second_network_id!r} segment "
+            f"{collision.second_segment_id!r} by {collision.overlap_area_m2:.6g} m²."
+        )
+        for index, item in enumerate(results):
+            if item.network_id == collision.first_network_id:
+                diagnostic = NetworkRoutingDiagnostic(
+                    "INTER_NETWORK_DUCT_ENVELOPE_COLLISION", message,
+                    collision.first_segment_id,
+                )
+                results[index] = replace(item, diagnostics=(*item.diagnostics, diagnostic))
+            elif item.network_id == collision.second_network_id:
+                diagnostic = NetworkRoutingDiagnostic(
+                    "INTER_NETWORK_DUCT_ENVELOPE_COLLISION", message,
+                    collision.second_segment_id,
+                )
+                results[index] = replace(item, diagnostics=(*item.diagnostics, diagnostic))
     return ProjectRoutingResult(tuple(results))
 
 
