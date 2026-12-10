@@ -27,8 +27,8 @@ from .spatial_router import (
     RouteSegment,
     RoutedSegment,
     RoutingOptions,
-    route_duct_network,
 )
+from .network_coordinator import NetworkCoordinatorOptions, coordinate_duct_network
 from .project_adapter import (
     NetworkRoutingDiagnostic,
     ProjectRoutingResult,
@@ -462,6 +462,39 @@ def _route_intersection_diagnostics(
     return diagnostics
 
 
+
+def _main_trunk_segment_ids(network: DuctNetworkExportSnapshot) -> tuple[str, ...]:
+    """Identify the unbranched root trunk from the immutable P4 topology.
+
+    Supply is traversed away from its source; Return is traversed backwards
+    from its sink. The trunk stops at the first branch, merge, or ambiguous
+    continuation. No geometric or airflow-based guess is made.
+    """
+    segments = tuple(network.segments)
+    if network.network_type == "SUPPLY":
+        root = network.source_node_id
+        candidates = lambda node_id: [s for s in segments if s.start_node_id == node_id]
+        advance = lambda s: s.end_node_id
+    else:
+        root = network.sink_node_id or network.source_node_id
+        candidates = lambda node_id: [s for s in segments if s.end_node_id == node_id]
+        advance = lambda s: s.start_node_id
+    ordered: list[str] = []
+    visited_nodes = {root}
+    current = root
+    while current:
+        choices = candidates(current)
+        if len(choices) != 1:
+            break
+        segment = choices[0]
+        next_node = advance(segment)
+        if next_node in visited_nodes:
+            break
+        ordered.append(segment.segment_id)
+        visited_nodes.add(next_node)
+        current = next_node
+    return tuple(ordered)
+
 def route_project_snapshot(
     *,
     snapshot: ProjectCadExportSnapshot,
@@ -633,16 +666,17 @@ def route_project_snapshot(
                 )
                 for segment in network.segments
             )
-            routed = route_duct_network(
+            coordinated = coordinate_duct_network(
                 nodes=route_nodes,
                 segments=route_segments,
+                main_trunk_segment_ids=_main_trunk_segment_ids(network),
                 obstacles=obstacles,
-                options=options,
+                options=NetworkCoordinatorOptions(routing=options),
             )
-            routes = routed.routes
+            routes = coordinated.routes
             diagnostics.extend(
                 NetworkRoutingDiagnostic(item.code, item.message, item.element_id)
-                for item in routed.diagnostics
+                for item in coordinated.diagnostics
             )
             diagnostics.extend(
                 _route_intersection_diagnostics(network, routes, coordinates)
