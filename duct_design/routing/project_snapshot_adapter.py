@@ -212,10 +212,31 @@ def _junction_waypoints(
                 node_id,
             ))
             continue
-        coordinates[node_id] = (
+        waypoint = (
             float(median(point[0] for point in terminal_points)),
             float(median(point[1] for point in terminal_points)),
         )
+        if waypoint in terminal_points:
+            source_node_id = (
+                network.source_node_id
+                if network.network_type == "SUPPLY"
+                else (network.sink_node_id or network.source_node_id)
+            )
+            source_xy = coordinates.get(source_node_id)
+            if source_xy is not None and source_xy != waypoint:
+                waypoint = (
+                    (source_xy[0] + waypoint[0]) / 2.0,
+                    (source_xy[1] + waypoint[1]) / 2.0,
+                )
+            else:
+                diagnostics.append(NetworkRoutingDiagnostic(
+                    "JUNCTION_WAYPOINT_DEGENERATE",
+                    "Median junction waypoint coincides with a terminal and no distinct "
+                    "source anchor is available to resolve a non-zero branch.",
+                    node_id,
+                ))
+                continue
+        coordinates[node_id] = waypoint
     return diagnostics
 
 
