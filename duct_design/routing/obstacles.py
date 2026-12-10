@@ -36,6 +36,11 @@ def route_obstacles_from_snapshot(
     drawings = snapshot.metadata.get("cad_source_entities", {})
     if not isinstance(drawings, Mapping):
         raise ValueError("Snapshot does not contain structured CAD source entities.")
+    if len(drawings) != 1:
+        raise ValueError(
+            "Obstacle extraction requires exactly one aligned CAD drawing; "
+            "multi-drawing coordinate registration is not supported."
+        )
     obstacles: list[RouteObstacle] = []
     seen: set[str] = set()
     for drawing_id, drawing in sorted(drawings.items()):
