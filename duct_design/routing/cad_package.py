@@ -303,6 +303,7 @@ def write_fitting_schedule_csv(
                 "outlet_height_in": item.outlet_height_in,
                 "status": item.status,
             })
+    return path
 
 
 __all__ = [
