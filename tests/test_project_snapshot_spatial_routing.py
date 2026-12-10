@@ -12,6 +12,7 @@ from integration.project_cad_export import (
     TerminalPlacementSnapshot,
 )
 from duct_design.routing import route_project_snapshot
+from duct_design.routing.project_adapter import RoutedNetwork
 from duct_design.routing.project_snapshot_adapter import (
     _route_intersection_diagnostics,
     _topology_diagnostics,
@@ -21,7 +22,7 @@ from duct_design.routing.project_snapshot_adapter import (
     _main_trunk_segment_ids,
 )
 import duct_design.routing.project_snapshot_adapter as snapshot_adapter
-from duct_design.routing.spatial_router import RouteSegment, RoutedSegment
+from duct_design.routing.spatial_router import RouteSegment, RoutedSegment, RoutingOptions
 
 
 def _placement(x, y):
