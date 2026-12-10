@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 
 from duct_design.routing.obstacles import route_obstacles_from_snapshot
@@ -67,3 +69,24 @@ def test_registration_requires_exact_drawing_coverage_and_invertible_transform()
                 "drawing-B": (1, 0, 0, 1, 0, 0),
             },
         )
+
+
+
+def test_registration_transforms_can_be_carried_by_immutable_snapshot_metadata():
+    snapshot = _snapshot()
+    registered = replace(
+        snapshot,
+        metadata={
+            **snapshot.metadata,
+            "cad_drawing_transforms": {
+                "drawing-A": (1, 0, 0, 1, 0, 0),
+                "drawing-B": (1, 0, 0, 1, 5, 0),
+            },
+        },
+    )
+    obstacles = route_obstacles_from_snapshot(
+        registered,
+        obstacle_layers=("A-WALL",),
+    )
+    assert len(obstacles) == 2
+    assert obstacles[1].exterior[0] == (5.0, 0.0)
