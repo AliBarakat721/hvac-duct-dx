@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from integration.project_cad_export import (
     DataAvailability,
     DuctNetworkExportSnapshot,
@@ -279,3 +281,58 @@ def test_single_terminal_junction_gets_non_degenerate_generated_waypoint():
     assert main.points_m[-1] == branch.points_m[0]
     assert main.points_m[-1] == (5.0, 2.5)
     assert branch.centerline_length_m > 0
+
+
+
+def test_return_network_routes_from_verified_return_grille_to_indoor_unit_sink():
+    supply_snapshot = _project_snapshot(include_second_terminal=False)
+    source_network = supply_snapshot.networks[0]
+    return_network = replace(
+        source_network,
+        network_id="RET-1",
+        network_type="RETURN",
+        source_node_id="SRC",
+        sink_node_id="SRC",
+        nodes=(
+            DuctNodeSnapshot("NA", "TERMINAL"),
+            DuctNodeSnapshot("SRC", "SINK"),
+        ),
+        segments=(
+            DuctSegmentSnapshot("RET-SEG", "NA", "SRC", 12.0, 396.0, 12.0, 8.0),
+        ),
+    )
+    terminal = replace(
+        supply_snapshot.terminals[0],
+        air_terminal_kind="return_grille",
+        network_id="RET-1",
+    )
+    relationships = tuple(
+        replace(
+            relationship,
+            air_terminal_kind=(
+                "return_grille"
+                if relationship.relationship_type == "room_terminal"
+                else relationship.air_terminal_kind
+            ),
+            network_id=(
+                "RET-1"
+                if relationship.relationship_type == "terminal_network"
+                else relationship.network_id
+            ),
+        )
+        for relationship in supply_snapshot.relationships
+    )
+    snapshot = replace(
+        supply_snapshot,
+        terminals=(terminal,),
+        relationships=relationships,
+        networks=(return_network,),
+    )
+    result = route_project_snapshot(snapshot=snapshot)
+    assert result.is_complete
+    routed = result.networks[0]
+    assert routed.network_type == "RETURN"
+    route = routed.routes[0]
+    assert route.segment_id == "RET-SEG"
+    assert route.points_m[0] == (10.0, 0.0)
+    assert route.points_m[-1] == (0.0, 5.0)
