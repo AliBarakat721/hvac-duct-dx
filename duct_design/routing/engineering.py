@@ -30,7 +30,7 @@ from duct_design.routing.project_adapter import RoutedNetwork
 
 @dataclass(frozen=True)
 class RoutedEngineeringAssessment:
-    """Route-length recalculation with explicit pressure/fitting completeness."""
+    """Route-length recalculation with explicit sizing and pressure completeness."""
 
     network_result: DuctNetworkResult | None
     critical_path: CriticalPathAnalysisResult | None
@@ -38,12 +38,23 @@ class RoutedEngineeringAssessment:
     diagnostics: tuple[str, ...]
     fitting_losses_fully_selected: bool = False
     pressure_budget_complete: bool = False
+    duct_dimensions_reselected: bool = False
 
     @property
     def is_valid(self) -> bool:
         return (
             self.network_result is not None
             and self.network_result.validation.is_valid
+        )
+
+    @property
+    def is_final_design(self) -> bool:
+        """True only when sizing, fitting losses, and pressure budget are complete."""
+        return (
+            self.is_valid
+            and self.duct_dimensions_reselected
+            and self.fitting_losses_fully_selected
+            and self.pressure_budget_complete
         )
 
 
@@ -55,7 +66,7 @@ def assess_routed_network_engineering(
     options: DuctDesignOptions,
     validation_policy: NetworkValidationPolicy = NetworkValidationPolicy(),
 ) -> RoutedEngineeringAssessment:
-    """Re-run P4 sizing with generated centerline lengths and analyze pressure paths.
+    """Recalculate P4 pressure/validation using generated lengths and analyze pressure paths.
 
     The caller must pass the same explicit P4 sizing options used for the source
     calculation. Segment width, height, airflow, and existing fitting K are
