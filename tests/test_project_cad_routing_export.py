@@ -133,7 +133,6 @@ def test_clean_partial_result_cannot_claim_independent_source_coverage():
     # S-2 is a source segment expected by the hypothetical source snapshot,
     # but the legacy routing result contains no manifest against which to
     # compare its one supplied route.
-    expected_source_segment_ids = {"S-1", "S-2"}
     partial = ProjectRoutingResult((RoutedNetwork(
         "SUP-1", "SUPPLY",
         (RoutedSegment("S-1", ((0.0, 0.0), (2.0, 0.0)), 2.0, 0, 0.3),),
