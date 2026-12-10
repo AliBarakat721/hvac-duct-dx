@@ -18,7 +18,7 @@ _SYSTEM = re.compile(
 _SECTION_TITLE = re.compile(
     r"^\s*(Air\s+System\s+Information|"
     r"Central\s+Cooling\s+Coil\s+Sizing\s+Data|"
-    r"(?:Central\s+)?Heating\s+Coil\s+Sizing\s+Data|"
+    r"(?:Central\s+)?(?:Preheat|Heating)\s+Coil\s+Sizing\s+Data|"
     r"Supply\s+Fan\s+Sizing\s+Data|"
     r"Outdoor\s+Ventilation\s+Air\s+Data|"
     r"Zone\s+Sizing\s+Data|Space\s+Loads\s+and\s+Airflows)\s*$",
@@ -44,7 +44,7 @@ def _scoped_report_text(text: str) -> dict[str, str]:
             title = re.sub(r"\s+", " ", match.group(1)).lower()
             if "cooling" in title:
                 key = "cooling"
-            elif "heating" in title:
+            elif "heating" in title or "preheat" in title:
                 key = "heating"
             elif "fan" in title:
                 key = "fan"
@@ -141,7 +141,10 @@ def _best(
     ]
     scored = []
     for value, index, position, ocr_digit, source in candidates:
-        if excluded_re.search(source):
+        # Native HAP PDF extraction often places a primary value and its
+        # per-area ratio on the same physical line. Do not discard the line
+        # wholesale when it also contains the requested engineering label.
+        if excluded_re.search(source) and not label_re.search(source):
             continue
         if anchors:
             distance, anchor_line, _anchor_position, anchor_text = min(
@@ -286,7 +289,7 @@ def parse_hap_detailed(text: str) -> dict:
     cfm, _ = _best(
         cooling_and_fan_text,
         r"\bCFM\b|\bCPM\b|\bL\s*/?\s*s\b",
-        r"Coil\s+CFM|Actual\s+max|Supply\s+air",
+        r"Coil\s+CFM|Actual\s+max|Design\s+CFM|Supply\s+air",
         excluded=r"CFM\s*/\s*(?:sq\.?\s*ft|ft2)|/\s*area",
         bounds=(20, 100000),
     )
@@ -294,7 +297,7 @@ def parse_hap_detailed(text: str) -> dict:
         cfm, _ = _best(
             cooling_and_fan_text,
             r"\bCFM\b|\bCPM\b|\bL\s*/?\s*s\b",
-            r"Air\s*flow|Airflow",
+            r"Air\s*flow|Airflow|Design\s+CFM",
             excluded=r"CFM\s*/\s*(?:sq\.?\s*ft|ft2)|/\s*area",
             bounds=(20, 100000),
         )
@@ -320,7 +323,7 @@ def parse_hap_detailed(text: str) -> dict:
     esp, _ = _best(
         fan_text,
         r"\bin\.?\s*wg\b|\binches?\s+water\b|\bPa\b",
-        r"Fan\s+static|ESP|External\s+static|Static\s+pressure",
+        r"Fan(?:\s+total)?\s+static|ESP|External\s+static|Static\s+pressure",
         excluded=r"CFM\s*/\s*(?:sq\.?\s*ft|ft2)",
         bounds=(0.05, 2.0),
     )
@@ -328,13 +331,27 @@ def parse_hap_detailed(text: str) -> dict:
         rows = fan_text.splitlines()
         for index, line in enumerate(rows):
             if not re.search(
-                r"Fan\s+static|ESP|External\s+static|Static\s+pressure", line, re.IGNORECASE
+                r"Fan(?:\s+total)?\s+static|ESP|External\s+static|Static\s+pressure", line, re.IGNORECASE
             ):
                 continue
-            if re.search(r"CFM\s*/\s*(?:sq\.?\s*ft|ft2)", line, re.IGNORECASE):
+            if (
+                re.search(r"CFM\s*/\s*(?:sq\.?\s*ft|ft2)", line, re.IGNORECASE)
+                and not re.search(
+                    r"Fan(?:\s+total)?\s+static|ESP|External\s+static|Static\s+pressure",
+                    line,
+                    re.IGNORECASE,
+                )
+            ):
                 continue
             for candidate_line in rows[index : index + 3]:
-                if re.search(r"CFM\s*/\s*(?:sq\.?\s*ft|ft2)", candidate_line, re.IGNORECASE):
+                if (
+                    re.search(r"CFM\s*/\s*(?:sq\.?\s*ft|ft2)", candidate_line, re.IGNORECASE)
+                    and not re.search(
+                        r"Fan(?:\s+total)?\s+static|ESP|External\s+static|Static\s+pressure",
+                        candidate_line,
+                        re.IGNORECASE,
+                    )
+                ):
                     continue
                 match = _NUMBER.search(candidate_line)
                 if not match:

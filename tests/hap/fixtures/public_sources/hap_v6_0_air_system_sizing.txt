@@ -1,0 +1,53 @@
+     Selected
+Design Load Reports
+
+                                                   Air System Sizing Summary for VAV - Wing D
+                                                                       (In Alternative: ALT1 - VAV RTU)
+Project: HAP60-Example-Problem                                                                                                                                                 11/23/2022
+Prepared by: Carrier                                                                                                                                                              4:10 PM
+Air System Information
+   Air System Name .............................. VAV - Wing D                            Number of zones ....................................................... 11
+   Equipment Class .................................. PKG ROOF                            Floor Area .......................................................... 9274.3 sqft
+   Air System Type ............................................... VAV                    Location ................................ Indianapolis Intl, IN, USA
+
+Sizing Calculation Information
+
+   Calculation Months ............................... May to Nov                          Zone CFM Sizing ................... Peak zone sensible load
+   Sizing Data ............................................ Calculated                    Space CFM Sizing ........... Individual peak space loads
+
+Central Cooling Coil Sizing Data
+
+   Total coil load ................................................... 30.0    Tons       Peak coil load occurs at ........................... August 16:00
+   Total coil load ................................................. 360.4     MBH        OA DB / WB .................................................. 91.3 / 75.0       F
+   Sensible coil load ............................................ 208.6       MBH        Entering DB / WB .......................................... 85.1 / 70.8         F
+   Coil CFM at peak load ..................................... 6218            CFM        Leaving DB / WB ........................................... 53.7 / 52.3         F
+   Sum of peak zone CFM ................................... 6867               CFM        Resulting RH ............................................................. 50   %
+   Sensible heat ratio .......................................... 0.579                   Design supply temp. ............................................... 55.0        F
+   CFM/Ton ........................................................ 207.0                 Zone T-stat Check ............................................ 11 of 11         OK
+   sqft/Ton .......................................................... 308.8              Max zone temperature deviation ............................... 0.0              F
+   BTU/(hr sqft) ..................................................... 38.9
+   Water flow @ 10.0 F rise ................................... N/A
+
+
+
+Preheat Coil Sizing Data
+
+   Max coil load ................................................... 197.9 MBH            Load occurs at ...................................... Design Heating
+   Coil CFM at Design Heating ............................. 4093 CFM                      Ent. DB / Lvg DB ............................................. 5.9 / 52.0 F
+   Max coil CFM ................................................... 6429 CFM
+   Water flow @ 20.0 F drop .................................. N/A
+
+Supply Fan Sizing Data
+
+   Design CFM .................................................... 6429        CFM        Fan motor BHP ....................................................... 3.52 BHP
+   Design CFM occurs at ...................... August 17:00                               Fan motor kW ......................................................... 2.79 kW
+   Design CFM/sqft ............................................... 0.69        CFM/sqft   Fan total static ........................................................ 2.00 in wg
+   Sum of peak zone CFM ................................... 6867               CFM
+   VAV Fan Diversity ............................................... 6.4       %
+
+Outdoor Ventilation Air Data
+   Design airflow CFM ......................................... 3882 CFM                  CFM/person ......................................................... 18.58 CFM/person
+   CFM/sqft ........................................................... 0.42 CFM/sqft
+
+
+Hourly Analysis Program 6.0 (build 864) Page 1 of 5

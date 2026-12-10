@@ -37,6 +37,12 @@ The legacy compatibility path additionally has anonymized, text-normalized
 golden fixtures for isolated multi-system parsing (`MULTI_SYSTEM_SCOPED.txt`)
 and OCR digit correction (`OCR_SCOPED.txt`), with expected values in
 `tests/hap/expected/`.
+Public Carrier example reports now add text-layout fixtures from HAP 4.1, 5.0,
+and 6.0 under `tests/hap/fixtures/public_sources/`. Their source URLs,
+retrieval hashes, extraction method, and coverage limits are recorded in that
+directory's README. HAP 4.1 and the bounded HAP 6.0 air-system report have
+legacy golden assertions; HAP 5.0 is recorded as a Zone/Space layout fixture
+without claiming full system-parser support.
 
 Missing optional sections become warnings, while missing required cooling values
 are validation errors. The structured result is not an approval gate for
@@ -44,13 +50,13 @@ equipment selection yet.
 
 ## Remaining gaps
 
-The parser still needs representative, anonymized and legally shareable
-fixtures from multiple HAP export versions, including multi-system reports,
-dual-column cooling/heating tables, envelope/design-load tables, and hourly
-tables. The current lineage is source-section/source-line metadata rather than
-a complete report repository or import history. There is no HAP-specific
-persistence schema, approval workflow, HAP-to-CAD mapping, or explicit
-Carrier-selection gate based on structured validation.
+The parser still needs original PDF/RTF and OCR execution fixtures when those
+input paths are under review. The public text derivatives cover multiple HAP
+generations, but they do not prove PDF-native extraction, OCR, or RTF
+compatibility. The current lineage is source-section/source-line metadata
+rather than a complete report repository or import history. There is no
+HAP-specific persistence schema, approval workflow, HAP-to-CAD mapping, or
+explicit Carrier-selection gate based on structured validation.
 
 The legacy parser remains heuristic for OCR-heavy input. Native HAP headings now
 scope legacy candidate selection to cooling, heating, fan, and ventilation

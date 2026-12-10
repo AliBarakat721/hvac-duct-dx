@@ -1,0 +1,41 @@
+{
+  "hap_v4_1_air_system_sizing.txt": {
+    "hap_version": "4.1",
+    "report_type": "air_system_sizing",
+    "system_name": "Packaged Rooftop AHU",
+    "total_btu": 384900.0,
+    "sensible_btu": 275200.0,
+    "cfm": 8445,
+    "heating_btu": 191700.0,
+    "esp": null,
+    "raw_esp_in_wg": 3.0,
+    "status": "VALID_WITH_WARNINGS"
+  },
+  "hap_v5_0_zone_sizing.txt": {
+    "hap_version": "5.0",
+    "report_type": "zone_and_space_sizing",
+    "systems": [
+      {"name": "VAV Rooftop", "zones": 9, "floor_area_ft2": 9559.0},
+      {"name": "4P Fan Coils with DOAS", "zones": 9, "floor_area_ft2": 9559.0}
+    ],
+    "sample_zone": {
+      "name": "D101 - Classroom",
+      "design_supply_cfm": 449,
+      "cooling_sensible_mbh": 9.3,
+      "heating_mbh": 8.5,
+      "floor_area_ft2": 907.5
+    },
+    "parser_support": "source_layout_fixture_only"
+  },
+  "hap_v6_0_air_system_sizing.txt": {
+    "hap_version": "6.0",
+    "report_type": "air_system_sizing",
+    "system_name": "VAV - Wing D",
+    "total_btu": 360400.0,
+    "sensible_btu": 208600.0,
+    "cfm": 6218,
+    "heating_btu": 197900.0,
+    "esp": 2.0,
+    "status": "VALID_WITH_WARNINGS"
+  }
+}
