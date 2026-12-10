@@ -8,7 +8,6 @@ surveyed/CAD placements.
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from dataclasses import dataclass
 from math import isfinite
 from statistics import median
 from typing import Sequence
