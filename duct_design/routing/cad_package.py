@@ -108,7 +108,7 @@ def _validate_route_against_p4(
         expected_width_m = dimensions[0] * 0.0254
         if not isclose(route.required_width_m, expected_width_m, rel_tol=1e-9, abs_tol=1e-9):
             raise ValueError(
-                f"Route {route.segment_id!r} width does not match its P4 segment width."
+                f"Route {route.segment_id!r} width does not match its selected segment width."
             )
         points = tuple(route.points_m)
         if len(points) < 2:
