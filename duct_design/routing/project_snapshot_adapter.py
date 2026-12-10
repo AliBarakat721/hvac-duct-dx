@@ -212,11 +212,11 @@ def _junction_waypoints(
         current = queue.popleft()
         for child in sorted(traversal.get(current, ())):
             if child in visited:
-                code = "TOPOLOGY_CYCLE" if child == root_id or child in order else "TOPOLOGY_MULTIPLE_PARENT"
+                code = "TOPOLOGY_CYCLE" if child == root_id else "TOPOLOGY_MULTIPLE_PARENT"
                 diagnostics.append(NetworkRoutingDiagnostic(
                     code,
                     "P6 waypoint generation requires a directed rooted tree; "
-                    "a cycle or multiply-parented node was found.",
+                    "a cycle, duplicate edge, or multiply-parented node was found.",
                     child,
                 ))
                 continue
