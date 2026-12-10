@@ -13,6 +13,8 @@ from math import isfinite
 from statistics import median
 from typing import Sequence
 
+from shapely.geometry import LineString, Point
+
 from integration.project_cad_export import (
     DataAvailability,
     DuctNetworkExportSnapshot,
@@ -217,6 +219,48 @@ def _junction_waypoints(
     return diagnostics
 
 
+def _route_intersection_diagnostics(
+    network: DuctNetworkExportSnapshot,
+    routes: Sequence[RoutedSegment],
+    coordinates: dict[str, tuple[float, float]],
+) -> list[NetworkRoutingDiagnostic]:
+    """Reject crossings/overlaps between routes that are not joined topologically."""
+    segment_map = {segment.segment_id: segment for segment in network.segments}
+    diagnostics: list[NetworkRoutingDiagnostic] = []
+    for index, first in enumerate(routes):
+        first_segment = segment_map[first.segment_id]
+        first_line = LineString(first.points_m)
+        for second in routes[index + 1:]:
+            second_segment = segment_map[second.segment_id]
+            shared_nodes = {
+                first_segment.start_node_id,
+                first_segment.end_node_id,
+            }.intersection({
+                second_segment.start_node_id,
+                second_segment.end_node_id,
+            })
+            intersection = first_line.intersection(LineString(second.points_m))
+            if intersection.is_empty:
+                continue
+            allowed_points = {
+                coordinates[node_id] for node_id in shared_nodes
+                if node_id in coordinates
+            }
+            if (
+                intersection.geom_type == "Point"
+                and any(intersection.distance(Point(point)) <= 1e-9 for point in allowed_points)
+            ):
+                continue
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "ROUTE_INTERSECTION",
+                f"Generated centerlines for segments {first.segment_id!r} and "
+                f"{second.segment_id!r} intersect or overlap away from a shared "
+                "topological connection.",
+                first.segment_id,
+            ))
+    return diagnostics
+
+
 def route_project_snapshot(
     *,
     snapshot: ProjectCadExportSnapshot,
@@ -355,6 +399,9 @@ def route_project_snapshot(
             diagnostics.extend(
                 NetworkRoutingDiagnostic(item.code, item.message, item.element_id)
                 for item in routed.diagnostics
+            )
+            diagnostics.extend(
+                _route_intersection_diagnostics(network, routes, coordinates)
             )
 
         results.append(RoutedNetwork(
