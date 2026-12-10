@@ -93,6 +93,7 @@ def route_export_networks(
                 f"Network dependency status is {network.dependency_status!r}; current P4 results are required.",
                 network.network_id,
             ))
+        network_blocked = bool(diagnostics)
 
         node_map = {node.node_id: node for node in network.nodes}
         route_nodes: dict[str, RouteNode] = {}
@@ -155,15 +156,8 @@ def route_export_networks(
             ))
 
         routed = None
-        if route_segments and not diagnostics:
-            routed = route_duct_network(
-                nodes=tuple(route_nodes.values()),
-                segments=tuple(route_segments),
-                obstacles=obstacles,
-                options=options,
-            )
-        elif route_segments and diagnostics:
-            # Keep independent valid edges routable while preserving blockers.
+        if route_segments and not network_blocked:
+            # Segment-local blockers do not prevent independent valid edges.
             routed = route_duct_network(
                 nodes=tuple(route_nodes.values()),
                 segments=tuple(route_segments),
