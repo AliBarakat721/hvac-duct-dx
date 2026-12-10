@@ -7111,12 +7111,12 @@ class App(QMainWindow):
                 for row in previous_room_data.get("indoor_units", [])
                 if isinstance(row, dict)
             }
-            for field in ("diffusers", "returns", "indoor_units"):
-                for placement in item["cad_room_data"].get(field, []):
+            for field_name in ("diffusers", "returns", "indoor_units"):
+                for placement in item["cad_room_data"].get(field_name, []):
                     if not isinstance(placement, dict):
                         continue
                     placement["placement_verified"] = placement_reviewed
-                    if field != "indoor_units":
+                    if field_name != "indoor_units":
                         continue
                     old = previous_indoor.get(placement.get("indoor_unit_id"))
                     position_changed = old is None or any(
