@@ -123,17 +123,21 @@ def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
 
     assert page.generate_spatial_routes()
     assert page.p6_export_button.isEnabled()
+    assert page.p6_schedule_button.isEnabled()
     assert page.p6_preview.scene.items()
     target = tmp_path / "p6-routed.dxf"
     assert page.export_spatial_routes(str(target))
     document = ezdxf.readfile(target)
     assert document.header["$INSUNITS"] == 6
     assert len(document.modelspace().query("LWPOLYLINE")) == 2
+    schedule_path = tmp_path / "p6-fittings.csv"
+    assert page.export_fitting_schedule(str(schedule_path))
+    assert schedule_path.exists()
     page.close()
     app.processEvents()
 
 
-def test_cad_page_refuses_routing_without_approved_obstacle_layer(tmp_path):
+def test_cad_page_refuses_routing_without_approved_obstacle_layer():
     app = QApplication.instance() or QApplication([])
     page = CadIntegrationPage()
     page.set_spatial_routing_snapshot_provider(_snapshot)
