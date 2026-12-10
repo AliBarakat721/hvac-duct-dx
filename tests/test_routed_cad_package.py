@@ -284,5 +284,27 @@ def test_obstacle_conversion_rejects_multiple_unregistered_drawing_frames():
             },
         },
     )
-    with pytest.raises(ValueError, match="exactly one aligned CAD drawing"):
+    with pytest.raises(ValueError, match="explicit registration transforms"):
         route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
+
+
+
+def test_package_uses_reselected_dimensions_for_validation_and_fitting_schedule():
+    base = _result().networks[0]
+    resized_routes = (
+        RoutedSegment("MAIN", ((0.0, 5.0), (4.0, 5.0)), 4.0, 0, 16.0 * 0.0254),
+        *base.routes[1:],
+    )
+    resized = ProjectRoutingResult((
+        RoutedNetwork("SUP-1", "SUPPLY", resized_routes, ()),
+    ))
+    package = build_routed_cad_package(
+        resized,
+        (_network(),),
+        segment_dimension_overrides_in={
+            ("SUP-1", "MAIN"): (16.0, 12.0),
+        },
+    )
+    tee = next(item for item in package.fitting_schedule if item.fitting_type == "RECTANGULAR_TEE")
+    assert tee.inlet_width_in == 16.0
+    assert tee.inlet_height_in == 12.0

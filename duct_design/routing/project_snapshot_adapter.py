@@ -11,7 +11,7 @@ from collections import defaultdict, deque
 from dataclasses import replace
 from math import isclose, isfinite
 from statistics import median
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from shapely.geometry import LineString, Point
 
@@ -606,6 +606,7 @@ def route_project_snapshot(
     snapshot: ProjectCadExportSnapshot,
     obstacles: Sequence[RouteObstacle] = (),
     options: RoutingOptions = RoutingOptions(),
+    segment_width_overrides_in: Mapping[tuple[str, str], float] | None = None,
 ) -> ProjectRoutingResult:
     """Generate connected 2D routes for each P4 network in a project snapshot.
 
@@ -617,10 +618,38 @@ def route_project_snapshot(
         raise TypeError("snapshot must be a ProjectCadExportSnapshot.")
     if not isinstance(options, RoutingOptions):
         raise TypeError("options must be a RoutingOptions instance.")
+    if segment_width_overrides_in is not None and not isinstance(segment_width_overrides_in, Mapping):
+        raise TypeError("segment_width_overrides_in must be a mapping or None.")
+    width_overrides = dict(segment_width_overrides_in or {})
+    valid_width_keys = {
+        (network.network_id, segment.segment_id)
+        for network in snapshot.networks for segment in network.segments
+    }
+    if set(width_overrides) - valid_width_keys:
+        raise ValueError("Selected width overrides reference unknown P4 networks or segments.")
+    for key, value in width_overrides.items():
+        if (
+            not isinstance(key, tuple) or len(key) != 2
+            or any(not isinstance(part, str) or not part.strip() for part in key)
+            or isinstance(value, bool) or not isinstance(value, (int, float))
+            or not isfinite(value) or value <= 0
+        ):
+            raise ValueError("Width overrides must map (network_id, segment_id) to positive finite inches.")
 
     results: list[RoutedNetwork] = []
     source_connections: dict[str, tuple[str, tuple[float, float], float]] = {}
     previously_routed: list[tuple[DuctNetworkExportSnapshot, RoutedNetwork]] = []
+    original_network_order = {
+        network.network_id: index for index, network in enumerate(snapshot.networks)
+    }
+    processing_networks = sorted(
+        snapshot.networks,
+        key=lambda network: (
+            network.system_id,
+            0 if network.network_type == "SUPPLY" else 1 if network.network_type == "RETURN" else 2,
+            network.network_id,
+        ),
+    )
     if snapshot.dependency_status != "CURRENT":
         return ProjectRoutingResult(tuple(
             RoutedNetwork(
@@ -636,19 +665,8 @@ def route_project_snapshot(
             )
             for network in snapshot.networks
         ))
-    # Process networks in a canonical order so cross-network reservations do not
-    # depend on the order in which an upstream snapshot happened to serialize them.
-    original_network_order = {
-        network.network_id: index for index, network in enumerate(snapshot.networks)
-    }
-    processing_networks = sorted(
-        snapshot.networks,
-        key=lambda network: (
-            network.system_id,
-            0 if network.network_type == "SUPPLY" else 1 if network.network_type == "RETURN" else 2,
-            network.network_id,
-        ),
-    )
+    # Route in canonical system/type/ID order so reservation results do not
+    # depend on the order in which the project snapshot serialized networks.
     for network in processing_networks:
         diagnostics: list[NetworkRoutingDiagnostic] = []
         if not network.segments:
@@ -710,12 +728,20 @@ def route_project_snapshot(
                 else (network.sink_node_id or network.source_node_id)
             )
             root_widths = [
-                segment.width_in * 0.0254
+                width_overrides.get(
+                    (network.network_id, segment.segment_id), segment.width_in
+                ) * 0.0254
                 for segment in network.segments
                 if root_id in {segment.start_node_id, segment.end_node_id}
-                and segment.width_in is not None
-                and isfinite(segment.width_in)
-                and segment.width_in > 0
+                and width_overrides.get(
+                    (network.network_id, segment.segment_id), segment.width_in
+                ) is not None
+                and isfinite(width_overrides.get(
+                    (network.network_id, segment.segment_id), segment.width_in
+                ))
+                and width_overrides.get(
+                    (network.network_id, segment.segment_id), segment.width_in
+                ) > 0
             ]
             if len(indoor_ids) == 1 and root_widths:
                 source_connections[network.network_id] = (
@@ -768,7 +794,13 @@ def route_project_snapshot(
                         "No verified placement or generated junction waypoint is available.",
                         node_id,
                     ))
-            if segment.width_in is None or not isfinite(segment.width_in) or segment.width_in <= 0:
+            effective_width_in = width_overrides.get(
+                (network.network_id, segment.segment_id), segment.width_in
+            )
+            if (
+                effective_width_in is None or isinstance(effective_width_in, bool)
+                or not isfinite(effective_width_in) or effective_width_in <= 0
+            ):
                 diagnostics.append(NetworkRoutingDiagnostic(
                     "DUCT_WIDTH_UNAVAILABLE",
                     "A positive finite P4 width is required for spatial clearance.",
@@ -786,7 +818,9 @@ def route_project_snapshot(
                     segment.segment_id,
                     segment.start_node_id,
                     segment.end_node_id,
-                    segment.width_in * 0.0254,
+                    width_overrides.get(
+                        (network.network_id, segment.segment_id), segment.width_in
+                    ) * 0.0254,
                 )
                 for segment in network.segments
             )
@@ -824,7 +858,6 @@ def route_project_snapshot(
             expected_source_segment_ids=tuple(segment.segment_id for segment in network.segments),
         ))
         previously_routed.append((network, results[-1]))
-    # Keep the public result ordering compatible with the source snapshot.
     results.sort(key=lambda item: original_network_order[item.network_id])
     shared_anchor_zones: list[tuple[str, str, float, float, float]] = []
     network_ids = [item.network_id for item in snapshot.networks]
