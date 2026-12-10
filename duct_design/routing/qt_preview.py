@@ -54,6 +54,13 @@ class RoutedDuctPreviewWidget(QWidget):
         layout.addWidget(self.view, 1)
         layout.addWidget(self.schedule)
 
+    def clear_package(self) -> None:
+        """Clear the old drawing when its source snapshot changes or routing fails."""
+        self._package = None
+        self.scene.clear()
+        self.schedule.setRowCount(0)
+        self.status.setText("No routed duct package loaded.")
+
     def set_package(self, package: RoutedCadPackage) -> None:
         if not isinstance(package, RoutedCadPackage):
             raise TypeError("package must be a RoutedCadPackage.")
