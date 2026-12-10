@@ -862,8 +862,18 @@ def test_project_snapshot_routes_return_around_previously_routed_supply_network(
 
 
 def test_project_workflow_resizes_then_reroutes_until_widths_converge():
+    snapshot = _project_snapshot()
+    network = snapshot.networks[0]
+    deliberately_undersized = replace(
+        network,
+        segments=tuple(
+            replace(segment, width_in=8.0, height_in=8.0)
+            for segment in network.segments
+        ),
+    )
+    snapshot = replace(snapshot, networks=(deliberately_undersized,))
     result = route_and_size_project(
-        snapshot=_project_snapshot(),
+        snapshot=snapshot,
         routing_options=RoutingOptions(clearance_m=0.05),
         design_options=DuctDesignOptions(),
         max_iterations=4,
