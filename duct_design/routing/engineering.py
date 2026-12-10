@@ -97,9 +97,22 @@ def assess_routed_network_engineering(
     ]
     if len(snapshot_networks) != 1 or snapshot_networks[0] != network:
         diagnostics.append("P4 network snapshot is not the unique matching network in the project snapshot.")
+    source_ids = tuple(item.segment_id for item in network.segments)
+    routed_ids = tuple(item.segment_id for item in routed.routes)
     source_segments = {item.segment_id: item for item in network.segments}
     routed_segments = {item.segment_id: item for item in routed.routes}
-    if set(source_segments) != set(routed_segments):
+    manifest = routed.expected_source_segment_ids
+    if manifest is None:
+        diagnostics.append("Independent P4 source-segment manifest is unavailable.")
+    elif (
+        len(manifest) != len(set(manifest))
+        or set(manifest) != set(source_ids)
+        or len(manifest) != len(source_ids)
+    ):
+        diagnostics.append("Routed source-segment manifest does not match the immutable P4 snapshot.")
+    if len(source_segments) != len(source_ids) or len(routed_segments) != len(routed_ids):
+        diagnostics.append("Duplicate P4 or routed segment IDs prevent engineering assessment.")
+    if set(source_segments) != set(routed_segments) or len(routed_ids) != len(source_ids):
         diagnostics.append("Routed segment inventory does not exactly match P4 segment inventory.")
     if diagnostics:
         return RoutedEngineeringAssessment(None, None, (), tuple(diagnostics))
