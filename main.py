@@ -12,6 +12,7 @@ Duct DX Equipment Selector
 
 import csv
 import importlib.util
+import json
 import logging
 import math
 import re
@@ -1783,6 +1784,7 @@ class App(QMainWindow):
 
     def _build_p6_spatial_snapshot(self):
         """Build a fresh detached snapshot from the live canonical project state."""
+        from duct_design.orchestrator import to_primitive
         from integration.project_cad_export import build_project_cad_export_snapshot
         from integration.project_cad_mapping_placements import (
             build_explicit_cad_mapping_placements,
@@ -7257,12 +7259,12 @@ class App(QMainWindow):
                 for row in previous_room_data.get("indoor_units", [])
                 if isinstance(row, dict)
             }
-            for field in ("diffusers", "returns", "indoor_units"):
-                for placement in item["cad_room_data"].get(field, []):
+            for collection_name in ("diffusers", "returns", "indoor_units"):
+                for placement in item["cad_room_data"].get(collection_name, []):
                     if not isinstance(placement, dict):
                         continue
                     placement["placement_verified"] = placement_reviewed
-                    if field != "indoor_units":
+                    if collection_name != "indoor_units":
                         continue
                     old = previous_indoor.get(placement.get("indoor_unit_id"))
                     position_changed = old is None or any(
