@@ -72,6 +72,56 @@ def _project_snapshot(*, terminal_dependency="CURRENT", include_second_terminal=
             if include_second_terminal else ()
         ),
     )
+    terminal_relationships = (
+        RelationshipExportSnapshot(
+            relationship_id="ROOM-TERM-A",
+            relationship_type="room_terminal",
+            status="resolved",
+            source="manual",
+            room_id="ROOM-A",
+            system_id="SYS-1",
+            terminal_id="TS-A",
+            air_terminal_id="DIFF-A",
+            air_terminal_kind="diffuser",
+        ),
+        RelationshipExportSnapshot(
+            relationship_id="TERM-NET-A",
+            relationship_type="terminal_network",
+            status="resolved",
+            source="manual",
+            system_id="SYS-1",
+            terminal_id="TS-A",
+            network_id="SUP-1",
+            node_id="NA",
+        ),
+        *(
+            (
+                RelationshipExportSnapshot(
+                    relationship_id="ROOM-TERM-B",
+                    relationship_type="room_terminal",
+                    status="resolved",
+                    source="manual",
+                    room_id="ROOM-B",
+                    system_id="SYS-1",
+                    terminal_id="TS-B",
+                    air_terminal_id="DIFF-B",
+                    air_terminal_kind="diffuser",
+                ),
+                RelationshipExportSnapshot(
+                    relationship_id="TERM-NET-B",
+                    relationship_type="terminal_network",
+                    status="resolved",
+                    source="manual",
+                    system_id="SYS-1",
+                    terminal_id="TS-B",
+                    network_id="SUP-1",
+                    node_id="NB",
+                ),
+            )
+            if include_second_terminal else ()
+        ),
+    )
+    relationships = (*relationships, *terminal_relationships)
     terminals = (
         TerminalPlacementSnapshot(
             air_terminal_id="DIFF-A",
