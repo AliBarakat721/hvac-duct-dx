@@ -94,7 +94,8 @@ def test_route_dependent_sizing_rejects_missing_terminal_airflow():
     snapshot = ProjectCadExportSnapshot(dependency_status="CURRENT", terminals=(terminal,))
     routed = RoutedNetwork(
         "SUP-1", "SUPPLY",
-        (RoutedSegment("SEG-1", ((0.0, 0.0), (1.0, 0.0)), 1.0, 0, 0.4572), ()),
+        (RoutedSegment("SEG-1", ((0.0, 0.0), (1.0, 0.0)), 1.0, 0, 0.4572),),
+        (),
     )
     assessment = assess_routed_network_engineering(
         snapshot=snapshot, network=network, routed=routed, options=DuctDesignOptions()
