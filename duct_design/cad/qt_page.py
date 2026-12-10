@@ -411,6 +411,7 @@ class CadIntegrationPage(QWidget):
         self._project_room_service: ProjectRoomService | None = None
         self._system_id_provider = None
         self._p6_snapshot: ProjectCadExportSnapshot | None = None
+        self._p6_snapshot_provider = None
         self._p6_package: RoutedCadPackage | None = None
         self._p6_routing_result = None
 
@@ -1070,6 +1071,13 @@ class CadIntegrationPage(QWidget):
         self.project_changed.emit()
         return True
 
+    def set_spatial_routing_snapshot_provider(self, provider) -> None:
+        """Register the application-owned provider for a fresh P6 project snapshot."""
+        if not callable(provider):
+            raise TypeError("provider must be callable.")
+        self._p6_snapshot_provider = provider
+        self.p6_route_button.setEnabled(True)
+
     def set_spatial_routing_snapshot(self, snapshot: ProjectCadExportSnapshot) -> None:
         """Bind a detached, current project snapshot supplied by the application layer."""
         if not isinstance(snapshot, ProjectCadExportSnapshot):
@@ -1086,9 +1094,15 @@ class CadIntegrationPage(QWidget):
 
     def generate_spatial_routes(self) -> bool:
         """Generate routes only from explicit snapshot placements and approved obstacles."""
-        snapshot = self._p6_snapshot
-        if snapshot is None:
-            self.p6_status.setText("P6 routing unavailable: no project export snapshot was supplied.")
+        try:
+            if self._p6_snapshot_provider is not None:
+                self.set_spatial_routing_snapshot(self._p6_snapshot_provider())
+            snapshot = self._p6_snapshot
+            if snapshot is None:
+                self.p6_status.setText("P6 routing unavailable: no project export snapshot was supplied.")
+                return False
+        except (TypeError, ValueError, RuntimeError, OSError) as exc:
+            self.p6_status.setText(f"Could not build a current P6 project snapshot: {exc}")
             return False
         layers = tuple(dict.fromkeys(
             item.strip()
