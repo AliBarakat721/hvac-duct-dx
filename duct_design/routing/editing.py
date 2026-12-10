@@ -8,7 +8,7 @@ from typing import Sequence
 from shapely.geometry import LineString, Point, Polygon
 
 from duct_design.routing.clearance import find_inter_network_collisions
-from duct_design.routing.project_adapter import ProjectRoutingResult, RoutedNetwork
+from duct_design.routing.project_adapter import ProjectRoutingResult
 from duct_design.routing.spatial_router import (
     RouteObstacle,
     RoutedSegment,
