@@ -1893,6 +1893,18 @@ class App(QMainWindow):
                 mapped_room_ids=mapped_room_ids,
                 relationships=self.project_relationships.relationships,
             )
+            mapped_terminal_ids = {
+                row.get("terminal_id")
+                for row in raw_mapping.get("terminal_mappings", ())
+                if isinstance(row, dict)
+            }
+            network_terminal_ids = {
+                terminal.terminal_id for terminal in active_network.terminals
+            }
+            if mapped_terminal_ids != network_terminal_ids:
+                raise ValueError(
+                    "The active CAD terminal mapping must cover the P4 network's exact terminal inventory."
+                )
             for candidate in mapping_placements:
                 add_verified_placement(candidate)
         return build_project_cad_export_snapshot(
