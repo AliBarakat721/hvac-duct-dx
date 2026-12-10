@@ -1078,6 +1078,19 @@ class CadIntegrationPage(QWidget):
         self.project_changed.emit()
         return True
 
+    def invalidate_spatial_routes(self) -> None:
+        """Invalidate derived routes whenever project or CAD mapping inputs change."""
+        self._p6_snapshot = None
+        self._p6_package = None
+        self._p6_routing_result = None
+        self.p6_preview.clear_package()
+        self.p6_export_button.setEnabled(False)
+        self.p6_schedule_button.setEnabled(False)
+        self.p6_route_button.setEnabled(self._p6_snapshot_provider is not None)
+        self.p6_status.setText(
+            "P6 routes invalidated because project inputs changed; regenerate from a fresh snapshot."
+        )
+
     def set_spatial_routing_snapshot_provider(self, provider) -> None:
         """Register the application-owned provider for a fresh P6 project snapshot."""
         if not callable(provider):
@@ -1247,6 +1260,7 @@ class CadIntegrationPage(QWidget):
         }
 
     def restore_project_data(self, payload: dict | None) -> bool:
+        self.invalidate_spatial_routes()
         payload = payload or {}
         mapping_json = payload.get("mapping_json", "")
         if not isinstance(mapping_json, str):
