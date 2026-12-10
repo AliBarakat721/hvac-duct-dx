@@ -43,14 +43,14 @@ The existing `write_project_cad_dxf` writer serializes the package in metres and
 - Fitting fabrication geometry, detailed fitting dimensions, damper placement, fitting coefficient selection, and fitting pressure-loss integration.
 - Full critical-path / fan-static acceptance after generated fitting coefficients, terminal pressure losses, and fan boundary conditions are verified. Route-dependent section sizing and provisional path analysis are available, but the pressure budget is explicitly incomplete.
 - Vertical routing, elevations, risers, ceiling-space coordination, and 3D model output.
-- Interactive route editing/approval remains unavailable; the integrated CAD page currently generates, previews, and exports read-only preliminary routes.
+- Graphical drag handles, multi-route approval workflow, and automatic rerouting remain unavailable; manual waypoint edits are accepted only after endpoint, orthogonality, obstacle, and duct-width validation.
 
 These limitations must remain visible in UI and reports. A centerline or width envelope is not a fabrication-ready HVAC design.
 
 ## Verification plan
 
 ```bash
-QT_QPA_PLATFORM=offscreen pytest -q tests/test_spatial_duct_router.py tests/test_project_spatial_routing_adapter.py tests/test_project_snapshot_spatial_routing.py tests/test_project_cad_routing_export.py tests/test_routed_cad_package.py tests/test_routed_network_engineering.py tests/test_routed_duct_qt_preview.py tests/test_p6_spatial_ui_integration.py tests/test_project_cad_mapping_placements.py
+QT_QPA_PLATFORM=offscreen pytest -q tests/test_spatial_duct_router.py tests/test_project_spatial_routing_adapter.py tests/test_project_snapshot_spatial_routing.py tests/test_project_cad_routing_export.py tests/test_routed_cad_package.py tests/test_routed_network_engineering.py tests/test_routed_duct_qt_preview.py tests/test_p6_spatial_ui_integration.py tests/test_project_cad_mapping_placements.py tests/test_routed_route_editing.py tests/test_routed_route_editing.py
 ruff check duct_design/routing duct_design/cad/qt_page.py integration/project_cad_export.py integration/project_cad_routing_export.py main.py ui_shell.py tests/test_spatial_duct_router.py tests/test_project_spatial_routing_adapter.py tests/test_project_snapshot_spatial_routing.py tests/test_project_cad_routing_export.py tests/test_routed_cad_package.py tests/test_routed_network_engineering.py tests/test_routed_duct_qt_preview.py tests/test_p6_spatial_ui_integration.py
 ```
 
