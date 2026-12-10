@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from integration.project_cad_export import (
     DataAvailability,
     DuctNetworkExportSnapshot,
@@ -70,3 +72,21 @@ def test_missing_duct_width_is_reported_without_assuming_a_size():
     assert not result.is_complete
     assert result.networks[0].routes == ()
     assert result.networks[0].diagnostics[0].code == "DUCT_WIDTH_UNAVAILABLE"
+
+
+
+def test_overlapping_supply_and_return_networks_are_both_blocked():
+    supply = _network()
+    return_network = replace(
+        _network(),
+        network_id="RET-1",
+        network_type="RETURN",
+    )
+    result = route_export_networks(networks=(supply, return_network))
+    assert not result.is_complete
+    assert len(result.networks) == 2
+    for network in result.networks:
+        assert any(
+            item.code == "INTER_NETWORK_DUCT_ENVELOPE_COLLISION"
+            for item in network.diagnostics
+        )
