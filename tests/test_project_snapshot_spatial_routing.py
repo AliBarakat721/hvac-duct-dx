@@ -859,6 +859,17 @@ def test_project_snapshot_routes_return_around_previously_routed_supply_network(
     assert return_route.points_m[-1] == (0.0, 5.0)
     assert len(return_route.points_m) > 2
 
+    # Cross-network reservation order must not depend on snapshot serialization.
+    reversed_result = route_project_snapshot(
+        snapshot=replace(snapshot, networks=tuple(reversed(snapshot.networks)))
+    )
+    assert reversed_result.is_complete
+    assert {
+        item.network_id: item.routes for item in result.networks
+    } == {
+        item.network_id: item.routes for item in reversed_result.networks
+    }
+
 
 
 def test_project_workflow_resizes_then_reroutes_until_widths_converge():
