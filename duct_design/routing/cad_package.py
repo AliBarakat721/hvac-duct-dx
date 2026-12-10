@@ -9,7 +9,7 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from shapely.geometry import LineString
 
@@ -55,7 +55,12 @@ class RoutedCadPackage:
         return bool(self.geometry.entities)
 
 
-def _segment_dimensions(segment: object) -> tuple[float | None, float | None]:
+def _segment_dimensions(
+    segment: object,
+    override: tuple[float, float] | None = None,
+) -> tuple[float | None, float | None]:
+    if override is not None:
+        return override
     return getattr(segment, "width_in", None), getattr(segment, "height_in", None)
 
 
@@ -63,6 +68,7 @@ def _validate_route_against_p4(
     *,
     network: DuctNetworkExportSnapshot,
     routes: Sequence[object],
+    dimension_overrides: Mapping[str, tuple[float, float]] | None = None,
 ) -> None:
     """Fail closed when routed geometry disagrees with the canonical P4 graph."""
     from math import hypot, isclose, isfinite
@@ -81,9 +87,19 @@ def _validate_route_against_p4(
             raise ValueError(f"Route {route.segment_id!r} has no matching P4 segment.")
         if source.start_node_id not in nodes or source.end_node_id not in nodes:
             raise ValueError(f"P4 segment {source.segment_id!r} references an unknown node.")
-        if source.width_in is None or not isfinite(source.width_in) or source.width_in <= 0:
-            raise ValueError(f"P4 segment {source.segment_id!r} has no valid width.")
-        expected_width_m = source.width_in * 0.0254
+        dimensions = (dimension_overrides or {}).get(
+            source.segment_id, (source.width_in, source.height_in)
+        )
+        if (
+            not isinstance(dimensions, (tuple, list)) or len(dimensions) != 2
+            or any(
+                isinstance(value, bool) or not isinstance(value, (int, float))
+                or not isfinite(value) or value <= 0
+                for value in dimensions
+            )
+        ):
+            raise ValueError(f"Segment {source.segment_id!r} has no valid selected duct dimensions.")
+        expected_width_m = dimensions[0] * 0.0254
         if not isclose(route.required_width_m, expected_width_m, rel_tol=1e-9, abs_tol=1e-9):
             raise ValueError(
                 f"Route {route.segment_id!r} width does not match its P4 segment width."
@@ -145,6 +161,7 @@ def build_routed_cad_package(
     networks: Sequence[DuctNetworkExportSnapshot],
     *,
     outline_resolution: int = 2,
+    segment_dimension_overrides_in: Mapping[tuple[str, str], tuple[float, float]] | None = None,
 ) -> RoutedCadPackage:
     """Build traceable centerlines, width envelopes, and a topology fitting schedule.
 
@@ -166,6 +183,28 @@ def build_routed_cad_package(
     if routed_ids != set(network_map):
         raise ValueError("Routed networks and source network snapshots must match exactly.")
 
+    dimension_overrides = dict(segment_dimension_overrides_in or {})
+    if segment_dimension_overrides_in is not None and not isinstance(segment_dimension_overrides_in, Mapping):
+        raise TypeError("segment_dimension_overrides_in must be a mapping or None.")
+    valid_keys = {
+        (network_id, segment_id)
+        for network_id, network in network_map.items()
+        for segment_id in (item.segment_id for item in network.segments)
+    }
+    if set(dimension_overrides) - valid_keys:
+        raise ValueError("Selected dimension overrides reference an unknown P4 network or segment.")
+    for key, dimensions in dimension_overrides.items():
+        if (
+            not isinstance(key, tuple) or len(key) != 2
+            or not isinstance(dimensions, (tuple, list)) or len(dimensions) != 2
+            or any(
+                isinstance(value, bool) or not isinstance(value, (int, float))
+                or not isfinite(value) or value <= 0
+                for value in dimensions
+            )
+        ):
+            raise ValueError("Selected dimension overrides must contain positive finite width/height pairs.")
+
     entities: list[GeneratedCadGeometry] = []
     schedule: list[FittingScheduleEntry] = []
     for routed_network in result.networks:
@@ -176,7 +215,15 @@ def build_routed_cad_package(
             raise ValueError(f"Routed network type does not match P4 network {source_network.network_id!r}.")
         if len(route_by_id) != len(routed_network.routes):
             raise ValueError(f"Routed network {source_network.network_id!r} contains duplicate segment routes.")
-        _validate_route_against_p4(network=source_network, routes=routed_network.routes)
+        network_dimension_overrides = {
+            segment_id: dimensions
+            for (network_id, segment_id), dimensions in dimension_overrides.items()
+            if network_id == routed_network.network_id
+        }
+        _validate_route_against_p4(
+            network=source_network, routes=routed_network.routes,
+            dimension_overrides=network_dimension_overrides,
+        )
         if set(route_by_id) != set(source_segments):
             raise ValueError(
                 f"Routed segment inventory does not match P4 network {source_network.network_id!r}."
@@ -229,7 +276,9 @@ def build_routed_cad_package(
                 sources=source_refs,
                 closed=True,
             ))
-            width_in, height_in = _segment_dimensions(source_segment)
+            width_in, height_in = _segment_dimensions(
+                source_segment, network_dimension_overrides.get(route.segment_id)
+            )
             for bend_index, point in enumerate(route.points_m[1:-1], start=1):
                 schedule.append(FittingScheduleEntry(
                     fitting_id=f"{routed_network.network_id}:{route.segment_id}:ELBOW:{bend_index}",
@@ -259,7 +308,9 @@ def build_routed_cad_package(
             if len(unique) < 2:
                 continue
             dimensions = {
-                segment_id: _segment_dimensions(source_segments[segment_id])
+                segment_id: _segment_dimensions(
+                    source_segments[segment_id], network_dimension_overrides.get(segment_id)
+                )
                 for segment_id in unique
             }
             if len(unique) == 2:
