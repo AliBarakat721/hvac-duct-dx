@@ -178,3 +178,17 @@ def test_fitting_schedule_csv_is_traceable_and_refuses_overwrite(tmp_path):
     assert "RECTANGULAR_TEE" in content
     with pytest.raises(FileExistsError):
         write_fitting_schedule_csv(package, destination)
+
+
+
+def test_obstacle_conversion_rejects_multiple_unregistered_drawing_frames():
+    snapshot = ProjectCadExportSnapshot(
+        metadata={
+            "cad_source_entities": {
+                "ARCH": {"target_to_m_scale": 1.0, "entities": ()},
+                "STRUCT": {"target_to_m_scale": 1.0, "entities": ()},
+            },
+        },
+    )
+    with pytest.raises(ValueError, match="exactly one aligned CAD drawing"):
+        route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
