@@ -92,6 +92,7 @@ def test_obstacle_conversion_requires_explicit_layer_and_verified_scale():
         metadata={
             "cad_source_entities": {
                 "DRAW-1": {
+                    "source_to_m_scale": 0.0254,
                     "target_to_m_scale": 0.001,
                     "entities": (polygon,),
                 },
