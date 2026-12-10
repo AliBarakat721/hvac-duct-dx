@@ -2363,10 +2363,17 @@ def build_project_cad_export_snapshot(
             catalog_airflow_cfm=selection.catalog_airflow_cfm,
             available_esp_inwg=(
                 selection.available_esp_inwg
-                if getattr(selection, "available_esp_provenance", {}).get("status")
-                == "VERIFIED_CATALOG_OPERATING_POINT"
-                and getattr(selection, "available_esp_provenance", {}).get("value_inwg")
-                == getattr(selection, "available_esp_inwg", None)
+                if (
+                    getattr(selection, "available_esp_provenance", {}).get("status")
+                    == "VERIFIED_CATALOG_OPERATING_POINT"
+                    and getattr(selection, "available_esp_provenance", {}).get("value_inwg")
+                    == getattr(selection, "available_esp_inwg", None)
+                    and all(
+                        isinstance(getattr(selection, "available_esp_provenance", {}).get(key), str)
+                        and bool(getattr(selection, "available_esp_provenance", {}).get(key, "").strip())
+                        for key in ("source", "catalog_id", "catalog_version", "catalog_sha256")
+                    )
+                )
                 else None
             ),
             available_esp_provenance=dict(
