@@ -81,11 +81,16 @@ def _terminal_anchors(snapshot: ProjectCadExportSnapshot, network: DuctNetworkEx
     node_ids = {node.node_id for node in network.nodes}
     anchors: dict[str, tuple[float, float]] = {}
     diagnostics: list[NetworkRoutingDiagnostic] = []
+    node_types = {node.node_id: node.node_type for node in network.nodes}
+    expected_terminal_nodes = {
+        node.node_id for node in network.nodes if node.node_type == "TERMINAL"
+    }
     candidates = [
         terminal for terminal in snapshot.terminals
         if terminal.network_id == network.network_id
         and terminal.system_id == network.system_id
     ]
+    terminal_counts: dict[str, int] = defaultdict(int)
     for terminal in candidates:
         if terminal.air_terminal_kind != expected_kind:
             diagnostics.append(NetworkRoutingDiagnostic(
@@ -122,6 +127,22 @@ def _terminal_anchors(snapshot: ProjectCadExportSnapshot, network: DuctNetworkEx
                 "Terminal relationship references a node absent from the P4 network.",
                 terminal.node_id,
             ))
+            continue
+        if terminal.node_id not in expected_terminal_nodes:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "TERMINAL_NODE_TYPE_MISMATCH",
+                "A project air terminal must map to a P4 node explicitly typed TERMINAL.",
+                terminal.node_id,
+            ))
+            continue
+        terminal_counts[terminal.node_id] += 1
+        if terminal_counts[terminal.node_id] > 1:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "MULTIPLE_TERMINALS_PER_NODE",
+                "Each P4 TERMINAL node must map to exactly one project air-terminal identity.",
+                terminal.node_id,
+            ))
+            anchors.pop(terminal.node_id, None)
             continue
         room_terminal = any(
             rel.relationship_type == "room_terminal"
@@ -166,6 +187,15 @@ def _terminal_anchors(snapshot: ProjectCadExportSnapshot, network: DuctNetworkEx
             anchors.pop(terminal.node_id, None)
             continue
         anchors[terminal.node_id] = xy
+
+    for node_id in sorted(expected_terminal_nodes):
+        if terminal_counts.get(node_id, 0) != 1 or node_id not in anchors:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "TERMINAL_NODE_ANCHOR_MISSING",
+                "Every P4 TERMINAL node requires exactly one current, verified project "
+                "air-terminal placement and matching ROOM_TERMINAL/TERMINAL_NETWORK relationships.",
+                node_id,
+            ))
     return anchors, diagnostics
 
 
