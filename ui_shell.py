@@ -288,6 +288,8 @@ QToolTip {{ background:{C_CARD}; color:{C_TEXT}; border:1px solid {C_BORDER}; pa
 
 QFrame#header {{ background:{C_BG}; border-bottom:1px solid {C_BORDER}; }}
 QFrame#header QLabel {{ background:transparent; }}
+QToolButton#sidebarToggle {{ background:transparent; color:{C_TEXT}; border:1px solid {C_BORDER}; border-radius:5px; padding:6px 10px; font-weight:600; }}
+QToolButton#sidebarToggle:hover {{ background:{C_CARD}; color:white; }}
 QLabel#appTitle {{ font-size:20px; font-weight:700; color:#60A5FA; }}
 QLabel#appSub {{ color:{C_MUTED}; font-size:11px; }}
 QLabel#pageTitle {{ font-size:18px; font-weight:700; color:{C_TEXT}; background:transparent; }}
