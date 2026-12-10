@@ -1378,6 +1378,20 @@ class CadIntegrationPage(QWidget):
                 updated, self._p6_snapshot.networks,
                 segment_dimension_overrides_in=dimension_overrides,
             )
+            if fitting_evidence:
+                old_fittings = tuple(
+                    (item.fitting_type, item.node_id, item.segment_id, item.connected_segment_ids)
+                    for item in self._p6_package.fitting_schedule
+                )
+                new_fittings = tuple(
+                    (item.fitting_type, item.node_id, item.segment_id, item.connected_segment_ids)
+                    for item in package.fitting_schedule
+                )
+                if old_fittings != new_fittings:
+                    raise ValueError(
+                        "Manual edit changed the fitting inventory; refresh per-segment fitting K "
+                        "evidence before accepting the edited route."
+                    )
             self.p6_preview.set_package(package)
         except (TypeError, ValueError, KeyError, RuntimeError) as exc:
             self.p6_status.setText(f"Manual route edit rejected: {exc}")
