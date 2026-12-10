@@ -1,5 +1,7 @@
 from duct_design.engine import DuctDesignOptions
 from duct_design.routing.engineering import assess_routed_network_engineering
+from duct_design.routing import route_and_size_project
+from duct_design.routing.spatial_router import RoutingOptions
 from duct_design.routing.project_adapter import RoutedNetwork
 from duct_design.routing.spatial_router import RoutedSegment
 from integration.project_cad_export import (
@@ -23,8 +25,14 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
         source_airflow_cfm=500.0,
         dependency_status="CURRENT",
         nodes=(
-            DuctNodeSnapshot("SRC", "SOURCE"),
-            DuctNodeSnapshot("TERM", "TERMINAL"),
+            DuctNodeSnapshot(
+                "SRC", "SOURCE",
+                placement=SpatialPlacement(DataAvailability.AVAILABLE, x_m=0.0, y_m=0.0),
+            ),
+            DuctNodeSnapshot(
+                "TERM", "TERMINAL",
+                placement=SpatialPlacement(DataAvailability.AVAILABLE, x_m=10.0, y_m=0.0),
+            ),
         ),
         segments=(
             DuctSegmentSnapshot("SEG-1", "SRC", "TERM", 10.0, 500.0, 18.0, 10.0, 0.0),
@@ -97,6 +105,18 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     assert any("routed again" in item for item in assessment.diagnostics)
     assert any("fan available-static" in item for item in assessment.diagnostics)
     assert len(assessment.diagnostics) == 3
+
+    workflow = route_and_size_project(
+        snapshot=snapshot,
+        routing_options=RoutingOptions(clearance_m=0.05),
+    )
+    assert workflow.is_complete
+    assert workflow.iterations >= 2
+    assert not workflow.pressure_budget_complete
+    assert not workflow.is_final_design
+    assert workflow.routing.networks[0].routes[0].required_width_m == (
+        workflow.assessments[0][1].selected_dimensions_in[0][1] * 0.0254
+    )
 
 
 def test_route_dependent_sizing_rejects_missing_terminal_airflow():
