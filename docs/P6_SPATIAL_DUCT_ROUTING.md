@@ -39,7 +39,7 @@ The existing `write_project_cad_dxf` writer serializes the package in metres and
 ## Explicitly not claimed as complete P6
 
 - Automatic discovery/classification of every architectural, structural, fire, access, ceiling, and MEP obstacle.
-- Within each individual P4 network, deterministic trunk-first reservation-aware routing is now used: accepted trunk/branch duct envelopes constrain later branches, with a bounded local shared-junction opening and deterministic rerouting. This is not a global joint optimizer across separate Supply/Return networks or multiple systems; cross-network collisions are still diagnosed and fail closed rather than jointly rerouted.
+- Deterministic trunk-first reservation-aware routing constrains each branch by all previously accepted duct envelopes. Previously routed P4 networks also reserve their envelopes for subsequent networks; only the segment incident to the same uniquely resolved indoor-unit anchor receives a bounded local connection opening. Routing order is stable for a fixed P4 snapshot. This is sequential reservation routing, not a global joint optimizer with backtracking across every Supply/Return network or system; unresolved cross-network conflicts remain diagnostics and block completion.
 - Fitting fabrication geometry, detailed fitting dimensions, damper placement, fitting coefficient selection, and fitting pressure-loss integration.
 - Full critical-path / fan-static acceptance after generated fitting coefficients, terminal pressure losses, and fan boundary conditions are verified. Route-dependent section sizing and provisional path analysis are available, but the pressure budget is explicitly incomplete.
 - Vertical routing, elevations, risers, ceiling-space coordination, and 3D model output.
