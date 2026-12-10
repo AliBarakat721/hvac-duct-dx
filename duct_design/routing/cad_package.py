@@ -59,6 +59,74 @@ def _segment_dimensions(segment: object) -> tuple[float | None, float | None]:
     return getattr(segment, "width_in", None), getattr(segment, "height_in", None)
 
 
+def _validate_route_against_p4(
+    *,
+    network: DuctNetworkExportSnapshot,
+    routes: Sequence[object],
+) -> None:
+    """Fail closed when routed geometry disagrees with the canonical P4 graph."""
+    from math import hypot, isclose, isfinite
+    from shapely.geometry import LineString
+
+    nodes = {item.node_id: item for item in network.nodes}
+    if len(nodes) != len(network.nodes):
+        raise ValueError(f"P4 network {network.network_id!r} contains duplicate node IDs.")
+    segments = {item.segment_id: item for item in network.segments}
+    if len(segments) != len(network.segments):
+        raise ValueError(f"P4 network {network.network_id!r} contains duplicate segment IDs.")
+    endpoints: dict[str, list[tuple[float, float, str]]] = {}
+    for route in routes:
+        source = segments.get(route.segment_id)
+        if source is None:
+            raise ValueError(f"Route {route.segment_id!r} has no matching P4 segment.")
+        if source.start_node_id not in nodes or source.end_node_id not in nodes:
+            raise ValueError(f"P4 segment {source.segment_id!r} references an unknown node.")
+        if source.width_in is None or not isfinite(source.width_in) or source.width_in <= 0:
+            raise ValueError(f"P4 segment {source.segment_id!r} has no valid width.")
+        expected_width_m = source.width_in * 0.0254
+        if not isclose(route.required_width_m, expected_width_m, rel_tol=1e-9, abs_tol=1e-9):
+            raise ValueError(
+                f"Route {route.segment_id!r} width does not match its P4 segment width."
+            )
+        points = tuple(route.points_m)
+        if len(points) < 2:
+            raise ValueError(f"Route {route.segment_id!r} must contain at least two points.")
+        if any(
+            len(point) != 2
+            or any(isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value)
+                   for value in point)
+            for point in points
+        ):
+            raise ValueError(f"Route {route.segment_id!r} contains invalid metre coordinates.")
+        if any(
+            (a[0] == b[0]) == (a[1] == b[1])
+            for a, b in zip(points, points[1:])
+        ):
+            raise ValueError(f"Route {route.segment_id!r} contains a zero-length or non-orthogonal leg.")
+        line = LineString(points)
+        if not line.is_simple or line.length <= 0:
+            raise ValueError(f"Route {route.segment_id!r} is self-intersecting or degenerate.")
+        measured_length = sum(
+            hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(points, points[1:])
+        )
+        if not isclose(route.centerline_length_m, measured_length, rel_tol=1e-8, abs_tol=1e-8):
+            raise ValueError(f"Route {route.segment_id!r} stored length disagrees with its geometry.")
+        if route.bend_count != len(points) - 2:
+            raise ValueError(f"Route {route.segment_id!r} bend count disagrees with its geometry.")
+        endpoints.setdefault(source.start_node_id, []).append((points[0][0], points[0][1], source.segment_id))
+        endpoints.setdefault(source.end_node_id, []).append((points[-1][0], points[-1][1], source.segment_id))
+    for node_id, claims in endpoints.items():
+        reference = claims[0][:2]
+        if any(
+            not isclose(x, reference[0], rel_tol=0.0, abs_tol=1e-8)
+            or not isclose(y, reference[1], rel_tol=0.0, abs_tol=1e-8)
+            for x, y, _ in claims[1:]
+        ):
+            raise ValueError(
+                f"Routes incident to P4 node {node_id!r} do not share one geometric junction coordinate."
+            )
+
+
 def build_routed_cad_package(
     result: ProjectRoutingResult,
     networks: Sequence[DuctNetworkExportSnapshot],
@@ -91,6 +159,11 @@ def build_routed_cad_package(
         source_network = network_map[routed_network.network_id]
         source_segments = {item.segment_id: item for item in source_network.segments}
         route_by_id = {item.segment_id: item for item in routed_network.routes}
+        if routed_network.network_type != source_network.network_type:
+            raise ValueError(f"Routed network type does not match P4 network {source_network.network_id!r}.")
+        if len(route_by_id) != len(routed_network.routes):
+            raise ValueError(f"Routed network {source_network.network_id!r} contains duplicate segment routes.")
+        _validate_route_against_p4(network=source_network, routes=routed_network.routes)
         if set(route_by_id) != set(source_segments):
             raise ValueError(
                 f"Routed segment inventory does not match P4 network {source_network.network_id!r}."
