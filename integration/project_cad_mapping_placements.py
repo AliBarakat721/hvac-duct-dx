@@ -134,7 +134,7 @@ def build_explicit_cad_mapping_placements(
             room_id=room_id,
             x_m=terminal_xy[0],
             y_m=terminal_xy[1],
-            anchor="terminal_center",
+            anchor="node_coordinate",
             source="explicit_cad_network_mapping",
         ))
     return tuple(placements)
