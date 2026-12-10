@@ -90,6 +90,8 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     assert assessment.critical_path is not None
     assert not assessment.pressure_budget_complete
     assert not assessment.fitting_losses_fully_selected
+    assert not assessment.duct_dimensions_reselected
+    assert not assessment.is_final_design
     assert len(assessment.diagnostics) == 2
 
 
