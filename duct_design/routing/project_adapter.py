@@ -47,7 +47,21 @@ class RoutedNetwork:
 
     @property
     def is_complete(self) -> bool:
-        return not self.diagnostics and bool(self.routes)
+        manifest = self.expected_source_segment_ids
+        if (
+            not isinstance(manifest, tuple)
+            or not manifest
+            or any(not isinstance(item, str) or not item.strip() for item in manifest)
+            or len(manifest) != len(set(manifest))
+        ):
+            return False
+        route_ids = tuple(route.segment_id for route in self.routes)
+        return (
+            not self.diagnostics
+            and bool(route_ids)
+            and len(route_ids) == len(set(route_ids))
+            and set(route_ids) == set(manifest)
+        )
 
 
 @dataclass(frozen=True)
