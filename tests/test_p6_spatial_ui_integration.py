@@ -146,3 +146,20 @@ def test_cad_page_refuses_routing_without_approved_obstacle_layer():
     assert "obstacle layer" in page.p6_status.text().lower()
     page.close()
     app.processEvents()
+
+
+
+def test_project_mutation_invalidates_cached_route_and_exports():
+    app = QApplication.instance() or QApplication([])
+    page = CadIntegrationPage()
+    page.set_spatial_routing_snapshot_provider(_snapshot)
+    page.p6_obstacle_layers.setPlainText("A-WALL")
+    assert page.generate_spatial_routes()
+    assert page.p6_export_button.isEnabled()
+    page.invalidate_spatial_routes()
+    assert not page.p6_export_button.isEnabled()
+    assert not page.p6_schedule_button.isEnabled()
+    assert not page.p6_preview.scene.items()
+    assert page.p6_route_button.isEnabled()
+    page.close()
+    app.processEvents()
