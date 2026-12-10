@@ -6,7 +6,9 @@ preliminary: they are not fabrication geometry or coefficient selections.
 """
 from __future__ import annotations
 
+import csv
 from dataclasses import dataclass
+from pathlib import Path
 from math import isclose
 from typing import Sequence
 
@@ -240,10 +242,53 @@ def build_routed_cad_package(
     )
 
 
+def write_fitting_schedule_csv(
+    package: RoutedCadPackage,
+    destination: str | Path,
+    *,
+    overwrite: bool = False,
+) -> Path:
+    """Write the traceable preliminary fitting schedule as a standalone CSV."""
+    if not isinstance(package, RoutedCadPackage):
+        raise TypeError("package must be a RoutedCadPackage.")
+    path = Path(destination)
+    if path.suffix.lower() != ".csv":
+        raise ValueError("Fitting schedule destination must use the .csv extension.")
+    if not path.parent.is_dir():
+        raise FileNotFoundError(f"Fitting schedule directory does not exist: {path.parent}")
+    mode = "w" if overwrite else "x"
+    fields = (
+        "fitting_id", "network_id", "fitting_type", "node_id", "segment_id",
+        "connected_segment_ids", "location_x_m", "location_y_m",
+        "inlet_width_in", "inlet_height_in", "outlet_width_in",
+        "outlet_height_in", "status",
+    )
+    with path.open(mode, encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields)
+        writer.writeheader()
+        for item in package.fitting_schedule:
+            writer.writerow({
+                "fitting_id": item.fitting_id,
+                "network_id": item.network_id,
+                "fitting_type": item.fitting_type,
+                "node_id": item.node_id or "",
+                "segment_id": item.segment_id or "",
+                "connected_segment_ids": ";".join(item.connected_segment_ids),
+                "location_x_m": item.location_m[0],
+                "location_y_m": item.location_m[1],
+                "inlet_width_in": item.inlet_width_in,
+                "inlet_height_in": item.inlet_height_in,
+                "outlet_width_in": item.outlet_width_in,
+                "outlet_height_in": item.outlet_height_in,
+                "status": item.status,
+            })
+
+
 __all__ = [
     "FittingScheduleEntry",
     "RoutedCadPackage",
     "SUPPLY_OUTLINE_LAYER",
     "RETURN_OUTLINE_LAYER",
     "build_routed_cad_package",
+    "write_fitting_schedule_csv",
 ]
