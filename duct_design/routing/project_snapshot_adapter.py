@@ -172,37 +172,103 @@ def _junction_waypoints(
     coordinates: dict[str, tuple[float, float]],
     terminal_node_ids: set[str],
 ) -> list[NetworkRoutingDiagnostic]:
-    """Place missing junctions at coordinate medians of their terminal subtree."""
+    """Place unplaced junctions by a rooted, top-down rectilinear-median heuristic.
+
+    Each junction's candidate set contains its already placed parent plus all
+    reachable placed terminal anchors in its downstream subtree. Processing
+    from the source/sink outward prevents nested junctions from collapsing
+    onto the same global-source midpoint. Non-tree topology and degenerate
+    waypoints are rejected rather than repaired with guessed offsets.
+    """
     diagnostics: list[NetworkRoutingDiagnostic] = []
     outgoing: dict[str, list[str]] = defaultdict(list)
     for segment in network.segments:
         outgoing[segment.start_node_id].append(segment.end_node_id)
 
     if network.network_type == "RETURN":
-        # Return air flows from grilles toward the AHU sink; inspect reverse edges
-        # to find the terminal subtree feeding each junction.
         traversal: dict[str, list[str]] = defaultdict(list)
         for segment in network.segments:
             traversal[segment.end_node_id].append(segment.start_node_id)
+        root_id = network.sink_node_id or network.source_node_id
     else:
         traversal = outgoing
+        root_id = network.source_node_id
 
     node_types = {node.node_id: node.node_type for node in network.nodes}
-    for node_id, node_type in node_types.items():
-        if node_id in coordinates or node_type != "JUNCTION":
+    if root_id not in node_types:
+        return [NetworkRoutingDiagnostic(
+            "JUNCTION_ROOT_UNRESOLVED",
+            "The source/sink root node is absent from the P4 network snapshot.",
+            root_id,
+        )]
+
+    # Verify that the directed P4 topology is a single rooted tree before
+    # generating any intermediate junction coordinates.
+    parent: dict[str, str] = {}
+    order: list[str] = []
+    visited = {root_id}
+    queue = deque([root_id])
+    while queue:
+        current = queue.popleft()
+        for child in sorted(traversal.get(current, ())):
+            if child in visited:
+                code = "TOPOLOGY_CYCLE" if child == root_id or child in order else "TOPOLOGY_MULTIPLE_PARENT"
+                diagnostics.append(NetworkRoutingDiagnostic(
+                    code,
+                    "P6 waypoint generation requires a directed rooted tree; "
+                    "a cycle or multiply-parented node was found.",
+                    child,
+                ))
+                continue
+            visited.add(child)
+            parent[child] = current
+            order.append(child)
+            queue.append(child)
+
+    referenced_nodes = {
+        node_id
+        for segment in network.segments
+        for node_id in (segment.start_node_id, segment.end_node_id)
+    }
+    unreachable = sorted(referenced_nodes - visited)
+    if unreachable:
+        diagnostics.append(NetworkRoutingDiagnostic(
+            "TOPOLOGY_DISCONNECTED",
+            "P4 segment nodes are not reachable from the source/sink root: "
+            + ", ".join(unreachable),
+            network.network_id,
+        ))
+    if diagnostics:
+        return diagnostics
+
+    for node_id in order:
+        if node_types.get(node_id) != "JUNCTION" or node_id in coordinates:
             continue
-        queue = deque(traversal.get(node_id, ()))
-        visited: set[str] = set()
+        parent_id = parent.get(node_id)
+        parent_xy = coordinates.get(parent_id) if parent_id is not None else None
+        if parent_xy is None:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "JUNCTION_PARENT_PLACEMENT_UNAVAILABLE",
+                "The upstream parent must have a verified or previously generated "
+                "waypoint before this junction can be positioned.",
+                node_id,
+            ))
+            continue
+
+        descendants = deque(sorted(traversal.get(node_id, ())))
+        descendant_visited: set[str] = set()
         terminal_points: list[tuple[float, float]] = []
-        while queue:
-            current = queue.popleft()
-            if current in visited:
+        while descendants:
+            current = descendants.popleft()
+            if current in descendant_visited:
                 continue
-            visited.add(current)
-            if current in terminal_node_ids and current in coordinates:
-                terminal_points.append(coordinates[current])
+            descendant_visited.add(current)
+            if current in terminal_node_ids:
+                if current in coordinates:
+                    terminal_points.append(coordinates[current])
                 continue
-            queue.extend(traversal.get(current, ()))
+            descendants.extend(sorted(traversal.get(current, ())))
+
         if not terminal_points:
             diagnostics.append(NetworkRoutingDiagnostic(
                 "JUNCTION_WAYPOINT_UNRESOLVED",
@@ -211,33 +277,22 @@ def _junction_waypoints(
                 node_id,
             ))
             continue
+
+        candidate_points = [parent_xy, *terminal_points]
         waypoint = (
-            float(median(point[0] for point in terminal_points)),
-            float(median(point[1] for point in terminal_points)),
+            float(median(point[0] for point in candidate_points)),
+            float(median(point[1] for point in candidate_points)),
         )
-        if waypoint in terminal_points:
-            source_node_id = (
-                network.source_node_id
-                if network.network_type == "SUPPLY"
-                else (network.sink_node_id or network.source_node_id)
-            )
-            source_xy = coordinates.get(source_node_id)
-            if source_xy is not None and source_xy != waypoint:
-                waypoint = (
-                    (source_xy[0] + waypoint[0]) / 2.0,
-                    (source_xy[1] + waypoint[1]) / 2.0,
-                )
-            else:
-                diagnostics.append(NetworkRoutingDiagnostic(
-                    "JUNCTION_WAYPOINT_DEGENERATE",
-                    "Median junction waypoint coincides with a terminal and no distinct "
-                    "source anchor is available to resolve a non-zero branch.",
-                    node_id,
-                ))
-                continue
+        if waypoint == parent_xy or waypoint in terminal_points:
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "JUNCTION_WAYPOINT_DEGENERATE",
+                "The rectilinear-median waypoint coincides with an adjacent anchor; "
+                "provide an explicit junction placement rather than applying an arbitrary offset.",
+                node_id,
+            ))
+            continue
         coordinates[node_id] = waypoint
     return diagnostics
-
 
 def _route_intersection_diagnostics(
     network: DuctNetworkExportSnapshot,
