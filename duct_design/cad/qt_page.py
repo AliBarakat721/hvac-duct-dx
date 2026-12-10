@@ -38,7 +38,8 @@ from integration.project_cad_export import ProjectCadExportRequest, ProjectCadEx
 from integration.project_cad_dxf import write_project_cad_dxf
 from duct_design.routing import (
     RoutingOptions, apply_manual_route_edit, build_routed_cad_package,
-    route_and_size_project, route_obstacles_from_snapshot, write_fitting_schedule_csv,
+    assess_routed_network_engineering, route_and_size_project,
+    route_obstacles_from_snapshot, write_fitting_schedule_csv,
 )
 from duct_design.routing.cad_package import RoutedCadPackage
 from duct_design.routing.qt_preview import RoutedDuctPreviewWidget
@@ -1335,15 +1336,54 @@ class CadIntegrationPage(QWidget):
                 segment_id=selection[1],
                 points_m=points,
             )
+            dimension_overrides = dict(self._p6_dimension_overrides)
+            updated_by_id = {item.network_id: item for item in updated.networks}
+            fitting_evidence = self._p6_snapshot.metadata.get("fitting_loss_selections")
+            for network in self._p6_snapshot.networks:
+                assessment = assess_routed_network_engineering(
+                    snapshot=self._p6_snapshot,
+                    network=network,
+                    routed=updated_by_id[network.network_id],
+                    options=DuctDesignOptions(),
+                    fitting_loss_selections=(
+                        fitting_evidence.get(network.network_id)
+                        if fitting_evidence is not None else None
+                    ),
+                )
+                if (
+                    assessment.network_result is None
+                    or not assessment.is_valid
+                    or not assessment.duct_dimensions_reselected
+                ):
+                    raise ValueError(
+                        f"Manual edit invalidated engineering sizing for {network.network_id!r}."
+                    )
+                selected = {
+                    segment_id: (width_in, height_in)
+                    for segment_id, width_in, height_in in assessment.selected_dimensions_in
+                }
+                routes = {route.segment_id: route for route in updated_by_id[network.network_id].routes}
+                for segment_id, dimensions in selected.items():
+                    route = routes[segment_id]
+                    if not math.isclose(
+                        route.required_width_m, dimensions[0] * 0.0254,
+                        rel_tol=1e-9, abs_tol=1e-9,
+                    ):
+                        raise ValueError(
+                            f"Manual waypoint edit changes {segment_id!r} route length enough "
+                            "to require a new duct size; regenerate the route-size workflow."
+                        )
+                    dimension_overrides[(network.network_id, segment_id)] = dimensions
             package = build_routed_cad_package(
                 updated, self._p6_snapshot.networks,
-                segment_dimension_overrides_in=self._p6_dimension_overrides,
+                segment_dimension_overrides_in=dimension_overrides,
             )
             self.p6_preview.set_package(package)
         except (TypeError, ValueError, KeyError, RuntimeError) as exc:
             self.p6_status.setText(f"Manual route edit rejected: {exc}")
             return False
         self._p6_routing_result = updated
+        self._p6_dimension_overrides = dimension_overrides
         self._p6_package = package
         self._populate_p6_route_edit_controls()
         self.p6_status.setText(
