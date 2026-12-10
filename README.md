@@ -147,7 +147,7 @@ explain the prerequisite in their tooltips.
 The automated offscreen suite does **not** replace visual inspection on Windows
 and Fedora. The manual checklist covers 100%, 125%, and 150% display scaling,
 disabled icon contrast, long warning text, and light/dark desktop themes:
-[`docs/UI_VISUAL_QA_CHECKLIST.md`](docs/UI_VISUAL_QA_CHECKLIST.md).
+[docs/UI_VISUAL_QA_CHECKLIST.md](docs/UI_VISUAL_QA_CHECKLIST.md).
 A real desktop screenshot is intentionally not embedded yet; it should be captured
 only after that cross-platform visual check, rather than presenting an offscreen or
 mock image as the shipped application UI.

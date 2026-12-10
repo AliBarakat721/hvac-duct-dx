@@ -34,6 +34,14 @@ from .workflow import (
 from integration.referential_integrity import validate_project_relationships
 from integration.project_relationships import RelationshipStatus
 from integration.project_room_service import ProjectRoomService
+from integration.project_cad_export import ProjectCadExportRequest, ProjectCadExportSnapshot
+from integration.project_cad_dxf import write_project_cad_dxf
+from duct_design.routing import (
+    RoutingOptions, apply_manual_route_edit, build_routed_cad_package,
+    route_obstacles_from_snapshot, route_project_snapshot, write_fitting_schedule_csv,
+)
+from duct_design.routing.cad_package import RoutedCadPackage
+from duct_design.routing.qt_preview import RoutedDuctPreviewWidget
 from integration.relationship_diagnostics import (
     DiagnosticCategory,
     category_for_code,
@@ -404,6 +412,12 @@ class CadIntegrationPage(QWidget):
         self._automatic_assignment_defaults: dict = {}
         self._project_room_service: ProjectRoomService | None = None
         self._system_id_provider = None
+        self._p6_snapshot: ProjectCadExportSnapshot | None = None
+        self._p6_snapshot_provider = None
+        self._p6_package: RoutedCadPackage | None = None
+        self._p6_routing_result = None
+        self._p6_obstacles = ()
+        self._p6_options = RoutingOptions()
 
         layout = QVBoxLayout(self)
         title = QLabel("CAD Geometry → Engineering Network")
@@ -462,6 +476,75 @@ class CadIntegrationPage(QWidget):
         layout.addWidget(self.results)
         self.relationship_diagnostics = RelationshipDiagnosticsPanel(self)
         layout.addWidget(self.relationship_diagnostics)
+
+        p6_group = QGroupBox("P6 — Automatic Spatial Duct Routing")
+        p6_layout = QVBoxLayout(p6_group)
+        p6_note = QLabel(
+            "Generate 2D supply/return routes from a current project export snapshot. "
+            "Obstacle layers must be explicitly classified; generated width envelopes and "
+            "fitting schedules are preliminary, not fabrication-ready."
+        )
+        p6_note.setWordWrap(True)
+        p6_layout.addWidget(p6_note)
+        self.p6_obstacle_layers = QPlainTextEdit()
+        self.p6_obstacle_layers.setPlaceholderText(
+            "Approved obstacle layers, comma-separated (example: A-WALL, S-BEAM)"
+        )
+        self.p6_obstacle_layers.setMaximumHeight(55)
+        p6_layout.addWidget(self.p6_obstacle_layers)
+        p6_actions = QHBoxLayout()
+        self.p6_route_button = QPushButton("Generate supply / return routes")
+        self.p6_route_button.setEnabled(False)
+        self.p6_route_button.clicked.connect(
+            lambda checked=False: self.generate_spatial_routes()
+        )
+        self.p6_export_button = QPushButton("Export routed duct DXF")
+        self.p6_export_button.setEnabled(False)
+        self.p6_export_button.clicked.connect(
+            lambda checked=False: self.export_spatial_routes()
+        )
+        self.p6_schedule_button = QPushButton("Export fitting schedule CSV")
+        self.p6_schedule_button.setEnabled(False)
+        self.p6_schedule_button.clicked.connect(
+            lambda checked=False: self.export_fitting_schedule()
+        )
+        p6_actions.addWidget(self.p6_route_button)
+        p6_actions.addWidget(self.p6_export_button)
+        p6_actions.addWidget(self.p6_schedule_button)
+        p6_layout.addLayout(p6_actions)
+        p6_edit_layout = QVBoxLayout()
+        p6_edit_label = QLabel(
+            "Manual waypoint edit (metres): select a segment, edit its XY point list, "
+            "then apply. Verified endpoints cannot be moved; obstacle and duct-width clearances are rechecked."
+        )
+        p6_edit_label.setWordWrap(True)
+        p6_edit_layout.addWidget(p6_edit_label)
+        self.p6_segment_selector = QComboBox()
+        self.p6_segment_selector.setEnabled(False)
+        self.p6_segment_selector.currentIndexChanged.connect(
+            self._load_selected_p6_route_edit
+        )
+        p6_edit_layout.addWidget(self.p6_segment_selector)
+        self.p6_waypoints = QPlainTextEdit()
+        self.p6_waypoints.setPlaceholderText('[[x0, y0], [x1, y1], ...]  # metres')
+        self.p6_waypoints.setMaximumHeight(90)
+        self.p6_waypoints.setEnabled(False)
+        p6_edit_layout.addWidget(self.p6_waypoints)
+        self.p6_apply_edit_button = QPushButton("Apply validated waypoint edit")
+        self.p6_apply_edit_button.setEnabled(False)
+        self.p6_apply_edit_button.clicked.connect(
+            lambda checked=False: self.apply_selected_p6_route_edit()
+        )
+        p6_edit_layout.addWidget(self.p6_apply_edit_button)
+        p6_layout.addLayout(p6_edit_layout)
+        self.p6_status = QLabel(
+            "P6 routing unavailable until the application supplies a current project export snapshot."
+        )
+        self.p6_status.setWordWrap(True)
+        p6_layout.addWidget(self.p6_status)
+        self.p6_preview = RoutedDuctPreviewWidget(self)
+        p6_layout.addWidget(self.p6_preview)
+        layout.addWidget(p6_group)
         self.mapping_json.textChanged.connect(self._mapping_changed)
 
     def set_relationship_diagnostics_context(
@@ -1039,6 +1122,253 @@ class CadIntegrationPage(QWidget):
         self.project_changed.emit()
         return True
 
+    def invalidate_spatial_routes(self) -> None:
+        """Invalidate derived routes whenever project or CAD mapping inputs change."""
+        self._p6_snapshot = None
+        self._p6_package = None
+        self._p6_routing_result = None
+        self.p6_preview.clear_package()
+        self.p6_segment_selector.clear()
+        self.p6_segment_selector.setEnabled(False)
+        self.p6_waypoints.clear()
+        self.p6_waypoints.setEnabled(False)
+        self.p6_apply_edit_button.setEnabled(False)
+        self._p6_obstacles = ()
+        self.p6_export_button.setEnabled(False)
+        self.p6_schedule_button.setEnabled(False)
+        self.p6_route_button.setEnabled(self._p6_snapshot_provider is not None)
+        self.p6_status.setText(
+            "P6 routes invalidated because project inputs changed; regenerate from a fresh snapshot."
+        )
+
+    def set_spatial_routing_snapshot_provider(self, provider) -> None:
+        """Register the application-owned provider for a fresh P6 project snapshot."""
+        if not callable(provider):
+            raise TypeError("provider must be callable.")
+        self._p6_snapshot_provider = provider
+        self._p6_package = None
+        self._p6_routing_result = None
+        self.p6_preview.clear_package()
+        self.p6_segment_selector.clear()
+        self.p6_segment_selector.setEnabled(False)
+        self.p6_waypoints.clear()
+        self.p6_waypoints.setEnabled(False)
+        self.p6_apply_edit_button.setEnabled(False)
+        self.p6_export_button.setEnabled(False)
+        self.p6_schedule_button.setEnabled(False)
+        self.p6_route_button.setEnabled(True)
+
+    def set_spatial_routing_snapshot(self, snapshot: ProjectCadExportSnapshot) -> None:
+        """Bind a detached, current project snapshot supplied by the application layer."""
+        if not isinstance(snapshot, ProjectCadExportSnapshot):
+            raise TypeError("snapshot must be a ProjectCadExportSnapshot.")
+        self._p6_snapshot = snapshot
+        self._p6_package = None
+        self._p6_routing_result = None
+        self.p6_preview.clear_package()
+        self.p6_segment_selector.clear()
+        self.p6_segment_selector.setEnabled(False)
+        self.p6_waypoints.clear()
+        self.p6_waypoints.setEnabled(False)
+        self.p6_apply_edit_button.setEnabled(False)
+        self.p6_export_button.setEnabled(False)
+        self.p6_schedule_button.setEnabled(False)
+        self.p6_route_button.setEnabled(True)
+        self.p6_status.setText(
+            f"Project snapshot supplied: {len(snapshot.networks)} P4 network(s); "
+            f"dependency status {snapshot.dependency_status}."
+        )
+
+    def generate_spatial_routes(self) -> bool:
+        """Generate routes only from explicit snapshot placements and approved obstacles."""
+        self._p6_package = None
+        self._p6_routing_result = None
+        self.p6_preview.clear_package()
+        self.p6_segment_selector.clear()
+        self.p6_segment_selector.setEnabled(False)
+        self.p6_waypoints.clear()
+        self.p6_waypoints.setEnabled(False)
+        self.p6_apply_edit_button.setEnabled(False)
+        self.p6_export_button.setEnabled(False)
+        self.p6_schedule_button.setEnabled(False)
+        try:
+            if self._p6_snapshot_provider is not None:
+                self.set_spatial_routing_snapshot(self._p6_snapshot_provider())
+            snapshot = self._p6_snapshot
+            if snapshot is None:
+                self.p6_status.setText("P6 routing unavailable: no project export snapshot was supplied.")
+                return False
+        except Exception as exc:
+            self.p6_status.setText(f"Could not build a current P6 project snapshot: {exc}")
+            return False
+        layers = tuple(dict.fromkeys(
+            item.strip()
+            for item in self.p6_obstacle_layers.toPlainText().split(",")
+            if item.strip()
+        ))
+        if not layers:
+            self.p6_status.setText(
+                "Select at least one explicitly classified obstacle layer; unbounded routing is blocked."
+            )
+            return False
+        try:
+            obstacles = route_obstacles_from_snapshot(snapshot, obstacle_layers=layers)
+            self._p6_options = RoutingOptions()
+            result = route_project_snapshot(
+                snapshot=snapshot, obstacles=obstacles, options=self._p6_options,
+            )
+            if not result.is_complete:
+                details = [
+                    f"{network.network_id}: "
+                    + "; ".join(item.message for item in network.diagnostics)
+                    for network in result.networks
+                ]
+                raise ValueError("Routing is incomplete: " + " | ".join(details))
+            package = build_routed_cad_package(result, snapshot.networks)
+            self.p6_preview.set_package(package)
+        except Exception as exc:
+            self._p6_package = None
+            self._p6_routing_result = None
+            self.p6_preview.clear_package()
+            self.p6_export_button.setEnabled(False)
+            self.p6_schedule_button.setEnabled(False)
+            self.p6_status.setText(f"P6 routing blocked: {exc}")
+            return False
+        self._p6_package = package
+        self._p6_routing_result = result
+        self._p6_obstacles = obstacles
+        self._populate_p6_route_edit_controls()
+        self.p6_export_button.setEnabled(True)
+        self.p6_schedule_button.setEnabled(True)
+        segment_count = sum(len(item.routes) for item in result.networks)
+        self.p6_status.setText(
+            f"Generated {segment_count} duct segment route(s) across {len(result.networks)} "
+            f"network(s), with {len(package.fitting_schedule)} preliminary fitting schedule "
+            "entry/entries. Width outlines are plan-view only; pressure budget, fitting "
+            "coefficients, vertical routing, and 3D coordination remain incomplete."
+        )
+        return True
+
+    def _populate_p6_route_edit_controls(self) -> None:
+        self.p6_segment_selector.blockSignals(True)
+        self.p6_segment_selector.clear()
+        for network in self._p6_routing_result.networks:
+            for route in network.routes:
+                self.p6_segment_selector.addItem(
+                    f"{network.network_id} / {route.segment_id}",
+                    (network.network_id, route.segment_id),
+                )
+        self.p6_segment_selector.blockSignals(False)
+        enabled = self.p6_segment_selector.count() > 0
+        self.p6_segment_selector.setEnabled(enabled)
+        self.p6_waypoints.setEnabled(enabled)
+        self.p6_apply_edit_button.setEnabled(enabled)
+        if enabled:
+            self._load_selected_p6_route_edit()
+
+    def _load_selected_p6_route_edit(self, _index: int = -1) -> None:
+        selection = self.p6_segment_selector.currentData()
+        if not selection or self._p6_routing_result is None:
+            self.p6_waypoints.clear()
+            self.p6_apply_edit_button.setEnabled(False)
+            return
+        network_id, segment_id = selection
+        network = next(
+            item for item in self._p6_routing_result.networks
+            if item.network_id == network_id
+        )
+        route = next(item for item in network.routes if item.segment_id == segment_id)
+        self.p6_waypoints.setPlainText(json.dumps(route.points_m, indent=2))
+        self.p6_apply_edit_button.setEnabled(True)
+
+    def apply_selected_p6_route_edit(self) -> bool:
+        if (
+            self._p6_snapshot is None
+            or self._p6_routing_result is None
+            or self._p6_package is None
+        ):
+            self.p6_status.setText("Generate a P6 route package before editing waypoints.")
+            return False
+        selection = self.p6_segment_selector.currentData()
+        if not selection:
+            self.p6_status.setText("Select a routed P4 segment before editing.")
+            return False
+        try:
+            points = json.loads(self.p6_waypoints.toPlainText())
+            updated = apply_manual_route_edit(
+                result=self._p6_routing_result,
+                networks=self._p6_snapshot.networks,
+                obstacles=self._p6_obstacles,
+                options=self._p6_options,
+                network_id=selection[0],
+                segment_id=selection[1],
+                points_m=points,
+            )
+            package = build_routed_cad_package(updated, self._p6_snapshot.networks)
+            self.p6_preview.set_package(package)
+        except (TypeError, ValueError, KeyError, RuntimeError) as exc:
+            self.p6_status.setText(f"Manual route edit rejected: {exc}")
+            return False
+        self._p6_routing_result = updated
+        self._p6_package = package
+        self._populate_p6_route_edit_controls()
+        self.p6_status.setText(
+            f"Manual waypoint edit accepted for {selection[0]}/{selection[1]}. "
+            "Anchors, obstacles, and duct-width clearances were preserved."
+        )
+        return True
+
+    def export_spatial_routes(self, path: str | None = None) -> bool:
+        """Export the generated P6 centerlines and width envelopes to a separate DXF."""
+        if self._p6_package is None or self._p6_snapshot is None:
+            self.p6_status.setText("Generate a complete P6 route package before exporting.")
+            return False
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Export Routed Duct Geometry", "routed-ducts.dxf", "DXF (*.dxf)",
+            )
+            if not path:
+                return False
+        try:
+            written = write_project_cad_dxf(
+                self._p6_package.geometry,
+                ProjectCadExportRequest(
+                    Path(path),
+                    project_key=self._p6_snapshot.project_key,
+                    overwrite=False,
+                ),
+            )
+        except (OSError, TypeError, ValueError, RuntimeError) as exc:
+            self.p6_status.setText(f"P6 DXF export failed: {exc}")
+            return False
+        self.p6_status.setText(
+            f"Routed duct DXF exported: {written.path} ({len(written.entities)} traceable entities). "
+            "This is a preliminary plan-view drawing, not fabrication output."
+        )
+        return True
+
+    def export_fitting_schedule(self, path: str | None = None) -> bool:
+        """Export the generated preliminary fitting inventory to CSV."""
+        if self._p6_package is None:
+            self.p6_status.setText("Generate a P6 route package before exporting its fitting schedule.")
+            return False
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Export P6 Fitting Schedule", "routed-duct-fittings.csv", "CSV (*.csv)",
+            )
+            if not path:
+                return False
+        try:
+            written = write_fitting_schedule_csv(self._p6_package, path)
+        except (OSError, TypeError, ValueError) as exc:
+            self.p6_status.setText(f"P6 fitting schedule export failed: {exc}")
+            return False
+        self.p6_status.setText(
+            f"Preliminary fitting schedule exported: {written}. "
+            "Fitting sizes, radii, coefficients, and fabrication details still require engineering selection."
+        )
+        return True
+
     def export_report(self, path: str | None = None) -> bool:
         if self._engineering_result is None:
             return False
@@ -1069,6 +1399,7 @@ class CadIntegrationPage(QWidget):
         }
 
     def restore_project_data(self, payload: dict | None) -> bool:
+        self.invalidate_spatial_routes()
         payload = payload or {}
         mapping_json = payload.get("mapping_json", "")
         if not isinstance(mapping_json, str):
@@ -1115,10 +1446,7 @@ class CadIntegrationPage(QWidget):
             self._network = None
             self._engineering_result = None
             self.results.clear()
-            self._set_export_available(
-                False,
-                "The CAD result is unavailable or stale. Re-import or rebuild the mapped network before exporting.",
-            )
+            self.export_button.setEnabled(False)
             self.status.setText("Saved CAD mapping restored. Re-import drawing to rebuild the network.")
         return True
 

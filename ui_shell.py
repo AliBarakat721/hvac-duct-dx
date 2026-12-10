@@ -958,6 +958,9 @@ def build_shell(app):
         app.project_room_service,
         system_id_provider=lambda: str(app.diff_sys_combo.currentText() or "").strip(),
     )
+    app.cad_page.set_spatial_routing_snapshot_provider(
+        app._build_p6_spatial_snapshot,
+    )
     if hasattr(app.cad_page, "project_changed"):
         app.cad_page.project_changed.connect(app._mark_project_dirty)
     app.stack.addWidget(app.cad_page)
