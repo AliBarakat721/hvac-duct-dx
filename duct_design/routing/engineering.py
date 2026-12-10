@@ -102,8 +102,11 @@ def assess_routed_network_engineering(
     source_segments = {item.segment_id: item for item in network.segments}
     routed_segments = {item.segment_id: item for item in routed.routes}
     manifest = routed.expected_source_segment_ids
-    if manifest is None:
-        diagnostics.append("Independent P4 source-segment manifest is unavailable.")
+    if (
+        not isinstance(manifest, tuple)
+        or any(not isinstance(item, str) or not item.strip() for item in manifest)
+    ):
+        diagnostics.append("Independent P4 source-segment manifest is unavailable or invalid.")
     elif (
         len(manifest) != len(set(manifest))
         or set(manifest) != set(source_ids)
