@@ -146,7 +146,17 @@ def route_and_size_project(
 
         if not width_mismatches:
             accepted = tuple(
-                (network_id, replace(assessment, route_clearance_revalidated=True))
+                (
+                    network_id,
+                    replace(
+                        assessment,
+                        route_clearance_revalidated=True,
+                        diagnostics=tuple(
+                            item for item in assessment.diagnostics
+                            if "routed again" not in item
+                        ),
+                    ),
+                )
                 for network_id, assessment in latest_assessments
             )
             return ProjectRoutedEngineeringResult(
