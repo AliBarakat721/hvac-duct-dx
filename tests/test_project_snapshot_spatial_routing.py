@@ -10,6 +10,8 @@ from integration.project_cad_export import (
     TerminalPlacementSnapshot,
 )
 from duct_design.routing import route_project_snapshot
+from duct_design.routing.project_snapshot_adapter import _route_intersection_diagnostics
+from duct_design.routing.spatial_router import RoutedSegment
 
 
 def _placement(x, y):
@@ -232,3 +234,35 @@ def test_project_snapshot_does_not_guess_missing_terminal_coordinates():
         item.code == "TERMINAL_PLACEMENT_UNAVAILABLE"
         for item in result.networks[0].diagnostics
     )
+
+
+
+def test_unconnected_centerline_crossings_are_reported():
+    network = DuctNetworkExportSnapshot(
+        network_id="CROSS",
+        network_type="SUPPLY",
+        source_node_id="A",
+        system_id="SYS-1",
+        nodes=(
+            DuctNodeSnapshot("A", "SOURCE"),
+            DuctNodeSnapshot("B", "TERMINAL"),
+            DuctNodeSnapshot("C", "JUNCTION"),
+            DuctNodeSnapshot("D", "TERMINAL"),
+        ),
+        segments=(
+            DuctSegmentSnapshot("S-1", "A", "B", 2.0, 100.0, 8.0, 8.0),
+            DuctSegmentSnapshot("S-2", "C", "D", 2.0, 100.0, 8.0, 8.0),
+        ),
+        dependency_status="CURRENT",
+    )
+    routes = (
+        RoutedSegment("S-1", ((0.0, 0.0), (2.0, 2.0)), 2.828, 0, 0.2),
+        RoutedSegment("S-2", ((0.0, 2.0), (2.0, 0.0)), 2.828, 0, 0.2),
+    )
+    diagnostics = _route_intersection_diagnostics(
+        network,
+        routes,
+        {"A": (0.0, 0.0), "B": (2.0, 2.0), "C": (0.0, 2.0), "D": (2.0, 0.0)},
+    )
+    assert len(diagnostics) == 1
+    assert diagnostics[0].code == "ROUTE_INTERSECTION"
