@@ -489,3 +489,33 @@ def test_supply_and_return_routes_share_only_a_bounded_indoor_unit_connection_zo
     result = route_project_snapshot(snapshot=snapshot)
     assert result.is_complete
     assert {item.network_type for item in result.networks} == {"SUPPLY", "RETURN"}
+
+def test_project_snapshot_rejects_terminal_node_coordinates_without_terminal_identity():
+    snapshot = _project_snapshot(include_second_terminal=False)
+    network = snapshot.networks[0]
+    nodes = tuple(
+        replace(node, placement=_placement(10.0, 0.0))
+        if node.node_id == "NA" else node
+        for node in network.nodes
+    )
+    network = replace(network, nodes=nodes)
+    snapshot = ProjectCadExportSnapshot(
+        dependency_status=snapshot.dependency_status,
+        equipment=snapshot.equipment,
+        terminals=(),
+        relationships=tuple(
+            item for item in snapshot.relationships
+            if item.relationship_type not in {"room_terminal", "terminal_network"}
+        ),
+        networks=(network,),
+    )
+
+    result = route_project_snapshot(snapshot=snapshot)
+
+    assert not result.is_complete
+    assert result.networks[0].routes == ()
+    assert any(
+        item.code == "TERMINAL_NODE_ANCHOR_MISSING"
+        and item.element_id == "NA"
+        for item in result.networks[0].diagnostics
+    )
