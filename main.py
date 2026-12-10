@@ -1796,7 +1796,6 @@ class App(QMainWindow):
             if not active_system_id:
                 raise ValueError("The active CAD duct network has no confirmed system ID.")
             active_result = getattr(self.cad_page, "_engineering_result", None)
-            active_result_data = to_primitive(active_result) if active_result is not None else {}
             network_result = getattr(active_result, "network_result", None)
             validation = getattr(network_result, "validation", None)
             dependency_status = (
@@ -1810,7 +1809,15 @@ class App(QMainWindow):
             if not network_id or not isinstance(network_payload, dict):
                 raise ValueError("The active CAD duct network has no valid serialized identity.")
             existing = network_entries.get(network_id)
+            result_snapshot = {
+                "mapped_room_ids": mapped_room_ids,
+                "dependency_status": dependency_status,
+                "input_fingerprint": getattr(active_result, "input_fingerprint", None),
+                "result_fingerprint": getattr(active_result, "result_fingerprint", None),
+            }
             if existing is not None:
+                if not isinstance(existing, dict):
+                    raise ValueError(f"Persisted P4 network {network_id!r} has an invalid record.")
                 if existing.get("network") != network_payload:
                     raise ValueError(
                         f"Active CAD network {network_id!r} conflicts with persisted P4 network data."
@@ -1819,17 +1826,17 @@ class App(QMainWindow):
                     raise ValueError(
                         f"Active CAD network {network_id!r} has a conflicting system identity."
                     )
+                existing_record = dict(existing)
+                prior_result = existing_record.get("result_snapshot")
+                merged_result = dict(prior_result) if isinstance(prior_result, dict) else {}
+                merged_result.update(result_snapshot)
+                existing_record["result_snapshot"] = merged_result
+                network_entries[network_id] = existing_record
             else:
                 network_entries[network_id] = {
                     "network": network_payload,
                     "system_id": active_system_id,
-                    "result_snapshot": {
-                        "mapped_room_ids": mapped_room_ids,
-                        "dependency_status": dependency_status,
-                        "input_fingerprint": getattr(active_result, "input_fingerprint", None),
-                        "result_fingerprint": getattr(active_result, "result_fingerprint", None),
-                        "active_cad_calculation": active_result_data,
-                    },
+                    "result_snapshot": result_snapshot,
                 }
         p4_state["networks"] = network_entries
         sources = build_project_cad_export_sources(
