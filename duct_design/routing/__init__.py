@@ -4,7 +4,8 @@ from .spatial_router import (
     RoutingDiagnostic, RoutingError, RoutingOptions,
     SpatialRoutingResult, route_duct_network,
 )
-from .project_snapshot_adapter import route_project_snapshot\nfrom .project_adapter import (
+from .project_snapshot_adapter import route_project_snapshot
+from .project_adapter import (
     NetworkRoutingDiagnostic, ProjectRoutingResult, RoutedNetwork,
     route_export_networks,
 )
