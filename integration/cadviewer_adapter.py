@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 import sys
+from PySide6.QtWidgets import QMessageBox
 from .project_room_service import RoomCandidate
 
 def _resolve_cad_root() -> Path:
@@ -177,7 +178,15 @@ class CadViewerAdapter:
                 incremental=True,
             )
 
-        self.viewer._run_bg("Importing DXF…", load, apply, on_error)
+        def failed(message):
+            if self._closed or generation != self._import_generation:
+                return
+            if on_error is not None:
+                on_error(message)
+            else:
+                QMessageBox.critical(self.viewer, "Error", message)
+
+        self.viewer._run_bg("Importing DXF…", load, apply, failed)
 
     def candidates(self) -> tuple[RoomCandidate, ...]:
         if not self.resolved_units or not self.source_path:

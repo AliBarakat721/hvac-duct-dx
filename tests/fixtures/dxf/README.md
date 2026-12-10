@@ -34,6 +34,8 @@ adapter, then dispose it and report current RSS before and after teardown;
 their live-RSS growth is separately limited by `--max-live-rss-growth-mib`.
 The cancellation case closes the viewer during a deliberately delayed worker
 operation and fails if a queued result applies after close was requested.
+The suite also closes one adapter and imports with a fresh adapter to verify
+that a new document lifecycle can start cleanly.
 
 `--max-rss-delta-mib` defaults to 900 MiB as a portable safety ceiling, not as
 a performance target. `--max-live-rss-growth-mib` defaults to 256 MiB and

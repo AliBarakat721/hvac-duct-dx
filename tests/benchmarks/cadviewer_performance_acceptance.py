@@ -246,6 +246,37 @@ def cancellation_case(app, path: Path, timeout: float) -> dict:
         app.processEvents()
 
 
+def reopen_case(app, path: Path, timeout: float) -> dict:
+    closed = CadViewerAdapter()
+    if not closed.close():
+        raise AssertionError("fresh adapter did not close synchronously")
+    app.processEvents()
+
+    reopened = CadViewerAdapter()
+    done: list[str] = []
+    errors: list[str] = []
+    try:
+        reopened.import_dxf_async(str(path), "m", done.append, errors.append)
+        if not pump_until(app, lambda: bool(done or errors), timeout):
+            raise AssertionError("reopened adapter import timed out")
+        if errors:
+            raise AssertionError(errors[0])
+        if not pump_until(
+            app,
+            lambda: reopened.viewer._worker is None and not reopened.viewer.view._rendering,
+            timeout,
+        ):
+            raise AssertionError("reopened adapter left worker/rendering active")
+        return {
+            "closed_previous_adapter": True,
+            "resolved_units": done[0],
+            "scene_items": len(reopened.viewer.view.scene().items()),
+        }
+    finally:
+        reopened.close()
+        app.processEvents()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=("ci", "full"), default="ci")
@@ -301,6 +332,7 @@ def main() -> int:
             )
         results["cases"]["repeated_imports"] = repeated
         results["cases"]["import_cancellation"] = cancellation_case(app, paths["large" if "large" in paths else "medium"], args.timeout)
+        results["cases"]["adapter_reopen"] = reopen_case(app, paths["medium"], args.timeout)
 
         if args.profile in {"ci", "full"}:
             real = REPO_ROOT / "tests/fixtures/dxf/SchoolProjectEngineersHouse.dxf"
