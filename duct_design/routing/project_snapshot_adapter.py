@@ -157,6 +157,8 @@ def _terminal_anchors(snapshot: ProjectCadExportSnapshot, network: DuctNetworkEx
                 terminal.air_terminal_id,
             ))
             continue
+        if terminal.node_id in ambiguous_node_ids:
+            continue
         previous = anchors.get(terminal.node_id)
         if previous is not None and previous != xy:
             diagnostics.append(NetworkRoutingDiagnostic(
@@ -165,6 +167,7 @@ def _terminal_anchors(snapshot: ProjectCadExportSnapshot, network: DuctNetworkEx
                 terminal.node_id,
             ))
             anchors.pop(terminal.node_id, None)
+            ambiguous_node_ids.add(terminal.node_id)
             continue
         anchors[terminal.node_id] = xy
     return anchors, diagnostics
