@@ -167,7 +167,7 @@ def _operating_point_at_flow(
             point = dict(low)
             for field in (
                 "total_pressure_inwg", "throw_min_ft", "throw_max_ft",
-                "nc_numeric", "neck_velocity_fpm", "calculator_airflow_cfm",
+                "neck_velocity_fpm", "calculator_airflow_cfm",
             ):
                 low_value = _number(low.get(field))
                 high_value = _number(high.get(field))
@@ -176,9 +176,18 @@ def _operating_point_at_flow(
                     if low_value is not None and high_value is not None else None
                 )
             point["airflow_cfm"] = target_cfm
-            # NC bands are categorical rather than numeric interpolation data;
-            # retain the upper-flow band as a conservative label.
+            # NC is not linearly interpolated: it is logarithmic/acoustic and
+            # vendor ratings are reported as bands. Use the worse (higher)
+            # verified endpoint as a conservative screening value.
+            low_nc = _number(low.get("nc_numeric"))
+            high_nc = _number(high.get("nc_numeric"))
+            point["nc_numeric"] = (
+                max(low_nc, high_nc)
+                if low_nc is not None and high_nc is not None else None
+            )
             point["nc_label"] = high.get("nc_label", low.get("nc_label"))
+            point["nc_interpolation_policy"] = "maximum_verified_bracket_endpoint"
+            point["nc_bracket_values"] = [low_nc, high_nc]
             point["curve_bracket_cfm"] = [low_flow, high_flow]
             point["interpolation_fraction"] = fraction
             return point, high_flow, low_flow, high_flow, (low, high)
@@ -354,6 +363,9 @@ class DiffuserSelectionService:
             "allow_additional_diffusers": request.allow_additional_diffusers,
             "max_quantity": request.max_quantity,
             "tolerance_cfm": request.tolerance_cfm,
+            # Allocation revision, system identity, confirmed equipment and
+            # other caller-owned engineering inputs are part of the decision.
+            "metadata": dict(request.metadata),
         })
         out_fp = fingerprint({
             "status": DiffuserSelectionStatus.SELECTED.value,
@@ -386,10 +398,9 @@ class DiffuserSelectionService:
                 tuple(self._warnings(record))
                 + (("Performance values linearly interpolated between catalog airflow points; estimate only.",)
                    if record.get("curve_bracket_cfm") else ())
-                + (("NC is available only as a catalog band; no numeric NC was interpolated.",)
-                   if record.get("curve_bracket_cfm")
-                   and _number(record.get("nc_numeric")) is None
-                   and record.get("nc_label") is not None else ())
+                + (("NC screening uses the worse verified endpoint of the catalog airflow bracket; it is not linearly interpolated.",)
+                   if record.get("nc_interpolation_policy")
+                   == "maximum_verified_bracket_endpoint" else ())
             ),
             provenance={
                 "catalog_id": catalog.catalog_id, "catalog_version": catalog.version,
