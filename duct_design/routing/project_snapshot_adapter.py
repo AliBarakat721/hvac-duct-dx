@@ -623,7 +623,13 @@ def route_project_snapshot(
                         "No verified placement or generated junction waypoint is available.",
                         node_id,
                     ))
-            if segment.width_in is None or not isfinite(segment.width_in) or segment.width_in <= 0:
+            effective_width_in = width_overrides.get(
+                (network.network_id, segment.segment_id), segment.width_in
+            )
+            if (
+                effective_width_in is None or isinstance(effective_width_in, bool)
+                or not isfinite(effective_width_in) or effective_width_in <= 0
+            ):
                 diagnostics.append(NetworkRoutingDiagnostic(
                     "DUCT_WIDTH_UNAVAILABLE",
                     "A positive finite P4 width is required for spatial clearance.",
@@ -641,9 +647,7 @@ def route_project_snapshot(
                     segment.segment_id,
                     segment.start_node_id,
                     segment.end_node_id,
-                    width_overrides.get(
-                        (network.network_id, segment.segment_id), segment.width_in
-                    ) * 0.0254,
+                    effective_width_in * 0.0254,
                 )
                 for segment in network.segments
             )
