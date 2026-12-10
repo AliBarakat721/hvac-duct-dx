@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict, deque
 from dataclasses import replace
-from math import isfinite
+from math import isclose, isfinite
 from statistics import median
 from typing import Sequence
 
@@ -368,6 +368,7 @@ def route_project_snapshot(
         raise TypeError("options must be a RoutingOptions instance.")
 
     results: list[RoutedNetwork] = []
+    source_connections: dict[str, tuple[str, tuple[float, float], float]] = {}
     if snapshot.dependency_status != "CURRENT":
         return ProjectRoutingResult(tuple(
             RoutedNetwork(
@@ -425,6 +426,32 @@ def route_project_snapshot(
                 coordinates[node_id] = xy
 
         source_xy, source_error = _source_equipment(snapshot, network)
+        if source_error is None and source_xy is not None:
+            source_relations = [
+                rel for rel in snapshot.relationships
+                if rel.relationship_type == "room_indoor_unit"
+                and rel.status == "resolved"
+                and rel.system_id == network.system_id
+                and rel.room_id in set(network.mapped_room_ids)
+            ]
+            indoor_ids = {rel.indoor_unit_id for rel in source_relations if rel.indoor_unit_id}
+            root_id = (
+                network.source_node_id
+                if network.network_type == "SUPPLY"
+                else (network.sink_node_id or network.source_node_id)
+            )
+            root_widths = [
+                segment.width_in * 0.0254
+                for segment in network.segments
+                if root_id in {segment.start_node_id, segment.end_node_id}
+                and segment.width_in is not None
+                and isfinite(segment.width_in)
+                and segment.width_in > 0
+            ]
+            if len(indoor_ids) == 1 and root_widths:
+                source_connections[network.network_id] = (
+                    next(iter(indoor_ids)), source_xy, max(root_widths)
+                )
         source_node_id = (
             network.source_node_id
             if network.network_type == "SUPPLY"
@@ -513,7 +540,33 @@ def route_project_snapshot(
             routes=routes,
             diagnostics=tuple(diagnostics),
         ))
-    for collision in find_inter_network_collisions(results, clearance_m=options.clearance_m):
+    shared_anchor_zones: list[tuple[str, str, float, float, float]] = []
+    network_ids = [item.network_id for item in snapshot.networks]
+    for index, first_id in enumerate(network_ids):
+        first = source_connections.get(first_id)
+        if first is None:
+            continue
+        for second_id in network_ids[index + 1:]:
+            second = source_connections.get(second_id)
+            if second is None or first[0] != second[0]:
+                continue
+            if not (
+                isclose(first[1][0], second[1][0], rel_tol=0.0, abs_tol=1e-9)
+                and isclose(first[1][1], second[1][1], rel_tol=0.0, abs_tol=1e-9)
+            ):
+                continue
+            radius = (
+                first[2] / 2.0 + second[2] / 2.0
+                + 2.0 * options.clearance_m + 1e-6
+            )
+            shared_anchor_zones.append((
+                first_id, second_id, first[1][0], first[1][1], radius,
+            ))
+    for collision in find_inter_network_collisions(
+        results,
+        clearance_m=options.clearance_m,
+        shared_anchor_zones=tuple(shared_anchor_zones),
+    ):
         message = (
             f"Network {collision.first_network_id!r} segment {collision.first_segment_id!r} "
             f"overlaps network {collision.second_network_id!r} segment "
