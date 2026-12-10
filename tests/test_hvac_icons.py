@@ -2,7 +2,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM","offscreen")
 import pytest
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication,QLabel,QPushButton
+from PySide6.QtWidgets import QApplication,QLabel,QPushButton,QTabWidget
 from hvac_icons import icons
 @pytest.fixture(scope="session")
 def app():
@@ -30,3 +30,20 @@ def test_widget_helpers(app):
 def test_status_text_is_escaped(app):
     label=QLabel(); icons.set_status_label(label,"warning","<script>unsafe</script>")
     assert "&lt;script&gt;" in label.text() and "<script>" not in label.text()
+
+def test_real_esp_dialog_uses_svg_icons(app):
+    from main import ESPDialog
+    dialog=ESPDialog(initial_cfm=500)
+    try:
+        tabs=dialog.findChild(QTabWidget)
+        assert tabs is not None
+        assert [tabs.tabText(i) for i in range(tabs.count())]==["Presets","Detailed Calculation"]
+        assert all(not tabs.tabIcon(i).isNull() for i in range(tabs.count()))
+        buttons={button.text():button for button in dialog.findChildren(QPushButton)}
+        for name in ("Calculate","Apply","Cancel"):
+            assert name in buttons
+            assert not buttons[name].icon().isNull()
+        assert dialog.findChild(QLabel, "missing") is None
+        assert any(label.text()=="External Static Pressure Calculator" for label in dialog.findChildren(QLabel))
+    finally:
+        dialog.close()
