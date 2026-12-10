@@ -34,6 +34,7 @@ from PySide6.QtGui import (
     QFont,
     QImage,
     QKeySequence,
+    QIcon,
     QPainter,
     QPen,
     QPixmap,
@@ -288,8 +289,9 @@ QToolTip {{ background:{C_CARD}; color:{C_TEXT}; border:1px solid {C_BORDER}; pa
 
 QFrame#header {{ background:{C_BG}; border-bottom:1px solid {C_BORDER}; }}
 QFrame#header QLabel {{ background:transparent; }}
-QToolButton#sidebarToggle {{ background:transparent; color:{C_TEXT}; border:1px solid {C_BORDER}; border-radius:5px; padding:6px 10px; font-weight:600; }}
-QToolButton#sidebarToggle:hover {{ background:{C_CARD}; color:white; }}
+QToolButton#sidebarToggle {{ background:transparent; color:{C_TEXT}; border:1px solid transparent; border-radius:7px; padding:5px; }}
+QToolButton#sidebarToggle:hover {{ background:{C_CARD}; border:1px solid {C_BORDER}; }}
+QToolButton#sidebarToggle:pressed, QToolButton#sidebarToggle:checked {{ background:{C_CARD}; }}
 QLabel#appTitle {{ font-size:20px; font-weight:700; color:#60A5FA; }}
 QLabel#appSub {{ color:{C_MUTED}; font-size:11px; }}
 QLabel#pageTitle {{ font-size:18px; font-weight:700; color:{C_TEXT}; background:transparent; }}
@@ -1116,7 +1118,7 @@ def _set_sidebar_visible(app, visible, persist=True):
     if action is not None:
         action.blockSignals(True)
         action.setChecked(visible)
-        action.setText("◀ Hide Sidebar" if visible else "▶ Show Sidebar")
+        action.setText("Hide Project Sidebar" if visible else "Show Project Sidebar")
         action.setToolTip(
             "Hide the project sidebar (Ctrl+B)" if visible
             else "Show the project sidebar (Ctrl+B)"
@@ -1226,7 +1228,8 @@ def _build_menus(app):
 
     v = mb.addMenu("&View")
     app.sidebar_toggle_action = QAction(
-        "◀ Hide Sidebar" if app._sidebar_visible else "▶ Show Sidebar", app)
+        "Hide Project Sidebar" if app._sidebar_visible else "Show Project Sidebar", app)
+    app.sidebar_toggle_action.setIcon(_sidebar_toggle_icon())
     app.sidebar_toggle_action.setCheckable(True)
     app.sidebar_toggle_action.setChecked(app._sidebar_visible)
     app.sidebar_toggle_action.setShortcut(QKeySequence("Ctrl+B"))
@@ -1236,6 +1239,9 @@ def _build_menus(app):
     app.sidebar_toggle_action.toggled.connect(
         lambda visible: _set_sidebar_visible(app, visible))
     app.sidebar_toggle_button.setDefaultAction(app.sidebar_toggle_action)
+    app.sidebar_toggle_button.setToolButtonStyle(Qt.ToolButtonIconOnly)
+    app.sidebar_toggle_button.setFixedSize(36, 36)
+    app.sidebar_toggle_button.setAccessibleName("Toggle project sidebar")
     v.addAction(app.sidebar_toggle_action)
 
     h = mb.addMenu("&Help")
@@ -1345,12 +1351,39 @@ def _install_table_menus(app):
                   context=Qt.WidgetShortcut)
 
 
+def _sidebar_toggle_icon():
+    """Draw a compact panel-left glyph matching familiar app sidebar controls."""
+    pixmap = QPixmap(24, 24)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(QPen(QColor(C_MUTED), 1.5))
+    painter.setBrush(QColor(C_CARD))
+    painter.drawRoundedRect(QRectF(3, 4, 18, 16), 3, 3)
+    painter.setPen(QPen(QColor(C_MUTED), 1.3))
+    painter.drawLine(9, 5, 9, 19)
+    painter.fillRect(QRectF(4.5, 5.5, 3, 13), QColor("#60A5FA"))
+    painter.end()
+    return QIcon(pixmap)
+
+
 # ── header ────────────────────────────────────────────────────
 def _build_header(app):
     f = QFrame()
     f.setObjectName("header")
     h = QHBoxLayout(f)
-    h.setContentsMargins(20, 8, 20, 8)
+    h.setContentsMargins(16, 8, 20, 8)
+    h.setSpacing(12)
+    app.sidebar_toggle_button = QToolButton()
+    app.sidebar_toggle_button.setObjectName("sidebarToggle")
+    app.sidebar_toggle_button.setAutoRaise(True)
+    app.sidebar_toggle_button.setCursor(Qt.PointingHandCursor)
+    app.sidebar_toggle_button.setFixedSize(36, 36)
+    app.sidebar_toggle_button.setToolButtonStyle(Qt.ToolButtonIconOnly)
+    app.sidebar_toggle_button.setToolTip("Toggle project sidebar (Ctrl+B)")
+    app.sidebar_toggle_button.setAccessibleName("Toggle project sidebar")
+    h.addWidget(app.sidebar_toggle_button, 0, Qt.AlignVCenter)
+
     left = QVBoxLayout()
     left.setSpacing(0)
     left.addWidget(_label("Duct DX Equipment Selector  ·  HAP Analyzer", "appTitle"))
@@ -1364,13 +1397,6 @@ def _build_header(app):
     right.setSpacing(0)
     right.addWidget(app.hdr_project, 0, Qt.AlignRight)
     right.addWidget(app.hdr_stats, 0, Qt.AlignRight)
-    app.sidebar_toggle_button = QToolButton()
-    app.sidebar_toggle_button.setObjectName("sidebarToggle")
-    app.sidebar_toggle_button.setToolButtonStyle(Qt.ToolButtonTextOnly)
-    app.sidebar_toggle_button.setAutoRaise(True)
-    app.sidebar_toggle_button.setCursor(Qt.PointingHandCursor)
-    app.sidebar_toggle_button.setMinimumWidth(126)
-    h.addWidget(app.sidebar_toggle_button)
     h.addLayout(right)
     return f
 
