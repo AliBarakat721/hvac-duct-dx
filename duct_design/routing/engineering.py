@@ -319,7 +319,7 @@ def assess_routed_network_engineering(
     return RoutedEngineeringAssessment(
         network_result=calculation, critical_path=critical_path,
         route_lengths_ft=tuple(route_lengths), diagnostics=tuple(diagnostics),
-        fitting_losses_fully_selected=False, pressure_budget_complete=False,
+        fitting_losses_fully_selected=fitting_losses_fully_selected,
         duct_dimensions_reselected=sizing_complete, route_clearance_revalidated=False,
         fan_available_esp_inwg=fan_available_esp,
         fan_static_margin_inwg=fan_static_margin,
