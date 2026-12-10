@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Sequence
 
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,7 @@ def find_inter_network_collisions(
     networks: Sequence[object],
     *,
     clearance_m: float,
+    shared_anchor_zones: Sequence[tuple[str, str, float, float, float]] = (),
 ) -> tuple[InterNetworkCollision, ...]:
     """Find width-envelope overlap between distinct P4 networks.
 
@@ -33,6 +34,11 @@ def find_inter_network_collisions(
     if not isfinite(clearance_m) or clearance_m < 0:
         raise ValueError("clearance_m must be a finite non-negative number.")
     collisions: list[InterNetworkCollision] = []
+    zones_by_pair: dict[frozenset[str], list[tuple[float, float, float]]] = {}
+    for first_id, second_id, x, y, radius in shared_anchor_zones:
+        if not all(isfinite(value) for value in (x, y, radius)) or radius <= 0:
+            raise ValueError("Shared equipment anchor zones must have finite coordinates and positive radii.")
+        zones_by_pair.setdefault(frozenset((first_id, second_id)), []).append((x, y, radius))
     for index, first_network in enumerate(networks):
         for second_network in networks[index + 1:]:
             if first_network.network_id == second_network.network_id:
@@ -49,7 +55,12 @@ def find_inter_network_collisions(
                         cap_style="flat",
                         join_style="mitre",
                     )
-                    overlap_area = first_envelope.intersection(second_envelope).area
+                    overlap = first_envelope.intersection(second_envelope)
+                    for x, y, radius in zones_by_pair.get(
+                        frozenset((first_network.network_id, second_network.network_id)), ()
+                    ):
+                        overlap = overlap.difference(Point(x, y).buffer(radius))
+                    overlap_area = overlap.area
                     if overlap_area > 1e-8:
                         collisions.append(InterNetworkCollision(
                             first_network.network_id,
