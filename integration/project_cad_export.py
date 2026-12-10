@@ -3098,6 +3098,7 @@ def build_project_cad_export_snapshot(
             "version": drawing.version,
             "source_units": drawing.source_units,
             "source_to_m_scale": drawing.source_to_m_scale,
+            "target_to_m_scale": drawing.target_to_m_scale,
             "entities": tuple(
                 {
                     "handle": entity.handle,
