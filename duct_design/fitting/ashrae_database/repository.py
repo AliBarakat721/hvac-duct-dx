@@ -59,7 +59,10 @@ class AshraeFittingDatabase:
             self.sha256 = digest.hexdigest()
             checksum_path = path.with_suffix(path.suffix + ".sha256")
             if checksum_path.is_file():
-                expected_digest = checksum_path.read_text(encoding="ascii").strip().split()[0].lower()
+                manifest_fields = checksum_path.read_text(encoding="ascii").strip().split()
+                if not manifest_fields or not re.fullmatch(r"[0-9a-fA-F]{64}", manifest_fields[0]):
+                    raise AshraeDatabaseError("ASHRAE database checksum manifest is malformed.")
+                expected_digest = manifest_fields[0].lower()
                 if expected_digest != self.sha256:
                     raise AshraeDatabaseError(
                         "ASHRAE database SHA-256 does not match its installed checksum manifest."
