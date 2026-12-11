@@ -1702,7 +1702,7 @@ def _build_equipment_page(app):
     app.esp = QLineEdit()
     app.esp.setPlaceholderText("Documented ESP")
     app.esp_source = QLineEdit()
-    app.esp_source.setPlaceholderText("Optional HAP report / schedule reference")
+    app.esp_source.setPlaceholderText("Required HAP report / schedule reference")
     app.esp_calc_btn = _btn("Calculator", "secondary", app.open_esp_calculator,
                             "The calculator produces a preliminary estimate, not a verified selection input.")
     esp_w = QWidget()
@@ -1716,7 +1716,7 @@ def _build_equipment_page(app):
         "Enter a documented system ESP in inches of water gauge.",
     ))
     t1l.addWidget(_row(
-        "ESP source / reference",
+        "ESP source / reference (required)",
         app.esp_source,
         "Capture the HAP report, schedule, or other source used for the required ESP.",
     ))
@@ -1867,7 +1867,12 @@ def _build_equipment_page(app):
     bar.addWidget(app.export)
     rv.addLayout(bar)
 
-    right_tabs.addTab(search_tab, "Catalog Search")
+    right_tabs.addTab(search_tab, "Catalog Search (Legacy)")
+    right_tabs.setTabToolTip(
+        0,
+        "Legacy catalogue lookup and cart workflow. Its results are not "
+        "automatically transferred or approved by Phase 3."
+    )
     right_tabs.addTab(_build_engineering_selection_panel(app),
                       "Engineering Selection (Phase 3)")
     rv.addWidget(right_tabs, 1)
@@ -1894,11 +1899,22 @@ def _build_engineering_selection_panel(app):
     v.setContentsMargins(0, 0, 0, 0)
 
     v.addWidget(_label("ROOM / SYSTEM REQUIREMENT", "section"))
+    workflow_note = _label(
+        "Phase 3 is the engineering-validated selection workflow. Legacy "
+        "Catalog Search results are separate and are not treated as approved "
+        "Phase 3 candidates.",
+        "hint",
+        wrap=True,
+    )
+    v.addWidget(workflow_note)
     picker = QGridLayout()
     picker.setHorizontalSpacing(8)
     picker.setVerticalSpacing(6)
     app.p3_system_combo = QComboBox()
     app.p3_system_combo.setMinimumWidth(240)
+    app.p3_system_combo.currentIndexChanged.connect(
+        app._p3_on_system_combo_changed
+    )
     app.p3_load_btn = _btn("Load Requirements", "secondary",
                            app._p3_load_requirement,
                            "Read the selected room/system engineering result.")
