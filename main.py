@@ -5724,6 +5724,8 @@ class App(QMainWindow):
                         "allocation_revision": allocation.allocation_revision,
                     },
                 )
+            self.duct_design_page.set_project_network_state(self._p4_state)
+            self._mark_project_dirty()
             results = []
             for allocation in target_allocations:
                 results.append(run_room_diffuser_selection(
