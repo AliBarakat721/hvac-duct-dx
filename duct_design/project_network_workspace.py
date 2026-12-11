@@ -12,6 +12,7 @@ from typing import Any
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QDialog,
     QGroupBox,
     QInputDialog,
     QHBoxLayout,
@@ -219,6 +220,7 @@ class ProjectNetworkWorkspace(QWidget):
         )
         self.network_tree.clear()
         self._item_details.clear()
+        self.edit_fittings_button.setEnabled(False)
 
         all_return_records = state.get("return_terminals", [])
         if not isinstance(all_return_records, list):
@@ -726,7 +728,7 @@ class ProjectNetworkWorkspace(QWidget):
             QMessageBox.warning(self, "Fitting Snapshot Invalid", str(exc))
             return
         dialog = FittingInputEditorDialog(network, fittings, parent=self)
-        if dialog.exec() == dialog.Accepted:
+        if dialog.exec() == QDialog.Accepted:
             self.fitting_inputs_edit_requested.emit(network_id, dialog.fittings)
 
 
