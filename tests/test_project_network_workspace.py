@@ -84,3 +84,32 @@ def test_project_network_workspace_empty_state_is_explicit(qapp):
         assert "not promoted to canonical project networks" in widget.details.toPlainText()
     finally:
         widget.close()
+
+
+def test_unmapped_return_terminal_is_visible_and_blocked(qapp):
+    from duct_design.project_network_workspace import ProjectNetworkWorkspace
+
+    widget = ProjectNetworkWorkspace()
+    try:
+        widget.set_project_state({
+            "networks": {},
+            "return_terminals": [{
+                "return_grille_id": "RG-UNMAPPED",
+                "project_room_id": "ROOM-1",
+                "system_id": "SYS-1",
+                "return_airflow": 400.0,
+                "return_airflow_unit": "CFM",
+                "network_id": None,
+                "terminal_id": None,
+            }],
+        })
+        assert widget.network_tree.topLevelItemCount() == 1
+        group = widget.network_tree.topLevelItem(0)
+        assert "Unmapped return records" in group.text(0)
+        assert group.text(1) == "BLOCKED"
+        assert group.childCount() == 1
+        assert "cannot participate in a verified return pressure calculation" in (
+            widget.details.toPlainText()
+        )
+    finally:
+        widget.close()
