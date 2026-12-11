@@ -338,6 +338,8 @@ def test_recalculate_p4_system_publishes_supply_return_and_survives_save_reopen(
     system_snapshot = result.p4_state["system_results"]["SYS-1"]
     assert system_snapshot["dependency_status"] == "CURRENT"
     assert system_snapshot["network_ids"] == ["RET-1", "SUP-1"]
+    assert set(system_snapshot["network_input_fingerprints"]) == {"RET-1", "SUP-1"}
+    assert set(system_snapshot["network_result_fingerprints"]) == {"RET-1", "SUP-1"}
     assert system_snapshot["fan_boundary"]["fan_id"] == "FAN-1"
     assert system_snapshot["calculation_result"]["fan_result"]["system_type"] == "COMPLETE"
     assert system_snapshot["calculation_status"] == result.outcome.fan_result.status.value
