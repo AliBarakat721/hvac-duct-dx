@@ -17,7 +17,6 @@ from .engine import JetFamily, calculate_throw
 _FAMILY_MAP = {
     "ccd-supply": JetFamily.CCD_RADIAL,
     "4scd": JetFamily.FOUR_WAY_CEILING,
-    "3scd": JetFamily.THREE_WAY_CEILING,
 }
 
 
@@ -54,10 +53,16 @@ def evaluate_selected_diffuser_screening(
         "Generic ASHRAE screening only; this is not a manufacturer performance curve.",
         "The 50 fpm result is a Zone 3 estimate; apply the conditional 30% Zone 4 reduction only when Zone 4 applicability is established.",
     ]
+    try:
+        airflow_value = float(airflow_per_diffuser_cfm)
+    except (TypeError, ValueError):
+        airflow_value = float("nan")
     result: dict[str, Any] = {
         "model_id": model_id,
         "family": family,
-        "airflow_per_diffuser_cfm": float(airflow_per_diffuser_cfm),
+        "discharge_pattern": candidate.get("throw_direction"),
+        "quantity": candidate.get("quantity"),
+        "airflow_per_diffuser_cfm": airflow_value,
         "mounting_height_m": mounting_height_m,
         "room_dimensions_m": list(room_dimensions_m) if room_dimensions_m else None,
         "area_basis": "neck",
@@ -66,13 +71,13 @@ def evaluate_selected_diffuser_screening(
         "status": "not_screened",
         "warnings": warnings,
     }
+    if family == "3scd":
+        result["status"] = "unsupported_generic_coefficient"
+        warnings.append("No generic ASHRAE Kc3 is published here for the three-way ceiling pattern.")
+        return result
     jet_family = _FAMILY_MAP.get(family)
     if jet_family is None:
-        result["status"] = (
-            "unsupported_generic_coefficient"
-            if family == "3scd"
-            else "not_applicable_or_unknown_family"
-        )
+        result["status"] = "not_applicable_or_unknown_family"
         warnings.append("No generic ASHRAE Kc3 is configured for this diffuser family.")
         return result
     neck_size = str(candidate.get("neck_size") or "")
@@ -81,7 +86,7 @@ def evaluate_selected_diffuser_screening(
         result["status"] = "neck_area_unavailable"
         warnings.append("A valid neck size is required to calculate the Table 1 Ao basis.")
         return result
-    if isinstance(airflow_per_diffuser_cfm, bool) or not math.isfinite(float(airflow_per_diffuser_cfm)) or airflow_per_diffuser_cfm <= 0:
+    if isinstance(airflow_per_diffuser_cfm, bool) or not math.isfinite(airflow_value) or airflow_value <= 0:
         result["status"] = "invalid_airflow"
         warnings.append("Airflow per diffuser must be finite and positive.")
         return result
@@ -91,7 +96,7 @@ def evaluate_selected_diffuser_screening(
         if isinstance(target_fpm, bool) or not math.isfinite(float(target_fpm)) or target_fpm <= 0:
             raise ValueError("target velocities must be finite and positive")
         calculation = calculate_throw(
-            airflow_cfm=float(airflow_per_diffuser_cfm),
+            airflow_cfm=airflow_value,
             effective_outlet_area_m2=area_m2,
             target_velocity_m_s=float(target_fpm) * 0.00508,
             family=jet_family,
