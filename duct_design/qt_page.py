@@ -60,6 +60,7 @@ class DuctDesignTab(QWidget):
     TARGET_FRICTION = "Target Friction"
 
     project_changed = Signal()
+    return_airflow_edit_requested = Signal(str, str, float)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -85,6 +86,9 @@ class DuctDesignTab(QWidget):
         self.sizing_workspace_layout.setContentsMargins(4, 8, 4, 4)
         self.sizing_workspace_layout.setSpacing(12)
         self.project_network_workspace = ProjectNetworkWorkspace()
+        self.project_network_workspace.return_airflow_edit_requested.connect(
+            self.return_airflow_edit_requested
+        )
         self.workspace_tabs.addTab(self.project_network_workspace, "Project Networks")
         self.workspace_tabs.addTab(self.network_workspace, "Manual Network (Advanced)")
         self.workspace_tabs.addTab(self.sizing_workspace, "Independent Sizing")
