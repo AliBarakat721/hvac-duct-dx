@@ -303,6 +303,27 @@ class DuctCatalogRepository:
         finally:
             connection.close()
 
+
+    def list_duct_roughness(self) -> tuple[dict[str, Any], ...]:
+        """Return all material/condition roughness options with provenance."""
+        from .extended_catalog import list_duct_roughness
+        return list_duct_roughness(self.db_path)
+
+    def get_duct_roughness(self, material: str, condition: str) -> dict[str, Any] | None:
+        """Return an exact material/condition selection; never infer a condition."""
+        from .extended_catalog import get_duct_roughness
+        return get_duct_roughness(self.db_path, material, condition)
+
+    def list_fitting_coefficients(self) -> tuple[dict[str, Any], ...]:
+        """Return imported coefficients, including unsupported source records."""
+        from .extended_catalog import list_fitting_coefficients
+        return list_fitting_coefficients(self.db_path)
+
+    def get_fitting_coefficient(self, fitting_id: str):
+        """Return a provisional engine coefficient only when its definition is usable."""
+        from .extended_catalog import get_fitting_coefficient
+        return get_fitting_coefficient(self.db_path, fitting_id)
+
     @lru_cache(maxsize=1)
     def list_air_conditions(self) -> tuple[dict[str, Any], ...]:
         """Return catalog air conditions with provenance for future UI selection."""
