@@ -752,6 +752,17 @@ class DuctDesignTab(QWidget):
             "input_json": self.engineering_input.toPlainText(),
             "result_snapshot": to_primitive(self._engineering_result) if self._engineering_result else None,
             "cart_result_snapshot": self._cart_result_snapshot,
+            "roughness_selection": {
+                "material": (
+                    None if self.roughness_material_combo.currentIndex() == 0
+                    else self.roughness_material_combo.currentText()
+                ),
+                "condition": (
+                    None if self.roughness_condition_combo.currentIndex() == 0
+                    else self.roughness_condition_combo.currentText()
+                ),
+                "roughness_mm": self.roughness.value(),
+            },
         }
 
     def restore_project_data(self, payload: dict | None) -> bool:
@@ -763,6 +774,37 @@ class DuctDesignTab(QWidget):
         if not isinstance(source, str):
             raise ValueError("Saved engineering input_json must be a string.")
         self.engineering_input.setPlainText(source)
+        roughness_selection = payload.get("roughness_selection")
+        if isinstance(roughness_selection, dict):
+            roughness_mm = roughness_selection.get("roughness_mm", 0.09)
+            if (
+                not isinstance(roughness_mm, (int, float))
+                or isinstance(roughness_mm, bool)
+            ):
+                raise ValueError("Saved roughness_mm must be a finite number.")
+            self.roughness.setValue(float(roughness_mm))
+            material = roughness_selection.get("material")
+            condition = roughness_selection.get("condition")
+            if material is None:
+                self.roughness_material_combo.setCurrentIndex(0)
+            else:
+                if not isinstance(material, str) or not material.strip():
+                    raise ValueError("Saved roughness material must be a non-empty string.")
+                material_index = self.roughness_material_combo.findText(material)
+                if material_index <= 0:
+                    raise ValueError(
+                        f"Saved roughness material {material!r} is not in the current catalog."
+                    )
+                self.roughness_material_combo.setCurrentIndex(material_index)
+                if condition is not None:
+                    if not isinstance(condition, str) or not condition.strip():
+                        raise ValueError("Saved roughness condition must be a non-empty string.")
+                    condition_index = self.roughness_condition_combo.findText(condition)
+                    if condition_index <= 0:
+                        raise ValueError(
+                            f"Saved roughness condition {condition!r} is not in the current catalog."
+                        )
+                    self.roughness_condition_combo.setCurrentIndex(condition_index)
         cart_snapshot = payload.get("cart_result_snapshot")
         if isinstance(cart_snapshot, dict):
             self._cart_result_snapshot = dict(cart_snapshot)
