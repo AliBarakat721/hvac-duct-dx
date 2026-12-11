@@ -157,6 +157,13 @@ def test_evaluation_bridges_into_existing_typed_network_input(fitting_db):
     assert network_input.coefficient.k == pytest.approx(7.5)
     assert network_input.coefficient.source.value == "CATALOG_REFERENCE"
     assert network_input.coefficient.validity.value == "PROVISIONAL"
+    assert network_input.coefficient.source_version == "test-1"
+    assert network_input.coefficient.evaluation_unit_system == "IP"
+    assert dict(network_input.coefficient.evaluation_inputs) == {"X": 5.0, "Y": 5.0}
+    assert dict(network_input.coefficient.evaluation_input_units) == {
+        "X": "(X)", "Y": "(Y)"
+    }
+    assert dict(network_input.coefficient.evaluation_outputs) == {"Co": 7.5}
 
 
 def test_incomplete_interpolation_grid_is_rejected(fitting_db):
@@ -185,7 +192,7 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
     )
     evaluation = AshraeEvaluation(
         fitting=fitting,
-        inputs={},
+        inputs={"W": 12.0, "H": 10.0},
         outputs={"Co": 0.5, "Po": 0.08},
         units={"Co": "(Co)", "Po": "(in.w.g.)"},
         coefficient_variable=None,
@@ -193,6 +200,8 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
         pressure_loss_variable="Po",
         pressure_loss_value=0.08,
         source_version="test-1",
+        input_units={"W": "in", "H": "in"},
+        unit_system="IP",
     )
 
     class FakeDatabase:
@@ -257,6 +266,13 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
         assert dialog.result_input.coefficient.k == 0.5
         assert dialog.result_input.coefficient.validity.value == "PROVISIONAL"
         assert dialog.result_input.geometry.inlet_width_in == 12.0
+        assert dict(dialog.result_input.coefficient.evaluation_inputs) == {
+            "W": 12.0, "H": 10.0
+        }
+        assert dict(dialog.result_input.coefficient.evaluation_input_units) == {
+            "W": "in", "H": "in"
+        }
+        assert dialog.result_input.coefficient.evaluation_unit_system == "IP"
         assert dialog.result_input.geometry.turning_vane_count == 2
         assert dialog.result_input.geometry.flow_direction == "STRAIGHT"
         assert dialog.result_input.air_dynamic_viscosity_pa_s == 1.81e-5
