@@ -65,6 +65,7 @@ class DuctDesignTab(QWidget):
     relationship_resolution_requested = Signal(str)
     relationship_removal_requested = Signal(str)
     return_mapping_requested = Signal(str, str, str, str)
+    fitting_inputs_edit_requested = Signal(str, object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -104,6 +105,9 @@ class DuctDesignTab(QWidget):
         )
         self.project_network_workspace.return_mapping_requested.connect(
             self.return_mapping_requested
+        )
+        self.project_network_workspace.fitting_inputs_edit_requested.connect(
+            self.fitting_inputs_edit_requested
         )
         self.workspace_tabs.addTab(self.project_network_workspace, "Project Networks")
         self.workspace_tabs.addTab(self.network_workspace, "Manual Network (Advanced)")
