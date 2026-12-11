@@ -113,3 +113,35 @@ def test_unmapped_return_terminal_is_visible_and_blocked(qapp):
         )
     finally:
         widget.close()
+
+
+def test_failed_network_validation_is_blocked_even_when_dependencies_are_current(qapp):
+    from duct_design.project_network_workspace import ProjectNetworkWorkspace
+
+    widget = ProjectNetworkWorkspace()
+    try:
+        widget.set_project_state({
+            "networks": {
+                "SUP-INVALID": {
+                    "network": {
+                        "network_id": "SUP-INVALID",
+                        "network_type": "SUPPLY",
+                        "nodes": [],
+                        "segments": [],
+                        "terminals": [],
+                    },
+                    "result_snapshot": {
+                        "dependency_status": "CURRENT",
+                        "network_result": {
+                            "calculation_status": "COMPLETE",
+                            "validation": {"is_valid": False},
+                        },
+                    },
+                },
+            },
+        })
+        network = widget.network_tree.topLevelItem(0)
+        assert network.text(1) == "BLOCKED"
+        assert "failed engineering validation" in widget.details.toPlainText()
+    finally:
+        widget.close()
