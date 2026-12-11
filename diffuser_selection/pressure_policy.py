@@ -91,7 +91,10 @@ def assess_pressure(
     else:
         limit = None
 
-    if resolved_mode is PressureLimitMode.UNSPECIFIED or limit is None:
+    if resolved_mode is not PressureLimitMode.UNSPECIFIED and limit is None:
+        raise ValueError("a pressure limit is required for hard_limit or preference mode")
+
+    if resolved_mode is PressureLimitMode.UNSPECIFIED:
         value = pressure_value_for_basis(record, resolved_basis)
         return PressureAssessment(
             value, resolved_basis, PressureLimitMode.UNSPECIFIED, limit,
