@@ -209,6 +209,8 @@ def test_missing_cad_source_relationship_cannot_be_confirmed(qapp):
     from duct_design.project_network_workspace import ProjectNetworkWorkspace
 
     widget = ProjectNetworkWorkspace()
+    requests = []
+    widget.relationship_removal_requested.connect(requests.append)
     try:
         widget.set_project_state(
             {"networks": {}},
@@ -224,6 +226,9 @@ def test_missing_cad_source_relationship_cannot_be_confirmed(qapp):
         group = widget.network_tree.topLevelItem(0)
         widget.network_tree.setCurrentItem(group.child(0))
         assert not widget.confirm_mapping_button.isEnabled()
+        assert widget.remove_mapping_button.isEnabled()
+        widget.remove_mapping_button.click()
+        assert requests == ["REL-MISSING"]
     finally:
         widget.close()
 
