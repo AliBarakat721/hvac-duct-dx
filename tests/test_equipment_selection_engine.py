@@ -33,6 +33,8 @@ def test_engine_is_importable_without_qt_and_returns_named_results():
             required_esp_source_kind="HAP_IMPORT",
             heating_load=20_000,
             fan_speed="High",
+            indoor_db_c=27,
+            indoor_wb_c=19,
             outdoor_db_c=43,
         )
     )
@@ -63,6 +65,8 @@ def test_engine_supports_miraco_and_rooftop_table_families():
                 required_esp_source_reference="test equipment schedule, page 2",
                 required_esp_source_kind="USER_ENTERED",
                 fan_speed="Any",
+                indoor_db_c=27,
+                indoor_wb_c=19,
                 outdoor_db_c=43,
             )
         )
