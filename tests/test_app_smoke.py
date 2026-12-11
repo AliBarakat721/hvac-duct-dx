@@ -38,6 +38,9 @@ def _load_g01(window):
         if getattr(window, "systems", None):
             window.esp.setText("0.15")
             window.esp_source.setText("HAP fixture / schedule")
+            window.indoor_db_temp.setText("27")
+            window.indoor_wb_temp.setText("19")
+            window.outdoor_temp.setCurrentText("43")
             return
     pytest.fail("G01 extraction did not finish within 30 seconds")
 
