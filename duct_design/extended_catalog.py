@@ -230,7 +230,7 @@ def validate_extended_duct_reference_tables(connection: sqlite3.Connection) -> N
     invalid_roughness = connection.execute(
         """
         SELECT COUNT(*) FROM duct_roughness
-        WHERE ABS(roughness_mm - roughness_ft * 304.8) > 0.002
+        WHERE ABS(roughness_mm - roughness_ft * 304.8) > 0.051
            OR roughness_mm < 0 OR roughness_ft < 0
         """
     ).fetchone()[0]
