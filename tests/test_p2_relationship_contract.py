@@ -210,7 +210,10 @@ def test_derive_relationship_id_is_order_independent_and_endpoint_sensitive():
 @pytest.mark.parametrize(
     "kind,identity",
     [
-        (RelationshipType.ROOM_INDOOR_UNIT, {"indoor_unit_id": "IU"}),
+        (
+            RelationshipType.ROOM_INDOOR_UNIT,
+            {"room_id": "R", "indoor_unit_id": "IU", "system_id": "SYS"},
+        ),
         (RelationshipType.OUTDOOR_INDOOR_UNIT, {"indoor_unit_id": "IU"}),
         (
             RelationshipType.ROOM_TERMINAL,
