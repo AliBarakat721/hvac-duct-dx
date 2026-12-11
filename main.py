@@ -1573,6 +1573,10 @@ class App(QMainWindow):
         return self._p3_requirement_for_room(room)
 
     def _p3_load_requirement(self):
+        if hasattr(self, "p3_detail"):
+            self.p3_detail.clear()
+        if hasattr(self, "p3_status"):
+            self.p3_status.clear()
         try:
             requirement = self._p3_build_requirement()
         except (KeyError, TypeError, ValueError) as exc:
