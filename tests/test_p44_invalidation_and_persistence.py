@@ -317,6 +317,29 @@ def test_return_airflow_update_changes_typed_network_and_stales_snapshot():
     assert room_a.room_id in snapshot["mapped_room_ids"]
 
 
+
+def test_main_geometry_invalidation_updates_p4_network_snapshots():
+    import main
+
+    _, ctx, p4_state, (room_a, _, _), _, _ = _build_full_project()
+    app = main.App.__new__(main.App)
+    app._p4_state = p4_state
+    app._unified_dependencies = ctx.unified_dependencies
+    app._equipment_context = lambda: ctx
+    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda state: setattr(
+        app, "rendered_p4_state", state))
+
+    app._invalidate_project_dependency(
+        "geometry",
+        "Canonical room geometry changed.",
+        source_value={"project_room_id": room_a.room_id},
+    )
+
+    assert app._p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert app._p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert app.rendered_p4_state is app._p4_state
+
+
 def test_scoped_invalidation_across_all_15_upstream_events():
     service, ctx, p4_state, (r1, r2, r3), _, _ = _build_full_project()
 
