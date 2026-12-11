@@ -165,6 +165,48 @@ def _canonical_input(network: DuctNetwork, options: DuctDesignOptions,
     }
 
 
+def _validate_fitting_air_density(
+    fittings: tuple[FittingInput, ...], fan_boundary: FanBoundaryInput,
+) -> None:
+    """Require every connected fitting to use the system fan-boundary air state."""
+    boundary_density = fan_boundary.air_density_kg_m3
+    if (
+        isinstance(boundary_density, bool)
+        or not isinstance(boundary_density, (int, float))
+        or not math.isfinite(boundary_density)
+        or boundary_density <= 0
+    ):
+        raise EngineeringWorkflowError(
+            "Fan Boundary air density must be finite, positive, and expressed in kg/m3."
+        )
+    for fitting in fittings:
+        density = fitting.air_density_kg_m3
+        if (
+            isinstance(density, bool)
+            or not isinstance(density, (int, float))
+            or not math.isfinite(density)
+            or density <= 0
+        ):
+            raise EngineeringWorkflowError(
+                f"Fitting {fitting.fitting_id!r} air density must be finite and positive."
+            )
+        if str(fitting.air_density_unit).strip().lower().replace(" ", "") not in {
+            "kg/m3", "kg/m^3", "kg·m-3", "kgm-3",
+        }:
+            raise EngineeringWorkflowError(
+                f"Fitting {fitting.fitting_id!r} air density unit must be kg/m3; "
+                f"received {fitting.air_density_unit!r}."
+            )
+        if not math.isclose(
+            float(density), float(boundary_density), rel_tol=1e-9, abs_tol=1e-12,
+        ):
+            raise EngineeringWorkflowError(
+                f"Fitting {fitting.fitting_id!r} air density ({density:g} kg/m3) "
+                f"does not match Fan Boundary air density ({boundary_density:g} kg/m3). "
+                "Use one consistent system air density before recalculating."
+            )
+
+
 class EngineeringOrchestrator:
     """Coordinate network, fitting, critical-path and fan engines once."""
 
@@ -191,6 +233,10 @@ class EngineeringOrchestrator:
                 raise EngineeringWorkflowError(
                     f"Segment {segment_id} has legacy ΣK and typed fittings; refusing to count both mechanisms."
                 )
+
+        # A connected network has one system air state. Never combine fitting
+        # losses evaluated at a different density with Fan Boundary pressure.
+        _validate_fitting_air_density(fittings, fan_boundary)
 
         # Network sizing uses only legacy aggregate K for segments that do not
         # carry typed fittings. Typed losses are added to the same result model
