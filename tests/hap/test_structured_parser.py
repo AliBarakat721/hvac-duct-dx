@@ -23,3 +23,30 @@ def test_g01_matches_expected_structured_values():
     assert system.ventilation.outdoor_airflow.normalized_value == expected["ventilation"]["outdoor_airflow"]["normalized_value"]
     assert system.cooling.total_load.source_line == 48
     assert result.validation.status == "passed"
+
+
+def test_g01_space_and_zone_sensible_loads_are_extracted_from_labeled_columns():
+    result = StructuredHAPParser().parse(ROOT / "tests/hap/fixtures/G01.RTF")
+    assert len(result.project.zones) == 1
+    assert len(result.project.spaces) == 1
+    zone = result.project.zones[0]
+    space = result.project.spaces[0]
+    assert zone.cooling_load.total is None
+    assert zone.cooling_load.sensible.normalized_value == 21_300
+    assert space.cooling_load.total is None
+    assert space.cooling_load.sensible.normalized_value == 21_300
+    assert space.cooling_load.airflow.normalized_value == 995
+    assert space.heating_load.total.normalized_value == 6_300
+    assert space.area.normalized_value == 693.1
+
+
+def test_row_number_parser_respects_thousands_and_decimal_separators():
+    assert StructuredHAPParser._row_numbers("1,234 25.3 1,25") == [1234, 25.3, 1.25]
+
+
+def test_measurement_parser_uses_shared_number_normalizer():
+    from hap.models import HAPSection
+    section = HAPSection("cooling_sizing", "Cooling", 1, 1, "Total coil load 1,234.5 Btu/hr")
+    value = StructuredHAPParser._measurement(section, r"Total\\s+coil\\s+load", r"Btu\\s*/?\\s*h(?:r)?", "load")
+    assert value.value == 1234.5
+    assert value.normalized_value == 1234.5
