@@ -1176,26 +1176,36 @@ class App(QMainWindow):
     def _invalidate_project_dependency(self, kind, reason, *, source_value=None):
         """Advance project dependencies and stale affected canonical P4 results."""
         p4_invalidation_applied = False
+        room_invalidation_source = None
+        room_ids = []
         if kind == "geometry" and isinstance(source_value, list):
+            room_invalidation_source = "geometry"
             room_ids = sorted({
                 str(record.get("project_room_id") or "").strip()
                 for record in source_value
                 if isinstance(record, dict) and record.get("project_room_id")
             })
-            if room_ids and hasattr(self, "_p4_state"):
-                from integration.p4_dependency_coordinator import invalidate_for_room_change
+        elif kind == "hap" and isinstance(source_value, dict):
+            room_invalidation_source = "hap"
+            room_ids = sorted({
+                str(room_id).strip()
+                for room_id in source_value.get("invalidated_canonical_room_ids", [])
+                if room_id
+            })
+        if room_invalidation_source and room_ids and hasattr(self, "_p4_state"):
+            from integration.p4_dependency_coordinator import invalidate_for_room_change
 
-                context = self._equipment_context()
-                for room_id in room_ids:
-                    invalidate_for_room_change(
-                        context,
-                        self._p4_state,
-                        room_id=room_id,
-                        source="geometry",
-                        reason=str(reason),
-                    )
-                self._unified_dependencies = context.unified_dependencies
-                p4_invalidation_applied = True
+            context = self._equipment_context()
+            for room_id in room_ids:
+                invalidate_for_room_change(
+                    context,
+                    self._p4_state,
+                    room_id=room_id,
+                    source=room_invalidation_source,
+                    reason=str(reason),
+                )
+            self._unified_dependencies = context.unified_dependencies
+            p4_invalidation_applied = True
         elif (
             kind == "diffuser"
             and isinstance(source_value, dict)
