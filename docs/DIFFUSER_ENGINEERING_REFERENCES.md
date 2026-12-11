@@ -50,7 +50,7 @@ of copyrighted handbook or manufacturer tables.
    distance and band/rounding information. A colour-coded NC band is not a
    numeric sound-power value.
 
-## Pressure policy implemented by the selection contract
+## Pressure policy implemented in Phase 4
 
 - hard_limit: an explicit project/engineer limit is mandatory. A candidate
   passes only when a verified pressure value exists in the requested basis
@@ -78,6 +78,12 @@ because they are parsed into Python records.
 The Phase 4 selection service continues to fail closed on unverified operating
 points. This is intentional. Test fixtures with verified fields exercise the
 selection policy but are not production catalog data.
+
+The Legacy calculator still exposes its historical 0.20 in.w.g. default and
+its non-strict warning/ranking behavior for compatibility. It is not yet
+migrated to the new explicit request contract; do not assume Legacy and Phase 4
+have identical pressure decision semantics until that adapter migration and
+cross-engine characterization tests are completed.
 
 ## Sources consulted online
 
