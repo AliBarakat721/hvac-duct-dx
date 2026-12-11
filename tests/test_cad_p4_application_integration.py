@@ -145,7 +145,7 @@ def test_p4_failure_rolls_back_all_mutable_project_context(monkeypatch):
             layer_mapping=layers,
             identity=CadDrawingIdentity("DRAWING-1", "SESSION-1", "rev-1", "fp-1"),
             system_id="SYSTEM-1",
-            options=_options(),
+            options=__import__('duct_design.engine', fromlist=['DuctDesignOptions']).DuctDesignOptions(),
         )
 
     assert ctx.cart == before["cart"]
