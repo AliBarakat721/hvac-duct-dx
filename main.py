@@ -2089,6 +2089,7 @@ class App(QMainWindow):
             self.duct_design_page.set_project_network_state(
                 self._p4_state, self.project_relationships
             )
+            self._refresh_relationship_diagnostics()
             self.status.setText(f"CAD relationship confirmation blocked: {exc}")
             QMessageBox.warning(self, "CAD Relationship Confirmation Blocked", str(exc))
             return False
