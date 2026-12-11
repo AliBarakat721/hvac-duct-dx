@@ -319,6 +319,66 @@ def test_return_airflow_update_changes_typed_network_and_stales_snapshot():
 
 
 
+
+def test_individual_return_grille_edit_preserves_other_room_airflow():
+    from duct_design.orchestrator import to_primitive
+
+    _, _, p4_state, (room_a, room_b, _), _, _ = _build_full_project()
+    return_network = DuctNetwork(
+        "RET-1",
+        NetworkType.RETURN,
+        (
+            DuctNode("RGA", NodeType.TERMINAL),
+            DuctNode("RGB", NodeType.TERMINAL),
+            DuctNode("RJ", NodeType.JUNCTION),
+            DuctNode("AHU", NodeType.END),
+        ),
+        (
+            DuctNetworkSegment("RET-A", "RGA", "RJ", 10.0),
+            DuctNetworkSegment("RET-B", "RGB", "RJ", 12.0),
+            DuctNetworkSegment("RET-MAIN", "RJ", "AHU", 15.0),
+        ),
+        (
+            DuctTerminal("TR-A", "RGA", 350.0, room_a.room_id),
+            DuctTerminal("TR-B", "RGB", 450.0, room_b.room_id),
+        ),
+        "AHU",
+        sink_node_id="AHU",
+    )
+    p4_state["networks"]["RET-1"]["network"] = to_primitive(return_network)
+    set_p4_return_terminals(
+        p4_state,
+        (
+            ReturnAirTerminalRecord(
+                "RG-A", room_a.room_id, "SYS-1", 350.0,
+                terminal_id="TR-A", network_id="RET-1",
+            ),
+            ReturnAirTerminalRecord(
+                "RG-B", room_b.room_id, "SYS-1", 450.0,
+                terminal_id="TR-B", network_id="RET-1",
+            ),
+        ),
+    )
+
+    update_p4_return_terminal_airflow(
+        p4_state,
+        system_id="SYS-1",
+        return_grille_id="RG-A",
+        airflow_cfm=400.0,
+    )
+
+    records = {item["return_grille_id"]: item for item in p4_state["return_terminals"]}
+    assert records["RG-A"]["return_airflow_cfm"] == 400.0
+    assert records["RG-B"]["return_airflow_cfm"] == 450.0
+    terminals = {
+        item["terminal_id"]: item
+        for item in p4_state["networks"]["RET-1"]["network"]["terminals"]
+    }
+    assert terminals["TR-A"]["required_airflow_cfm"] == 400.0
+    assert terminals["TR-B"]["required_airflow_cfm"] == 450.0
+    assert p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+
+
 def test_main_geometry_invalidation_updates_p4_network_snapshots():
     import main
 
