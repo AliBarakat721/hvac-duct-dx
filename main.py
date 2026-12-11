@@ -1968,7 +1968,9 @@ class App(QMainWindow):
                 self._p4_state,
                 network_id=str(network_id),
                 fittings=selected,
-                cad_drawings=self._current_cad_drawing_contexts(),
+                # An empty live-editor list does not mean the project has no
+                # persisted CAD drawing context. Fall back to ctx.cad_drawings.
+                cad_drawings=self._current_cad_drawing_contexts() or None,
             )
         except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
             self.status.setText(f"P4 fitting update blocked: {exc}")
