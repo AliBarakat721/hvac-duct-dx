@@ -48,9 +48,9 @@ class DuctDesignOptions:
     size_step_in: float = 1.0
     max_aspect_ratio: float = 4.0
     air_temperature_c: float = 20.0
-    air_relative_humidity_pct: float | None = None
     absolute_pressure_kpa: float = 101.325
     roughness_mm: float = 0.09
+    air_relative_humidity_pct: float | None = None
 
 
 @dataclass(frozen=True)
