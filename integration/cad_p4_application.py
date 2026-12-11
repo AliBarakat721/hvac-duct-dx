@@ -800,6 +800,14 @@ def recalculate_p4_system(
         system_snapshot = {
             "system_id": system,
             "network_ids": [network.network_id for network in system_networks],
+            "network_input_fingerprints": {
+                outcome.network_id: outcome.input_fingerprint
+                for outcome in network_outcomes
+            },
+            "network_result_fingerprints": {
+                outcome.network_id: outcome.result_fingerprint
+                for outcome in network_outcomes
+            },
             "dependency_status": "CURRENT",
             "stale_reason": None,
             "input_fingerprint": system_outcome.input_fingerprint,
