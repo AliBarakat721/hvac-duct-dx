@@ -89,3 +89,34 @@ def test_three_way_family_fails_closed():
 def test_invalid_inputs_rejected(kwargs):
     with pytest.raises(AirDistributionError):
         calculate_throw(**kwargs)
+
+    
+def test_ashrae_table1_generic_coefficients_and_area_bases():
+    from air_distribution.engine import GENERIC_KC3, ao_basis_for_family
+
+    expected = {
+        JetFamily.CCD_RADIAL: (1.1, "neck"),
+        JetFamily.FOUR_WAY_CEILING: (3.8, "neck"),
+        JetFamily.HIGH_SIDEWALL_ZERO_DEFLECTION: (5.7, "free"),
+        JetFamily.HIGH_SIDEWALL_WIDE_DEFLECTION: (4.2, "free"),
+        JetFamily.HIGH_SIDEWALL_LINEAR_CORE_LT_100MM: (4.4, "free"),
+        JetFamily.HIGH_SIDEWALL_LINEAR_CORE_GE_100MM: (5.0, "free"),
+        JetFamily.LOW_SIDEWALL_UP_WALL_NO_DEFLECTION: (4.5, "free"),
+        JetFamily.LOW_SIDEWALL_WIDE_DEFLECTION: (3.0, "free"),
+        JetFamily.BASEBOARD_UP_WALL_NO_SPREAD: (4.0, "core"),
+        JetFamily.BASEBOARD_WIDE_SPREAD: (2.0, "core"),
+        JetFamily.FLOOR_GRILLE_NO_DEFLECTION: (4.7, "free"),
+        JetFamily.FLOOR_GRILLE_WIDE_DEFLECTION: (1.6, "free"),
+        JetFamily.CEILING_LINEAR_SLOT_SURFACE: (5.5, "free"),
+        JetFamily.CEILING_LINEAR_SLOT_FREE_JET: (3.9, "free"),
+        JetFamily.AIR_CURTAIN_FREE_JET: (6.0, "free"),
+    }
+    assert set(GENERIC_KC3) == set(expected)
+    for family, (coefficient, basis) in expected.items():
+        assert GENERIC_KC3[family] == pytest.approx(coefficient)
+        assert ao_basis_for_family(family) == basis
+
+
+def test_three_way_ceiling_has_no_generic_table1_coefficient():
+    from air_distribution.engine import GENERIC_KC3
+    assert JetFamily.THREE_WAY_CEILING not in GENERIC_KC3
