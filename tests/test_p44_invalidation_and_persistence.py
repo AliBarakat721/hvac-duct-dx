@@ -514,6 +514,43 @@ def test_main_return_airflow_handler_updates_canonical_p4_and_marks_dirty():
     assert app.project_dirty is True
     assert "recalculate" in app.status_text.lower()
 
+
+def test_main_relationship_confirmation_handler_uses_registry_transition():
+    import main
+    from types import SimpleNamespace
+    from integration.project_relationships import RelationshipStatus
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    relationship = ctx.project_relationships.relationships[0]
+    registry = ctx.project_relationships.with_status(
+        relationship.relationship_id,
+        RelationshipStatus.STALE,
+        stale_reasons=("source_revision_changed",),
+        actor="test",
+        reason="Simulate a changed CAD source revision.",
+    )
+    app = main.App.__new__(main.App)
+    app.project_relationships = registry
+    app._p4_state = p4_state
+    app._mark_project_dirty = lambda: setattr(app, "project_dirty", True)
+    app._refresh_relationship_diagnostics = lambda validate=False: SimpleNamespace(
+        is_valid=True, errors=()
+    )
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app.duct_design_page = SimpleNamespace(
+        set_project_network_state=lambda state, relationships: setattr(
+            app, "rendered_relationships", relationships
+        )
+    )
+
+    assert main.App._on_p4_relationship_resolution_requested(
+        app, relationship.relationship_id
+    )
+    resolved = app.project_relationships.get(relationship.relationship_id)
+    assert resolved.status is RelationshipStatus.RESOLVED
+    assert app.rendered_relationships is app.project_relationships
+    assert app.project_dirty is True
+
 def test_main_geometry_invalidation_updates_p4_network_snapshots():
     import main
 
