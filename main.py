@@ -1059,9 +1059,6 @@ class App(QMainWindow):
         self.duct_design_page.return_mapping_requested.connect(
             self._on_p4_return_mapping_requested
         )
-        self.duct_design_page.relationship_removal_requested.connect(
-            self._on_p4_relationship_removal_requested
-        )
         self.esp.textChanged.connect(self._on_esp_input_changed)
         self.esp_source.textChanged.connect(self._on_esp_source_changed)
         self._refresh_relationship_diagnostics()
