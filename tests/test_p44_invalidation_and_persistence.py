@@ -919,6 +919,7 @@ def test_recalculation_persists_typed_fitting_inputs():
             evaluation_unit_system="IP",
             evaluation_inputs=(("W", 12.0), ("H", 12.0)),
             evaluation_input_units=(("W", "in"), ("H", "in")),
+            geometry_bindings=(("W", "inlet_width_in", "in"), ("H", "inlet_height_in", "in")),
             evaluation_outputs=(("Co", 0.42),),
             evaluation_output_units=(("Co", "(Co)"),),
         ),
