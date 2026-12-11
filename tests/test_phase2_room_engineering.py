@@ -33,6 +33,7 @@ def test_numeric_and_unit_normalization_distinguishes_missing_and_invalid():
     assert parse_number(None).state == "missing"
     assert parse_number("1,234.5").value == pytest.approx(1234.5)
     assert parse_number("1.234,5").value == pytest.approx(1234.5)
+    assert parse_number(".5").value == pytest.approx(0.5)
     assert parse_number("not-a-number").state == "invalid"
     assert convert(100, "ft²", "area") == pytest.approx(9.290304)
     assert convert(1000, "CFM", "airflow") == pytest.approx(0.47194745)
@@ -50,12 +51,13 @@ def test_room_calculations_have_explicit_units_and_validate_inputs():
 def test_g01_rtf_becomes_canonical_room_data_with_provenance():
     text = RTFNativeText().extract(ROOT / "tests/hap/fixtures/G01.RTF")
     _parsed, result = import_hap_text(text, report_id="G01.RTF#fixture")
-    assert result.validation_status == "passed"
+    assert result.validation_status == "warning"
     assert len(result.rooms) == 1
     room = result.rooms[0]
     assert room.room_id == "G01:zone-1:space-g01"
     assert room.area_m2.value == pytest.approx(693.1 * 0.09290304)
-    assert room.loads.total_cooling_w.value == pytest.approx(21300 * 0.29307107)
+    assert room.loads.total_cooling_w is None
+    assert room.loads.sensible_cooling_w.value == pytest.approx(21300 * 0.29307107)
     assert room.airflow.supply_m3_s.value == pytest.approx(995 * 0.00047194745)
     assert room.area_m2.source_report == "G01.RTF#fixture"
     assert room.area_m2.source_line is not None
