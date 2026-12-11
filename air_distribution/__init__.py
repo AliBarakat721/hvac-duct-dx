@@ -21,6 +21,7 @@ from .engine import (
 )
 from .geometry import (
     GeometricCoverageResult,
+    Obstacle3D,
     JetCone3D,
     Room3D,
     calculate_3d_geometric_coverage,
@@ -58,7 +59,7 @@ __all__ = [
     "calculate_centerline_velocity", "calculate_throw", "cfm_to_m3s",
     "AshraeAreaResolution", "CatalogAreaEvidence", "catalog_area_evidence",
     "resolve_ashrae_ao", "GeometricCoverageResult", "JetCone3D", "Room3D",
-    "calculate_3d_geometric_coverage", "CombinedJetMomentum", "JetMomentum",
+    "calculate_3d_geometric_coverage", "Obstacle3D", "CombinedJetMomentum", "JetMomentum",
     "JetOverlapScreen", "combine_jet_momentum", "screen_jet_overlap",
     "JetSpreadEstimate", "VelocityProfileResult", "estimate_jet_spread",
     "gaussian_velocity_profile", "JetDirection", "ScalarEstimate",
