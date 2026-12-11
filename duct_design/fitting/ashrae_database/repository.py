@@ -57,6 +57,13 @@ class AshraeFittingDatabase:
                 for chunk in iter(lambda: source_file.read(1024 * 1024), b""):
                     digest.update(chunk)
             self.sha256 = digest.hexdigest()
+            checksum_path = path.with_suffix(path.suffix + ".sha256")
+            if checksum_path.is_file():
+                expected_digest = checksum_path.read_text(encoding="ascii").strip().split()[0].lower()
+                if expected_digest != self.sha256:
+                    raise AshraeDatabaseError(
+                        "ASHRAE database SHA-256 does not match its installed checksum manifest."
+                    )
         except AshraeDatabaseError:
             if hasattr(self, "_connection"):
                 self._connection.close()
@@ -89,6 +96,7 @@ class AshraeFittingDatabase:
         )[0])
         return {
             "version": self.version,
+            "sha256": self.sha256,
             "fitting_leaves": leaf_count,
             "fittings_missing_outputs": missing_output,
             "fittings_missing_equations": missing_equation,
