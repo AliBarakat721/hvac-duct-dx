@@ -98,6 +98,9 @@ def test_fourth_catalog_travels_the_whole_pipeline(workspace):
         required_esp=0.30,
         required_esp_source_reference="Aurora test equipment schedule",
         required_esp_source_kind="USER_ENTERED",
+        indoor_db_c=27.0,
+        indoor_wb_c=19.0,
+        outdoor_db_c=43.0,
     )
     assert results
     best = results[0]
