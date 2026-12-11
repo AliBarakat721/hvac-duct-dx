@@ -99,6 +99,56 @@ def _boundary(**overrides):
     return FanBoundaryInput(**values)
 
 
+def _fitting_with_density(density):
+    from duct_design.fitting.models import (
+        CoefficientSource,
+        CoefficientValidity,
+        FittingCoefficient,
+        FittingInput,
+        FittingType,
+        ReferenceVelocity,
+    )
+
+    fitting_type = FittingType.OTHER
+    return FittingInput(
+        fitting_id="FIT-DENSITY-1",
+        segment_id="S-MAIN",
+        fitting_type=fitting_type,
+        airflow_cfm=500.0,
+        air_density_kg_m3=density,
+        coefficient=FittingCoefficient(
+            coefficient_id="COEF-DENSITY-1",
+            fitting_type=fitting_type,
+            k=0.25,
+            reference_velocity=ReferenceVelocity.USER_DEFINED,
+            source=CoefficientSource.USER_SUPPLIED,
+            source_reference="Density contract regression",
+            validity=CoefficientValidity.PROVISIONAL,
+        ),
+        reference_velocity_fpm=900.0,
+    )
+
+
+def test_connected_network_calculation_rejects_fitting_fan_density_mismatch():
+    with pytest.raises(EngineeringWorkflowError, match="does not match fan-boundary"):
+        EngineeringOrchestrator().calculate(
+            _supply_network(),
+            _options(),
+            fittings=(_fitting_with_density(1.18),),
+            fan_boundary=_boundary(air_density_kg_m3=1.204),
+        )
+
+
+def test_connected_system_recalculation_cannot_bypass_fitting_fan_density_check():
+    with pytest.raises(EngineeringWorkflowError, match="does not match fan-boundary"):
+        EngineeringOrchestrator().calculate_system(
+            (_supply_network(), _return_network()),
+            _options(),
+            fittings_by_network={"SUPPLY-1": (_fitting_with_density(1.18),)},
+            fan_boundary=_boundary(air_density_kg_m3=1.204),
+        )
+
+
 def test_complete_system_combines_supply_and_return_critical_paths():
     result = EngineeringOrchestrator().calculate_system(
         (_return_network(), _supply_network()),
