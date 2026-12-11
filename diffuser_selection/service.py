@@ -229,9 +229,12 @@ class DiffuserSelectionService:
         """Select a diffuser only after canonical-room readiness validation."""
         invalid = self._validate_request(request)
         if invalid:
-            status = (DiffuserSelectionStatus.AIRFLOW_MISMATCH
-                      if any("airflow" in item for item in invalid)
-                      else DiffuserSelectionStatus.INVALID_REQUEST)
+            status = (
+                DiffuserSelectionStatus.AIRFLOW_MISMATCH
+                if any("room airflow allocation exceeds equipment airflow" in item
+                       for item in invalid)
+                else DiffuserSelectionStatus.INVALID_REQUEST
+            )
             return self._rejected(request, status, invalid)
 
         request_system_id = request.metadata.get("system_id")
@@ -466,7 +469,8 @@ class DiffuserSelectionService:
             errors.append("quantity bounds are invalid")
         if not isinstance(request.allow_additional_diffusers, bool):
             errors.append("allow_additional_diffusers must be boolean")
-        if request.diffuser_type not in {"supply", "return"}:
+        if (not isinstance(request.diffuser_type, str)
+                or request.diffuser_type not in {"supply", "return"}):
             errors.append("diffuser_type must be 'supply' or 'return'")
         if not isinstance(request.metadata, Mapping):
             errors.append("metadata must be a mapping")
