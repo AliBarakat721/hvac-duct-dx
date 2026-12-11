@@ -347,7 +347,10 @@ def test_selection_without_physical_placements_is_explicitly_unverified():
     screening = result.diffuser_result.candidate["air_distribution_screening"]
     assert screening["status"] == "screened"
     assert screening["area_basis"] == "neck"
+    assert screening["quantity"] == result.diffuser_result.quantity
     assert screening["ao_m2"] > 0
+    assert screening["room_span_m"] == pytest.approx(5.0)
+    assert screening["throw_to_room_span_ratio_by_terminal_velocity_fpm"]["100.0"] > 0
     assert screening["airflow_per_diffuser_cfm"] == pytest.approx(
         result.diffuser_result.airflow_per_diffuser_cfm)
     assert screening["throw_zone3_ft_by_terminal_velocity_fpm"]["100.0"] > 0
