@@ -712,3 +712,23 @@ def test_validation_is_repeatable_and_does_not_mutate_authoritative_inputs():
     )
     assert first == second
     assert before == after
+
+def test_raw_relationship_validation_rejects_indoor_unit_cross_system_reuse_without_layouts():
+    first = _relationship(
+        RelationshipType.ROOM_INDOOR_UNIT,
+        "IU-REL-SYS-1",
+        room_id="ROOM-1",
+        indoor_unit_id="IU-CROSS",
+        system_id="SYS-1",
+    )
+    second = _relationship(
+        RelationshipType.ROOM_INDOOR_UNIT,
+        "IU-REL-SYS-2",
+        room_id="ROOM-2",
+        indoor_unit_id="IU-CROSS",
+        system_id="SYS-2",
+    )
+
+    report = validate_project_relationships((first, second))
+
+    assert "indoor_unit_system_conflict" in {item.code for item in report.errors}
