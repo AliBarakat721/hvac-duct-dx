@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -70,7 +71,23 @@ class DuctDesignTab(QWidget):
         root.setContentsMargins(22, 20, 22, 22)
         root.setSpacing(12)
 
-        title = QLabel("Rectangular Duct Design")
+        self.workspace_tabs = QTabWidget()
+        self.workspace_tabs.setObjectName("ductDesignWorkspaceTabs")
+        self.network_workspace = QWidget()
+        self.network_workspace.setObjectName("ductNetworkWorkspace")
+        self.network_workspace_layout = QVBoxLayout(self.network_workspace)
+        self.network_workspace_layout.setContentsMargins(4, 8, 4, 4)
+        self.network_workspace_layout.setSpacing(12)
+        self.sizing_workspace = QWidget()
+        self.sizing_workspace.setObjectName("independentSizingWorkspace")
+        self.sizing_workspace_layout = QVBoxLayout(self.sizing_workspace)
+        self.sizing_workspace_layout.setContentsMargins(4, 8, 4, 4)
+        self.sizing_workspace_layout.setSpacing(12)
+        self.workspace_tabs.addTab(self.network_workspace, "Connected Network (Manual)")
+        self.workspace_tabs.addTab(self.sizing_workspace, "Independent Sizing")
+        root.addWidget(self.workspace_tabs, 1)
+
+        title = QLabel("Duct Design Workspace")
         title.setObjectName("pageTitle")
         root.addWidget(title)
         subtitle = QLabel(
@@ -81,12 +98,12 @@ class DuctDesignTab(QWidget):
         subtitle.setWordWrap(True)
         root.addWidget(subtitle)
 
-        network_group = QGroupBox("Connected supply / return network")
+        network_group = QGroupBox("Manual Network Engineering — Advanced")
         network_layout = QVBoxLayout(network_group)
         network_help = QLabel(
-            "Preferred path: load a selected system from the project Cart; this uses "
-            "the saved equipment and diffuser allocation. The JSON editor below is "
-            "an explicit manual-network path (its template is not project data)."
+            "This workspace currently calculates a manually authored network. The Selection Cart "
+            "action below creates a review-only preview; it is not the authoritative multi-branch "
+            "project network. The JSON editor and template are manual inputs, not saved P4 network data."
         )
         network_help.setWordWrap(True)
         network_layout.addWidget(network_help)
@@ -101,7 +118,7 @@ class DuctDesignTab(QWidget):
         self.integration_system_combo = QComboBox()
         self.integration_system_combo.setObjectName("integrationSystemCombo")
         integration_actions.addWidget(self.integration_system_combo, 1)
-        self.load_cart_network_button = QPushButton("Load from Selection Cart")
+        self.load_cart_network_button = QPushButton("Preview Selection Cart")
         icons.set_button(self.load_cart_network_button, "load", role="default")
         self.load_cart_network_button.setObjectName("secondary")
         self.load_cart_network_button.clicked.connect(
@@ -110,12 +127,12 @@ class DuctDesignTab(QWidget):
         integration_actions.addWidget(self.load_cart_network_button)
         network_layout.addLayout(integration_actions)
         workflow_actions = QHBoxLayout()
-        self.calculate_network_button = QPushButton("Calculate connected network")
+        self.calculate_network_button = QPushButton("Calculate Manual Network")
         icons.set_button(self.calculate_network_button, "calculate", role="on_primary")
         self.calculate_network_button.setObjectName("success")
         self.calculate_network_button.clicked.connect(self.calculate_connected_network)
         workflow_actions.addWidget(self.calculate_network_button)
-        self.export_engineering_button = QPushButton("Export authoritative report")
+        self.export_engineering_button = QPushButton("Export Manual Network Report")
         icons.set_button(self.export_engineering_button, "export", role="default")
         self.export_engineering_button.setObjectName("secondary")
         self._set_export_available(
@@ -137,23 +154,23 @@ class DuctDesignTab(QWidget):
         self.engineering_output.setReadOnly(True)
         self.engineering_output.setMaximumHeight(210)
         network_layout.addWidget(self.engineering_output)
-        root.addWidget(network_group)
+        self.network_workspace_layout.addWidget(network_group)
 
         notice = QLabel(
-            "Engineering boundary: this tool does not solve a connected duct network, "
-            "balance terminals, select fittings, determine fan static pressure, or verify "
-            "SMACNA construction compliance. Enter a justified total K for each segment. "
-            "Final dimensions and pressure losses require engineer review."
+            "Independent sizing only: these rows are separate constant-flow sections, not a "
+            "connected project network. ΣK is an aggregate user input; fitting-specific "
+            "applicability, system balancing, fan boundary completeness, and SMACNA construction "
+            "compliance are not established by this screening workflow. Engineer review is required."
         )
         notice.setObjectName("warn")
         notice.setWordWrap(True)
         notice.setFrameShape(QFrame.StyledPanel)
         notice.setContentsMargins(10, 8, 10, 8)
-        root.addWidget(notice)
+        self.sizing_workspace_layout.addWidget(notice)
 
         content = QHBoxLayout()
         content.setSpacing(14)
-        root.addLayout(content, 1)
+        self.sizing_workspace_layout.addLayout(content, 1)
 
         left = QVBoxLayout()
         left.setSpacing(10)
@@ -295,7 +312,7 @@ class DuctDesignTab(QWidget):
         self.results_table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.results_table.setSelectionBehavior(QTableWidget.SelectRows)
         results_layout.addWidget(self.results_table)
-        root.addWidget(results_group, 1)
+        self.sizing_workspace_layout.addWidget(results_group, 1)
         self.segment_table.itemChanged.connect(self._mark_stale)
         self.engineering_input.textChanged.connect(self._engineering_inputs_changed)
         for widget in (
