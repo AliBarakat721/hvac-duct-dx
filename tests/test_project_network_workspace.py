@@ -25,6 +25,7 @@ def test_project_network_workspace_shows_canonical_topology_and_missing_pressure
                     "network": {
                         "network_id": "SUP-1",
                         "network_type": "SUPPLY",
+                        "source_node_id": "N0",
                         "nodes": [
                             {"node_id": "N0", "node_type": "SOURCE"},
                             {"node_id": "N1", "node_type": "TERMINAL"},
