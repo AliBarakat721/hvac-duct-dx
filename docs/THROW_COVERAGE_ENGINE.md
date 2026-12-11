@@ -13,8 +13,21 @@ X  = Kc3 * Q / (Vx * sqrt(Ao))
 All calculations use SI units. Generic coefficients are screening references:
 - Ceiling 360° horizontal pattern: Kc3 = 1.1, Ao basis = neck area.
 - Ceiling four-way with little deflection: Kc3 = 3.8, Ao basis = neck area.
-- High-sidewall grille: Ao is free area; the published worked example uses
-  80% of the core area and Kc3 = 5.0.
+- High-sidewall grille, zero deflection: Kc3 = 5.7, Ao basis = free area.
+- High-sidewall grille, wide deflection: Kc3 = 4.2, Ao basis = free area.
+- High-sidewall linear: Kc3 = 4.4 below 100 mm core height and 5.0 above
+  100 mm; Ao basis = free area.
+- Low-sidewall up-and-on-wall/no deflection: Kc3 = 4.5; wide deflection: 3.0;
+  Ao basis = free area.
+- Baseboard up-and-on-wall/no spread: Kc3 = 4.0; wide spread: 2.0;
+  Ao basis = core area.
+- Floor grille no deflection: Kc3 = 4.7; wide deflection: 1.6;
+  Ao basis = free area.
+- Ceiling linear slot along surface: Kc3 = 5.5; horizontal/vertical free jet:
+  3.9; Ao basis = free area.
+- Free-jet air curtain: Kc3 = 6.0; Ao basis = free area.
+- The published high-sidewall example uses 80% of core area and Kc3 = 5.0;
+  this is a worked-example configuration, not a universal grille default.
 
 ASHRAE Table 1 defines Ao as free area, core area, or neck area according to
 outlet type. ASHRAE also permits an effective area measured according to
@@ -25,7 +38,9 @@ API compatibility, but its value must be the applicable ASHRAE Ao basis or a
 verified Standard 70 effective area. It must never be a face-area proxy.
 
 Source: ASHRAE Handbook—Fundamentals 2025, Chapter 20, Eq. (4), Table 1,
-and the text immediately following Table 1:
+and the text immediately following Table 1. Generic coefficients are example
+references; manufacturer-specific coefficients take precedence when available:
+https://handbook.ashrae.org/Handbooks/F25/SI/F25_Ch20/F25_Ch20_si.aspx
 https://handbook.ashrae.org/Handbooks/F25/SI/F25_Ch20/F25_Ch20_si.aspx
 
 ## Catalog evidence and area semantics
