@@ -20,6 +20,7 @@ from duct_design.fan import (
     PressureDataSource,
     PressureUnit,
     calculate_fan_pressure,
+    pressure_path_from_critical_path,
 )
 
 
