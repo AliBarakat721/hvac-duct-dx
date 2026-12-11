@@ -14,6 +14,15 @@ from diffuser_selection import DiffuserSelectionResult, DiffuserSelectionStatus
 from duct_design.cad.mapping import build_network_from_cad
 from duct_design.cad.models import CadImport, CadNetworkMapping, LayerMapping
 from duct_design.engine import DuctDesignOptions
+from duct_design.fitting.models import (
+    CoefficientSource,
+    CoefficientValidity,
+    FittingCoefficient,
+    FittingGeometry,
+    FittingInput,
+    FittingType,
+    ReferenceVelocity,
+)
 from duct_design.network import DuctNetwork
 from duct_design.orchestrator import FanBoundaryInput, network_from_mapping
 from integration.airflow_allocation import AirflowAllocationRecord
@@ -44,6 +53,77 @@ class CadP4ApplicationResult:
     outcome: Any
     relationships: Any
     p4_state: dict[str, Any]
+
+
+def _fitting_input_from_dict(payload: Mapping[str, Any]) -> FittingInput:
+    """Rebuild a typed fitting input from its persisted, enum-normalized snapshot."""
+    if not isinstance(payload, Mapping):
+        raise CadP4ApplicationError("Persisted fitting input must be an object.")
+    values = dict(payload)
+    coefficient = values.get("coefficient")
+    if not isinstance(coefficient, Mapping):
+        raise CadP4ApplicationError("Persisted fitting input has no coefficient record.")
+    coefficient_values = dict(coefficient)
+    try:
+        coefficient_values["fitting_type"] = FittingType(
+            coefficient_values["fitting_type"]
+        )
+        coefficient_values["reference_velocity"] = ReferenceVelocity(
+            coefficient_values["reference_velocity"]
+        )
+        coefficient_values["source"] = CoefficientSource(coefficient_values["source"])
+        coefficient_values["validity"] = CoefficientValidity(
+            coefficient_values.get("validity", "PROVISIONAL")
+        )
+        coefficient_values["flow_directions"] = tuple(
+            coefficient_values.get("flow_directions") or ()
+        )
+        values["fitting_type"] = FittingType(values["fitting_type"])
+        values["coefficient"] = FittingCoefficient(**coefficient_values)
+        geometry = values.get("geometry")
+        values["geometry"] = (
+            FittingGeometry(**dict(geometry))
+            if isinstance(geometry, Mapping) else FittingGeometry()
+        )
+        return FittingInput(**values)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise CadP4ApplicationError(
+            f"Persisted fitting input is invalid: {exc}"
+        ) from exc
+
+
+def _saved_calculation_inputs(
+    entry: Mapping[str, Any],
+) -> tuple[DuctDesignOptions, tuple[FittingInput, ...], FanBoundaryInput]:
+    snapshot = entry.get("result_snapshot")
+    snapshot = snapshot if isinstance(snapshot, Mapping) else {}
+    provenance = snapshot.get("provenance")
+    provenance = provenance if isinstance(provenance, Mapping) else {}
+    saved = provenance.get("calculation_inputs")
+    if not isinstance(saved, Mapping):
+        raise CadP4ApplicationError(
+            "This saved P4 network predates reproducible calculation-input snapshots. "
+            "Re-import/recalculate it with explicit engineering options and fitting inputs; "
+            "no default values will be substituted."
+        )
+    try:
+        options_data = saved.get("options")
+        fan_data = saved.get("fan_boundary")
+        fittings_data = saved.get("fittings")
+        if not isinstance(options_data, Mapping) or not isinstance(fan_data, Mapping):
+            raise CadP4ApplicationError(
+                "Saved P4 calculation options or fan-boundary inputs are incomplete."
+            )
+        if not isinstance(fittings_data, (list, tuple)):
+            raise CadP4ApplicationError("Saved P4 fitting inputs must be an array.")
+        options = DuctDesignOptions(**dict(options_data))
+        fan_boundary = FanBoundaryInput(**dict(fan_data))
+        fittings = tuple(_fitting_input_from_dict(item) for item in fittings_data)
+    except (TypeError, ValueError) as exc:
+        raise CadP4ApplicationError(
+            f"Saved P4 calculation inputs cannot be reconstructed: {exc}"
+        ) from exc
+    return options, fittings, fan_boundary
 
 
 def _diffuser_result_from_dict(payload: Mapping[str, Any]) -> DiffuserSelectionResult:
@@ -237,9 +317,10 @@ def integrate_cad_network_into_p4(
         outcome = run_integrated_duct_network(
             ctx,
             network,
-            options or DuctDesignOptions(),
+            effective_options,
             system_id=system_id,
-            fan_boundary=fan_boundary or FanBoundaryInput(),
+            fittings=effective_fittings,
+            fan_boundary=effective_fan_boundary,
             allocations=allocations,
             diffuser_results_by_room=diffuser_results,
             return_terminals=return_terminals,
@@ -265,6 +346,7 @@ def recalculate_p4_network(
     *,
     network_id: str,
     options: DuctDesignOptions | None = None,
+    fittings: tuple[FittingInput, ...] | None = None,
     fan_boundary: FanBoundaryInput | None = None,
 ) -> CadP4ApplicationResult:
     """Recalculate one saved canonical P4 network from current project inputs.
@@ -283,6 +365,14 @@ def recalculate_p4_network(
     if network is None:
         raise CadP4ApplicationError(f"Canonical P4 network {target_id!r} is unavailable.")
     system_id = network_system_ids[target_id]
+    saved_options, saved_fittings, saved_fan_boundary = _saved_calculation_inputs(
+        next_state["networks"][target_id]
+    )
+    effective_options = options if options is not None else saved_options
+    effective_fittings = tuple(fittings) if fittings is not None else saved_fittings
+    effective_fan_boundary = (
+        fan_boundary if fan_boundary is not None else saved_fan_boundary
+    )
 
     allocations = tuple(
         AirflowAllocationRecord.from_dict(row)
