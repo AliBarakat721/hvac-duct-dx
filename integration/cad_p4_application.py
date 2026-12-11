@@ -238,7 +238,7 @@ def integrate_cad_network_into_p4(
     # dependency changes behind.
     relationships_before = ctx.project_relationships
     cart_before = deepcopy(ctx.cart)
-    selections_before = deepcopy(ctx.confirmed_selections)
+    selections_before = dict(ctx.confirmed_selections)
     components_before = deepcopy(ctx.project_components)
     dependencies_before = deepcopy(ctx.unified_dependencies)
     room_snapshot_before = ctx.project_room_service.create_snapshot()
@@ -257,6 +257,7 @@ def integrate_cad_network_into_p4(
             all_networks=all_networks,
             network_system_ids=network_system_ids,
         )
+        record_p4_network_outcome(next_state, network, outcome)
     except Exception as exc:
         ctx.cart.clear()
         ctx.cart.update(cart_before)
@@ -272,7 +273,6 @@ def integrate_cad_network_into_p4(
             raise CadP4ApplicationError(str(exc)) from exc
         raise
 
-    record_p4_network_outcome(next_state, network, outcome)
     return CadP4ApplicationResult(
         network=network,
         outcome=outcome,
