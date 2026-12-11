@@ -1937,6 +1937,15 @@ class App(QMainWindow):
             self.status.setText(message)
             QMessageBox.warning(self, "Fitting Update Blocked", message)
             return False
+        if any(
+            not isinstance(item.fitting_id, str) or not item.fitting_id.strip()
+            or not isinstance(item.segment_id, str) or not item.segment_id.strip()
+            for item in selected
+        ):
+            message = "Every fitting requires a non-empty fitting ID and segment ID."
+            self.status.setText(message)
+            QMessageBox.warning(self, "Fitting Update Blocked", message)
+            return False
         fitting_ids = [item.fitting_id for item in selected]
         if len(fitting_ids) != len(set(fitting_ids)):
             message = "Fitting IDs must be unique within the selected network."
