@@ -281,3 +281,40 @@ def test_app_reports_incomplete_when_phase2_room_has_no_load(qapp):
         assert window._p3_outcome.acceptable == ()
     finally:
         window.close()
+
+
+def test_phase3_room_picker_and_sidebar_stay_on_the_same_system(qapp):
+    window = _window_with_room(_room(name="G01", total_btu=24_000.0))
+    try:
+        window.systems = [
+            _room(name="G01", total_btu=24_000.0, sensible_btu=18_000.0,
+                  cfm=800.0, esp=0.15),
+            _room(name="G03", total_btu=36_000.0, sensible_btu=27_000.0,
+                  cfm=1_200.0, esp=0.20),
+        ]
+        window._current_system_idx = 0
+        window._p3_refresh_systems()
+
+        assert window.p3_system_combo.currentData() == "G01"
+        assert window.p3_system_combo.currentText() == "G01"
+
+        window._p3_load_requirement()
+        assert window._p3_requirement.system_id == "G01"
+
+        # Selecting G03 in Phase 3 must also select/load G03 in the main UI.
+        window.p3_system_combo.setCurrentIndex(
+            window.p3_system_combo.findData("G03")
+        )
+        assert window._current_system_idx == 1
+        assert window.btu.text() == "36000"
+        assert window.p3_system_combo.currentData() == "G03"
+        assert window._p3_requirement is None
+        assert not window.p3_confirm_btn.isEnabled()
+
+        # Selecting G01 from the main system navigation must sync Phase 3 back.
+        window._load_system_into_fields(0)
+        assert window.p3_system_combo.currentData() == "G01"
+        assert window._p3_requirement is None
+        assert not window.p3_confirm_btn.isEnabled()
+    finally:
+        window.close()
