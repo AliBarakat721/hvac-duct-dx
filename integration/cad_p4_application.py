@@ -14,7 +14,7 @@ from diffuser_selection import DiffuserSelectionResult, DiffuserSelectionStatus
 from duct_design.cad.mapping import build_network_from_cad
 from duct_design.cad.models import CadImport, CadNetworkMapping, LayerMapping
 from duct_design.engine import DuctDesignOptions
-from duct_design.network import DuctNetwork, NetworkType
+from duct_design.network import DuctNetwork
 from duct_design.orchestrator import FanBoundaryInput, network_from_mapping
 from integration.airflow_allocation import AirflowAllocationRecord
 from integration.cad_relationship_adapters import (
