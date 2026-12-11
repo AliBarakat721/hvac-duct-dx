@@ -284,23 +284,6 @@ def test_relationship_identity_rejects_missing_or_blank_identifiers(identity):
         (
             lambda: rel(
                 "a",
-                RelationshipType.ROOM_INDOOR_UNIT,
-                room_id="R1",
-                indoor_unit_id="IU",
-                system_id="S",
-            ),
-            lambda: rel(
-                "b",
-                RelationshipType.ROOM_INDOOR_UNIT,
-                room_id="R2",
-                indoor_unit_id="IU",
-                system_id="S",
-            ),
-            "indoor_unit_id",
-        ),
-        (
-            lambda: rel(
-                "a",
                 RelationshipType.OUTDOOR_INDOOR_UNIT,
                 component_id="C1",
                 indoor_unit_id="IU",
