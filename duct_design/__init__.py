@@ -73,6 +73,7 @@ from .fan import (
 )
 from .orchestrator import (
     EngineeringCalculationResult,
+    EngineeringSystemCalculationResult,
     EngineeringOrchestrator,
     EngineeringWorkflowController,
     EngineeringWorkflowError,
@@ -201,6 +202,7 @@ __all__ = [
     "PressureTerminalPath",
     "ValidationStatus",
     "EngineeringCalculationResult",
+    "EngineeringSystemCalculationResult",
     "EngineeringOrchestrator",
     "EngineeringWorkflowController",
     "EngineeringWorkflowError",
