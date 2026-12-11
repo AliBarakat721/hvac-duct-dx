@@ -82,3 +82,66 @@ def test_project_network_relationship_confirmation_signal_is_forwarded(qapp):
     finally:
         page.close()
 
+def test_unmapped_return_grille_can_only_be_mapped_to_matching_return_terminal(qapp, monkeypatch):
+    import duct_design.project_network_workspace as workspace_module
+    from duct_design.qt_page import DuctDesignTab
+
+    page = DuctDesignTab()
+    requests = []
+    page.return_mapping_requested.connect(lambda *args: requests.append(args))
+    page.set_project_network_state({
+        "networks": {
+            "RET-1": {
+                "system_id": "SYS-1",
+                "network": {
+                    "network_id": "RET-1",
+                    "network_type": "RETURN",
+                    "nodes": [{"node_id": "RN1", "node_type": "TERMINAL"}],
+                    "segments": [],
+                    "terminals": [{
+                        "terminal_id": "TR-1",
+                        "node_id": "RN1",
+                        "room_id": "ROOM-1",
+                        "required_airflow_cfm": 350.0,
+                    }],
+                },
+                "result_snapshot": {
+                    "dependency_status": "CURRENT",
+                    "input_fingerprint": "input",
+                    "result_fingerprint": "result",
+                    "network_result": {
+                        "calculation_status": "COMPLETE",
+                        "validation": {"is_valid": True},
+                    },
+                },
+            },
+        },
+        "return_terminals": [{
+            "return_grille_id": "RG-1",
+            "project_room_id": "ROOM-1",
+            "system_id": "SYS-1",
+            "return_airflow": 350.0,
+            "return_airflow_unit": "CFM",
+            "return_airflow_cfm": 350.0,
+            "network_id": None,
+            "terminal_id": None,
+        }],
+    }, {})
+    tree = page.project_network_workspace.network_tree
+    unmapped_group = next(
+        tree.topLevelItem(i)
+        for i in range(tree.topLevelItemCount())
+        if tree.topLevelItem(i).text(0).startswith("Unmapped return records")
+    )
+    tree.setCurrentItem(unmapped_group.child(0))
+    assert page.project_network_workspace.map_return_button.isEnabled()
+
+    monkeypatch.setattr(
+        workspace_module.QInputDialog,
+        "getItem",
+        lambda _parent, _title, _label, items, *_args: (items[0], True),
+    )
+    page.project_network_workspace.map_return_button.click()
+    assert requests == [("SYS-1", "RG-1", "RET-1", "TR-1")]
+    page.close()
+
