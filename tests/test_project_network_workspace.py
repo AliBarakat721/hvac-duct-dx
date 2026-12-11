@@ -388,3 +388,66 @@ def test_current_dependency_without_result_or_fingerprints_is_blocked(qapp):
     assert status == "BLOCKED"
     assert "fingerprints" in reason
 
+
+
+def test_project_network_workspace_opens_fitting_editor_and_emits_saved_inputs(monkeypatch, qapp):
+    import duct_design.fitting.qt_dialog as fitting_dialog
+    from duct_design.project_network_workspace import ProjectNetworkWorkspace
+
+    class FakeFittingEditor:
+        Accepted = 1
+
+        def __init__(self, _network, _fittings, *, parent=None):
+            self.fittings = ()
+
+        def exec(self):
+            return self.Accepted
+
+    monkeypatch.setattr(fitting_dialog, "FittingInputEditorDialog", FakeFittingEditor)
+    widget = ProjectNetworkWorkspace()
+    requests = []
+    widget.fitting_inputs_edit_requested.connect(
+        lambda network_id, fittings: requests.append((network_id, fittings))
+    )
+    try:
+        widget.set_project_state({
+            "networks": {
+                "SUP-1": {
+                    "system_id": "SYS-1",
+                    "network": {
+                        "network_id": "SUP-1",
+                        "network_type": "SUPPLY",
+                        "source_node_id": "SOURCE",
+                        "nodes": [],
+                        "segments": [{
+                            "segment_id": "S1",
+                            "start_node_id": "SOURCE",
+                            "end_node_id": "TERM",
+                            "length_ft": 20.0,
+                            "fitting_k": 0.0,
+                        }],
+                        "terminals": [],
+                    },
+                    "result_snapshot": {
+                        "dependency_status": "CURRENT",
+                        "input_fingerprint": "input",
+                        "result_fingerprint": "result",
+                        "network_result": {
+                            "calculation_status": "COMPLETE",
+                            "validation": {"is_valid": True},
+                            "segments": [],
+                        },
+                        "provenance": {
+                            "calculation_inputs": {"fittings": []},
+                        },
+                    },
+                },
+            },
+        })
+        network_item = widget.network_tree.topLevelItem(0)
+        widget.network_tree.setCurrentItem(network_item)
+        assert widget.edit_fittings_button.isEnabled()
+        widget.edit_fittings_button.click()
+        assert requests == [("SUP-1", ())]
+    finally:
+        widget.close()
