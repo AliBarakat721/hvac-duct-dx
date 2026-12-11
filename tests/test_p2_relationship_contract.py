@@ -971,3 +971,32 @@ def test_cad_entity_assignment_requires_exactly_one_target():
             room_id="R",
             terminal_id="T",
         )
+
+
+def test_shared_indoor_unit_cannot_be_owned_by_multiple_systems():
+    first = rel(
+        "room-unit-sys-1",
+        RelationshipType.ROOM_INDOOR_UNIT,
+        room_id="R-1",
+        indoor_unit_id="IU-SHARED",
+        system_id="SYS-1",
+    )
+    second_room_same_system = rel(
+        "room-unit-sys-1-room-2",
+        RelationshipType.ROOM_INDOOR_UNIT,
+        room_id="R-2",
+        indoor_unit_id="IU-SHARED",
+        system_id="SYS-1",
+    )
+    # Sharing across rooms in one system remains valid.
+    ProjectRelationshipRegistry((first, second_room_same_system))
+
+    cross_system = rel(
+        "room-unit-sys-2",
+        RelationshipType.ROOM_INDOOR_UNIT,
+        room_id="R-3",
+        indoor_unit_id="IU-SHARED",
+        system_id="SYS-2",
+    )
+    with pytest.raises(RelationshipContractError, match="cannot be assigned to systems"):
+        ProjectRelationshipRegistry((first, second_room_same_system, cross_system))
