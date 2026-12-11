@@ -517,13 +517,18 @@ def recalculate_p4_network(
     previous_relationships = ctx.project_relationships
     previous_room_snapshot = ctx.project_room_service.create_snapshot()
     try:
-        room_layouts_by_system = {}
+        available_room_layouts = {}
         for layout_system_id, cart_item in (ctx.cart or {}).items():
             if not isinstance(cart_item, Mapping):
                 continue
             room_data = cart_item.get("cad_room_data")
             if isinstance(room_data, Mapping):
-                room_layouts_by_system[str(layout_system_id)] = (room_data,)
+                available_room_layouts[str(layout_system_id)] = (room_data,)
+        # None means no Room Designer snapshot was supplied by the project.
+        # An empty mapping means an authoritative snapshot exists and contains
+        # zero layouts; passing {} here incorrectly invalidated every linked
+        # terminal and indoor unit during recalculation.
+        room_layouts_by_system = available_room_layouts or None
 
         outcome = run_integrated_duct_network(
             ctx,
