@@ -24,9 +24,13 @@ python scripts/install_ashrae_fitting_db.py /path/to/hvac_database_.zip
 ```
 
 The installer validates the database and atomically installs it under the
-user data directory. The application opens the file read-only. The database
-must contain the `Menu`, `Input`, `Output`, `Equation`, `Constants`, `TblFile`,
-`TblBlock`, and `TblDataPoint` tables.
+user data directory. It also writes a sibling `.sha256` checksum manifest.
+The application opens the database read-only, runs SQLite `PRAGMA integrity_check`,
+requires a non-empty `Version` record, calculates the SHA-256 digest, and verifies
+the manifest when one is present. Manually copied databases without a manifest
+are still checked for SQLite integrity and expose their calculated digest.
+The database must contain the `Version`, `Menu`, `Input`, `Output`, `Equation`,
+`Constants`, `TblFile`, `TblBlock`, and `TblDataPoint` tables.
 
 ## Python API
 
@@ -72,7 +76,13 @@ integration; legacy aggregate `fitting_k` is not silently added a second time.
   variables, unit system, and units. P4 calculation snapshots therefore preserve the
   equation inputs needed to audit the selected coefficient later.
 - The user must explicitly select the coefficient output variable, fitting
-  category, reference-velocity convention, and actual segment geometry.
+  category, reference-velocity convention, and actual segment geometry. A named
+  INLET/OUTLET/BRANCH/STRAIGHT_THROUGH basis is calculated from its matching
+  geometry and network airflow; an explicit velocity override is accepted only
+  for USER_DEFINED.
+- Calculation is rejected when documented applicability limits cannot be
+  checked from supplied inputs. A completed numerical calculation is not the
+  same as a verified coefficient; catalog coefficients remain PROVISIONAL.
 - Equation evaluation uses an AST allow-list. Arbitrary Python, attribute
   access, indexing, comprehensions, and unknown functions are rejected.
 - `fcn()` supports 1-D, 2-D, and 3-D table blocks with linear interpolation.
