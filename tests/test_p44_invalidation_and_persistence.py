@@ -459,6 +459,12 @@ def test_saved_fitting_input_reconstructs_typed_enum_and_geometry_fields():
             validity=CoefficientValidity.PROVISIONAL,
             standard_uncertainty_k=0.02,
             flow_directions=("FORWARD",),
+            source_version="v4.0.0",
+            evaluation_unit_system="IP",
+            evaluation_inputs=(("W", 12.0), ("H", 10.0)),
+            evaluation_input_units=(("W", "in"), ("H", "in")),
+            evaluation_outputs=(("Co", 0.42),),
+            evaluation_output_units=(("Co", "(Co)"),),
         ),
         geometry=FittingGeometry(
             inlet_width_in=18.0,
