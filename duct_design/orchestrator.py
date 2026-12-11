@@ -216,6 +216,50 @@ def _canonical_input(network: DuctNetwork, options: DuctDesignOptions,
     }
 
 
+def _validate_fitting_fan_density(
+    fittings: tuple[FittingInput, ...],
+    fan_boundary: FanBoundaryInput,
+) -> None:
+    """Require every connected fitting and fan-boundary calculation to use one air density."""
+    if not isinstance(fan_boundary, FanBoundaryInput):
+        raise EngineeringWorkflowError("A typed FanBoundaryInput is required for connected calculations.")
+    boundary_density = fan_boundary.air_density_kg_m3
+    if (
+        isinstance(boundary_density, bool)
+        or not isinstance(boundary_density, (int, float))
+        or not math.isfinite(float(boundary_density))
+        or float(boundary_density) <= 0
+    ):
+        raise EngineeringWorkflowError(
+            "Fan-boundary air density must be finite and positive in kg/m3."
+        )
+    for fitting in fittings:
+        if not isinstance(fitting, FittingInput):
+            raise EngineeringWorkflowError("Every connected fitting must be a typed FittingInput.")
+        fitting_density = fitting.air_density_kg_m3
+        if (
+            isinstance(fitting_density, bool)
+            or not isinstance(fitting_density, (int, float))
+            or not math.isfinite(float(fitting_density))
+            or float(fitting_density) <= 0
+        ):
+            raise EngineeringWorkflowError(
+                f"Fitting {fitting.fitting_id!r} air density must be finite and positive in kg/m3."
+            )
+        if not math.isclose(
+            float(fitting_density),
+            float(boundary_density),
+            rel_tol=1e-9,
+            abs_tol=1e-12,
+        ):
+            raise EngineeringWorkflowError(
+                f"Fitting {fitting.fitting_id!r} air density "
+                f"({float(fitting_density):g} kg/m3) does not match fan-boundary "
+                f"air density ({float(boundary_density):g} kg/m3). "
+                "Update the fitting input or the system fan boundary before recalculation."
+            )
+
+
 class EngineeringOrchestrator:
     """Coordinate network, fitting, critical-path and fan engines once."""
 
@@ -230,6 +274,7 @@ class EngineeringOrchestrator:
     ) -> EngineeringCalculationResult:
         if not isinstance(network, DuctNetwork):
             raise EngineeringWorkflowError("A typed DuctNetwork is required.")
+        _validate_fitting_fan_density(tuple(fittings), fan_boundary)
         fitting_segments = {item.segment_id for item in fittings}
         segment_by_id = {item.segment_id: item for item in network.segments}
         if len(segment_by_id) != len(network.segments):
