@@ -1005,3 +1005,79 @@ def test_main_fitting_editor_handler_persists_inputs_transactionally():
     assert app.rendered_p4_state is app._p4_state
     assert app.project_dirty is True
     assert "Saved 1 typed fitting input" in app.status_text
+
+
+def test_manufacturer_fitting_survives_project_save_reopen_and_recalculation(tmp_path):
+    from duct_design.fitting.manual_entry import build_manual_fitting_input
+    from duct_design.fitting.models import FittingGeometry, FittingType, ReferenceVelocity
+    from integration.cad_p4_application import recalculate_p4_network
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    network = p4_state["networks"]["SUP-1"]["network"]
+    segment_id = network["segments"][0]["segment_id"]
+    fitting = build_manual_fitting_input(
+        network,
+        fitting_id="FIT-MANUFACTURER-ROUNDTRIP",
+        segment_id=segment_id,
+        fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        reference_velocity=ReferenceVelocity.INLET,
+        coefficient_k=0.42,
+        air_density_kg_m3=1.204,
+        geometry=FittingGeometry(
+            inlet_width_in=12.0,
+            inlet_height_in=12.0,
+            angle_deg=90.0,
+        ),
+        manufacturer="Example Manufacturer",
+        model_number="ELB-900",
+        source_document="Technical Catalog 2026",
+        source_page="Page 42, Table 7",
+        unit_system="IP",
+    )
+    first = recalculate_p4_network(
+        ctx, p4_state, network_id="SUP-1", fittings=(fitting,)
+    )
+    first_snapshot = first.p4_state["networks"]["SUP-1"]["result_snapshot"]
+    first_fittings = first_snapshot["provenance"]["calculation_inputs"]["fittings"]
+    assert first_fittings[0]["coefficient"]["manufacturer"] == "Example Manufacturer"
+    assert first_fittings[0]["coefficient"]["model_number"] == "ELB-900"
+    assert first_fittings[0]["coefficient"]["validity"] == "PROVISIONAL"
+
+    path = tmp_path / "manufacturer-fitting-roundtrip.ductdx"
+    doc = create_project_document(
+        ctx.cart,
+        _settings(),
+        systems=[
+            {
+                "system_id": "SYS-1", "name": "SYS-1", "total_btu": 36000.0,
+                "sensible_btu": 28000.0, "cfm": 896.0, "heating_btu": 0.0,
+                "esp": 0.25, "status": "Added", "model": "53QDMT60-518",
+            },
+            {
+                "system_id": "SYS-2", "name": "SYS-2", "total_btu": 24000.0,
+                "sensible_btu": 18000.0, "cfm": 500.0, "heating_btu": 0.0,
+                "esp": 0.25, "status": "Added", "model": "53QDMT60-518",
+            },
+        ],
+        project_name="Manufacturer Fitting Roundtrip",
+        selections=list(ctx.confirmed_selections.values()),
+        engineering_data={
+            "unified_dependencies": ctx.unified_dependencies,
+            "unified_room_registry": ctx.project_room_service.to_dict(),
+            "project_components": ctx.project_components,
+            "project_relationships": ctx.project_relationships.to_dict(),
+            "p4_state": first.p4_state,
+        },
+    )
+    save_project(path, doc)
+    reopened = load_project(path)
+    restored_p4 = restore_p4_state(reopened)
+    restored_snapshot = restored_p4["networks"]["SUP-1"]["result_snapshot"]
+    restored_fitting = restored_snapshot["provenance"]["calculation_inputs"]["fittings"][0]
+    assert restored_fitting == first_fittings[0]
+    assert restored_snapshot["input_fingerprint"] == first_snapshot["input_fingerprint"]
+
+    second = recalculate_p4_network(ctx, restored_p4, network_id="SUP-1")
+    second_snapshot = second.p4_state["networks"]["SUP-1"]["result_snapshot"]
+    assert second_snapshot["input_fingerprint"] == first_snapshot["input_fingerprint"]
+    assert second_snapshot["fitting_results"] == first_snapshot["fitting_results"]
