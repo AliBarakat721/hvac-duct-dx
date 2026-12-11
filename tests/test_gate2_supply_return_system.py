@@ -16,6 +16,7 @@ from duct_design import (
     FanCalculationStatus,
     NetworkType,
     NodeType,
+    verify_complete_system_esp,
 )
 
 
@@ -199,3 +200,121 @@ def test_system_fingerprints_are_stable_when_network_input_order_changes():
 
     assert forward.input_fingerprint == reverse.input_fingerprint
     assert forward.result_fingerprint == reverse.result_fingerprint
+
+
+
+def test_complete_system_esp_passes_only_with_verified_operating_point_evidence():
+    result = EngineeringOrchestrator().calculate_system(
+        (_supply_network(), _return_network()),
+        _options(),
+        fan_boundary=_boundary(),
+    )
+    required = result.fan_result.fan_external_static_pressure_inwg
+    assert required is not None
+    verification = verify_complete_system_esp(
+        {
+            "available_esp_inwg": required + 0.25,
+            "available_esp_provenance": {
+                "status": "VERIFIED_CATALOG_OPERATING_POINT",
+                "value_inwg": required + 0.25,
+                "airflow_cfm": 500.0,
+            },
+        },
+        result.fan_result,
+    )
+
+    assert verification.status.value == "pass"
+    assert verification.critical_path_pressure_inwg == pytest.approx(required)
+    assert verification.margin_inwg == pytest.approx(0.25)
+    assert "Supply plus Return" in verification.scope_note
+
+
+def test_complete_system_esp_fails_when_external_circuit_exceeds_available_esp():
+    result = EngineeringOrchestrator().calculate_system(
+        (_supply_network(), _return_network()),
+        _options(),
+        fan_boundary=_boundary(),
+    )
+    required = result.fan_result.fan_external_static_pressure_inwg
+    assert required is not None
+    verification = verify_complete_system_esp(
+        {
+            "available_esp_inwg": 0.00001,
+            "available_esp_provenance": {
+                "status": "VERIFIED_CATALOG_OPERATING_POINT",
+                "value_inwg": 0.00001,
+                "airflow_cfm": 500.0,
+            },
+        },
+        result.fan_result,
+    )
+
+    assert verification.status.value == "fail"
+    assert verification.margin_inwg < 0
+
+
+def test_complete_system_esp_requires_operating_point_airflow_match():
+    result = EngineeringOrchestrator().calculate_system(
+        (_supply_network(), _return_network()),
+        _options(),
+        fan_boundary=_boundary(),
+    )
+    verification = verify_complete_system_esp(
+        {
+            "available_esp_inwg": 2.0,
+            "available_esp_provenance": {
+                "status": "VERIFIED_CATALOG_OPERATING_POINT",
+                "value_inwg": 2.0,
+                "airflow_cfm": 450.0,
+            },
+        },
+        result.fan_result,
+    )
+
+    assert verification.status.value == "unverified"
+    assert verification.margin_inwg is None
+
+
+def test_complete_system_esp_can_screen_external_static_when_only_velocity_is_missing():
+    result = EngineeringOrchestrator().calculate_system(
+        (_supply_network(), _return_network()),
+        _options(),
+        fan_boundary=_boundary(inlet_velocity_fpm=None),
+    )
+    assert result.fan_result.fan_total_pressure_inwg is None
+    assert result.fan_result.fan_external_static_pressure_inwg is not None
+    verification = verify_complete_system_esp(
+        {
+            "available_esp_inwg": 10.0,
+            "available_esp_provenance": {
+                "status": "VERIFIED_CATALOG_OPERATING_POINT",
+                "value_inwg": 10.0,
+                "airflow_cfm": 500.0,
+            },
+        },
+        result.fan_result,
+    )
+
+    assert verification.status.value == "pass"
+
+
+def test_complete_system_esp_is_unverified_when_known_components_are_not_confirmed():
+    result = EngineeringOrchestrator().calculate_system(
+        (_supply_network(), _return_network()),
+        _options(),
+        fan_boundary=_boundary(known_components_complete=False),
+    )
+    verification = verify_complete_system_esp(
+        {
+            "available_esp_inwg": 10.0,
+            "available_esp_provenance": {
+                "status": "VERIFIED_CATALOG_OPERATING_POINT",
+                "value_inwg": 10.0,
+                "airflow_cfm": 500.0,
+            },
+        },
+        result.fan_result,
+    )
+
+    assert verification.status.value == "unverified"
+    assert any("not been confirmed complete" in reason for reason in verification.reasons)
