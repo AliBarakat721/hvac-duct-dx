@@ -176,3 +176,18 @@ def test_equipment_service_blocks_catalog_search_without_design_conditions():
     assert outcome.catalogs_considered == ()
     assert outcome.evaluated_count == 0
     assert "design conditions required" in outcome.notes[0]
+
+
+def test_equipment_service_requires_heating_outdoor_condition_for_heating_load():
+    service = _service()
+    requirement = requirement_from_room(
+        _room("R-1", 24_000, 18_000, 800, heating_btu=6_000),
+        required_esp_inwg=0.15,
+        required_esp_source_reference="SYS-A system schedule",
+        required_esp_source_kind="USER_ENTERED",
+    )
+
+    outcome = service.candidates_for(requirement)
+
+    assert outcome.catalogs_considered == ()
+    assert "heating outdoor design condition is required" in outcome.notes[0]
