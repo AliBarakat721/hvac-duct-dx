@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from typing import Any
 
 from .engine import evaluate_fitting_applicability, validate_coefficient
 from .models import (
