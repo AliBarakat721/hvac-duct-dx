@@ -191,7 +191,7 @@ class EquipmentSelectionEngine:
             """, (mid, fan_to_use, request.required_esp - eps, request.required_esp)).fetchone()
             sound = sound_row[0] if sound_row else None
             heat_row = None
-            if request.heating_load > 0:
+            if request.heating_outdoor_condition:
                 try:
                     heat_row = self.repository.execute(f"""
                         SELECT total_capacity_btuh FROM {t_heat}
