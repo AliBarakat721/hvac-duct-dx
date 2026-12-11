@@ -464,6 +464,11 @@ class ProjectNetworkWorkspace(QWidget):
                     or coefficient.get("source_document")
                     or "Unavailable"
                 )
+                coefficient_validity = (
+                    coefficient.get("validity")
+                    or fitting.get("coefficient_validity")
+                    or catalog_validity
+                )
                 source_page = (
                     fitting.get("source_page")
                     or coefficient.get("source_page")
