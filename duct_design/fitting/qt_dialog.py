@@ -286,13 +286,32 @@ class AddFittingInputDialog(QDialog):
         self._evaluation = evaluation
         self.output_combo.clear()
         self.output_combo.addItem("Select coefficient output", "")
-        for name, value in evaluation.outputs.items():
+        coefficient_names = [
+            name for name in evaluation.outputs
+            if str(name).upper() in {"CO", "K", "CB", "CS"}
+        ]
+        if not coefficient_names:
+            coefficient_names = [
+                name for name in evaluation.outputs
+                if name != evaluation.pressure_loss_variable
+            ]
+        output_prompts = {
+            item.variable: item.prompt
+            for item in self._database.fitting_outputs(self._selected_key)
+        }
+        for name in coefficient_names:
+            value = evaluation.outputs[name]
             unit = evaluation.units.get(name) or "source units"
-            self.output_combo.addItem(f"{name} = {value:g} ({unit})", name)
-        if evaluation.coefficient_variable:
-            index = self.output_combo.findData(evaluation.coefficient_variable)
-            if index >= 0:
-                self.output_combo.setCurrentIndex(index)
+            prompt = output_prompts.get(name) or "Coefficient output"
+            self.output_combo.addItem(
+                f"{name} — {prompt}: {value:g} ({unit})", name
+            )
+        if not coefficient_names:
+            QMessageBox.warning(
+                self,
+                "No Coefficient Output",
+                "This fitting exposes no supported coefficient output distinct from its pressure-loss output.",
+            )
         if not self.output_combo.count():
             QMessageBox.warning(
                 self, "No Coefficient Output",
