@@ -147,7 +147,7 @@ class AshraeFittingDatabase:
         rows = self._all(
             """SELECT Variable, Prompt, IPUnitID, SIUnitID, IPDefault, SIDefault,
                       IPMinimum, IPMaximum, SIMinimum, SIMaximum
-               FROM Input WHERE Key=? ORDER BY "Order", InputID""", (key,)
+               FROM Input WHERE Key=? ORDER BY CASE WHEN "Order" IS NULL THEN 1 ELSE 0 END, "Order", InputID""", (key,)
         )
         return [AshraeInput(
             variable=str(r["Variable"]), prompt=str(r["Prompt"] or ""),
@@ -160,7 +160,7 @@ class AshraeFittingDatabase:
     def fitting_outputs(self, key: str) -> list[AshraeOutput]:
         rows = self._all(
             """SELECT Variable, Prompt, IPUnitID, SIUnitID
-               FROM Output WHERE Key=? ORDER BY "Order", OutputID""", (key,)
+               FROM Output WHERE Key=? ORDER BY CASE WHEN "Order" IS NULL THEN 1 ELSE 0 END, "Order", OutputID""", (key,)
         )
         return [AshraeOutput(
             variable=str(r["Variable"]), prompt=str(r["Prompt"] or ""),
@@ -199,7 +199,7 @@ class AshraeFittingDatabase:
                 variables[str(item["Variable"])] = float(value)
         equations = self._all(
             'SELECT "Order", Equation FROM Equation WHERE Key=? '
-            'AND Equation IS NOT NULL ORDER BY "Order", EquationID', (key,)
+            'AND Equation IS NOT NULL ORDER BY CASE WHEN "Order" IS NULL THEN 1 ELSE 0 END, "Order", EquationID', (key,)
         )
         for row in equations:
             equation = str(row["Equation"]).strip()
@@ -234,9 +234,8 @@ class AshraeFittingDatabase:
             item.variable: item.ip_unit if imperial else item.si_unit
             for item in output_specs
         }
-        coefficient_variable = next(
-            (name for name in ("Co", "K", "Cb", "Cs") if name in outputs), None
-        )
+        candidates = [name for name in ("Co", "K", "Cb", "Cs") if name in outputs]
+        coefficient_variable = candidates[0] if len(candidates) == 1 else None
         pressure_variable = next(
             (name for name in ("Po", "P", "DP") if name in outputs), None
         )
