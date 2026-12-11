@@ -169,29 +169,27 @@ def _validate_fitting_air_density(
     fittings: tuple[FittingInput, ...], fan_boundary: FanBoundaryInput,
 ) -> None:
     """Require every connected fitting to use the system fan-boundary air state."""
+    def valid_density(value: object) -> bool:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        try:
+            return math.isfinite(value) and value > 0
+        except OverflowError:
+            return False
+
     boundary_density = fan_boundary.air_density_kg_m3
-    if (
-        isinstance(boundary_density, bool)
-        or not isinstance(boundary_density, (int, float))
-        or not math.isfinite(boundary_density)
-        or boundary_density <= 0
-    ):
+    if not valid_density(boundary_density):
         raise EngineeringWorkflowError(
             "Fan Boundary air density must be finite, positive, and expressed in kg/m3."
         )
     for fitting in fittings:
         density = fitting.air_density_kg_m3
-        if (
-            isinstance(density, bool)
-            or not isinstance(density, (int, float))
-            or not math.isfinite(density)
-            or density <= 0
-        ):
+        if not valid_density(density):
             raise EngineeringWorkflowError(
                 f"Fitting {fitting.fitting_id!r} air density must be finite and positive."
             )
         if str(fitting.air_density_unit).strip().lower().replace(" ", "") not in {
-            "kg/m3", "kg/m^3", "kg·m-3", "kgm-3",
+            "kg/m3", "kg/m^3", "kg/m³", "kg·m-3", "kgm-3",
         }:
             raise EngineeringWorkflowError(
                 f"Fitting {fitting.fitting_id!r} air density unit must be kg/m3; "
