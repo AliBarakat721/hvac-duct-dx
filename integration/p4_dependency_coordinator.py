@@ -394,6 +394,36 @@ def invalidate_for_equipment_change(
     return nets
 
 
+def invalidate_for_indoor_unit_placement_change(
+    ctx: ProjectEquipmentContext,
+    p4_state: dict[str, Any],
+    *,
+    room_id: str,
+    reason: str,
+    source_value: Any = None,
+) -> set[str]:
+    """Invalidate room-dependent selections and both air circuits after an Indoor Unit move."""
+    room = str(room_id or "").strip()
+    if not room:
+        raise ValueError("A canonical room ID is required for Indoor Unit placement invalidation.")
+    if ctx.project_room_service.find_room(room) is None:
+        raise ValueError(f"Unknown canonical room {room!r}.")
+    rooms = {room}
+    # Indoor Unit position/orientation affects both supply and return routing.
+    networks = _affected_networks_for_rooms(ctx, p4_state, rooms)
+    _invalidate_project_node(
+        ctx, source="equipment", reason=reason, source_value=source_value,
+    )
+    _invalidate_room_nodes(
+        ctx, rooms, source="equipment", reason=reason,
+    )
+    _stale_p4_results(
+        p4_state, room_ids=rooms, network_ids=networks,
+        stale_diffuser=True, stale_duct=True, reason=reason,
+    )
+    return networks
+
+
 def invalidate_for_room_change(
     ctx: ProjectEquipmentContext,
     p4_state: dict[str, Any],
