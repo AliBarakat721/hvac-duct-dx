@@ -136,7 +136,10 @@ def validate_design_options(options: DuctDesignOptions) -> None:
             "Select both a duct roughness material and condition, or leave both unset."
         )
     if options.roughness_material is not None and (
-        not options.roughness_material.strip() or not options.roughness_condition.strip()
+        not isinstance(options.roughness_material, str)
+        or not isinstance(options.roughness_condition, str)
+        or not options.roughness_material.strip()
+        or not options.roughness_condition.strip()
     ):
         raise DuctDesignCalculationError("Duct roughness material and condition cannot be blank.")
     if options.max_height_in < options.min_height_in:
