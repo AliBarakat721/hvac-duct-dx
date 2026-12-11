@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .catalog import DuctCatalogRepository
 from .engine import (
     DuctDesignCalculationError,
     DuctDesignOptions,
