@@ -46,6 +46,23 @@ def _positive(name: str, value: float) -> float:
     return result
 
 
+def zone3_jet_decay(
+    *, airflow_m3_s: float, centerline_constant: float,
+    outlet_area_m2: float, distance_m: float,
+) -> ScalarEstimate:
+    """ASHRAE Fundamentals 2025 Ch.20 Eq. (4), Zone 3 centerline velocity."""
+    airflow = _positive("airflow_m3_s", airflow_m3_s)
+    kc = _positive("centerline_constant", centerline_constant)
+    area = _positive("outlet_area_m2", outlet_area_m2)
+    distance = _positive("distance_m", distance_m)
+    velocity = kc * airflow / (distance * math.sqrt(area))
+    return ScalarEstimate(
+        velocity, "m/s", "ASHRAE_Fundamentals_2025_Ch20_Eq4",
+        "standard_based_zone3_centerline_decay",
+        ("Valid only in Zone 3 with the applicable outlet family, Kc3 and Ao basis.",),
+    )
+
+
 def ashrae_zone3_velocity_profile(
     *, centerline_velocity_m_s: float, radial_distance_m: float,
     half_velocity_radius_m: float,
@@ -162,8 +179,9 @@ def direction_from_yaw_pitch(*, yaw_deg: float, pitch_deg: float) -> JetDirectio
     This represents outlet orientation only, not a prediction of fluid deflection.
     """
     yaw = math.radians(_finite("yaw_deg", yaw_deg))
-    pitch = math.radians(_finite("pitch_deg", pitch_deg))
-    if not -90.0 <= pitch_deg <= 90.0:
+    pitch_value = _finite("pitch_deg", pitch_deg)
+    pitch = math.radians(pitch_value)
+    if not -90.0 <= pitch_value <= 90.0:
         raise ValueError("pitch_deg must be between -90 and 90")
     return JetDirection(
         math.cos(pitch) * math.cos(yaw),
