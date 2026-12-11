@@ -1,4 +1,4 @@
-"""Canonical P4 network workspace with guarded return-airflow editing.
+"""Canonical P4 network workspace with guarded mapping and return-airflow actions.
 
 The project P4 state remains the only source of truth. Network topology is
 rendered from persisted records; the only editable value is an explicitly
@@ -28,7 +28,7 @@ from .catalog import DuctCatalogRepository
 
 
 class ProjectNetworkWorkspace(QWidget):
-    """Browse canonical P4 networks and edit only explicit return airflow inputs."""
+    """Browse canonical P4 networks and apply guarded mapping/airflow changes."""
 
     return_airflow_edit_requested = Signal(str, str, float)
     network_recalculation_requested = Signal(str)
