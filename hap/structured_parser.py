@@ -91,7 +91,7 @@ class StructuredHAPParser:
         zones = self._parse_zones(sections.get("zone_sizing"), system_name)
         spaces = self._parse_spaces(sections.get("space_loads"), system_name, zones)
         system.zone_ids = [zone.zone_id for zone in zones]
-        validation = validate_system(system)
+        validation = validate_system(system, zones=zones, spaces=spaces)
         return HAPParseResult(
             project=HAPProject(project_name=system_name, location=location, systems=[system], zones=zones, spaces=spaces),
             sections=sections,
