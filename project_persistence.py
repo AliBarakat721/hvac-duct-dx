@@ -966,7 +966,10 @@ def _validate_p4_state(
         systems: list[dict] | None = None,
         relationships: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Validate persisted P4 allocations, return terminals, diffuser results, and networks."""
-    from duct_design.orchestrator import network_from_mapping
+    from duct_design.orchestrator import (
+        fan_boundary_from_mapping,
+        network_from_mapping,
+    )
     from integration.airflow_allocation import AirflowAllocationRecord
     from integration.dependency_invalidation import DEPENDENCY_STATUSES
     from integration.duct_network_integration import (
@@ -1079,6 +1082,60 @@ def _validate_p4_state(
                 if not isinstance(fp_val, str) or not fp_val.strip():
                     raise ProjectFileError(
                         f"p4_state.networks[{net_id!r}].result_snapshot.{fp_key} is required.")
+            if status == "CURRENT":
+                provenance = snap_obj.get("provenance")
+                calculation_inputs = (
+                    provenance.get("calculation_inputs")
+                    if isinstance(provenance, Mapping) else None
+                )
+                if not isinstance(calculation_inputs, Mapping):
+                    raise ProjectFileError(
+                        f"p4_state.networks[{net_id!r}] has no reproducible calculation inputs.")
+                boundary_data = calculation_inputs.get("fan_boundary")
+                if (
+                    not isinstance(boundary_data, Mapping)
+                    or "air_density_kg_m3" not in boundary_data
+                ):
+                    raise ProjectFileError(
+                        f"p4_state.networks[{net_id!r}] requires explicit fan-boundary air density.")
+                try:
+                    boundary_model = fan_boundary_from_mapping(boundary_data)
+                except (TypeError, ValueError) as exc:
+                    raise ProjectFileError(
+                        f"p4_state.networks[{net_id!r}] has invalid fan-boundary inputs: {exc}"
+                    ) from exc
+                boundary_density = boundary_model.air_density_kg_m3
+                if (
+                    isinstance(boundary_density, bool)
+                    or not isinstance(boundary_density, (int, float))
+                    or not math.isfinite(float(boundary_density))
+                    or float(boundary_density) <= 0
+                ):
+                    raise ProjectFileError(
+                        f"p4_state.networks[{net_id!r}] fan-boundary density must be finite and positive.")
+                fitting_rows = calculation_inputs.get("fittings")
+                if not isinstance(fitting_rows, (list, tuple)):
+                    raise ProjectFileError(
+                        f"p4_state.networks[{net_id!r}].calculation_inputs.fittings must be an array.")
+                for fitting_index, fitting in enumerate(fitting_rows):
+                    fitting_density = (
+                        fitting.get("air_density_kg_m3")
+                        if isinstance(fitting, Mapping) else None
+                    )
+                    if (
+                        isinstance(fitting_density, bool)
+                        or not isinstance(fitting_density, (int, float))
+                        or not math.isfinite(float(fitting_density))
+                        or not math.isclose(
+                            float(fitting_density),
+                            float(boundary_density),
+                            rel_tol=1e-9,
+                            abs_tol=1e-12,
+                        )
+                    ):
+                        raise ProjectFileError(
+                            f"p4_state.networks[{net_id!r}] fitting input "
+                            f"{fitting_index + 1} density must match its Fan Boundary.")
 
     system_results = state.get("system_results", {})
     if not isinstance(system_results, dict):
@@ -1143,7 +1200,6 @@ def _validate_p4_state(
             raise ProjectFileError(
                 f"p4_state.system_results[{system_id!r}].fan_boundary must be an object.")
         try:
-            from duct_design.orchestrator import fan_boundary_from_mapping
             parsed_boundary = fan_boundary_from_mapping(boundary)
         except (TypeError, ValueError) as exc:
             raise ProjectFileError(
