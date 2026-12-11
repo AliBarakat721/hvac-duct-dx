@@ -10,12 +10,14 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QGroupBox,
+    QInputDialog,
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
+    QPushButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -24,7 +26,9 @@ from PySide6.QtWidgets import (
 
 
 class ProjectNetworkWorkspace(QWidget):
-    """Browse canonical P4 networks, topology, mappings, and result freshness."""
+    """Browse canonical P4 networks and edit only explicit return airflow inputs."""
+
+    return_airflow_edit_requested = Signal(str, str, float)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -34,12 +38,18 @@ class ProjectNetworkWorkspace(QWidget):
         root.setSpacing(10)
 
         self.scope_label = QLabel(
-            "Canonical project networks from P4. This view is read-only: "
-            "network edits must pass through the validated P4 application workflow."
+            "Canonical project networks from P4. Topology is read-only here. "
+            "Only explicitly mapped return-grille airflow can be edited; all edits "
+            "pass through the validated P4 service and mark prior results stale."
         )
         self.scope_label.setObjectName("projectNetworkScope")
         self.scope_label.setWordWrap(True)
         root.addWidget(self.scope_label)
+        self.edit_return_button = QPushButton("Edit Selected Return Airflow (CFM)")
+        self.edit_return_button.setObjectName("editReturnAirflowButton")
+        self.edit_return_button.setEnabled(False)
+        self.edit_return_button.clicked.connect(self._edit_selected_return_airflow)
+        root.addWidget(self.edit_return_button, 0, Qt.AlignLeft)
 
         content = QHBoxLayout()
         content.setSpacing(12)
@@ -92,9 +102,17 @@ class ProjectNetworkWorkspace(QWidget):
         return status, reason
 
     @staticmethod
-    def _item(parent: QTreeWidgetItem, label: str, state: str, details: str) -> QTreeWidgetItem:
+    def _item(
+        parent: QTreeWidgetItem,
+        label: str,
+        state: str,
+        details: str,
+        payload: Mapping[str, Any] | None = None,
+    ) -> QTreeWidgetItem:
         item = QTreeWidgetItem(parent, [label, state])
         item.setData(0, Qt.UserRole, details)
+        if payload is not None:
+            item.setData(0, Qt.UserRole + 1, dict(payload))
         return item
 
     def set_project_state(self, p4_state: Mapping[str, Any] | None) -> None:
@@ -224,7 +242,7 @@ class ProjectNetworkWorkspace(QWidget):
                     if network_type == "RETURN" and record.get("terminal_id")
                     else "BLOCKED"
                 )
-                self._item(return_group, label, mapping_state, detail)
+                self._item(return_group, label, mapping_state, detail, payload=record)
 
             fitting_records = snapshot.get("fitting_results") or []
             fitting_group = QTreeWidgetItem(top, [f"Fitting evidence ({len(fitting_records)})", "PROVENANCE"])
@@ -377,5 +395,36 @@ class ProjectNetworkWorkspace(QWidget):
     def _show_item_details(self, current: QTreeWidgetItem | None, _previous: QTreeWidgetItem | None) -> None:
         if current is None:
             self.details.clear()
+            self.edit_return_button.setEnabled(False)
             return
         self.details.setPlainText(str(current.data(0, Qt.UserRole) or current.text(0)))
+        payload = current.data(0, Qt.UserRole + 1)
+        self.edit_return_button.setEnabled(
+            isinstance(payload, Mapping) and current.text(1) == "MAPPED"
+        )
+
+    def _edit_selected_return_airflow(self) -> None:
+        item = self.network_tree.currentItem()
+        if item is None or item.text(1) != "MAPPED":
+            return
+        record = item.data(0, Qt.UserRole + 1)
+        if not isinstance(record, Mapping):
+            return
+        current_flow = record.get("return_airflow_cfm")
+        if current_flow is None:
+            return
+        value, accepted = QInputDialog.getDouble(
+            self,
+            "Edit Return Airflow",
+            f"Return airflow for {record.get('return_grille_id')} (CFM):",
+            float(current_flow),
+            0.1,
+            1000000.0,
+            1,
+        )
+        if accepted:
+            self.return_airflow_edit_requested.emit(
+                str(record.get("system_id") or ""),
+                str(record.get("return_grille_id") or ""),
+                float(value),
+            )
