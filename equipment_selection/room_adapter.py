@@ -127,10 +127,13 @@ def room_engineering_to_input(
 
     conditions = _engineering_value(room, "design_conditions")
     indoor_db_c = None
+    indoor_wb_c = None
     outdoor_db_c = None
     if conditions is not None:
         if getattr(conditions, "indoor_db_c", None) is not None:
             indoor_db_c = float(conditions.indoor_db_c.value)
+        if getattr(conditions, "indoor_wb_c", None) is not None:
+            indoor_wb_c = float(conditions.indoor_wb_c.value)
         if getattr(conditions, "outdoor_db_c", None) is not None:
             outdoor_db_c = float(conditions.outdoor_db_c.value)
 
@@ -143,6 +146,7 @@ def room_engineering_to_input(
         heating_btuh=heating or 0.0,
         airflow_cfm=airflow or 0.0,
         design_indoor_db_c=indoor_db_c,
+        design_indoor_wb_c=indoor_wb_c,
         design_outdoor_db_c=outdoor_db_c,
         application=application,
         source=source,
