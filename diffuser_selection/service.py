@@ -239,7 +239,10 @@ class DiffuserSelectionService:
                 request.room_id,
                 expected_system_id=str(request_system_id) if request_system_id else None,
             )
-        elif room_registry is not None and getattr(room_registry, "has_rooms", False):
+        elif room_registry is not None:
+            # Supplying a registry is an explicit canonical-project boundary.
+            # An empty registry must fail closed rather than silently authorize
+            # a legacy/unregistered room calculation.
             room_registry.require_ready_for_calculation(
                 request.room_id,
                 expected_system_id=str(request_system_id) if request_system_id else None,
