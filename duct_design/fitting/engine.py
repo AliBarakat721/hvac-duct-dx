@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from dataclasses import replace
 
 from ..engine import CFM_TO_M3_S, IN_TO_M, PA_PER_IN_WG
+from .geometry_consistency import GeometryBinding, GeometryConsistencyError, validate_geometry_consistency
 from .models import (
     CoefficientSource,
     CoefficientValidity,
@@ -405,6 +406,21 @@ def evaluate_fitting_applicability(
     coefficient = fitting.coefficient
     validate_coefficient(coefficient)
     _validate_geometry(fitting.geometry)
+    if coefficient.evaluation_inputs:
+        try:
+            bindings = tuple(
+                GeometryBinding(*item) for item in coefficient.geometry_bindings
+            )
+            validate_geometry_consistency(
+                dict(coefficient.evaluation_inputs),
+                dict(coefficient.evaluation_input_units),
+                fitting.geometry,
+                bindings,
+            )
+        except (GeometryConsistencyError, TypeError, ValueError) as exc:
+            raise FittingCalculationError(
+                f"ASHRAE source inputs are not proven equivalent to network geometry: {exc}"
+            ) from exc
     if fitting.air_dynamic_viscosity_pa_s is not None and not _positive(
         fitting.air_dynamic_viscosity_pa_s
     ):
