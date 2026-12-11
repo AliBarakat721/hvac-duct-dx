@@ -605,6 +605,7 @@ class FittingInputEditorDialog(QDialog):
             item = QListWidgetItem(
                 f"{fitting.fitting_id} · {fitting.segment_id} · "
                 f"{fitting.fitting_type.value} · K={fitting.coefficient.k:g} · "
+                f"ρ={fitting.air_density_kg_m3:g} kg/m³ · "
                 f"{fitting.coefficient.source.value}/{fitting.coefficient.validity.value}"
             )
             item.setToolTip(
