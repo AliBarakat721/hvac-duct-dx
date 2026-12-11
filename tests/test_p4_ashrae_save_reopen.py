@@ -39,7 +39,7 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
 
     service, ctx, p4_state, _, _, _ = _build_full_project()
     segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
-    fitting = replace(fitting, segment_id=segment_id, air_density_unit="kg/m³")
+    fitting = replace(fitting, segment_id=segment_id, air_density_kg_m3=0.075167, air_density_unit="lb/ft³")
     calculated = recalculate_p4_network(
         ctx,
         p4_state,
@@ -50,10 +50,10 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
     saved_inputs = snapshot["provenance"]["calculation_inputs"]["fittings"]
     assert len(saved_inputs) == 1
     saved_boundary = snapshot["provenance"]["calculation_inputs"]["fan_boundary"]
-    assert saved_inputs[0]["air_density_kg_m3"] == 1.204
-    assert saved_inputs[0]["air_density_unit"] == "kg/m³"
+    assert saved_inputs[0]["air_density_kg_m3"] == 0.075167
+    assert saved_inputs[0]["air_density_unit"] == "lb/ft³"
     assert saved_boundary["air_density_kg_m3"] == 1.204
-    assert saved_inputs[0]["air_density_kg_m3"] == saved_boundary["air_density_kg_m3"]
+    assert saved_inputs[0]["air_density_kg_m3"] == 0.075167
     assert saved_inputs[0]["coefficient"]["source"] == "CATALOG_REFERENCE"
     assert saved_inputs[0]["coefficient"]["validity"] == "PROVISIONAL"
     assert saved_inputs[0]["coefficient"]["source_version"] == "test-1"
@@ -85,8 +85,8 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
     restored_boundary = restored_snapshot["provenance"]["calculation_inputs"]["fan_boundary"]
     assert restored_inputs == saved_inputs
     assert restored_boundary == saved_boundary
-    assert restored_inputs[0]["air_density_kg_m3"] == restored_boundary["air_density_kg_m3"]
-    assert restored_inputs[0]["air_density_unit"] == "kg/m³"
+    assert restored_inputs[0]["air_density_kg_m3"] == 0.075167
+    assert restored_inputs[0]["air_density_unit"] == "lb/ft³"
 
     recalculated = recalculate_p4_network(
         ctx,
