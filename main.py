@@ -6687,18 +6687,23 @@ class App(QMainWindow):
                     update_p4_return_terminal_airflow,
                 )
 
+                return_update_error = None
                 if len(return_records) == 1:
                     target_grille_id = str(return_records[0].get("return_grille_id") or "")
-                    update_p4_return_terminal_airflow(
-                        self._p4_state,
-                        system_id=str(sys_name),
-                        return_grille_id=target_grille_id,
-                        airflow_cfm=float(value),
-                    )
-                    return_records = [
-                        record for record in self._p4_state["return_terminals"]
-                        if str(record.get("system_id") or "") == str(sys_name)
-                    ]
+                    try:
+                        update_p4_return_terminal_airflow(
+                            self._p4_state,
+                            system_id=str(sys_name),
+                            return_grille_id=target_grille_id,
+                            airflow_cfm=float(value),
+                        )
+                    except (TypeError, ValueError) as exc:
+                        return_update_error = str(exc)
+                    else:
+                        return_records = [
+                            record for record in self._p4_state["return_terminals"]
+                            if str(record.get("system_id") or "") == str(sys_name)
+                        ]
 
                 context = self._equipment_context()
                 for record in return_records:
@@ -6726,11 +6731,16 @@ class App(QMainWindow):
                 and str(record.get("system_id") or "") == str(sys_name)
             ]
             if p4_allocations:
-                if len(return_records) == 1:
+                if return_update_error:
+                    self.status.setText(
+                        f"P4 return airflow update blocked: {return_update_error}. "
+                        "Affected return-network results were marked STALE."
+                    )
+                elif len(return_records) == 1:
                     self.status.setText(
                         "Explicit return airflow was updated for the single mapped P4 return "
-                        "terminal. Its network is now STALE and must be recalculated; supply "
-                        "diffuser selection was not recalculated."
+                        "terminal and its typed DuctNetwork input. Its result is now STALE and "
+                        "must be recalculated; supply diffuser selection was not recalculated."
                     )
                 elif len(return_records) > 1:
                     self.status.setText(
