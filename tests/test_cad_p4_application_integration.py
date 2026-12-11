@@ -197,7 +197,7 @@ def test_changed_cad_relationships_are_staged_for_review_after_atomic_failure(mo
             layer_mapping=layers,
             identity=CadDrawingIdentity("DRAWING-1", "SESSION-1", "rev-2", "fp-2"),
             system_id="SYSTEM-1",
-            options=_options(),
+            options=DuctDesignOptions(),
         )
 
     error = caught.value
