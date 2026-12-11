@@ -1743,7 +1743,7 @@ class App(QMainWindow):
                 options=self.duct_design_page._options(),
                 replace_existing=replace_existing,
             )
-        except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError) as exc:
+        except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
             if (
                 isinstance(exc, CadP4ApplicationError)
                 and exc.review_registry is not None
