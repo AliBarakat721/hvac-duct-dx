@@ -271,6 +271,26 @@ def update_p4_return_terminal_airflow(
     network = network_from_mapping(entry["network"])
     if network.network_type is not NetworkType.RETURN:
         raise ValueError(f"Network {record.network_id!r} is not a RETURN network.")
+    if len(network.terminals) != 1:
+        raise ValueError(
+            "The system-level return airflow control can update only a one-terminal "
+            "RETURN network. Multi-terminal networks require explicit per-grille airflow inputs."
+        )
+    network_return_records = [
+        ReturnAirTerminalRecord.from_dict(item)
+        for item in records
+        if isinstance(item, Mapping)
+        and str(item.get("network_id") or "") == record.network_id
+    ]
+    if (
+        len(network_return_records) != len(network.terminals)
+        or {item.terminal_id for item in network_return_records}
+        != {item.terminal_id for item in network.terminals}
+    ):
+        raise ValueError(
+            "Every return DuctTerminal must have exactly one explicit P4 return-air record "
+            "before this system-level airflow value can update the network."
+        )
     terminals = list(network.terminals)
     terminal_index = next(
         (i for i, terminal in enumerate(terminals)
