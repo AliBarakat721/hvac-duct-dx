@@ -20,6 +20,10 @@ from dataclasses import dataclass, field, replace
 from typing import Callable, Literal
 
 import catalog_data as _cd
+from diffuser_selection.pressure_policy import (
+    PressureAssessment, PressureBasis, PressureLimitMode,
+    assess_pressure, resolve_pressure_limit_mode,
+)
 from room_geometry import RoomGeometry
 
 logger = logging.getLogger(__name__)
@@ -1080,6 +1084,7 @@ class DiffuserSelection:
     max_nc_limit: float | None = None
     pressure_ok: bool = True
     max_dp_limit_inwg: float | None = None
+    pressure_assessment: PressureAssessment | None = None
     rationale: dict[str, object] = field(default_factory=dict)
 
 
@@ -1484,23 +1489,33 @@ def listener_distance_correction_db(listener_distance_ft: float | None) -> tuple
 
 
 def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | None,
-              max_nc: float, max_dp: float, cfm_cap: float,
+              max_nc: float, max_dp: float | None, cfm_cap: float,
               min_qty: int, delta_t_f: float | None = None,
               include_tl_screening: bool = True,
               listener_distance_ft: float | None = None,
               max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
-              min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
+              min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
+              pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
+              pressure_limit_mode: PressureLimitMode | str | None = None
               ) -> DiffuserSelection:
     q = total_cfm / n
     p = performance(d, q)
     correction_db, correction_status = listener_distance_correction_db(listener_distance_ft)
     evaluated_nc = max(0.0, p.nc + correction_db)
     evaluated_label = f"{evaluated_nc:.0f}" if evaluated_nc >= 20 else "<20"
+    resolved_pressure_mode = resolve_pressure_limit_mode(pressure_limit_mode, max_dp)
+    pressure_assessment = assess_pressure(
+        {"total_pressure_inwg": p.pt}, basis=pressure_basis,
+        mode=resolved_pressure_mode, limit_inwg=max_dp,
+    )
     viol: list[str] = []
     if p.warning:
         viol.append(p.warning)
-    if p.pt > max_dp:
-        viol.append(f"ΔP {p.pt:.3f} > limit {max_dp:.2f} in.wg")
+    if pressure_assessment.rejection_reason:
+        limit = pressure_assessment.limit_inwg
+        viol.append(f"ΔP {p.pt:.3f} > limit {limit:.2f} in.w.g.")
+    elif pressure_assessment.warning:
+        viol.append(pressure_assessment.warning)
     if evaluated_nc > max_nc:
         viol.append(f"Noise NC {evaluated_label} above limit {max_nc:.0f}")
     if q > cfm_cap:
@@ -1544,7 +1559,8 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         + 45.0 * n
         + 0.25 * evaluated_nc
         + _neck_velocity_penalty(p.v_fpm)
-        + 40.0 * p.pt
+        + (40.0 * pressure_assessment.ranking_value
+           if math.isfinite(pressure_assessment.ranking_value) else 0.0)
         + 6.0 * (aspect - 1.0)
         - 4.0 * d.neck_dia_inch
     )
@@ -1559,8 +1575,9 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         score=round(score, 2), delta_t_f=delta_t_f,
         delta_t_limit_f=ceiling_limits(room.room_h_ft)[2]
         if room is not None else None, max_nc_limit=max_nc,
-        pressure_ok=p.pt <= max_dp + 1e-9,
+        pressure_ok=pressure_assessment.compliant is not False,
         max_dp_limit_inwg=max_dp,
+        pressure_assessment=pressure_assessment,
         rationale={"catalog_nc": round(p.nc, 1), "room_nc_limit": float(max_nc),
                    "listener_distance_ft": listener_distance_ft,
                    "listener_distance_correction_db": correction_db,
@@ -1664,8 +1681,12 @@ def evaluate_layout(total_cfm: float,
                     top: int | object = _ARG_UNSET,
                     total_load_btuh: float | None | object = _ARG_UNSET,
                     sensible_load_btuh: float | None | object = _ARG_UNSET,
+                    pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
+                    pressure_limit_mode: PressureLimitMode | str | None = None,
                     max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
-                    min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
+                    min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
+                    pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
+                    pressure_limit_mode: PressureLimitMode | str | None = None
                     ) -> tuple[DiffuserSelection, list[DiffuserSelection]]:
     """Evaluate a fixed layout using ``(total_cfm, positions_ft, room, ...)``.
 
@@ -1684,6 +1705,8 @@ def evaluate_layout(total_cfm: float,
         "top": top,
         "total_load_btuh": total_load_btuh,
         "sensible_load_btuh": sensible_load_btuh,
+        "pressure_basis": pressure_basis,
+        "pressure_limit_mode": pressure_limit_mode,
     }
     if args and isinstance(args[0], str):
         if len(args) > 2:
@@ -1713,12 +1736,14 @@ def evaluate_layout(total_cfm: float,
         "application": "office_priv",
         "catalog": ANDALOSIA_SUPPLY_CCD,
         "max_nc": None,
-        "max_dp_inwg": 0.20,
+        "max_dp_inwg": None,
         "listener_distance_ft": None,
         "delta_t_f": None,
         "top": 5,
         "total_load_btuh": None,
         "sensible_load_btuh": None,
+        "pressure_basis": PressureBasis.TOTAL,
+        "pressure_limit_mode": None,
     }
     values = {
         name: default if value is _ARG_UNSET else value
@@ -1736,6 +1761,8 @@ def evaluate_layout(total_cfm: float,
     top = values["top"]
     total_load_btuh = values["total_load_btuh"]
     sensible_load_btuh = values["sensible_load_btuh"]
+    pressure_basis = values["pressure_basis"]
+    pressure_limit_mode = values["pressure_limit_mode"]
     if positions_ft is None:
         raise TypeError("evaluate_layout requires positions_ft")
     if room is None:
@@ -1793,7 +1820,9 @@ def evaluate_layout(total_cfm: float,
             include_tl_screening=False,
             listener_distance_ft=listener_distance_ft,
             max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
-            min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
+            min_area_per_diffuser_ft2=min_area_per_diffuser_ft2,
+            pressure_basis=pressure_basis,
+            pressure_limit_mode=pressure_limit_mode)
         p = performance(model, total_cfm / len(positions_ft))
         band = _band(model.kind, room)
         r_hi, r_lo, adpi_ok, char_l = _t50_l_ratios(
@@ -1839,12 +1868,18 @@ def evaluate_layout(total_cfm: float,
             undershoot = max(0.0, lo_b - r_lo)
             overshoot = max(0.0, r_hi - hi_b)
             adpi_penalty = 800.0 + 250.0 * (undershoot + overshoot)
+        pressure_score = (
+            40.0 * sel.pressure_assessment.ranking_value
+            if sel.pressure_assessment is not None
+            and math.isfinite(sel.pressure_assessment.ranking_value)
+            else 0.0
+        )
         sel.score = round(
             adpi_penalty
             + 45.0 * sel.qty
             + 0.25 * p.nc
             + _neck_velocity_penalty(p.v_fpm)
-            + 40.0 * p.pt
+            + pressure_score
             + 6.0 * (aspect - 1.0)
             - 4.0 * model.neck_dia_inch,
             2)
@@ -1885,6 +1920,8 @@ def _selection_rank_key(sel: DiffuserSelection) -> tuple:
         acoustic_warning,
         not sel.pressure_ok,
         sel.qty,
+        (sel.pressure_assessment.ranking_value
+         if sel.pressure_assessment is not None else float("inf")),
         outside_preferred_neck_band,
         -sel.neck_area_ft2,
         _hard_warning_count(sel.warnings),
@@ -1929,7 +1966,30 @@ def _selection_rationale(sel: DiffuserSelection) -> dict[str, object]:
             if rule_statuses.get("R-NC-BASIS") == "unresolved"
             else "Acoustic screening"),
         "pressure_ok": pressure_ok,
-        "pressure_basis": "catalog total-pressure loss; system losses not included",
+        "pressure_basis": (
+            sel.pressure_assessment.basis.value
+            if sel.pressure_assessment is not None else "total"),
+        "pressure_limit_mode": (
+            sel.pressure_assessment.mode.value
+            if sel.pressure_assessment is not None else "unspecified"),
+        "pressure_value_inwg": (
+            sel.pressure_assessment.value_inwg
+            if sel.pressure_assessment is not None else sel.pressure_drop_inwg),
+        "pressure_limit_inwg": (
+            sel.pressure_assessment.limit_inwg
+            if sel.pressure_assessment is not None else None),
+        "pressure_comparable": (
+            sel.pressure_assessment.comparable
+            if sel.pressure_assessment is not None else False),
+        "pressure_decision": (
+            "PASS" if sel.pressure_assessment is not None
+            and sel.pressure_assessment.compliant is True
+            else "FAIL" if sel.pressure_assessment is not None
+            and sel.pressure_assessment.compliant is False
+            else "NOT_APPLICABLE"),
+        "pressure_basis_note": (
+            "Catalog total-pressure loss; duct and fitting losses are excluded."),
+
         "jet_collision_screening": (
             "Potential overlap flagged; direction and occupied-zone velocity not verified"
             if jet_collision_flagged
@@ -2191,7 +2251,7 @@ def _alternative_polygon_layouts(
 
 def rank_options(total_cfm: float, application: str = "office_priv",
                  catalog: list[DiffuserModel] = ANDALOSIA_SUPPLY_CCD,
-                 max_nc: float | None = None, max_dp_inwg: float = 0.20,
+                 max_nc: float | None = None, max_dp_inwg: float | None = None,
                  room: RoomLayout | None = None, delta_t_f: float | None = None,
                  max_qty: int = 24, top: int = 8,
                  total_load_btuh: float | None = None,
@@ -2199,7 +2259,9 @@ def rank_options(total_cfm: float, application: str = "office_priv",
                  strict: bool = False,
                  listener_distance_ft: float | None = None,
                  max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
-                 min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
+                 min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
+                 pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
+                 pressure_limit_mode: PressureLimitMode | str | None = None
                  ) -> list[DiffuserSelection]:
     """All catalog candidates, best first (strict=True drops any candidate that violates a rule).  Candidates with warnings=[] pass every rule.
 
@@ -2258,10 +2320,14 @@ def rank_options(total_cfm: float, application: str = "office_priv",
             v = q / d.neck_area_ft2
             if v < d.v[0] * 0.75 or v > d.v[-1] * 1.25:
                 continue
-            c = _evaluate(d, n, total_cfm, room, max_nc, max_dp_inwg,
-                          cfm_cap, qty_lo, listener_distance_ft=listener_distance_ft,
-                          max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
-                          min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
+            c = _evaluate(
+                d, n, total_cfm, room, max_nc, max_dp_inwg,
+                cfm_cap, qty_lo, listener_distance_ft=listener_distance_ft,
+                max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
+                min_area_per_diffuser_ft2=min_area_per_diffuser_ft2,
+                pressure_basis=pressure_basis,
+                pressure_limit_mode=pressure_limit_mode,
+            )
             c.warnings = c.warnings + extra
             c.delta_t_f = delta_t_f
             c.delta_t_limit_f = float(dt_max)
@@ -2379,7 +2445,7 @@ def select_layout_for_geometry(
         geometry: RoomGeometry, total_cfm: float,
         application: str = "office_priv",
         catalog: list[DiffuserModel] | None = None,
-        max_nc: float | None = None, max_dp_inwg: float = 0.20,
+        max_nc: float | None = None, max_dp_inwg: float | None = None,
         delta_t_f: float | None = None,
         min_wall_clearance_m: float = 0.30,
         min_spacing_m: float = 0.60,
@@ -2390,7 +2456,9 @@ def select_layout_for_geometry(
         max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
         min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
         selected_option_key: str | None = None,
-        cancel_check: Callable[[], bool] | None = None
+        cancel_check: Callable[[], bool] | None = None,
+        pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
+        pressure_limit_mode: PressureLimitMode | str | None = None
         ) -> DiffuserLayoutResult:
     """Select, place, and evaluate one complete layout for actual geometry.
 
@@ -2445,7 +2513,9 @@ def select_layout_for_geometry(
         sensible_load_btuh=sensible_load,
         listener_distance_ft=listener_distance_ft,
         max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
-        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
+        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2,
+        pressure_basis=pressure_basis,
+        pressure_limit_mode=pressure_limit_mode)
     if not options:
         return DiffuserLayoutResult(
             False, geometry, 0, required_cfm=total_cfm,
@@ -2469,7 +2539,9 @@ def select_layout_for_geometry(
                 sensible_load_btuh=sensible_load,
                 listener_distance_ft=listener_distance_ft,
                 max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
-                min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
+                min_area_per_diffuser_ft2=min_area_per_diffuser_ft2,
+                pressure_basis=pressure_basis,
+                pressure_limit_mode=pressure_limit_mode)
             chosen_option = next(
                 (candidate for candidate in expanded_options
                  if option_key(candidate) == selected_option_key),
