@@ -1121,6 +1121,23 @@ def _validate_p4_state(
             if not isinstance(fp_val, str) or not fp_val.strip():
                 raise ProjectFileError(
                     f"p4_state.system_results[{system_id!r}].{fp_key} is required.")
+        if status == "CURRENT":
+            for map_key, snapshot_key in (
+                ("network_input_fingerprints", "input_fingerprint"),
+                ("network_result_fingerprints", "result_fingerprint"),
+            ):
+                fingerprints = obj.get(map_key)
+                if (
+                    not isinstance(fingerprints, Mapping)
+                    or set(fingerprints) != set(network_ids)
+                ):
+                    raise ProjectFileError(
+                        f"p4_state.system_results[{system_id!r}].{map_key} must cover every system network.")
+                for network_id in network_ids:
+                    network_snapshot = state["networks"][network_id].get("result_snapshot")
+                    if fingerprints.get(network_id) != network_snapshot.get(snapshot_key):
+                        raise ProjectFileError(
+                            f"p4_state.system_results[{system_id!r}].{map_key} does not match network {network_id!r}.")
         boundary = obj.get("fan_boundary")
         if not isinstance(boundary, Mapping):
             raise ProjectFileError(
