@@ -327,10 +327,7 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
 
 def test_bridge_rejects_dimensional_output_as_loss_coefficient(fitting_db):
     from duct_design.fitting.ashrae_database.bridge import coefficient_from_evaluation
-    from duct_design.fitting.ashrae_database.models import (
-        AshraeEvaluation,
-        AshraeFitting,
-    )
+    from duct_design.fitting.ashrae_database.models import AshraeEvaluation
     from duct_design.fitting.models import FittingType, ReferenceVelocity
 
     fitting = fitting_db.get_fitting("TST-1")
