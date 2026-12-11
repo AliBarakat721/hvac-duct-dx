@@ -344,6 +344,13 @@ def test_selection_without_physical_placements_is_explicitly_unverified():
     assert result.placement_quantity_status == "unverified"
     assert result.to_dict()["physical_placement_count"] == 0
     assert result.to_dict()["placement_quantity_status"] == "unverified"
+    screening = result.diffuser_result.candidate["air_distribution_screening"]
+    assert screening["status"] == "screened"
+    assert screening["area_basis"] == "neck"
+    assert screening["ao_m2"] > 0
+    assert screening["airflow_per_diffuser_cfm"] == pytest.approx(
+        result.diffuser_result.airflow_per_diffuser_cfm)
+    assert screening["throw_zone3_ft_by_terminal_velocity_fpm"]["100.0"] > 0
 
 
 def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeypatch):
