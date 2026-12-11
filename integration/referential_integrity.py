@@ -24,6 +24,7 @@ from integration.project_relationships import (
     RelationshipSeverity,
     RelationshipStatus,
     RelationshipType,
+    relationship_semantic_keys,
 )
 from integration.project_room_service import ProjectRoom, ProjectRoomService
 
@@ -220,7 +221,7 @@ def validate_project_relationships(
             )
         else:
             seen_relationship_ids[rel.relationship_id] = rel
-        for key in _semantic_keys(rel):
+        for key in relationship_semantic_keys(rel):
             previous = seen_semantics.get(key)
             if previous is not None:
                 add(
@@ -434,19 +435,21 @@ def validate_project_relationships(
                 suggested_remediation="Restore unique diffuser and return placement IDs project-wide.",
             )
     for unit_id, records in sorted(indoor_records.items()):
-        record_keys = tuple(records)
-        systems = {system_id for _, system_id in records}
-        if len(record_keys) != len(set(record_keys)) or len(systems) > 1:
+        # One physical Indoor Unit may intentionally serve several canonical
+        # rooms in the same system. Its ID is therefore not globally exclusive
+        # across room layouts; only duplicate placement records within one room
+        # or reuse across different systems is ambiguous.
+        if len(records) != len(set(records)) or len({system for _, system in records}) > 1:
             add(
                 "duplicate_indoor_unit_id",
                 RelationshipSeverity.ERROR,
-                f"Indoor Unit ID {unit_id!r} is duplicated within a room or assigned to multiple systems.",
+                f"Indoor Unit ID {unit_id!r} is duplicated within a room or assigned across systems.",
                 entity_type="indoor_unit",
                 entity_id=unit_id,
                 source_context="Room Designer layouts",
                 suggested_remediation=(
-                    "Keep one placement per room and system, and assign each Indoor Unit "
-                    "to only one system. Reuse across rooms in the same system is valid."
+                    "Keep one placement record per room and use a consistent system "
+                    "for every room served by the Indoor Unit."
                 ),
             )
 
@@ -1274,33 +1277,6 @@ def validate_project_relationships(
         )
     )
     return IntegrityValidationReport(ordered)
-
-
-def _semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
-    """Mirror the registry's semantic uniqueness contract for raw iterables."""
-    kind = rel.relationship_type
-    if kind is RelationshipType.ROOM_INDOOR_UNIT:
-        return (
-            (kind, "room_indoor_unit", rel.room_id, rel.indoor_unit_id, rel.system_id),
-        )
-    if kind is RelationshipType.OUTDOOR_INDOOR_UNIT:
-        return ((kind, "indoor_unit_id", rel.indoor_unit_id),)
-    if kind is RelationshipType.ROOM_TERMINAL:
-        return (
-            (kind, "air_terminal", rel.air_terminal_id, rel.air_terminal_kind),
-            (kind, "terminal_id", rel.terminal_id),
-        )
-    if kind is RelationshipType.TERMINAL_NETWORK:
-        return ((kind, "terminal_id", rel.terminal_id),)
-    if kind is RelationshipType.CAD_SEGMENT_NETWORK:
-        return tuple((kind, "segment_id", value) for value in rel.segment_ids) + (
-            (kind, "cad_handle", rel.cad_handle),
-        )
-    if kind is RelationshipType.ROOM_NETWORK:
-        return ((kind, "room_network", rel.room_id, rel.network_id),)
-    if kind is RelationshipType.CAD_ENTITY_ASSIGNMENT:
-        return ((kind, "cad_handle", rel.cad_handle),)
-    return ()
 
 
 def _value(source: Any, key: str, default: Any = None) -> Any:

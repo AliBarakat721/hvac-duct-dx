@@ -5,6 +5,16 @@ import math
 from typing import Any, Mapping
 from .models import AshraeEvaluationError
 
+
+def _table_segment(value: float) -> int:
+    """Validate the 1-based ASHRAE FCN table selector without truncation."""
+    if not math.isfinite(value) or value < 1 or not value.is_integer():
+        raise AshraeEvaluationError(
+            "fcn() table segment must be a finite positive integer (1-based)"
+        )
+    return int(value)
+
+
 class _ExpressionEvaluator:
     def __init__(self, *, variables: Mapping[str, float], database: Any,
                  fitting_key: str, imperial: bool):
@@ -45,12 +55,18 @@ class _ExpressionEvaluator:
     def _call(self, name: str, args: list[float]) -> float:
         if name == "FCN":
             if len(args) == 2:
-                return self.database._table_value(self.fitting_key, int(args[1]), args[0], None, imperial=self.imperial)
+                return self.database._table_value(
+                    self.fitting_key, _table_segment(args[1]), args[0], None,
+                    imperial=self.imperial,
+                )
             if len(args) == 3:
-                return self.database._table_value(self.fitting_key, int(args[2]), args[0], args[1], imperial=self.imperial)
+                return self.database._table_value(
+                    self.fitting_key, _table_segment(args[2]), args[0], args[1],
+                    imperial=self.imperial,
+                )
             if len(args) == 4:
                 return self.database._table_value(
-                    self.fitting_key, int(args[3]), args[0], args[2], args[1],
+                    self.fitting_key, _table_segment(args[3]), args[0], args[2], args[1],
                     imperial=self.imperial,
                 )
             raise AshraeEvaluationError("fcn() requires 2, 3, or 4 arguments")

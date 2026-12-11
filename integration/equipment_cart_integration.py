@@ -679,9 +679,32 @@ def confirm_equipment_selection(
                 )
                 existing_rel = ctx.project_relationships.get(rel.relationship_id)
                 if existing_rel is None:
+                    # Preserve persisted relationship IDs created by the earlier
+                    # v1 identity rule (indoor_unit_id only). The semantic
+                    # endpoints now include room + unit + system, so locate an
+                    # existing endpoint match before deciding this is new.
+                    existing_rel = next(
+                        (
+                            candidate
+                            for candidate in ctx.project_relationships.for_room(rid)
+                            if candidate.relationship_type is RelationshipType.ROOM_INDOOR_UNIT
+                            and candidate.indoor_unit_id == resolved_iu_id
+                            and candidate.system_id == system_id
+                        ),
+                        None,
+                    )
+                if existing_rel is None:
                     ctx.project_relationships = ctx.project_relationships.with_relationship(rel)
-                elif existing_rel.to_dict() != rel.to_dict():
-                    ctx.project_relationships = ctx.project_relationships.with_replaced(rel)
+                else:
+                    replacement = (
+                        rel
+                        if existing_rel.relationship_id == rel.relationship_id
+                        else replace(rel, relationship_id=existing_rel.relationship_id)
+                    )
+                    if existing_rel.to_dict() != replacement.to_dict():
+                        ctx.project_relationships = ctx.project_relationships.with_replaced(
+                            replacement
+                        )
 
         resolved_outdoor_id = _sync_outdoor_unit_and_relationships(
             ctx,

@@ -378,3 +378,12 @@ def test_explicit_velocity_cannot_override_a_named_reference_basis():
     )
     with pytest.raises(FittingCalculationError, match="only valid when.*USER_DEFINED"):
         calculate_fitting_loss(item)
+
+
+@pytest.mark.parametrize(
+    "density",
+    [0, -1, math.nan, math.inf, -math.inf, True],
+)
+def test_air_density_must_be_finite_and_positive(density):
+    with pytest.raises(FittingCalculationError, match="Air density"):
+        calculate_fitting_loss(fitting(air_density_kg_m3=density))

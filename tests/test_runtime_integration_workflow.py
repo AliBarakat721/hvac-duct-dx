@@ -504,3 +504,60 @@ def test_authoritative_result_exports_same_pressure_value_to_pdf_and_excel(qt_ap
     json_report = export_engineering_report(result, tmp_path / "engineering.json")
     payload = json.loads(Path(json_report).read_text(encoding="utf-8"))
     assert "preliminary engineering screening only" in payload["summary"].lower()
+
+
+def test_orchestrator_rejects_fitting_density_mismatch_with_fan_boundary():
+    network = DuctNetwork(
+        "DENSITY-RT", NetworkType.SUPPLY,
+        (DuctNode("SRC", NodeType.SOURCE), DuctNode("TERM", NodeType.TERMINAL)),
+        (DuctNetworkSegment("S1", "SRC", "TERM", 30),),
+        (DuctTerminal("T1", "TERM", 500, pressure_loss_inwg=0.0),),
+        "SRC", source_airflow_cfm=500,
+    )
+    coefficient = FittingCoefficient(
+        "DENSITY-K", FittingType.OTHER, 0.5, ReferenceVelocity.USER_DEFINED,
+        CoefficientSource.USER_SUPPLIED, "density consistency regression",
+        CoefficientValidity.PROVISIONAL,
+    )
+    fitting = FittingInput(
+        "FIT-DENSITY", "S1", FittingType.OTHER, 500, 1.25, coefficient,
+        reference_velocity_fpm=1000,
+    )
+    boundary = FanBoundaryInput(
+        fan_id="FAN-DENSITY", air_density_kg_m3=1.204,
+    )
+
+    with pytest.raises(ValueError, match="does not match Fan Boundary air density"):
+        EngineeringOrchestrator().calculate(
+            network, options(), fittings=(fitting,), fan_boundary=boundary,
+        )
+
+    matching = replace(fitting, air_density_kg_m3=1.204)
+    result = EngineeringOrchestrator().calculate(
+        network, options(), fittings=(matching,), fan_boundary=boundary,
+    )
+    assert result.fitting_results
+
+
+def test_orchestrator_rejects_fitting_density_unit_not_kg_per_cubic_metre():
+    network = DuctNetwork(
+        "DENSITY-UNIT-RT", NetworkType.SUPPLY,
+        (DuctNode("SRC", NodeType.SOURCE), DuctNode("TERM", NodeType.TERMINAL)),
+        (DuctNetworkSegment("S1", "SRC", "TERM", 30),),
+        (DuctTerminal("T1", "TERM", 500),),
+        "SRC", source_airflow_cfm=500,
+    )
+    coefficient = FittingCoefficient(
+        "DENSITY-UNIT-K", FittingType.OTHER, 0.5, ReferenceVelocity.USER_DEFINED,
+        CoefficientSource.USER_SUPPLIED, "density unit regression",
+        CoefficientValidity.PROVISIONAL,
+    )
+    fitting = FittingInput(
+        "FIT-DENSITY-UNIT", "S1", FittingType.OTHER, 500, 1.204, coefficient,
+        reference_velocity_fpm=1000, air_density_unit="lb/ft3",
+    )
+    with pytest.raises(ValueError, match="air density unit must be kg/m3"):
+        EngineeringOrchestrator().calculate(
+            network, options(), fittings=(fitting,),
+            fan_boundary=FanBoundaryInput(air_density_kg_m3=1.204),
+        )

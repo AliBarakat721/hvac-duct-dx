@@ -17,7 +17,6 @@ from .fan.engine import calculate_fan_pressure, pressure_path_from_critical_path
 from .fan.models import (
     BoundaryClassification, FanPressureDiagnostic, FanPressureInput,
     FanPressureResult, FanSystemType, FanCalculationStatus,
-    FanBoundaryComponent, PressureContribution,
 )
 from .fitting.engine import calculate_fitting_losses
 from .fitting.models import (
@@ -72,18 +71,6 @@ class EngineeringCalculationResult:
 
 
 @dataclass(frozen=True)
-class EngineeringSystemCalculationResult:
-    """One fan-circuit result assembled from independent Supply and Return networks."""
-
-    network_results: tuple[EngineeringCalculationResult, ...]
-    supply_airflow_cfm: float
-    return_airflow_cfm: float
-    fan_result: FanPressureResult
-    input_fingerprint: str
-    result_fingerprint: str
-
-
-@dataclass(frozen=True)
 class FanBoundaryInput:
     """Explicit fan-plane information; absent velocities remain unknown."""
 
@@ -95,7 +82,6 @@ class FanBoundaryInput:
     boundaries_defined: bool = False
     known_components_complete: bool = False
     air_density_kg_m3: float = 1.204
-    boundary_components: tuple[FanBoundaryComponent, ...] = ()
 
 
 def to_primitive(value: Any) -> Any:
@@ -113,43 +99,6 @@ def to_primitive(value: Any) -> Any:
             raise EngineeringWorkflowError("Engineering snapshots cannot contain non-finite values.")
         return value
     raise EngineeringWorkflowError(f"Unsupported snapshot value: {type(value).__name__}.")
-
-
-def fan_boundary_from_mapping(raw: Mapping[str, Any]) -> FanBoundaryInput:
-    """Rebuild explicit fan boundary inputs, including typed component losses."""
-    if isinstance(raw, FanBoundaryInput):
-        return raw
-    if not isinstance(raw, Mapping):
-        raise EngineeringWorkflowError("Fan boundary input must be an object.")
-    values = dict(raw)
-    raw_components = values.get("boundary_components", ())
-    if not isinstance(raw_components, (tuple, list)):
-        raise EngineeringWorkflowError("Fan boundary components must be an array.")
-    components: list[FanBoundaryComponent] = []
-    for index, item in enumerate(raw_components):
-        if not isinstance(item, Mapping):
-            raise EngineeringWorkflowError(
-                f"Fan boundary component {index + 1} must be an object."
-            )
-        contribution_data = item.get("contribution")
-        if not isinstance(contribution_data, Mapping):
-            raise EngineeringWorkflowError(
-                f"Fan boundary component {index + 1} has no contribution record."
-            )
-        try:
-            components.append(FanBoundaryComponent(
-                system_type=FanSystemType(item["system_type"]),
-                contribution=PressureContribution(**dict(contribution_data)),
-            ))
-        except (KeyError, TypeError, ValueError) as exc:
-            raise EngineeringWorkflowError(
-                f"Fan boundary component {index + 1} is invalid: {exc}"
-            ) from exc
-    values["boundary_components"] = tuple(components)
-    try:
-        return FanBoundaryInput(**values)
-    except (TypeError, ValueError) as exc:
-        raise EngineeringWorkflowError(f"Fan boundary input is invalid: {exc}") from exc
 
 
 def _stable_fingerprint(value: Mapping[str, Any]) -> str:
@@ -216,47 +165,45 @@ def _canonical_input(network: DuctNetwork, options: DuctDesignOptions,
     }
 
 
-def _validate_fitting_fan_density(
-    fittings: tuple[FittingInput, ...],
-    fan_boundary: FanBoundaryInput,
+def _validate_fitting_air_density(
+    fittings: tuple[FittingInput, ...], fan_boundary: FanBoundaryInput,
 ) -> None:
-    """Require every connected fitting and fan-boundary calculation to use one air density."""
+    """Require typed fittings and one valid system fan-boundary air state."""
     if not isinstance(fan_boundary, FanBoundaryInput):
         raise EngineeringWorkflowError("A typed FanBoundaryInput is required for connected calculations.")
+    def valid_density(value: object) -> bool:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        try:
+            return math.isfinite(value) and value > 0
+        except OverflowError:
+            return False
+
     boundary_density = fan_boundary.air_density_kg_m3
-    if (
-        isinstance(boundary_density, bool)
-        or not isinstance(boundary_density, (int, float))
-        or not math.isfinite(float(boundary_density))
-        or float(boundary_density) <= 0
-    ):
+    if not valid_density(boundary_density):
         raise EngineeringWorkflowError(
-            "Fan-boundary air density must be finite and positive in kg/m3."
+            "Fan Boundary air density must be finite, positive, and expressed in kg/m3."
         )
     for fitting in fittings:
-        if not isinstance(fitting, FittingInput):
-            raise EngineeringWorkflowError("Every connected fitting must be a typed FittingInput.")
-        fitting_density = fitting.air_density_kg_m3
-        if (
-            isinstance(fitting_density, bool)
-            or not isinstance(fitting_density, (int, float))
-            or not math.isfinite(float(fitting_density))
-            or float(fitting_density) <= 0
-        ):
+        density = fitting.air_density_kg_m3
+        if not valid_density(density):
             raise EngineeringWorkflowError(
-                f"Fitting {fitting.fitting_id!r} air density must be finite and positive in kg/m3."
+                f"Fitting {fitting.fitting_id!r} air density must be finite and positive."
+            )
+        if str(fitting.air_density_unit).strip().lower().replace(" ", "") not in {
+            "kg/m3", "kg/m^3", "kg/m³", "kg·m-3", "kgm-3",
+        }:
+            raise EngineeringWorkflowError(
+                f"Fitting {fitting.fitting_id!r} air density unit must be kg/m3; "
+                f"received {fitting.air_density_unit!r}."
             )
         if not math.isclose(
-            float(fitting_density),
-            float(boundary_density),
-            rel_tol=1e-9,
-            abs_tol=1e-12,
+            float(density), float(boundary_density), rel_tol=1e-9, abs_tol=1e-12,
         ):
             raise EngineeringWorkflowError(
-                f"Fitting {fitting.fitting_id!r} air density "
-                f"({float(fitting_density):g} kg/m3) does not match fan-boundary "
-                f"air density ({float(boundary_density):g} kg/m3). "
-                "Update the fitting input or the system fan boundary before recalculation."
+                f"Fitting {fitting.fitting_id!r} air density ({density:g} kg/m3) "
+                f"does not match Fan Boundary air density ({boundary_density:g} kg/m3). "
+                "Use one consistent system air density before recalculating."
             )
 
 
@@ -275,6 +222,8 @@ class EngineeringOrchestrator:
         if not isinstance(network, DuctNetwork):
             raise EngineeringWorkflowError("A typed DuctNetwork is required.")
         fittings = tuple(fittings)
+        if any(not isinstance(item, FittingInput) for item in fittings):
+            raise EngineeringWorkflowError("Every connected fitting must be a typed FittingInput.")
         fitting_segments = {item.segment_id for item in fittings}
         segment_by_id = {item.segment_id: item for item in network.segments}
         if len(segment_by_id) != len(network.segments):
@@ -287,7 +236,10 @@ class EngineeringOrchestrator:
                 raise EngineeringWorkflowError(
                     f"Segment {segment_id} has legacy ΣK and typed fittings; refusing to count both mechanisms."
                 )
-        _validate_fitting_fan_density(fittings, fan_boundary)
+
+        # A connected network has one system air state. Never combine fitting
+        # losses evaluated at a different density with Fan Boundary pressure.
+        _validate_fitting_air_density(fittings, fan_boundary)
 
         # Network sizing uses only legacy aggregate K for segments that do not
         # carry typed fittings. Typed losses are added to the same result model
@@ -345,10 +297,9 @@ class EngineeringOrchestrator:
                     inlet_velocity_fpm=fan_boundary.inlet_velocity_fpm,
                     outlet_velocity_fpm=fan_boundary.outlet_velocity_fpm,
                     boundaries_defined=fan_boundary.boundaries_defined,
-                    known_components_complete=fan_boundary.known_components_complete,
-                    boundary_components=tuple(
-                        item for item in fan_boundary.boundary_components
-                        if FanSystemType(item.system_type) is fan_system_type
+                    known_components_complete=(
+                        fan_boundary.known_components_complete
+                        and critical_path.pressure_budget_complete
                     ),
                 )
                 fan_result = calculate_fan_pressure(fan_input)
@@ -425,189 +376,6 @@ class EngineeringOrchestrator:
         )
 
 
-    def calculate_system(
-        self,
-        networks: tuple[DuctNetwork, ...],
-        options: DuctDesignOptions,
-        *,
-        fittings_by_network: Mapping[str, tuple[FittingInput, ...]] | None = None,
-        fan_boundary: FanBoundaryInput = FanBoundaryInput(),
-    ) -> EngineeringSystemCalculationResult:
-        """Calculate a complete fan circuit from its explicit Supply and Return networks.
-
-        Each network is sized and pressure-analysed by the existing single-network
-        workflow. The complete fan budget then combines the governing critical path
-        from every supplied network. Parallel network airflows are summed per side;
-        Supply and Return totals must reconcile to the same fan design airflow.
-        Missing/invalid network paths are omitted from the budget, which causes the
-        fan engine to report an incomplete circuit rather than a fabricated zero.
-        """
-        if not isinstance(networks, tuple) or not networks:
-            raise EngineeringWorkflowError("A non-empty tuple of typed Supply/Return networks is required.")
-        network_ids = [item.network_id for item in networks if isinstance(item, DuctNetwork)]
-        if len(network_ids) != len(networks):
-            raise EngineeringWorkflowError("Every system network must be a typed DuctNetwork.")
-        if len(set(network_ids)) != len(network_ids):
-            raise EngineeringWorkflowError("System network IDs must be unique.")
-        network_types = {NetworkType(item.network_type) for item in networks}
-        if network_types != {NetworkType.SUPPLY, NetworkType.RETURN}:
-            raise EngineeringWorkflowError("A complete fan circuit requires at least one SUPPLY and one RETURN network.")
-        fitting_map = dict(fittings_by_network or {})
-        unknown_fitting_networks = set(fitting_map) - set(network_ids)
-        if unknown_fitting_networks:
-            raise EngineeringWorkflowError(
-                "Fittings reference unknown system network(s): "
-                + ", ".join(sorted(unknown_fitting_networks))
-                + "."
-            )
-
-        network_results = tuple(
-            self.calculate(
-                network,
-                options,
-                fittings=tuple(fitting_map.get(network.network_id, ())),
-                fan_boundary=fan_boundary,
-            )
-            for network in sorted(networks, key=lambda item: item.network_id)
-        )
-        paths = []
-        side_airflows = {
-            FanSystemType.SUPPLY: 0.0,
-            FanSystemType.RETURN: 0.0,
-        }
-        for result in network_results:
-            side = (
-                FanSystemType.SUPPLY
-                if NetworkType(result.network.network_type) is NetworkType.SUPPLY
-                else FanSystemType.RETURN
-            )
-            airflow = result.network_result.calculated_airflow_cfm
-            side_airflows[side] = math.fsum((side_airflows[side], airflow))
-            analysis = result.critical_path
-            if (
-                analysis is None
-                or analysis.status is not PressureAnalysisStatus.COMPLETE
-                or not analysis.critical_terminal_id
-            ):
-                continue
-            fan_path = pressure_path_from_critical_path(
-                analysis,
-                airflow_cfm=airflow,
-                boundary=BoundaryClassification.EXTERNAL,
-                path_id=f"{result.network.network_id}:{analysis.critical_terminal_id}",
-            )
-            # Segment/terminal IDs are scoped to a network in P4. Prefix component
-            # IDs before combining parallel networks into one fan budget.
-            fan_path = replace(
-                fan_path,
-                contributions=tuple(
-                    replace(
-                        contribution,
-                        component_id=f"{result.network.network_id}:{contribution.component_id}",
-                    )
-                    for contribution in fan_path.contributions
-                ),
-            )
-            paths.append(fan_path)
-
-        supply_airflow = side_airflows[FanSystemType.SUPPLY]
-        return_airflow = side_airflows[FanSystemType.RETURN]
-        if not math.isfinite(supply_airflow) or supply_airflow <= 0:
-            raise EngineeringWorkflowError("Calculated Supply fan airflow must be finite and positive.")
-        if not math.isfinite(return_airflow) or return_airflow <= 0:
-            raise EngineeringWorkflowError("Calculated Return fan airflow must be finite and positive.")
-
-        fan_input = FanPressureInput(
-            fan_id=fan_boundary.fan_id,
-            system_type=FanSystemType.COMPLETE,
-            design_airflow_cfm=supply_airflow,
-            paths=tuple(paths),
-            fan_inlet_reference=fan_boundary.inlet_reference,
-            fan_outlet_reference=fan_boundary.outlet_reference,
-            air_density_kg_m3=fan_boundary.air_density_kg_m3,
-            inlet_velocity_fpm=fan_boundary.inlet_velocity_fpm,
-            outlet_velocity_fpm=fan_boundary.outlet_velocity_fpm,
-            boundaries_defined=fan_boundary.boundaries_defined,
-            known_components_complete=fan_boundary.known_components_complete,
-            boundary_components=fan_boundary.boundary_components,
-        )
-        fan_result = calculate_fan_pressure(fan_input)
-        incomplete_fittings = tuple(
-            fitting
-            for result in network_results
-            for fitting in result.fitting_results
-            if fitting.applicability_status is not FittingApplicabilityStatus.APPLICABLE
-            or fitting.close_coupling_status is not FittingInteractionStatus.CLEAR
-        )
-        evidence_reasons = [
-            f"{item.fitting_id}: "
-            + "; ".join((*item.applicability_reasons, *item.close_coupling_reasons))
-            for item in incomplete_fittings
-        ]
-        for result in network_results:
-            legacy_segments = tuple(
-                segment.segment_id
-                for segment in result.network.segments
-                if segment.fitting_k > 0
-            )
-            if legacy_segments:
-                evidence_reasons.append(
-                    f"{result.network.network_id}: legacy aggregate ΣK has no "
-                    "fitting-specific source or applicability evidence on segment(s): "
-                    + ", ".join(sorted(legacy_segments))
-                )
-        if evidence_reasons and fan_result.status in (
-            FanCalculationStatus.COMPLETE_MODELLED,
-            FanCalculationStatus.PRELIMINARY,
-        ):
-            reasons = tuple(evidence_reasons)
-            fan_result = replace(
-                fan_result,
-                status=FanCalculationStatus.PRELIMINARY,
-                diagnostics=(
-                    *fan_result.diagnostics,
-                    FanPressureDiagnostic(
-                        code="fitting-evidence-incomplete",
-                        message="Fitting coefficient applicability or interaction evidence is incomplete: "
-                        + " | ".join(reasons),
-                    ),
-                ),
-                assumptions=(
-                    *fan_result.assumptions,
-                    "At least one fitting input remains provisional, unverified, or interaction-unresolved.",
-                ),
-            )
-
-        canonical_networks = tuple(
-            result.network for result in network_results
-        )
-        canonical_fittings = {
-            key: tuple(sorted(value, key=lambda item: item.fitting_id))
-            for key, value in sorted(fitting_map.items())
-        }
-        input_fingerprint = _stable_fingerprint({
-            "schema": INPUT_FINGERPRINT_SCHEMA,
-            "networks": canonical_networks,
-            "options": options,
-            "fittings_by_network": canonical_fittings,
-            "fan_boundary": fan_boundary,
-        })
-        result_fingerprint = _stable_fingerprint({
-            "schema": RESULT_FINGERPRINT_SCHEMA,
-            "input_fingerprint": input_fingerprint,
-            "network_results": network_results,
-            "fan_result": fan_result,
-        })
-        return EngineeringSystemCalculationResult(
-            network_results=network_results,
-            supply_airflow_cfm=supply_airflow,
-            return_airflow_cfm=return_airflow,
-            fan_result=fan_result,
-            input_fingerprint=input_fingerprint,
-            result_fingerprint=result_fingerprint,
-        )
-
-
 class EngineeringWorkflowController:
     """Application-facing boundary between the Qt page and engineering core."""
 
@@ -675,7 +443,7 @@ def workflow_from_json(source: str) -> tuple[DuctNetwork, DuctDesignOptions, tup
         network = network_from_mapping(raw["network"])
         options = DuctDesignOptions(**raw.get("options", {}))
         fittings = tuple(fitting_from_mapping(item) for item in raw.get("fittings", []))
-        fan = fan_boundary_from_mapping(raw.get("fan_boundary", {}))
+        fan = FanBoundaryInput(**raw.get("fan_boundary", {}))
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         raise EngineeringWorkflowError(f"Invalid engineering workflow JSON: {exc}") from exc
     return network, options, fittings, fan

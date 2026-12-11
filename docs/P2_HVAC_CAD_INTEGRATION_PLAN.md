@@ -83,8 +83,6 @@ Suggested shape:
 The implementation uses typed records rather than passing unvalidated dictionaries between services. A relationship record supports only the applicable identifiers for its relationship type, with explicit validation for required and mutually exclusive fields. For `room_terminal`, `cad_handle` is optional and is only a source reference when present; Room Designer placements use `air_terminal_id` and `air_terminal_kind` (`diffuser` or `return_grille`). The physical link is `air terminal → terminal → node → segment`: `ROOM_TERMINAL` links the physical air terminal to `terminal_id`, and `TERMINAL_NETWORK` links that shared terminal ID to a node/network. `system_id` identifies the active system scope and is required for `room_indoor_unit`, `outdoor_indoor_unit`, `room_terminal`, and `room_network`; it is optional for `terminal_network`, `cad_segment_network`, and `cad_entity_assignment`. `source_system_id` is imported-source provenance only. The supported relationships are:
 
 - `room_indoor_unit` — canonical room to stable Indoor Unit;
-
-`ROOM_INDOOR_UNIT` is a room-scoped assignment: one Indoor Unit may serve multiple rooms within the same system. The uniqueness key is `(room_id, indoor_unit_id, system_id)`; the same unit ID remains globally owned by one system and must not be duplicated within a single room.
 - `outdoor_indoor_unit` — Outdoor Unit component to stable Indoor Unit;
 - `room_terminal` — canonical room to a diffuser/return terminal and its CAD source assignment;
 - `terminal_network` — CAD terminal to `DuctTerminal`, network, and node;
@@ -98,7 +96,7 @@ Semantic exclusivity is enforced regardless of relationship status:
 
 | Relationship type | Exclusive identity key(s) |
 |---|---|
-| `room_indoor_unit` | `room_id`, `indoor_unit_id`, `system_id` |
+| `room_indoor_unit` | (`room_id`, `indoor_unit_id`, `system_id`) |
 | `outdoor_indoor_unit` | `indoor_unit_id` |
 | `room_terminal` | (`air_terminal_id`, `air_terminal_kind`); separately `terminal_id` |
 | `terminal_network` | `terminal_id` |
