@@ -412,15 +412,20 @@ def validate_project_relationships(
                 suggested_remediation="Restore unique diffuser and return placement IDs project-wide.",
             )
     for unit_id, records in sorted(indoor_records.items()):
-        if len(records) > 1:
+        record_keys = tuple(records)
+        systems = {system_id for _, system_id in records}
+        if len(record_keys) != len(set(record_keys)) or len(systems) > 1:
             add(
                 "duplicate_indoor_unit_id",
                 RelationshipSeverity.ERROR,
-                f"Indoor Unit ID {unit_id!r} occurs more than once in Room Designer layouts.",
+                f"Indoor Unit ID {unit_id!r} is duplicated within a room or assigned to multiple systems.",
                 entity_type="indoor_unit",
                 entity_id=unit_id,
                 source_context="Room Designer layouts",
-                suggested_remediation="Assign a unique persisted indoor_unit_id to each Indoor Unit.",
+                suggested_remediation=(
+                    "Keep one placement per room and system, and assign each Indoor Unit "
+                    "to only one system. Reuse across rooms in the same system is valid."
+                ),
             )
 
     # Outdoor Unit component IDs remain owned by project_components.
@@ -1253,7 +1258,9 @@ def _semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
     """Mirror the registry's semantic uniqueness contract for raw iterables."""
     kind = rel.relationship_type
     if kind is RelationshipType.ROOM_INDOOR_UNIT:
-        return ((kind, "indoor_unit_id", rel.indoor_unit_id),)
+        return (
+            (kind, "room_indoor_unit", rel.room_id, rel.indoor_unit_id, rel.system_id),
+        )
     if kind is RelationshipType.OUTDOOR_INDOOR_UNIT:
         return ((kind, "indoor_unit_id", rel.indoor_unit_id),)
     if kind is RelationshipType.ROOM_TERMINAL:
