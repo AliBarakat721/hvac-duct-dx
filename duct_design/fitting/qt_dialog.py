@@ -118,9 +118,20 @@ class AddFittingInputDialog(QDialog):
         self.segment_combo = QComboBox()
         segments = network.get("segments") or ()
         for segment in segments:
-            if isinstance(segment, Mapping) and segment.get("segment_id"):
+            if not isinstance(segment, Mapping) or not segment.get("segment_id"):
+                continue
+            try:
+                legacy_k = float(segment.get("fitting_k") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(legacy_k) and math.isclose(legacy_k, 0.0, abs_tol=1e-12):
                 self.segment_combo.addItem(str(segment["segment_id"]))
-        identity_form.addRow("Network segment", self.segment_combo)
+        if not self.segment_combo.count():
+            self.segment_combo.setEnabled(False)
+            self.segment_combo.setToolTip(
+                "Typed fittings cannot be combined with a non-zero legacy aggregate fitting K."
+            )
+        identity_form.addRow("Network segment (legacy ΣK must be zero)", self.segment_combo)
         self.fitting_type_combo = QComboBox()
         self.fitting_type_combo.addItem("Select fitting type", "")
         for item in FittingType:
