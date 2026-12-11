@@ -101,3 +101,29 @@ def test_application_handoff_requires_an_explicit_system():
             identity=CadDrawingIdentity("DRAWING-1", "SESSION-1", "rev-1", "fp-1"),
             system_id="",
         )
+
+def test_repository_real_dxf_fixture_is_not_promoted_without_explicit_hvac_mapping():
+    from pathlib import Path
+
+    from duct_design.cad.io import import_dxf
+
+    fixture = Path(__file__).parent / "fixtures" / "dxf" / "SchoolProjectEngineersHouse.dxf"
+    cad = import_dxf(fixture, target_units="meters")
+    mapping = CadNetworkMapping(
+        network_id="FIXTURE-UNMAPPED",
+        network_type="SUPPLY",
+        source_or_sink_coordinate=(0.0, 0.0),
+        segment_handles=(),
+        terminal_mappings=(),
+    )
+
+    with pytest.raises(CadP4ApplicationError, match="At least one confirmed duct centerline"):
+        integrate_cad_network_into_p4(
+            _context(),
+            empty_p4_state(),
+            cad_import=cad,
+            mapping=mapping,
+            layer_mapping=LayerMapping({}),
+            identity=CadDrawingIdentity("FIXTURE", "FIXTURE-SESSION", "fixture-revision"),
+            system_id="SYSTEM-1",
+        )
