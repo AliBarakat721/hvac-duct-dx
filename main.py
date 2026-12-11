@@ -1250,7 +1250,7 @@ class App(QMainWindow):
 
         duct_page = getattr(self, "duct_design_page", None)
         if duct_page is not None and hasattr(duct_page, "set_project_network_state"):
-            duct_page.set_project_network_state(self._p4_state)
+            duct_page.set_project_network_state(self._p4_state, self.project_relationships)
         return self._unified_dependencies
 
     # ══════════════════════════════════════════════════════════════════
@@ -1832,8 +1832,9 @@ class App(QMainWindow):
             RelationshipStatus,
         )
 
+        previous_registry = self.project_relationships
         try:
-            relationship = self.project_relationships.get(str(relationship_id))
+            relationship = previous_registry.get(str(relationship_id))
             if relationship is None:
                 raise RelationshipContractError(
                     f"Relationship {relationship_id!r} is no longer present."
@@ -1842,12 +1843,13 @@ class App(QMainWindow):
                 raise RelationshipContractError(
                     "Only a stale relationship with retained source evidence can be confirmed."
                 )
-            self.project_relationships = self.project_relationships.with_status(
+            candidate_registry = previous_registry.with_status(
                 str(relationship_id),
                 RelationshipStatus.RESOLVED,
                 actor="user",
                 reason="User reviewed and confirmed the current CAD relationship evidence.",
             )
+            self.project_relationships = candidate_registry
             diagnostics = self._refresh_relationship_diagnostics(validate=True)
             if diagnostics is not None and not diagnostics.is_valid:
                 raise RelationshipContractError(
@@ -1855,6 +1857,10 @@ class App(QMainWindow):
                     + "; ".join(item.message for item in diagnostics.errors)
                 )
         except (RelationshipContractError, KeyError, TypeError, ValueError, RuntimeError) as exc:
+            self.project_relationships = previous_registry
+            self.duct_design_page.set_project_network_state(
+                self._p4_state, self.project_relationships
+            )
             self.status.setText(f"CAD relationship confirmation blocked: {exc}")
             QMessageBox.warning(self, "CAD Relationship Confirmation Blocked", str(exc))
             return False
