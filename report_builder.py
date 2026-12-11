@@ -367,17 +367,26 @@ def load_model_data(db_path, system_model, design_conditions, table_prefix=''):
         if not model:
             return None
 
-        esp = design_conditions.get('esp')
-        fan = design_conditions.get('fan_speed', 'High')
-        outdoor = design_conditions.get('outdoor_db', 43)
+        esp = design_conditions.get('required_esp_inwg', design_conditions.get('esp'))
+        fan = design_conditions.get('fan_speed')
+        outdoor = design_conditions.get('outdoor_db')
+        indoor_db = design_conditions.get('indoor_db')
+        indoor_wb = design_conditions.get('indoor_wb')
 
-        if esp is not None and float(esp) > 0:
-            perf = _get_performance(conn, model['id'], float(esp), fan, outdoor,
-                                    prefix=table_prefix)
+        if esp is not None and float(esp) > 0 and fan:
             sound = _get_sound(conn, model['id'], fan, float(esp), prefix=table_prefix)
             heat = _get_heating(conn, model['id'], fan, float(esp), prefix=table_prefix)
         else:
-            perf = sound = heat = None
+            sound = heat = None
+
+        if (esp is not None and float(esp) > 0 and fan and outdoor is not None
+                and indoor_db is not None and indoor_wb is not None):
+            perf = _get_performance(
+                conn, model['id'], float(esp), fan, float(outdoor),
+                indoor_db=float(indoor_db), indoor_wb=float(indoor_wb),
+                prefix=table_prefix)
+        else:
+            perf = None
 
         nominal_cfm = model['nominal_airflow_cfm']
         if not nominal_cfm:
@@ -670,17 +679,26 @@ def generate_detailed_report(db_path, system_model, design_conditions,
         if not model:
             return False, f"Model {system_model} not found in database"
 
-        esp = design_conditions.get('esp')
-        fan = design_conditions.get('fan_speed', 'High')
-        outdoor = design_conditions.get('outdoor_db', 43)
+        esp = design_conditions.get('required_esp_inwg', design_conditions.get('esp'))
+        fan = design_conditions.get('fan_speed')
+        outdoor = design_conditions.get('outdoor_db')
+        indoor_db = design_conditions.get('indoor_db')
+        indoor_wb = design_conditions.get('indoor_wb')
 
-        if esp is not None and float(esp) > 0:
-            perf = _get_performance(conn, model['id'], float(esp), fan, outdoor,
-                                    prefix=table_prefix)
+        if esp is not None and float(esp) > 0 and fan:
             sound = _get_sound(conn, model['id'], fan, float(esp), prefix=table_prefix)
             heat = _get_heating(conn, model['id'], fan, float(esp), prefix=table_prefix)
         else:
-            perf = sound = heat = None
+            sound = heat = None
+
+        if (esp is not None and float(esp) > 0 and fan and outdoor is not None
+                and indoor_db is not None and indoor_wb is not None):
+            perf = _get_performance(
+                conn, model['id'], float(esp), fan, float(outdoor),
+                indoor_db=float(indoor_db), indoor_wb=float(indoor_wb),
+                prefix=table_prefix)
+        else:
+            perf = None
 
         # Miraco leaves nominal_airflow_cfm NULL in the parent row — pull it
         # from the airflow_point child table instead.
