@@ -12,6 +12,7 @@ from .engine import (
     GENERIC_KC3,
     GENERIC_KC3_AO_BASIS,
     ao_basis_for_family,
+    high_sidewall_linear_family,
     AirDistributionError,
     JetFamily,
     JetThrowResult,
@@ -55,6 +56,7 @@ from .physics import (
 
 __all__ = [
     "GENERIC_KC3", "GENERIC_KC3_AO_BASIS", "ao_basis_for_family",
+    "high_sidewall_linear_family",
     "AirDistributionError", "JetFamily", "JetThrowResult",
     "calculate_centerline_velocity", "calculate_throw", "cfm_to_m3s",
     "AshraeAreaResolution", "CatalogAreaEvidence", "catalog_area_evidence",
