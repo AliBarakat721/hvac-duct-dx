@@ -1,4 +1,4 @@
-""""Safe AST evaluator for the documented ASHRAE equation language."""
+"""Safe AST evaluator for the documented ASHRAE equation language."""
 from __future__ import annotations
 import ast
 import math
