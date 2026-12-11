@@ -1141,7 +1141,7 @@ def test_gate3_persistence_roundtrip_keeps_room_equipment_relationship_and_p4_co
     restored_cart, _, _, _ = restore_project_state(loaded)
     restored_rooms = ProjectRoomService()
     restored_rooms.restore_dict(
-        restore_room_registry(loaded), project_key="PROJ-1"
+        restore_room_registry(loaded), project_key="PROJ-P44"
     )
     restored_relationships = restore_project_relationships(loaded)
     restored_components = restore_project_components(loaded)
