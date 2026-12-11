@@ -535,7 +535,7 @@ def test_orchestrator_rejects_fitting_density_mismatch_with_fan_boundary():
     assert result.fitting_results
 
 
-def test_orchestrator_rejects_fitting_density_unit_not_kg_per_cubic_metre():
+def test_orchestrator_rejects_unregistered_fitting_density_unit():
     network = DuctNetwork(
         "DENSITY-UNIT-RT", NetworkType.SUPPLY,
         (DuctNode("SRC", NodeType.SOURCE), DuctNode("TERM", NodeType.TERMINAL)),
@@ -550,7 +550,7 @@ def test_orchestrator_rejects_fitting_density_unit_not_kg_per_cubic_metre():
     )
     fitting = FittingInput(
         "FIT-DENSITY-UNIT", "S1", FittingType.OTHER, 500, 1.204, coefficient,
-        reference_velocity_fpm=1000, air_density_unit="lb/ft3",
+        reference_velocity_fpm=1000, air_density_unit="lb/gal",
     )
     with pytest.raises(ValueError, match="(?i)unsupported air density unit"):
         EngineeringOrchestrator().calculate(
@@ -599,7 +599,7 @@ def test_direct_fitting_calculation_rejects_unsupported_density_unit():
     )
     fitting = FittingInput(
         "FIT-DENSITY-INVALID", "MAIN", FittingType.OTHER, 2500, 1.204,
-        coefficient, reference_velocity_fpm=1000, air_density_unit="lb/ft3",
+        coefficient, reference_velocity_fpm=1000, air_density_unit="lb/gal",
     )
     with pytest.raises(FittingCalculationError, match="(?i)unsupported air density unit"):
         calculate_fitting_loss(fitting)
