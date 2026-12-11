@@ -255,6 +255,29 @@ def import_cad_relationships(
             )
         )
 
+    # The P4 relationship contract also requires the canonical room-to-network
+    # edge. Emit one stable edge per room/network pair, not one per terminal.
+    room_network_pairs = sorted({
+        (placement.room_id, request.system_id)
+        for placement in request.placements
+    })
+    for room_id, mapped_system_id in room_network_pairs:
+        relationship_rows.append(
+            ProjectRelationship.create(
+                RelationshipType.ROOM_NETWORK,
+                status=RelationshipStatus.RESOLVED,
+                source=_relationship_source(
+                    f"{request.identity.drawing_id}:{room_id}:{network.network_id}",
+                    source,
+                ),
+                room_id=room_id,
+                system_id=mapped_system_id,
+                network_id=network.network_id,
+                import_fingerprint=request.identity.import_fingerprint,
+                metadata=metadata,
+            )
+        )
+
     for handle in sorted(set(request.mapping.segment_handles)):
         if handle not in entities:
             raise CadRelationshipAdapterError(
