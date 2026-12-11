@@ -1,8 +1,22 @@
 """Regression tests for CADViewer adapter callback lifecycle."""
+from __future__ import annotations
 
+import os
 from types import SimpleNamespace
 
-from integration.cadviewer_adapter import CadViewerAdapter
+import pytest
+
+pytest.importorskip("PySide6")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from integration.cadviewer_adapter import CadViewerAdapter  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
 
 
 def test_render_completion_is_ignored_after_adapter_close(qapp, monkeypatch):
