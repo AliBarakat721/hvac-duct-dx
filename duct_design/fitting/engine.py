@@ -285,7 +285,7 @@ def validate_coefficient(coefficient: FittingCoefficient) -> None:
             raise FittingCalculationError(
                 "Coefficient geometry_bindings must contain variable, geometry-field, and source-unit strings."
             )
-        variable, geometry_field, source_unit = binding
+        variable = binding[0]
         if variable in bound_variables:
             raise FittingCalculationError(
                 "Coefficient geometry_bindings contains a duplicate equation variable."
