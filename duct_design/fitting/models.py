@@ -155,6 +155,8 @@ class FittingCoefficient:
     manufacturer: str | None = None
     model_number: str | None = None
     source_unit_system: str | None = None
+    # Explicit (equation variable, geometry field, source unit) evidence.
+    geometry_bindings: tuple[tuple[str, str, str], ...] = ()
 
 
 @dataclass(frozen=True)
