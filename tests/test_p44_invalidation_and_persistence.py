@@ -75,6 +75,7 @@ from project_persistence import (
     restore_p4_state,
     restore_project_components,
     restore_project_relationships,
+    restore_room_registry,
     restore_project_state,
     restore_selections,
     save_project,
