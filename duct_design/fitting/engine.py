@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from dataclasses import replace
 
 from ..engine import CFM_TO_M3_S, IN_TO_M, PA_PER_IN_WG
+from ..air_density import validate_air_density
 from .models import (
     CoefficientSource,
     CoefficientValidity,
@@ -610,11 +611,13 @@ def calculate_fitting_loss(fitting: FittingInput) -> FittingLossResult:
         raise FittingCalculationError("Fitting segment ID must be non-empty.")
     if not _nonnegative(fitting.airflow_cfm):
         raise FittingCalculationError("Fitting airflow must be finite and non-negative.")
-    if not _positive(fitting.air_density_kg_m3):
-        raise FittingCalculationError("Air density must be finite and positive.")
+    try:
+        canonical_density = validate_air_density(fitting.air_density_kg_m3, fitting.air_density_unit)
+    except ValueError as exc:
+        raise FittingCalculationError(f"Invalid air density: {exc}") from exc
+    fitting = replace(fitting, air_density_kg_m3=canonical_density, air_density_unit="kg/m3")
     expected_units = {
         "airflow_unit": "CFM",
-        "air_density_unit": "kg/m3",
         "geometry_unit": "in",
         "reference_velocity_unit": "FPM",
         "air_dynamic_viscosity_unit": "Pa.s",

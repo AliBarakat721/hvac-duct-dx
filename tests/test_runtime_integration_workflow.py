@@ -535,7 +535,7 @@ def test_orchestrator_rejects_fitting_density_mismatch_with_fan_boundary():
     assert result.fitting_results
 
 
-def test_orchestrator_rejects_fitting_density_unit_not_kg_per_cubic_metre():
+def test_orchestrator_rejects_unregistered_fitting_density_unit():
     network = DuctNetwork(
         "DENSITY-UNIT-RT", NetworkType.SUPPLY,
         (DuctNode("SRC", NodeType.SOURCE), DuctNode("TERM", NodeType.TERMINAL)),
@@ -550,10 +550,120 @@ def test_orchestrator_rejects_fitting_density_unit_not_kg_per_cubic_metre():
     )
     fitting = FittingInput(
         "FIT-DENSITY-UNIT", "S1", FittingType.OTHER, 500, 1.204, coefficient,
-        reference_velocity_fpm=1000, air_density_unit="lb/ft3",
+        reference_velocity_fpm=1000, air_density_unit="lb/gal",
     )
-    with pytest.raises(ValueError, match="air density unit must be kg/m3"):
+    with pytest.raises(ValueError, match="(?i)unsupported air density unit"):
         EngineeringOrchestrator().calculate(
             network, options(), fittings=(fitting,),
             fan_boundary=FanBoundaryInput(air_density_kg_m3=1.204),
         )
+
+
+@pytest.mark.parametrize(
+    "density_unit",
+    ("kg/m3", "kg/m^3", "kg/m³", "kg·m-3", "kgm-3"),
+)
+def test_density_unit_aliases_work_in_direct_and_connected_fitting_calculations(density_unit):
+    from duct_design.fitting.engine import calculate_fitting_loss
+
+    coefficient = FittingCoefficient(
+        "DENSITY-ALIAS-K", FittingType.OTHER, 0.5,
+        ReferenceVelocity.USER_DEFINED, CoefficientSource.USER_SUPPLIED,
+        "density unit alias integration regression", CoefficientValidity.PROVISIONAL,
+    )
+    fitting = FittingInput(
+        "FIT-DENSITY-ALIAS", "MAIN", FittingType.OTHER, 2500, 1.204,
+        coefficient, reference_velocity_fpm=1000, air_density_unit=density_unit,
+    )
+
+    direct_result = calculate_fitting_loss(fitting)
+    assert direct_result.pressure_loss_pa > 0
+
+    connected_result = EngineeringOrchestrator().calculate(
+        supply_network(), options(), fittings=(fitting,),
+        fan_boundary=FanBoundaryInput(air_density_kg_m3=1.204),
+    )
+    assert len(connected_result.fitting_results) == 1
+    assert connected_result.fitting_results[0].pressure_loss_pa == pytest.approx(
+        direct_result.pressure_loss_pa,
+    )
+
+
+def test_direct_fitting_calculation_rejects_unsupported_density_unit():
+    from duct_design.fitting.engine import FittingCalculationError, calculate_fitting_loss
+
+    coefficient = FittingCoefficient(
+        "DENSITY-INVALID-K", FittingType.OTHER, 0.5,
+        ReferenceVelocity.USER_DEFINED, CoefficientSource.USER_SUPPLIED,
+        "invalid density unit regression", CoefficientValidity.PROVISIONAL,
+    )
+    fitting = FittingInput(
+        "FIT-DENSITY-INVALID", "MAIN", FittingType.OTHER, 2500, 1.204,
+        coefficient, reference_velocity_fpm=1000, air_density_unit="lb/gal",
+    )
+    with pytest.raises(FittingCalculationError, match="(?i)unsupported air density unit"):
+        calculate_fitting_loss(fitting)
+
+
+@pytest.mark.parametrize(
+    ("raw_value", "raw_unit", "expected_kg_m3"),
+    [
+        (1.204, "kg/m³", 1.204),
+        (1.204 / 16.01846, "lb/ft³", 1.204),
+        (0.001204, "g/cm³", 1.204),
+    ],
+)
+def test_density_registry_converts_units_consistently_in_direct_and_connected_paths(
+    raw_value, raw_unit, expected_kg_m3,
+):
+    from duct_design.air_density import convert_air_density
+    from duct_design.fitting.engine import calculate_fitting_loss
+    coefficient = FittingCoefficient(
+        "DENSITY-CONVERT-K", FittingType.OTHER, 0.5,
+        ReferenceVelocity.USER_DEFINED, CoefficientSource.USER_SUPPLIED,
+        "NIST-backed density conversion regression", CoefficientValidity.PROVISIONAL,
+    )
+    fitting = FittingInput(
+        "FIT-DENSITY-CONVERT", "MAIN", FittingType.OTHER, 2500, raw_value,
+        coefficient, reference_velocity_fpm=1000, air_density_unit=raw_unit,
+    )
+    assert convert_air_density(raw_value, raw_unit) == pytest.approx(expected_kg_m3, rel=1e-7)
+    direct_result = calculate_fitting_loss(fitting)
+    canonical_result = calculate_fitting_loss(
+        replace(fitting, air_density_kg_m3=expected_kg_m3, air_density_unit="kg/m3")
+    )
+    assert direct_result.pressure_loss_pa == pytest.approx(canonical_result.pressure_loss_pa, rel=1e-10)
+    connected_result = EngineeringOrchestrator().calculate(
+        supply_network(), options(), fittings=(fitting,),
+        fan_boundary=FanBoundaryInput(air_density_kg_m3=expected_kg_m3),
+    )
+    assert connected_result.fitting_results[0].pressure_loss_pa == pytest.approx(direct_result.pressure_loss_pa, rel=1e-10)
+
+
+def test_fan_boundary_density_unit_is_converted_before_fan_pressure_calculation():
+    boundary = FanBoundaryInput(
+        fan_id="FAN-LBFT3", air_density_kg_m3=1.204 / 16.01846,
+        air_density_unit="lb/ft3",
+    )
+    result = EngineeringOrchestrator().calculate(supply_network(), options(), fan_boundary=boundary)
+    assert result.fan_result is not None
+
+
+
+def test_density_registry_uses_unambiguous_aliases_and_vendored_ucum_source():
+    import json
+    from pathlib import Path
+    from duct_design.air_density import normalize_air_density_unit
+
+    root = Path(__file__).resolve().parents[1]
+    registry = json.loads(
+        (root / "duct_design" / "data" / "units" / "density_units.json").read_text(encoding="utf-8")
+    )
+    ucum_source = (root / "data" / "units" / "sources" / "ucum-source.xml").read_text(encoding="utf-8")
+    assert "Use and redistribution of this data is permitted without charge" in ucum_source
+    assert "as long as you make no changes to it" in ucum_source
+    assert normalize_air_density_unit("[lb_av]/[ft_i]3") == "kg/m3"
+    assert normalize_air_density_unit("lb/ft³") == "kg/m3"
+    with pytest.raises(ValueError, match="Unsupported air density unit"):
+        normalize_air_density_unit("lb/gal")
+    assert all(item["factor_to_kg_m3"] > 0 for item in registry["units"])

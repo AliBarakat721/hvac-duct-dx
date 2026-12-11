@@ -27,6 +27,12 @@ jobs:
 
       - name: Install system dependencies
         run: |
+          # Hosted runners may include a Microsoft package feed that can
+          # return 403 in CI. These dependencies are available from Ubuntu's
+          # official repositories, so disable only that optional feed.
+          if sudo grep -RIl 'packages.microsoft.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | grep -q .; then
+            sudo grep -RIl 'packages.microsoft.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
+          fi
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libegl1 libgl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0 \

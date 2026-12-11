@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "canonical_unit": "kg/m3",
+  "quantity": "mass_density",
+  "units": [
+    {
+      "code": "kg/m3",
+      "symbol": "kg/m³",
+      "aliases": [
+        "kg/m3",
+        "kg/m^3",
+        "kg/m³",
+        "kg·m-3",
+        "kgm-3"
+      ],
+      "factor_to_kg_m3": 1,
+      "source": "SI canonical"
+    },
+    {
+      "code": "[lb_av]/[ft_i]3",
+      "symbol": "lb/ft³",
+      "aliases": [
+        "lb/ft3",
+        "lb/ft^3",
+        "lb/ft³",
+        "lb per ft3",
+        "lb per cubic foot"
+      ],
+      "factor_to_kg_m3": 16.01846,
+      "source": "NIST SP 811 Appendix B.9"
+    },
+    {
+      "code": "g/cm3",
+      "symbol": "g/cm³",
+      "aliases": [
+        "g/cm3",
+        "g/cm^3",
+        "g/cm³",
+        "g per cm3"
+      ],
+      "factor_to_kg_m3": 1000,
+      "source": "NIST SP 811 Appendix B.9"
+    },
+    {
+      "code": "[oz_av]/[in_i]3",
+      "symbol": "oz/in³",
+      "aliases": [
+        "oz/in3",
+        "oz/in^3",
+        "oz/in³"
+      ],
+      "factor_to_kg_m3": 1729.994,
+      "source": "NIST SP 811 Appendix B.9"
+    },
+    {
+      "code": "[lb_av]/[in_i]3",
+      "symbol": "lb/in³",
+      "aliases": [
+        "lb/in3",
+        "lb/in^3",
+        "lb/in³"
+      ],
+      "factor_to_kg_m3": 27679.9,
+      "source": "NIST SP 811 Appendix B.9"
+    },
+    {
+      "code": "[lb_av]/gal_us",
+      "symbol": "lb/gal (US)",
+      "aliases": [
+        "lb/gal us",
+        "lb/gal (us)",
+        "lb/gal_us"
+      ],
+      "factor_to_kg_m3": 119.8264,
+      "source": "NIST SP 811 Appendix B.9"
+    },
+    {
+      "code": "[lb_av]/[yd_i]3",
+      "symbol": "lb/yd³",
+      "aliases": [
+        "lb/yd3",
+        "lb/yd^3",
+        "lb/yd³"
+      ],
+      "factor_to_kg_m3": 0.5932764,
+      "source": "NIST SP 811 Appendix B.9"
+    }
+  ]
+}
