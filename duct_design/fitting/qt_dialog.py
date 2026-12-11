@@ -132,7 +132,7 @@ class AddFittingInputDialog(QDialog):
                 legacy_k = float(segment.get("fitting_k") or 0.0)
             except (TypeError, ValueError):
                 continue
-            if math.isfinite(legacy_k) and math.isclose(legacy_k, 0.0, abs_tol=1e-12):
+            if math.isfinite(legacy_k) and legacy_k == 0.0:
                 self.segment_combo.addItem(str(segment["segment_id"]), str(segment["segment_id"]))
         if self.segment_combo.count() == 1:
             self.segment_combo.setEnabled(False)
