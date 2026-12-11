@@ -309,7 +309,7 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
             if FanSystemType(path.system_type) is path_type
             and _finite_positive(path.design_airflow_cfm)
         ]
-        if type_paths:
+        if type_paths and _finite_positive(fan_input.design_airflow_cfm):
             path_airflow_total = math.fsum(path.design_airflow_cfm for path in type_paths)
             if not math.isclose(
                 path_airflow_total,
