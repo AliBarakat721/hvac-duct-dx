@@ -110,6 +110,14 @@ class AddFittingInputDialog(QDialog):
         self.input_group = QGroupBox("ASHRAE source inputs")
         self.input_form = QFormLayout(self.input_group)
         content.addWidget(self.input_group)
+        unit_group = QGroupBox("ASHRAE Evaluation Unit System")
+        unit_form = QFormLayout(unit_group)
+        self.unit_system_combo = QComboBox()
+        self.unit_system_combo.addItem("IP — Imperial", "IP")
+        self.unit_system_combo.addItem("SI — Metric", "SI")
+        unit_form.addRow("Evaluate source equations in", self.unit_system_combo)
+        content.addWidget(unit_group)
+        self._last_unit_system_index = self.unit_system_combo.currentIndex()
 
         self.evaluate_button = QPushButton("Evaluate coefficient")
         self.evaluate_button.setEnabled(False)
@@ -218,6 +226,7 @@ class AddFittingInputDialog(QDialog):
 
         self.search_edit.textChanged.connect(self._refresh_search)
         self.fitting_list.currentItemChanged.connect(self._select_fitting)
+        self.unit_system_combo.currentIndexChanged.connect(self._on_unit_system_changed)
         self.evaluate_button.clicked.connect(self._evaluate)
         self.reference_combo.currentIndexChanged.connect(self._update_velocity_hint)
         self._update_velocity_hint()
@@ -307,19 +316,45 @@ class AddFittingInputDialog(QDialog):
             QLabel(f"ASHRAE Duct Fitting Database v{self._database.version}"),
         )
         self.input_form.addRow("Source path", QLabel(" / ".join(fitting.path)))
+        imperial = self.unit_system_combo.currentData() == "IP"
+        self._last_unit_system_index = self.unit_system_combo.currentIndex()
         for spec in specs:
             edit = QLineEdit()
-            default = spec.ip_default
+            default = spec.ip_default if imperial else spec.si_default
             edit.setText("" if default is None else str(default))
             edit.setPlaceholderText("Required input" if default is None else "ASHRAE database default")
-            unit = spec.ip_unit or "source units"
+            unit = (spec.ip_unit if imperial else spec.si_unit) or "source units"
+            lower = spec.ip_minimum if imperial else spec.si_minimum
+            upper = spec.ip_maximum if imperial else spec.si_maximum
             edit.setToolTip(
-                f"Database range: {spec.ip_minimum if spec.ip_minimum is not None else '—'} "
-                f"to {spec.ip_maximum if spec.ip_maximum is not None else '—'} {unit}"
+                f"Database range: {lower if lower is not None else '—'} "
+                f"to {upper if upper is not None else '—'} {unit}"
             )
             self.input_form.addRow(f"{spec.prompt or spec.variable} [{spec.variable}] ({unit})", edit)
             edit.textChanged.connect(self._invalidate_evaluation)
             self._input_edits[spec.variable] = edit
+
+    def _on_unit_system_changed(self, index: int) -> None:
+        current = self.fitting_list.currentItem()
+        if current is None:
+            self._last_unit_system_index = index
+            return
+        has_values = any(edit.text().strip() for edit in self._input_edits.values())
+        if has_values:
+            answer = QMessageBox.question(
+                self,
+                "Change Evaluation Units",
+                "Changing IP/SI reloads the selected fitting's defaults and clears its current source inputs. Continue?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                self.unit_system_combo.blockSignals(True)
+                self.unit_system_combo.setCurrentIndex(self._last_unit_system_index)
+                self.unit_system_combo.blockSignals(False)
+                return
+        self._last_unit_system_index = index
+        self._select_fitting(current, None)
 
     def _invalidate_evaluation(self) -> None:
         self._evaluation = None
@@ -334,7 +369,10 @@ class AddFittingInputDialog(QDialog):
                 value = _optional_float(edit, f"ASHRAE input {name}")
                 if value is not None:
                     values[name] = value
-            evaluation = self._database.evaluate(self._selected_key, values, imperial=True)
+            evaluation = self._database.evaluate(
+                self._selected_key, values,
+                imperial=self.unit_system_combo.currentData() == "IP",
+            )
         except (AshraeDatabaseError, ValueError, TypeError) as exc:
             self._evaluation = None
             self.output_combo.clear()
