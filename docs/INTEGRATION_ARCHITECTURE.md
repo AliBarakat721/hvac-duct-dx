@@ -46,3 +46,24 @@ Room Designer launch requires explicit selection of a canonical room when associ
 Physical Indoor Unit placement changes (position or orientation) are treated as equipment-source changes for the associated canonical room. The project dependency coordinator invalidates room diffuser/duct/report results and marks every mapped SUPPLY and RETURN network snapshot for that room STALE; unrelated rooms and networks remain current. The Room Designer bridge ignores derived verification flags when detecting physical placement changes, so merely refreshing review metadata does not invalidate engineering results.
 
 Legacy projects with no canonical registry retain their existing project, equipment, and diffuser behavior. Registry workflows are covered by synthetic/unit integration tests and application persistence tests. No live CAD drawing and HAP report were jointly imported and matched, no hardware-specific GUI session was performed, and not every calculation surface has been demonstrated to reject stale/unapproved rooms; refer to the P3.1 continuation status for acceptance results and gaps.
+
+
+## Gate 3 lifecycle regression coverage
+
+The Gate 3 regression suite distinguishes physical Indoor Unit placement edits from
+equipment identity/ownership changes. A placement edit invalidates the affected
+canonical room's downstream diffuser/duct results and its mapped SUPPLY and RETURN
+network snapshots, while preserving the existing ROOM_INDOOR_UNIT relationship.
+Replacing a confirmed Indoor Unit identity must replace the ownership relationship
+and stale dependent calculations.
+
+The cross-object persistence test saves and restores the canonical room registry,
+equipment cart, project components, relationship registry, and P4 state in one
+project document, then checks that their room/unit identities remain consistent.
+A separate stale-result roundtrip verifies that stale network snapshots remain
+quarantined in the project report after reopening the project.
+
+These tests complement the existing separate-process relationship restart test and
+the existing stale engineering-report export rejection test. They do not substitute
+for a GUI-driven Room Designer interaction test or hardware-specific GUI acceptance.
+
