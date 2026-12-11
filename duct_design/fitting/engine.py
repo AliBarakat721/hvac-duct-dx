@@ -242,6 +242,8 @@ def validate_coefficient(coefficient: FittingCoefficient) -> None:
         raise FittingCalculationError("Coefficient source_version must be non-empty when supplied.")
     if coefficient.evaluation_unit_system not in (None, "IP", "SI"):
         raise FittingCalculationError("Coefficient evaluation_unit_system must be IP or SI.")
+    if coefficient.source_unit_system not in (None, "IP", "SI"):
+        raise FittingCalculationError("Coefficient source_unit_system must be IP or SI.")
     for field_name, numeric_values in (
         ("evaluation_inputs", True),
         ("evaluation_outputs", True),
