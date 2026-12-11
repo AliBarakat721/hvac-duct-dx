@@ -24,6 +24,7 @@ from integration.project_relationships import (
     RelationshipSeverity,
     RelationshipStatus,
     RelationshipType,
+    relationship_semantic_keys,
 )
 from integration.project_room_service import ProjectRoom, ProjectRoomService
 
@@ -219,7 +220,7 @@ def validate_project_relationships(
             )
         else:
             seen_relationship_ids[rel.relationship_id] = rel
-        for key in _semantic_keys(rel):
+        for key in relationship_semantic_keys(rel):
             previous = seen_semantics.get(key)
             if previous is not None:
                 add(
@@ -810,21 +811,6 @@ def validate_project_relationships(
                     source_context="Room Designer layouts",
                     suggested_remediation="Restore the referenced Indoor Unit or update the relationship to its persisted ID.",
                 )
-            elif (
-                records
-                and rel.room_id
-                and not any(room_id == rel.room_id for room_id, _ in records)
-            ):
-                add(
-                    "indoor_unit_room_mismatch",
-                    RelationshipSeverity.ERROR,
-                    f"Indoor Unit {rel.indoor_unit_id!r} is not placed in canonical room {rel.room_id!r}.",
-                    rel=rel,
-                    entity_type="indoor_unit",
-                    entity_id=rel.indoor_unit_id,
-                    source_context="Room Designer layouts",
-                    suggested_remediation="Link the Indoor Unit to its actual canonical room or revise the relationship.",
-                )
             if records and rel.system_id and any(system != rel.system_id for _, system in records):
                 add(
                     "indoor_unit_system_mismatch",
@@ -1247,31 +1233,6 @@ def validate_project_relationships(
         )
     )
     return IntegrityValidationReport(ordered)
-
-
-def _semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
-    """Mirror the registry's semantic uniqueness contract for raw iterables."""
-    kind = rel.relationship_type
-    if kind is RelationshipType.ROOM_INDOOR_UNIT:
-        return ((kind, "indoor_unit_id", rel.indoor_unit_id),)
-    if kind is RelationshipType.OUTDOOR_INDOOR_UNIT:
-        return ((kind, "indoor_unit_id", rel.indoor_unit_id),)
-    if kind is RelationshipType.ROOM_TERMINAL:
-        return (
-            (kind, "air_terminal", rel.air_terminal_id, rel.air_terminal_kind),
-            (kind, "terminal_id", rel.terminal_id),
-        )
-    if kind is RelationshipType.TERMINAL_NETWORK:
-        return ((kind, "terminal_id", rel.terminal_id),)
-    if kind is RelationshipType.CAD_SEGMENT_NETWORK:
-        return tuple((kind, "segment_id", value) for value in rel.segment_ids) + (
-            (kind, "cad_handle", rel.cad_handle),
-        )
-    if kind is RelationshipType.ROOM_NETWORK:
-        return ((kind, "room_network", rel.room_id, rel.network_id),)
-    if kind is RelationshipType.CAD_ENTITY_ASSIGNMENT:
-        return ((kind, "cad_handle", rel.cad_handle),)
-    return ()
 
 
 def _value(source: Any, key: str, default: Any = None) -> Any:
