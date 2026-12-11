@@ -31,6 +31,20 @@ def coefficient_from_evaluation(
         validity=CoefficientValidity.PROVISIONAL,
         source_document="ASHRAE Duct Fitting Database",
         coefficient_definition=variable,
+        source_version=evaluation.source_version,
+        evaluation_unit_system=evaluation.unit_system,
+        evaluation_inputs=tuple(sorted(
+            (str(name), float(value)) for name, value in evaluation.inputs.items()
+        )),
+        evaluation_input_units=tuple(sorted(
+            (str(name), unit) for name, unit in (evaluation.input_units or {}).items()
+        )),
+        evaluation_outputs=tuple(sorted(
+            (str(name), float(value)) for name, value in evaluation.outputs.items()
+        )),
+        evaluation_output_units=tuple(sorted(
+            (str(name), unit) for name, unit in evaluation.units.items()
+        )),
     )
 
 
