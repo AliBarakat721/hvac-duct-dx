@@ -445,6 +445,10 @@ class CadIntegrationPage(QWidget):
         self.status = QLabel("No DXF loaded")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        self.p4_status = QLabel("P4 integration not run")
+        self.p4_status.setWordWrap(True)
+        self.p4_status.setObjectName("cadP4IntegrationStatus")
+        layout.addWidget(self.p4_status)
         entities_group = QGroupBox("Imported entity handles, layers, and geometry")
         entities_layout = QVBoxLayout(entities_group)
         self.layers = QListWidget()
@@ -753,6 +757,16 @@ class CadIntegrationPage(QWidget):
                 f"Import failed; prior calculation and report were invalidated: {exc}")
             self.project_changed.emit()
 
+    def set_p4_integration_status(self, success: bool | None, message: str) -> None:
+        """Display the application-owned P4 handoff result separately from CAD calculation."""
+        self.p4_status.setText(str(message))
+        if success is True:
+            self.p4_status.setStyleSheet("color: #34d399;")
+        elif success is False:
+            self.p4_status.setStyleSheet("color: #f87171;")
+        else:
+            self.p4_status.setStyleSheet("color: #fbbf24;")
+
     def _set_export_available(self, available: bool, reason: str | None = None) -> None:
         self.export_button.setEnabled(available)
         self.export_button.setToolTip(
@@ -847,6 +861,11 @@ class CadIntegrationPage(QWidget):
         )
         if hasattr(self, "status") and self._cad is not None:
             self.status.setText("Mapping inputs changed; prior CAD-derived result invalidated.")
+        if hasattr(self, "p4_status"):
+            self.set_p4_integration_status(
+                None,
+                "P4 integration not current: CAD mapping inputs changed; rebuild and integrate again.",
+            )
         self.project_changed.emit()
 
     def _promote_edited_assignments(self, raw: dict) -> None:
@@ -1120,8 +1139,12 @@ class CadIntegrationPage(QWidget):
             f"{len(rooms)} validated CAD room(s); result fingerprint {result.input_fingerprint[:12]}."
         )
         self._set_export_available(True)
-        # Hand the typed, accepted mapping to the application composition
-        # layer. The CAD page does not own project relationships or P4 state.
+        # CAD calculation and project P4 integration are separate outcomes.
+        # The connected application slot reports its result synchronously.
+        self.set_p4_integration_status(
+            None,
+            "P4 integration pending: CAD network calculated; awaiting project validation.",
+        )
         self.network_calculated.emit(network, mapping, layer_mapping)
         self.project_changed.emit()
         return True
