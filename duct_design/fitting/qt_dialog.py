@@ -31,6 +31,7 @@ from .ashrae_database import (
     AshraeFittingDatabase,
     fitting_input_from_evaluation,
 )
+from .ashrae_database.bridge import is_dimensionless_coefficient_output
 from .models import FittingGeometry, FittingInput, FittingType, ReferenceVelocity
 
 
@@ -343,13 +344,10 @@ class AddFittingInputDialog(QDialog):
         self.output_combo.addItem("Select coefficient output", "")
         coefficient_names = [
             name for name in evaluation.outputs
-            if str(name).upper() in {"CO", "K", "CB", "CS"}
+            if is_dimensionless_coefficient_output(
+                str(name), (evaluation.units or {}).get(name)
+            )
         ]
-        if not coefficient_names:
-            coefficient_names = [
-                name for name in evaluation.outputs
-                if name != evaluation.pressure_loss_variable
-            ]
         output_prompts = {
             item.variable: item.prompt
             for item in self._database.fitting_outputs(self._selected_key)
