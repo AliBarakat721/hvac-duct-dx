@@ -349,7 +349,7 @@ def recalculate_p4_network(
     options: DuctDesignOptions | None = None,
     fittings: tuple[FittingInput, ...] | None = None,
     fan_boundary: FanBoundaryInput | None = None,
-    cad_drawings: tuple[CadDrawingContext, ...] = (),
+    cad_drawings: tuple[CadDrawingContext, ...] | None = None,
 ) -> CadP4ApplicationResult:
     """Recalculate one saved canonical P4 network from current project inputs.
 
@@ -367,6 +367,11 @@ def recalculate_p4_network(
     if network is None:
         raise CadP4ApplicationError(f"Canonical P4 network {target_id!r} is unavailable.")
     system_id = network_system_ids[target_id]
+    effective_cad_drawings = (
+        tuple(cad_drawings)
+        if cad_drawings is not None
+        else tuple(getattr(ctx, "cad_drawings", ()) or ())
+    )
     saved_options, saved_fittings, saved_fan_boundary = _saved_calculation_inputs(
         next_state["networks"][target_id]
     )
@@ -416,7 +421,7 @@ def recalculate_p4_network(
             all_networks=networks,
             network_system_ids=network_system_ids,
             room_layouts_by_system=room_layouts_by_system,
-            cad_drawings=cad_drawings,
+            cad_drawings=effective_cad_drawings,
         )
         record_p4_network_outcome(next_state, network, outcome)
     except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError) as exc:
