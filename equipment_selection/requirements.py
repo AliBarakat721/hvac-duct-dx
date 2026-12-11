@@ -467,6 +467,16 @@ def requirement_from_room(
     heating = float(source.heating_btuh or 0.0)
     airflow = float(source.airflow_cfm or 0.0)
     states = dict(source.value_states or {})
+    numeric_values = {"total": total, "sensible": sensible, "heating": heating, "airflow": airflow}
+    for field_name, number in numeric_values.items():
+        if not math.isfinite(number):
+            states[field_name] = "invalid"
+            issues.append(RequirementIssue(field_name, f"{field_name} engineering value must be finite"))
+            numeric_values[field_name] = 0.0
+    total, sensible, heating, airflow = (
+        numeric_values["total"], numeric_values["sensible"],
+        numeric_values["heating"], numeric_values["airflow"],
+    )
     for field_name, attribute in (
         ("total", "total_btuh"), ("sensible", "sensible_btuh"),
         ("heating", "heating_btuh"), ("airflow", "airflow_cfm"),
