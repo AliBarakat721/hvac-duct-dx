@@ -32,6 +32,7 @@ def test_engine_is_importable_without_qt_and_returns_named_results():
             required_esp_source_reference="test HAP report: SYSTEM-1",
             required_esp_source_kind="HAP_IMPORT",
             heating_load=20_000,
+            heating_outdoor_condition="2/1°C",
             fan_speed="High",
             indoor_db_c=27,
             indoor_wb_c=19,
