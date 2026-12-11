@@ -584,10 +584,12 @@ def set_preview(app, path):
 
     if pix is not None and not pix.isNull():
         lab._pix = pix
+        lab.setMaximumHeight(16777215)
         lab.setText("")
         _fit_preview(lab)
         return
     lab._pix = None
+    lab.setMaximumHeight(280)
     if ext == ".rtf":
         lab.setText("📄 HAP Report (RTF)\n\nText-based report — read with the RTF text parser.\n"
                     "No image preview is needed.")
@@ -954,11 +956,13 @@ def build_shell(app):
     root.addWidget(_build_workflow(app))
 
     body = QSplitter(Qt.Horizontal)
-    body.setChildrenCollapsible(True)
+    body.setChildrenCollapsible(False)
+    body.setHandleWidth(7)
     app.sidebar_frame = _build_sidebar(app)
     body.addWidget(app.sidebar_frame)
 
     app.stack = QStackedWidget()
+    app.stack.setMinimumWidth(0)
     app.stack.addWidget(_scroll(_build_hap_page(app)))
     app.stack.addWidget(_build_systems_page(app))
     app.stack.addWidget(_build_equipment_page(app))
@@ -990,7 +994,7 @@ def build_shell(app):
     body.setStretchFactor(1, 1)
     app._sidebar_width = _read_sidebar_width()
     app._sidebar_visible = _read_sidebar_visible(_avail.width() >= 1340)
-    body.setSizes([app._sidebar_width, 1300])
+    body.setSizes([min(max(app._sidebar_width, 240), 300), max(640, _avail.width() - app._sidebar_width)])
     if not app._sidebar_visible:
         app.sidebar_frame.hide()
     app.body_splitter = body
@@ -1004,8 +1008,12 @@ def build_shell(app):
     # status bar
     sb = QStatusBar()
     sb.setSizeGripEnabled(True)
+    app.status.setMinimumWidth(0)
     sb.addWidget(app.status, 1)
     app.sb_counts = QLabel("")
+    app.sb_counts.setMinimumWidth(0)
+    app.sb_counts.setMaximumWidth(300)
+    app.sb_counts.setToolTip("Loaded systems, matched systems, and selection cart count.")
     sb.addPermanentWidget(app.sb_counts)
     app.setStatusBar(sb)
 
@@ -1432,11 +1440,13 @@ def _build_workflow(app):
     scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
     scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     scroll.setWidgetResizable(False)
+    scroll.setFocusPolicy(Qt.NoFocus)
 
     content = QWidget()
     h = QHBoxLayout(content)
-    h.setContentsMargins(16, 0, 16, 0)
-    h.setSpacing(0)
+    h.setContentsMargins(12, 0, 12, 0)
+    h.setSpacing(3)
+    h.setSizeConstraint(QHBoxLayout.SetMinimumSize)
     app.step_btns = []
     for i, name in enumerate(PAGES):
         b = QPushButton(name)
@@ -1444,16 +1454,27 @@ def _build_workflow(app):
         b.setIconSize(QSize(18, 18))
         b.setObjectName("step")
         b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        # Reserve enough room for the complete label and icon. The workflow
+        # remains horizontally scrollable instead of compressing tab captions.
+        label_width = QFontMetrics(b.font()).horizontalAdvance(name)
+        b.setMinimumWidth(label_width + 54)
+        b.setMinimumHeight(42)
+        b.setToolTip(f"Open {name}")
+        b.setAccessibleName(f"Open {name} page")
         b.setCursor(Qt.PointingHandCursor)
         b.clicked.connect(lambda _=False, i=i: go_page(app, i))
         app.step_btns.append(b)
         h.addWidget(b)
         if i < len(PAGES) - 1:
-            h.addWidget(_label("›", "arrow"))
-    h.addStretch()
+            arrow = _label("›", "arrow")
+            arrow.setFixedWidth(14)
+            h.addWidget(arrow, 0, Qt.AlignCenter)
+    h.activate()
+    content.setMinimumWidth(h.sizeHint().width())
     content.adjustSize()
     scroll.setWidget(content)
-    scroll.setMinimumHeight(content.sizeHint().height())
+    scroll.setMinimumHeight(max(44, content.sizeHint().height()))
+    scroll.setMaximumHeight(58)
     return scroll
 
 
@@ -1549,7 +1570,9 @@ def _build_hap_page(app):
     app.preview = PreviewLabel("No report loaded")
     app.preview.setAlignment(Qt.AlignCenter)
     app.preview.setWordWrap(True)
-    app.preview.setMinimumHeight(240)
+    app.preview.setMinimumHeight(180)
+    app.preview.setMaximumHeight(280)
+    app.preview.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
     app.preview.setStyleSheet(f"border:1px dashed {C_BORDER};color:{C_MUTED};background:{C_BG2};")
     app.preview._pix = None
     split.addWidget(app.preview, 1)
@@ -1642,6 +1665,8 @@ def _build_equipment_page(app):
     v.addWidget(app.eq_title)
 
     split = QSplitter(Qt.Horizontal)
+    split.setChildrenCollapsible(False)
+    split.setHandleWidth(7)
 
     # ----- left: requirements & filters (all backend field names kept)
     left = QWidget()
@@ -1757,7 +1782,10 @@ def _build_equipment_page(app):
     nav.addWidget(_btn("Next system ➡", "secondary", lambda: app._navigate_system(+1)))
     lv.addLayout(nav)
     lv.addStretch()
-    split.addWidget(_scroll(left))
+    left_scroll = _scroll(left)
+    left_scroll.setMinimumWidth(310)
+    left_scroll.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+    split.addWidget(left_scroll)
 
     # ----- right: best match + results, plus the Phase 3 engineering flow
     right = QWidget()
@@ -1830,10 +1858,13 @@ def _build_equipment_page(app):
                       "Engineering Selection (Phase 3)")
     rv.addWidget(right_tabs, 1)
 
+    right.setMinimumWidth(460)
     split.addWidget(right)
-    split.setStretchFactor(0, 0)
-    split.setStretchFactor(1, 1)
-    split.setSizes([430, 1000])
+    split.setStretchFactor(0, 4)
+    split.setStretchFactor(1, 7)
+    split.setSizes([420, 760])
+    split.setCollapsible(0, False)
+    split.setCollapsible(1, False)
     v.addWidget(split, 1)
     return page
 
@@ -1881,8 +1912,12 @@ def _build_engineering_selection_panel(app):
     app.p3_table = _configure_table(QTableWidget())
     app.p3_table.setSelectionBehavior(QTableWidget.SelectRows)
     app.p3_table.setSelectionMode(QTableWidget.SingleSelection)
+    app.p3_table.setMinimumHeight(110)
+    app.p3_table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+    app.p3_table.setToolTip(
+        "Candidate comparison appears here after Request Candidates completes.")
     app.p3_table.itemSelectionChanged.connect(app._p3_on_candidate_selected)
-    v.addWidget(app.p3_table, 1)
+    v.addWidget(app.p3_table, 3)
 
     app.p3_detail = QLabel("")
     app.p3_detail.setWordWrap(True)
@@ -1905,7 +1940,11 @@ def _build_engineering_selection_panel(app):
     v.addWidget(_label("CONFIRMED SELECTIONS", "section"))
     app.p3_saved_table = _configure_table(QTableWidget())
     app.p3_saved_table.setWordWrap(False)
-    v.addWidget(app.p3_saved_table, 1)
+    app.p3_saved_table.setMinimumHeight(90)
+    app.p3_saved_table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+    app.p3_saved_table.setToolTip(
+        "Confirmed equipment selections for the loaded project.")
+    v.addWidget(app.p3_saved_table, 2)
 
     app.p3_status = QLabel("")
     app.p3_status.setWordWrap(True)
