@@ -1619,7 +1619,7 @@ class App(QMainWindow):
             ),
         )
 
-    def _integrate_cad_network_into_p4(self, mapping, layer_mapping):
+    def _integrate_cad_network_into_p4(self, network, mapping, layer_mapping):
         """Promote an accepted CAD network through canonical project P4."""
         from integration.cad_p4_application import (
             CadP4ApplicationError,
@@ -1641,6 +1641,7 @@ class App(QMainWindow):
                 cad_import=cad_import,
                 mapping=mapping,
                 layer_mapping=layer_mapping,
+                network=network,
                 identity=identity_builder(),
                 system_id=system_id,
             )
