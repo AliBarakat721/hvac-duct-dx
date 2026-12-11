@@ -7450,7 +7450,7 @@ class App(QMainWindow):
                 elif len(return_records) == 1:
                     self.status.setText(
                         "Explicit return airflow was updated for the single mapped P4 return "
-                        "terminal and its typed DuctNetwork input. Its result is now STALE and "
+                        "terminal and its typed DuctNetwork input. The network is now STALE and "
                         "must be recalculated; supply diffuser selection was not recalculated."
                     )
                 elif len(return_records) > 1:
