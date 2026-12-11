@@ -94,6 +94,15 @@ def _fitting_input_from_dict(payload: Mapping[str, Any]) -> FittingInput:
         coefficient_values["flow_directions"] = tuple(
             coefficient_values.get("flow_directions") or ()
         )
+        for key in (
+            "evaluation_inputs",
+            "evaluation_input_units",
+            "evaluation_outputs",
+            "evaluation_output_units",
+        ):
+            coefficient_values[key] = tuple(
+                tuple(item) for item in (coefficient_values.get(key) or ())
+            )
         values["fitting_type"] = FittingType(values["fitting_type"])
         values["coefficient"] = FittingCoefficient(**coefficient_values)
         geometry = values.get("geometry")
