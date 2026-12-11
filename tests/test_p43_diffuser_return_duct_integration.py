@@ -397,7 +397,7 @@ def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeyp
     app.diff_metrics_lbl = SimpleNamespace(setText=lambda value: setattr(app, "metrics_text", value))
     app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
     app._equipment_context = lambda: ctx
-    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda _state: None)
+    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda *_args: None)
     app._cancel_diffuser_worker = lambda: None
     app._invalidate_diffuser_fallback = lambda: None
     app._populate_diffuser_candidate_choices = lambda *_args: None
@@ -471,7 +471,7 @@ def test_main_return_airflow_updates_single_explicit_p4_return_record(monkeypatc
         "result_snapshot": {"dependency_status": "CURRENT"},
     }
     app._equipment_context = lambda: ctx
-    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda _state: None)
+    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda *_args: None)
     app._mark_project_dirty = lambda: None
     app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
     app._calculate_current_diffuser = lambda: pytest.fail(
@@ -529,7 +529,7 @@ def test_main_return_airflow_does_not_split_system_total_across_multiple_p4_room
         ),
     )
     app._equipment_context = lambda: ctx
-    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda _state: None)
+    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda *_args: None)
     app._mark_project_dirty = lambda: None
     app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
     app._calculate_current_diffuser = lambda: pytest.fail(
