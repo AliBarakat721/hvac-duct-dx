@@ -65,7 +65,7 @@ def test_project_network_workspace_shows_canonical_topology_and_missing_pressure
         network = widget.network_tree.topLevelItem(0)
         assert "SUPPLY" in network.text(0)
         assert network.text(1) == "CURRENT"
-        assert network.childCount() == 5
+        assert network.childCount() == 6
         assert "NOT CALCULATED" in widget.details.toPlainText()
         assert "not be interpreted as zero loss" in widget.details.toPlainText()
         assert "CURRENT: 1" in widget.summary_label.text()
