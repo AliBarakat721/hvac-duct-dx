@@ -310,9 +310,11 @@ def test_all_workflow_pages_and_duct_subtabs_have_vertical_scroll(qapp):
             assert not window._sidebar_visible
             assert window.sidebar_frame.isHidden()
         assert window.stack.count() == len(ui_shell.PAGES) == 9
+        assert window.stack.widget(ui_shell.P_DUCT) is window.duct_design_page
         assert all(
             isinstance(window.stack.widget(index), QScrollArea)
             for index in range(window.stack.count())
+            if index != ui_shell.P_DUCT
         )
 
         ui_shell.go_page(window, ui_shell.P_DIFF)
