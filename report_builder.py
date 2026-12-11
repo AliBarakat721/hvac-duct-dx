@@ -214,16 +214,6 @@ def _get_heating(conn, mid, fan, esp, prefix=''):
         ORDER BY ABS(esp_inwg - ?) LIMIT 1
     """, (mid, fan, esp - 1e-9, esp)).fetchone()
 
-    # Fallback: any condition row (some future catalog may not use 2/1°C).
-    if not row:
-        row = conn.execute(f"""
-            SELECT esp_inwg, fan_speed, airflow_cfm, outdoor_condition,
-                   total_capacity_btuh, input_w
-            FROM {table}
-            WHERE equipment_model_id=? AND fan_speed=? AND esp_inwg>=?
-            ORDER BY ABS(esp_inwg - ?) LIMIT 1
-        """, (mid, fan, esp - 1e-9, esp)).fetchone()
-
     if not row:
         return None
     cols = ['esp_inwg', 'fan_speed', 'airflow_cfm', 'outdoor_condition',
