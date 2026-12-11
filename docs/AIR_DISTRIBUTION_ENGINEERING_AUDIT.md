@@ -66,15 +66,20 @@ https://handbook.ashrae.org/Handbooks/F25/SI/F25_Ch20/F25_Ch20_si.aspx
   orientation/throw tests.
 - Finish Phase 3 model applicability tests and avoid treating approximations
   as standard-based solvers.
-- Expand Phase 4 room geometry with walls/obstacles and validated trajectory
-  inputs; keep velocity coverage disabled until a spatial velocity model is
-  validated.
-- Complete Phase 5 integration with the existing Diffuser Selection flow,
-  using manufacturer data only when its source and verification basis pass.
-- Run full CI on the final PR head, inspect all failures and package checks,
-  then review the UI and integration diff before merge.
+- Phase 4 now supports polygon footprints, interior holes, and axis-aligned
+  obstacle occlusion. Actual wall attachment, aerodynamic deflection, and
+  curved nonisothermal trajectories remain unimplemented; velocity coverage
+  stays disabled until a spatial velocity model is validated.
+- Phase 5 now attaches Zone 3 throw screening to selected P4 catalog results
+  and up to eight catalog alternatives, displaying the top three. The
+  screening does not change catalog ranking or make a compliance decision.
+  It uses only known neck geometry for CCD/4SCD; 3SCD remains unsupported.
+- Final review still requires the full CI run on the latest PR head, visual UI
+  review, and an integration diff review before merge.
 
 ## Review status
 
-Engineering audit is in progress. This document records the confirmed source
-interpretations and limitations; it is not a final engineering approval.
+Engineering audit is in progress. Phase 4/5 now have bounded geometric and
+selection-screening integrations, but actual fluid-dynamic trajectory and
+velocity coverage remain unavailable. This document records source
+interpretations and limitations; it is not final engineering approval.
