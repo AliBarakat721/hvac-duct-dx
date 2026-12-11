@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -86,29 +87,35 @@ class AddFittingInputDialog(QDialog):
             "coefficient, then explicitly classify the fitting and reference-velocity basis. "
             "Catalog coefficients remain PROVISIONAL."
         ))
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        form_container = QWidget()
+        content = QVBoxLayout(form_container)
+        scroll.setWidget(form_container)
+        root.addWidget(scroll, 1)
 
         search_row = QHBoxLayout()
         search_row.addWidget(QLabel("Search fitting"))
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("Fitting key, label, or description")
         search_row.addWidget(self.search_edit, 1)
-        root.addLayout(search_row)
+        content.addLayout(search_row)
         self.fitting_list = QListWidget()
         self.fitting_list.setMaximumHeight(150)
-        root.addWidget(self.fitting_list)
+        content.addWidget(self.fitting_list)
 
         self.input_group = QGroupBox("ASHRAE source inputs")
         self.input_form = QFormLayout(self.input_group)
-        root.addWidget(self.input_group)
+        content.addWidget(self.input_group)
 
         self.evaluate_button = QPushButton("Evaluate coefficient")
         self.evaluate_button.setEnabled(False)
-        root.addWidget(self.evaluate_button)
+        content.addWidget(self.evaluate_button)
         self.output_combo = QComboBox()
         self.output_combo.setPlaceholderText("Select coefficient output")
         output_form = QFormLayout()
         output_form.addRow("Coefficient output", self.output_combo)
-        root.addLayout(output_form)
+        content.addLayout(output_form)
 
         identity_group = QGroupBox("Project network assignment")
         identity_form = QFormLayout(identity_group)
@@ -149,7 +156,7 @@ class AddFittingInputDialog(QDialog):
         self.velocity_edit = QLineEdit()
         self.velocity_edit.setPlaceholderText("Required only for USER_DEFINED (FPM)")
         identity_form.addRow("Explicit reference velocity (FPM)", self.velocity_edit)
-        root.addWidget(identity_group)
+        content.addWidget(identity_group)
 
         geometry_group = QGroupBox("Actual fitting geometry (inches)")
         geometry_form = QFormLayout(geometry_group)
@@ -158,14 +165,14 @@ class AddFittingInputDialog(QDialog):
             edit.setPlaceholderText("Required when selected reference basis uses it")
             self._geometry_edits[key] = edit
             geometry_form.addRow(label, edit)
-        root.addWidget(geometry_group)
+        content.addWidget(geometry_group)
 
         self.flow_note = QLabel(
             "Fitting airflow is taken from the calculated network segment during P4 "
             "recalculation; it is not manually split or assumed here."
         )
         self.flow_note.setWordWrap(True)
-        root.addWidget(self.flow_note)
+        content.addWidget(self.flow_note)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self._accept_input)
