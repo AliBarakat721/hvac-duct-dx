@@ -556,6 +556,15 @@ def aggregate_system_requirement(
                 f"all rooms in system {system_id!r} must share {field_name}; "
                 "resolve the design-condition or equipment-scope conflict first"
             )
+    heating_conditions = {
+        str(item.provenance.get("heating_outdoor_condition") or "").strip() or None
+        for item in requirements
+    }
+    if len(heating_conditions) > 1:
+        raise ValueError(
+            f"all rooms in system {system_id!r} must share the heating outdoor condition"
+        )
+    heating_condition = next(iter(heating_conditions))
     if room_registry is not None:
         if any(item.system_id != system_id for item in requirements):
             raise ValueError("room requirements must belong to the selected system")
@@ -613,6 +622,7 @@ def aggregate_system_requirement(
         },
         source=f"system_aggregation:{system_id}",
         provenance={
+            "heating_outdoor_condition": heating_condition,
             "required_esp": required_esp_source,
             "required_esp_by_room": {
                 item.room_id: dict(item.provenance.get("required_esp") or {})
