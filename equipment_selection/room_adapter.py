@@ -158,6 +158,9 @@ def room_engineering_to_input(
             "heating": getattr(_load_value(room, "heating_w"), "raw_value", None),
             "airflow": getattr(_airflow_value(room, "supply_m3_s"), "raw_value", None),
         },
+        value_units={
+            "total": "W", "sensible": "W", "heating": "W", "airflow": "m³/s",
+        },
     )
 
 
