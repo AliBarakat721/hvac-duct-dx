@@ -225,6 +225,16 @@ class DuctDesignTab(QWidget):
         self.temperature = self._number(10, 60, 1, 20, " °C")
         self.pressure = self._number(50, 120, 3, 101.325, " kPa abs")
         self.roughness = self._number(0, 5, 3, 0.09, " mm")
+        self.roughness_material_combo = QComboBox()
+        self.roughness_material_combo.setObjectName("ductRoughnessMaterial")
+        self.roughness_material_combo.addItem("Custom roughness (mm)")
+        self.roughness_condition_combo = QComboBox()
+        self.roughness_condition_combo.setObjectName("ductRoughnessCondition")
+        self.roughness_condition_combo.addItem("Select condition")
+        self._roughness_catalog = DuctCatalogRepository()
+        self._roughness_records = self._roughness_catalog.list_duct_roughness()
+        for material in sorted({row["material"] for row in self._roughness_records}):
+            self.roughness_material_combo.addItem(material)
         fields = [
             ("Maximum velocity", self.max_velocity),
             ("Maximum friction rate", self.max_friction),
@@ -247,7 +257,17 @@ class DuctDesignTab(QWidget):
         self.max_friction.setToolTip("Straight-duct friction criterion; fitting losses are reported separately.")
         self.max_aspect.setToolTip("Project screening cap; not a universal code limit.")
         self.roughness.setToolTip("SMACNA clean galvanized reference is 0.09 mm; override only with a documented basis.")
+        criteria.addWidget(QLabel("Roughness material"), 8, 0)
+        criteria.addWidget(self.roughness_material_combo, 8, 1)
+        criteria.addWidget(QLabel("Material condition"), 8, 2)
+        criteria.addWidget(self.roughness_condition_combo, 8, 3)
         left.addWidget(criteria_group)
+
+        self.roughness_material_combo.currentTextChanged.connect(
+            self._roughness_material_changed
+        )
+        self.roughness_condition_combo.currentTextChanged.connect(self._mark_stale)
+        self._roughness_material_changed(self.roughness_material_combo.currentText())
 
         actions = QHBoxLayout()
         self.calculate_button = QPushButton("Calculate duct sizes")
@@ -324,6 +344,28 @@ class DuctDesignTab(QWidget):
             self.segment_table.removeRow(row)
         if rows:
             self._mark_stale()
+
+    def _roughness_material_changed(self, material: str) -> None:
+        """Populate exact condition choices without silently choosing one."""
+        self.roughness_condition_combo.blockSignals(True)
+        self.roughness_condition_combo.clear()
+        if self.roughness_material_combo.currentIndex() == 0:
+            self.roughness_condition_combo.addItem("Select condition")
+            self.roughness_condition_combo.setEnabled(False)
+            self.roughness.setEnabled(True)
+        else:
+            self.roughness_condition_combo.addItem("Select condition")
+            conditions = sorted(
+                row["condition"]
+                for row in self._roughness_records
+                if row["material"] == material
+            )
+            self.roughness_condition_combo.addItems(conditions)
+            self.roughness_condition_combo.setEnabled(True)
+            self.roughness.setEnabled(False)
+        self.roughness_condition_combo.setCurrentIndex(0)
+        self.roughness_condition_combo.blockSignals(False)
+        self._mark_stale()
 
     def _sizing_mode_changed(self, *_args) -> None:
         target_mode = self.sizing_mode.currentText() == self.TARGET_FRICTION
@@ -513,6 +555,18 @@ class DuctDesignTab(QWidget):
             air_temperature_c=self.temperature.value(),
             absolute_pressure_kpa=self.pressure.value(),
             roughness_mm=self.roughness.value(),
+            roughness_material=(
+                None if self.roughness_material_combo.currentIndex() == 0
+                else self.roughness_material_combo.currentText()
+            ),
+            roughness_condition=(
+                None if self.roughness_material_combo.currentIndex() == 0
+                else (
+                    self.roughness_condition_combo.currentText()
+                    if self.roughness_condition_combo.currentIndex() > 0
+                    else ""
+                )
+            ),
         )
 
     def calculate(self) -> bool:
