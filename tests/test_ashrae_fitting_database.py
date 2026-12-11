@@ -418,3 +418,12 @@ def test_database_rejects_checksum_manifest_mismatch(fitting_db):
     checksum.write_text("0" * 64 + "  ashrae_duct.sqlite\n", encoding="ascii")
     with pytest.raises(AshraeDatabaseError, match="SHA-256"):
         AshraeFittingDatabase(fitting_db.path)
+
+
+def test_database_rejects_malformed_checksum_manifest(fitting_db):
+    from duct_design.fitting.database import AshraeFittingDatabase
+
+    checksum = fitting_db.path.with_suffix(fitting_db.path.suffix + ".sha256")
+    checksum.write_text("not-a-sha256\n", encoding="ascii")
+    with pytest.raises(AshraeDatabaseError, match="manifest is malformed"):
+        AshraeFittingDatabase(fitting_db.path)
