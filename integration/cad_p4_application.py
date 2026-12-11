@@ -313,6 +313,9 @@ def integrate_cad_network_into_p4(
     network_system_ids[network.network_id] = system_id
     all_networks = tuple(by_id.values())
 
+    previous_cart = deepcopy(ctx.cart)
+    previous_confirmed_selections = deepcopy(ctx.confirmed_selections)
+    previous_project_components = deepcopy(ctx.project_components)
     previous_dependencies = deepcopy(ctx.unified_dependencies)
     previous_relationships = ctx.project_relationships
     previous_room_snapshot = ctx.project_room_service.create_snapshot()
@@ -331,14 +334,19 @@ def integrate_cad_network_into_p4(
             network_system_ids=network_system_ids,
             cad_drawings=(CadDrawingContext(identity.drawing_id, cad_import),),
         )
+        record_p4_network_outcome(next_state, network, outcome)
     except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError) as exc:
+        ctx.cart.clear()
+        ctx.cart.update(previous_cart)
+        ctx.confirmed_selections.clear()
+        ctx.confirmed_selections.update(previous_confirmed_selections)
+        ctx.project_components.clear()
+        ctx.project_components.update(previous_project_components)
         ctx.unified_dependencies.clear()
         ctx.unified_dependencies.update(previous_dependencies)
         ctx.project_relationships = previous_relationships
         ctx.project_room_service.restore_snapshot(previous_room_snapshot)
         raise CadP4ApplicationError(str(exc)) from exc
-
-    record_p4_network_outcome(next_state, network, outcome)
     return CadP4ApplicationResult(
         network=network,
         outcome=outcome,
