@@ -43,8 +43,13 @@ def parse_number(value: Any) -> ParsedNumber:
         if "," in text and "." in text:
             text = text.replace(",", "") if text.rfind(".") > text.rfind(",") else text.replace(".", "").replace(",", ".")
         elif "," in text:
-            left, right = text.rsplit(",", 1)
-            text = left + right if len(right) == 3 and len(left.lstrip("+-")) > 0 else left + "." + right
+            parts = text.split(",")
+            if len(parts) > 2 and all(len(part) == 3 for part in parts[1:]):
+                text = "".join(parts)
+            else:
+                left, right = text.rsplit(",", 1)
+                left = left.replace(",", "")
+                text = left + right if len(right) == 3 and len(left.lstrip("+-")) > 0 else left + "." + right
         elif text.count(".") > 1:
             text = text.replace(".", "")
         try:
