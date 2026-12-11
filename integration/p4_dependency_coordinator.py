@@ -216,11 +216,12 @@ def update_p4_return_terminal_airflow(
     return_grille_id: str,
     airflow_cfm: float,
 ) -> str:
-    """Update one explicitly mapped return terminal and its typed network input.
+    """Update one explicitly mapped return grille and its typed network input.
 
-    The operation is intentionally single-terminal only. A system-level airflow
-    cannot be divided among multiple room terminals without explicit allocations.
-    The stored result snapshot is marked STALE; this function never recalculates it.
+    Multi-terminal networks are supported only when every DuctTerminal has one
+    explicit matching P4 return record. This function edits one grille at a time;
+    it never divides a system-level airflow among multiple rooms. The stored
+    result snapshot is marked STALE and is never recalculated here.
     """
     if isinstance(airflow_cfm, bool):
         raise ValueError("Return airflow must be a positive finite CFM value.")
