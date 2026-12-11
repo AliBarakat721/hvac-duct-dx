@@ -1550,6 +1550,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     expect_miraco=table_exists(connection, "miraco_equipment_model"),
                     expected_models=args.expected_models,
                 )
+                if table_exists(connection, "duct_air_property"):
+                    from duct_design.catalog import validate_duct_reference_tables
+                    validate_duct_reference_tables(connection)
             LOGGER.info("Validation-only succeeded: %s", args.db)
             return 0
         except (BuildError, OSError, sqlite3.Error, ValueError) as exc:
