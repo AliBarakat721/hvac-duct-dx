@@ -5708,6 +5708,22 @@ class App(QMainWindow):
                     f"No P4 diffuser family maps to {self.diff_type_combo.currentText()!r}.")
             max_nc_value = float(self.diff_max_nc.value())
             max_nc = max_nc_value if max_nc_value > 0 else None
+            from integration.p4_dependency_coordinator import invalidate_for_diffuser_change
+
+            for allocation in target_allocations:
+                invalidate_for_diffuser_change(
+                    context,
+                    self._p4_state,
+                    room_id=allocation.project_room_id,
+                    reason=(
+                        "P4 diffuser selection is being recalculated for "
+                        f"canonical room {allocation.project_room_id}."
+                    ),
+                    source_value={
+                        "system_id": allocation.system_id,
+                        "allocation_revision": allocation.allocation_revision,
+                    },
+                )
             results = []
             for allocation in target_allocations:
                 results.append(run_room_diffuser_selection(
@@ -5728,6 +5744,7 @@ class App(QMainWindow):
 
         for result in results:
             record_p4_diffuser_result(self._p4_state, result)
+        self.duct_design_page.set_project_network_state(self._p4_state)
         total_quantity = sum(result.diffuser_result.quantity for result in results)
         total_allocated = sum(result.allocated_room_airflow_cfm for result in results)
         models = {result.diffuser_result.model_id for result in results}
