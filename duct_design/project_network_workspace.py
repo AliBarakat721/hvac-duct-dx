@@ -6,9 +6,9 @@ mapped return grille airflow, changed through a validated P4 service.
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from copy import deepcopy
-import math
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
