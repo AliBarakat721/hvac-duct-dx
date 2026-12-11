@@ -1914,11 +1914,22 @@ class App(QMainWindow):
                 )
             index, raw_record = matches[0]
             record = ReturnAirTerminalRecord.from_dict(raw_record)
-            if record.network_id or record.terminal_id:
+            if (
+                record.network_id
+                and str(record.network_id) != str(network_id)
+            ) or (
+                record.terminal_id
+                and str(record.terminal_id) != str(terminal_id)
+            ):
                 raise ValueError(
-                    "This return grille already has a network or terminal mapping. "
-                    "Resolve or replace that mapping explicitly before continuing."
+                    "The requested mapping conflicts with an existing partial return mapping. "
+                    "Resolve the existing relationship before replacing it."
                 )
+            if (
+                record.network_id == str(network_id)
+                and record.terminal_id == str(terminal_id)
+            ):
+                raise ValueError("This return grille is already mapped to the selected terminal.")
 
             networks = next_state.get("networks")
             entry = networks.get(str(network_id)) if isinstance(networks, dict) else None
