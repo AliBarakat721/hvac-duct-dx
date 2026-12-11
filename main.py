@@ -961,6 +961,19 @@ class App(QMainWindow):
     # Compatibility shape retained for the existing UI shell and reports.
     CATALOGS = tuple((spec.label, spec.prefix) for spec in SELECTION_CATALOGS)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if not hasattr(self, "body_splitter"):
+            return
+        width = self.width()
+        if width < 1200 and getattr(self, "_sidebar_visible", False):
+            self._sidebar_auto_hidden = True
+            ui_shell._set_sidebar_visible(self, False, persist=False)
+        elif width >= 1340 and getattr(self, "_sidebar_auto_hidden", False):
+            preferred = getattr(self, "_sidebar_preferred_visible", False)
+            ui_shell._set_sidebar_visible(self, preferred, persist=False)
+            self._sidebar_auto_hidden = False
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"{version_label()} - HAP Analyzer")
