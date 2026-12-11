@@ -341,6 +341,19 @@ def test_recalculate_p4_system_publishes_supply_return_and_survives_save_reopen(
     assert set(system_snapshot["network_input_fingerprints"]) == {"RET-1", "SUP-1"}
     assert set(system_snapshot["network_result_fingerprints"]) == {"RET-1", "SUP-1"}
     assert system_snapshot["fan_boundary"]["fan_id"] == "FAN-1"
+    for network_id in ("SUP-1", "RET-1"):
+        saved_inputs = (
+            result.p4_state["networks"][network_id]["result_snapshot"]
+            ["provenance"]["calculation_inputs"]
+        )
+        assert saved_inputs["fan_boundary"]["air_density_kg_m3"] == pytest.approx(
+            system_snapshot["fan_boundary"]["air_density_kg_m3"]
+        )
+        assert all(
+            fitting["air_density_kg_m3"]
+            == pytest.approx(system_snapshot["fan_boundary"]["air_density_kg_m3"])
+            for fitting in saved_inputs["fittings"]
+        )
     assert system_snapshot["calculation_result"]["fan_result"]["system_type"] == "COMPLETE"
     assert system_snapshot["calculation_status"] == result.outcome.fan_result.status.value
     assert all(
@@ -372,6 +385,14 @@ def test_recalculate_p4_system_publishes_supply_return_and_survives_save_reopen(
     assert restored_system["input_fingerprint"] == system_snapshot["input_fingerprint"]
     assert restored_system["result_fingerprint"] == system_snapshot["result_fingerprint"]
     assert restored_system["fan_boundary"] == system_snapshot["fan_boundary"]
+    for network_id in ("SUP-1", "RET-1"):
+        restored_inputs = (
+            restored["networks"][network_id]["result_snapshot"]
+            ["provenance"]["calculation_inputs"]
+        )
+        assert restored_inputs["fan_boundary"]["air_density_kg_m3"] == pytest.approx(
+            restored_system["fan_boundary"]["air_density_kg_m3"]
+        )
     assert restored_system["calculation_result"] == system_snapshot["calculation_result"]
 
 
@@ -429,6 +450,12 @@ def test_system_fan_boundary_update_stales_every_network_in_that_system():
         "input_fingerprint": "system-input",
         "result_fingerprint": "system-result",
         "fan_boundary": {"fan_id": "OLD-FAN"},
+        "calculation_inputs": {
+            "fittings_by_network": {
+                "SUP-1": [{"fitting_id": "FIT-SUP-1", "air_density_kg_m3": 1.204}],
+                "RET-1": [{"fitting_id": "FIT-RET-1", "air_density_kg_m3": 1.204}],
+            }
+        },
     }
     boundary = FanBoundaryInput(
         fan_id="AHU-SYS-1",
@@ -464,6 +491,11 @@ def test_system_fan_boundary_update_stales_every_network_in_that_system():
     assert p4_state["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
     assert p4_state["system_results"]["SYS-1"]["dependency_status"] == "STALE"
     assert p4_state["system_results"]["SYS-1"]["fan_boundary"] == to_primitive(boundary)
+    assert all(
+        fitting["air_density_kg_m3"] == pytest.approx(1.18)
+        for rows in p4_state["system_results"]["SYS-1"]["calculation_inputs"]["fittings_by_network"].values()
+        for fitting in rows
+    )
 
 
 def test_system_fan_boundary_update_fails_without_mutating_incomplete_system():
