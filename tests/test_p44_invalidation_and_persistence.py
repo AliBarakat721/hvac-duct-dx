@@ -57,6 +57,7 @@ from integration.p4_dependency_coordinator import (
     record_p4_network_outcome,
     set_p4_allocations,
     set_p4_return_terminals,
+    update_p4_return_terminal_airflow,
 )
 from integration.project_relationships import (
     AirTerminalKind,
@@ -287,6 +288,33 @@ def _build_full_project():
     record_p4_network_outcome(p4_state, sup_net_2, out_s2)
     record_p4_network_outcome(p4_state, ret_net_1, out_r1)
     return service, ctx, p4_state, (r1, r2, r3), (sup_net_1, sup_net_2, ret_net_1), (out_s1, out_s2, out_r1)
+
+
+
+def test_return_airflow_update_changes_typed_network_and_stales_snapshot():
+    _, _, p4_state, (room_a, _, _), networks, _ = _build_full_project()
+
+    network_id = update_p4_return_terminal_airflow(
+        p4_state,
+        system_id="SYS-1",
+        return_grille_id="RG-1",
+        airflow_cfm=400.0,
+    )
+
+    assert network_id == "RET-1"
+    return_record = p4_state["return_terminals"][0]
+    assert return_record["return_airflow"] == 400.0
+    assert return_record["return_airflow_unit"] == "CFM"
+    assert return_record["revision"] == 2
+    network_record = p4_state["networks"]["RET-1"]["network"]
+    terminal = next(
+        row for row in network_record["terminals"]
+        if row["terminal_id"] == "TR-1"
+    )
+    assert terminal["required_airflow_cfm"] == 400.0
+    snapshot = p4_state["networks"]["RET-1"]["result_snapshot"]
+    assert snapshot["dependency_status"] == "STALE"
+    assert room_a.room_id in snapshot["mapped_room_ids"]
 
 
 def test_scoped_invalidation_across_all_15_upstream_events():
