@@ -30,6 +30,9 @@ def _room(room_id, total, sensible, cfm, **overrides):
         "total_btu": total,
         "sensible_btu": sensible,
         "cfm": cfm,
+        "design_indoor_db_c": 27.0,
+        "design_indoor_wb_c": 19.0,
+        "design_outdoor_db_c": 43.0,
     }
     payload.update(overrides)
     return payload
