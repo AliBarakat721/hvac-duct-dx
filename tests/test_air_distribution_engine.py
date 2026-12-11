@@ -120,3 +120,17 @@ def test_ashrae_table1_generic_coefficients_and_area_bases():
 def test_three_way_ceiling_has_no_generic_table1_coefficient():
     from air_distribution.engine import GENERIC_KC3
     assert JetFamily.THREE_WAY_CEILING not in GENERIC_KC3
+
+
+@pytest.mark.parametrize(
+    ("core_height_mm", "expected_family"),
+    [
+        (99.9, JetFamily.HIGH_SIDEWALL_LINEAR_CORE_LT_100MM),
+        (100.1, JetFamily.HIGH_SIDEWALL_LINEAR_CORE_GT_100MM),
+        (100.0, None),
+    ],
+)
+def test_high_sidewall_linear_kc3_threshold_is_strict(core_height_mm, expected_family):
+    from air_distribution.engine import high_sidewall_linear_family
+
+    assert high_sidewall_linear_family(core_height_mm) is expected_family
