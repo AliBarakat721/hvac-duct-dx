@@ -120,3 +120,41 @@ def test_four_way_diffuser_screening_uses_square_neck_area_and_airflow_per_unit(
     assert result["status"] == "screened"
     assert result["ao_m2"] == pytest.approx(expected_area)
     assert result["kc3"] == pytest.approx(3.8)
+
+
+@pytest.mark.parametrize(
+    ("airflow_cfm", "expected_status", "expected_limit"),
+    [
+        (1500.0, "within_transcribed_limit", 2000.0),
+        (2500.0, "above_transcribed_limit", 2000.0),
+    ],
+)
+def test_mounting_height_uses_catalog_page5_airflow_limit_as_advisory(
+    airflow_cfm, expected_status, expected_limit,
+):
+    from air_distribution.selection import evaluate_selected_diffuser_screening
+
+    result = evaluate_selected_diffuser_screening(
+        {"model_id": "CCD-12", "family": "CCD-supply", "neck_size": "12 in diameter"},
+        airflow_per_diffuser_cfm=airflow_cfm,
+        quantity=1,
+        room_dimensions_m=(8.0, 6.0, 3.048),
+        mounting_height_m=3.048,
+    )
+    assert result["catalog_height_airflow_status"] == expected_status
+    assert result["catalog_ceiling_height_limit"][
+        "max_airflow_cfm_per_diffuser"] == pytest.approx(expected_limit)
+    assert result["catalog_ceiling_height_limit"]["verification_status"] == (
+        "transcribed_needs_vendor_confirmation"
+    )
+
+
+def test_mounting_height_outside_catalog_table_is_not_extrapolated():
+    from air_distribution.selection import evaluate_selected_diffuser_screening
+
+    result = evaluate_selected_diffuser_screening(
+        {"model_id": "CCD-12", "family": "CCD-supply", "neck_size": "12 in diameter"},
+        airflow_per_diffuser_cfm=500.0,
+        mounting_height_m=7.0 * 0.3048,
+    )
+    assert result["catalog_height_airflow_status"] == "outside_catalog_height_range"
