@@ -1,0 +1,238 @@
+"""Read-only workspace for canonical P4 project duct networks.
+
+The project P4 state remains the only source of truth. This widget deliberately
+renders persisted network records and their engineering snapshots without
+creating a second editable network model or implying unsupported pressure data.
+"""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from copy import deepcopy
+from typing import Any
+
+from PySide6.QtWidgets import (
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QPlainTextEdit,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+class ProjectNetworkWorkspace(QWidget):
+    """Browse canonical P4 networks, topology, mappings, and result freshness."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("projectDuctNetworkWorkspace")
+        root = QVBoxLayout(self)
+        root.setContentsMargins(4, 8, 4, 4)
+        root.setSpacing(10)
+
+        self.scope_label = QLabel(
+            "Canonical project networks from P4. This view is read-only: "
+            "network edits must pass through the validated P4 application workflow."
+        )
+        self.scope_label.setObjectName("projectNetworkScope")
+        self.scope_label.setWordWrap(True)
+        root.addWidget(self.scope_label)
+
+        content = QHBoxLayout()
+        content.setSpacing(12)
+        self.network_tree = QTreeWidget()
+        self.network_tree.setObjectName("projectNetworkTree")
+        self.network_tree.setHeaderLabels(["Project network topology", "State"])
+        self.network_tree.setMinimumWidth(360)
+        self.network_tree.currentItemChanged.connect(self._show_item_details)
+        content.addWidget(self.network_tree, 1)
+
+        details_group = QGroupBox("Engineering evidence")
+        details_layout = QVBoxLayout(details_group)
+        self.details = QPlainTextEdit()
+        self.details.setObjectName("projectNetworkDetails")
+        self.details.setReadOnly(True)
+        self.details.setPlaceholderText("Select a project network or topology item.")
+        details_layout.addWidget(self.details)
+        content.addWidget(details_group, 2)
+        root.addLayout(content, 1)
+
+        self.summary_label = QLabel("No canonical P4 networks are saved in this project.")
+        self.summary_label.setObjectName("projectNetworkSummary")
+        self.summary_label.setWordWrap(True)
+        root.addWidget(self.summary_label)
+        self._item_details: dict[int, str] = {}
+        self._network_state: dict[str, Any] = {}
+
+    @staticmethod
+    def _mapping(value: Any) -> Mapping[str, Any]:
+        return value if isinstance(value, Mapping) else {}
+
+    @staticmethod
+    def _status(entry: Mapping[str, Any]) -> tuple[str, str]:
+        snapshot = ProjectNetworkWorkspace._mapping(entry.get("result_snapshot"))
+        status = str(snapshot.get("dependency_status") or "BLOCKED").upper()
+        if status not in {"CURRENT", "STALE", "BLOCKED"}:
+            status = "BLOCKED"
+        reason = str(snapshot.get("stale_reason") or "")
+        network_result = ProjectNetworkWorkspace._mapping(snapshot.get("network_result"))
+        calc_status = str(network_result.get("calculation_status") or "")
+        if not snapshot:
+            reason = reason or "No authoritative P4 calculation snapshot is saved."
+        elif calc_status == "VALIDATION_FAILED":
+            status = "BLOCKED"
+            reason = reason or "The saved network calculation failed validation."
+        return status, reason
+
+    @staticmethod
+    def _item(parent: QTreeWidgetItem, label: str, state: str, details: str) -> QTreeWidgetItem:
+        item = QTreeWidgetItem(parent, [label, state])
+        item.setData(0, 32, details)
+        return item
+
+    def set_project_state(self, p4_state: Mapping[str, Any] | None) -> None:
+        """Render a defensive snapshot of canonical P4 network records."""
+        state = deepcopy(dict(p4_state)) if isinstance(p4_state, Mapping) else {}
+        networks = self._mapping(state.get("networks"))
+        self._network_state = state
+        self.network_tree.clear()
+        self._item_details.clear()
+
+        if not networks:
+            self.summary_label.setText(
+                "No canonical P4 networks are saved. Import/accept a CAD network "
+                "and complete its validated P4 integration before duct results can appear here."
+            )
+            self.details.setPlainText(
+                "No project network data is available. Manual JSON calculations are kept "
+                "separate and are not promoted to canonical project networks."
+            )
+            return
+
+        current = stale = blocked = 0
+        for network_id, raw_entry in sorted(networks.items(), key=lambda pair: str(pair[0])):
+            entry = self._mapping(raw_entry)
+            network = self._mapping(entry.get("network"))
+            snapshot = self._mapping(entry.get("result_snapshot"))
+            status, reason = self._status(entry)
+            current += status == "CURRENT"
+            stale += status == "STALE"
+            blocked += status == "BLOCKED"
+            network_type = str(network.get("network_type") or "UNKNOWN").upper()
+            system_id = str(entry.get("system_id") or snapshot.get("system_id") or "Unassigned")
+            top = QTreeWidgetItem(
+                self.network_tree,
+                [f"{network_type} · {network_id} · {system_id}", status],
+            )
+            top.setData(0, 32, self._network_details(network_id, entry, status, reason))
+
+            nodes = self._mapping_by_id(network.get("nodes"), "node_id")
+            segments = self._mapping_by_id(network.get("segments"), "segment_id")
+            terminals = self._mapping_by_id(network.get("terminals"), "terminal_id")
+
+            node_group = QTreeWidgetItem(top, [f"Nodes ({len(nodes)})", "SOURCE"])
+            for node_id, node in sorted(nodes.items()):
+                node_type = str(node.get("node_type") or "UNKNOWN")
+                self._item(
+                    node_group, f"{node_id} · {node_type}", "",
+                    f"Node ID: {node_id}\nType: {node_type}\nName: {node.get('name') or 'Not specified'}",
+                )
+
+            segment_group = QTreeWidgetItem(top, [f"Segments ({len(segments)})", "INPUT"])
+            for segment_id, segment in sorted(segments.items()):
+                label = (
+                    f"{segment_id} · {segment.get('start_node_id')} → "
+                    f"{segment.get('end_node_id')}"
+                )
+                detail = (
+                    f"Segment: {segment_id}\nStart node: {segment.get('start_node_id')}\n"
+                    f"End node: {segment.get('end_node_id')}\n"
+                    f"Length: {segment.get('length_ft')} ft\n"
+                    f"Airflow: {segment.get('airflow_cfm')} CFM\n"
+                    f"Width × height: {segment.get('width_in')} × {segment.get('height_in')} in\n"
+                    f"Aggregate fitting K: {segment.get('fitting_k')}"
+                )
+                self._item(segment_group, label, "", detail)
+
+            terminal_group = QTreeWidgetItem(top, [f"Terminals ({len(terminals)})", "MAPPING"])
+            for terminal_id, terminal in sorted(terminals.items()):
+                room_id = terminal.get("room_id") or "Room not assigned"
+                label = f"{terminal_id} · {room_id}"
+                detail = (
+                    f"Terminal: {terminal_id}\nNode: {terminal.get('node_id')}\n"
+                    f"Canonical room: {room_id}\n"
+                    f"Required airflow: {terminal.get('required_airflow_cfm')} CFM\n"
+                    f"Terminal pressure loss: {terminal.get('pressure_loss_inwg')} in.w.g."
+                )
+                self._item(terminal_group, label, "", detail)
+
+            top.setExpanded(True)
+            node_group.setExpanded(False)
+            segment_group.setExpanded(True)
+            terminal_group.setExpanded(True)
+
+        self.summary_label.setText(
+            f"Canonical networks: {len(networks)} · CURRENT: {current} · "
+            f"STALE: {stale} · BLOCKED: {blocked}. "
+            "A CURRENT dependency snapshot does not by itself mean total network pressure is calculated."
+        )
+        self.network_tree.resizeColumnToContents(0)
+        self.network_tree.resizeColumnToContents(1)
+        first = self.network_tree.topLevelItem(0)
+        if first is not None:
+            self.network_tree.setCurrentItem(first)
+
+    @staticmethod
+    def _mapping_by_id(value: Any, key: str) -> dict[str, Mapping[str, Any]]:
+        if not isinstance(value, (list, tuple)):
+            return {}
+        result: dict[str, Mapping[str, Any]] = {}
+        for record in value:
+            if isinstance(record, Mapping):
+                identity = str(record.get(key) or "").strip()
+                if identity:
+                    result[identity] = record
+        return result
+
+    @staticmethod
+    def _network_details(
+        network_id: str, entry: Mapping[str, Any], status: str, reason: str
+    ) -> str:
+        network = ProjectNetworkWorkspace._mapping(entry.get("network"))
+        snapshot = ProjectNetworkWorkspace._mapping(entry.get("result_snapshot"))
+        result = ProjectNetworkWorkspace._mapping(snapshot.get("network_result"))
+        critical = ProjectNetworkWorkspace._mapping(snapshot.get("critical_path"))
+        esp = ProjectNetworkWorkspace._mapping(snapshot.get("esp_verification"))
+        lines = [
+            f"Network: {network_id}",
+            f"Type: {network.get('network_type') or 'Unknown'}",
+            f"System: {entry.get('system_id') or snapshot.get('system_id') or 'Unassigned'}",
+            f"Dependency status: {status}",
+            f"Status reason: {reason or 'No stale/blocked reason recorded.'}",
+            f"Input fingerprint: {snapshot.get('input_fingerprint') or 'Unavailable'}",
+            f"Result fingerprint: {snapshot.get('result_fingerprint') or 'Unavailable'}",
+            f"Mapped canonical rooms: {', '.join(snapshot.get('mapped_room_ids') or []) or 'None recorded'}",
+            f"Network calculation: {result.get('calculation_status') or 'Not calculated'}",
+            f"Network validation: {ProjectNetworkWorkspace._mapping(result.get('validation')).get('is_valid', 'Unavailable')}",
+            f"Network pressure status: {result.get('network_pressure_status') or 'NOT_CALCULATED'}",
+            "Total network pressure: NOT CALCULATED by the current network result contract.",
+            f"Critical path evidence: {'Available' if critical else 'Unavailable'}",
+            f"ESP verification status: {esp.get('status') or 'Unavailable'}",
+        ]
+        if critical:
+            lines.append(f"Critical path data: {critical}")
+        if esp:
+            lines.append(f"ESP evidence: {esp}")
+        lines.append(
+            "Note: this view reports stored evidence only. Missing pressure-boundary data "
+            "must not be interpreted as zero loss or an ESP pass."
+        )
+        return "\n".join(lines)
+
+    def _show_item_details(self, current: QTreeWidgetItem | None, _previous: QTreeWidgetItem | None) -> None:
+        if current is None:
+            self.details.clear()
+            return
+        self.details.setPlainText(str(current.data(0, 32) or current.text(0)))
