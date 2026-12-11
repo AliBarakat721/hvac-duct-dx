@@ -145,3 +145,33 @@ def test_unmapped_return_grille_can_only_be_mapped_to_matching_return_terminal(q
     assert requests == [("SYS-1", "RG-1", "RET-1", "TR-1")]
     page.close()
 
+def test_missing_cad_terminal_mapping_exposes_remove_action(qapp):
+    from duct_design.qt_page import DuctDesignTab
+
+    page = DuctDesignTab()
+    requests = []
+    page.relationship_removal_requested.connect(requests.append)
+    page.set_project_network_state(
+        {"networks": {}},
+        {"relationships": [{
+            "relationship_id": "REL-MISSING-1",
+            "relationship_type": "ROOM_TERMINAL",
+            "status": "STALE",
+            "stale_reasons": ["source_entity_missing_from_revision"],
+            "room_id": "ROOM-1",
+            "system_id": "SYS-1",
+            "terminal_id": "TERM-1",
+            "air_terminal_id": "DIFF-1",
+            "air_terminal_kind": "diffuser",
+            "cad_handle": "A1",
+        }]},
+    )
+    tree = page.project_network_workspace.network_tree
+    review_group = tree.topLevelItem(0)
+    relationship_item = review_group.child(0)
+    tree.setCurrentItem(relationship_item)
+    assert page.project_network_workspace.remove_mapping_button.isEnabled()
+    page.project_network_workspace.remove_mapping_button.click()
+    assert requests == ["REL-MISSING-1"]
+    page.close()
+
