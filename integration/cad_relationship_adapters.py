@@ -9,7 +9,7 @@ the complete import is valid.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from duct_design.cad.mapping import build_network_from_cad
@@ -314,12 +314,22 @@ def import_cad_relationships(
             continue
         if old.to_dict() == row.to_dict():
             continue
-        candidate = candidate.with_replaced(row)
         changed_fields = []
         if old.geometry_signature != row.geometry_signature:
             changed_fields.append("source_entity_geometry_changed")
         if old.import_fingerprint != row.import_fingerprint:
             changed_fields.append("source_drawing_revision_changed")
+
+        # Keep the prior lifecycle state and audit chain while refreshing the
+        # imported CAD fields. The stale transition must be appended to that
+        # chain, not created on a fresh row with an empty history.
+        replacement = replace(
+            row,
+            status=old.status,
+            stale_reasons=old.stale_reasons,
+            status_history=old.status_history,
+        )
+        candidate = candidate.with_replaced(replacement)
         if changed_fields:
             candidate = candidate.with_status(
                 row.relationship_id,
