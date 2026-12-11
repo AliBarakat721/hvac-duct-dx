@@ -65,7 +65,11 @@ def test_project_network_workspace_shows_canonical_topology_and_missing_pressure
         network = widget.network_tree.topLevelItem(0)
         assert "SUPPLY" in network.text(0)
         assert network.text(1) == "CURRENT"
-        assert network.childCount() == 6
+        assert network.childCount() == 7
+        branch_group = network.child(2)
+        assert "Terminal branches" in branch_group.text(0)
+        assert "Branch to T1" in branch_group.child(0).text(0)
+        assert branch_group.child(0).child(0).text(0).endswith("S1")
         assert "NOT CALCULATED" in widget.details.toPlainText()
         assert "not be interpreted as zero loss" in widget.details.toPlainText()
         assert "CURRENT: 1" in widget.summary_label.text()
@@ -164,7 +168,7 @@ def test_mapped_return_terminal_edit_emits_explicit_grille_update(monkeypatch, q
             }],
         })
         network = widget.network_tree.topLevelItem(0)
-        return_item = network.child(4).child(0)
+        return_item = network.child(5).child(0)
         widget.network_tree.setCurrentItem(return_item)
         assert widget.edit_return_button.isEnabled()
         widget.edit_return_button.click()
@@ -325,7 +329,7 @@ def test_fitting_evidence_displays_catalog_validity_and_source(monkeypatch, qapp
             },
         })
         network = widget.network_tree.topLevelItem(0)
-        fitting_group = network.child(5)
+        fitting_group = network.child(6)
         fitting_item = fitting_group.child(0)
         widget.network_tree.setCurrentItem(fitting_item)
         details = widget.details.toPlainText()
