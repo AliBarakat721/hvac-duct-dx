@@ -354,6 +354,9 @@ def test_switching_room_invalidates_previous_phase3_candidates(qapp):
         window.systems.append(_room(
             name="G03", total_btu=42_000.0, sensible_btu=31_000.0,
             cfm=1_500.0, esp=0.18,
+            # Explicit fixture-only provenance: G03 has its own documented
+            # system ESP reference; never inherit G01's source on a room switch.
+            esp_source_reference="TEST FIXTURE: G03 system ESP design schedule",
         ))
         window._p3_refresh_systems()
         assert window.p3_system_combo.currentData() == "G01"
