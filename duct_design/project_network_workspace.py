@@ -557,7 +557,9 @@ class ProjectNetworkWorkspace(QWidget):
             for relationship in review_records:
                 relationship_id = str(relationship.get("relationship_id") or "")
                 relationship_status = str(relationship.get("status") or "UNRESOLVED").upper()
-                relationship_type = str(relationship.get("relationship_type") or "RELATIONSHIP")
+                relationship_type = str(
+                    relationship.get("relationship_type") or "RELATIONSHIP"
+                ).upper()
                 label = (
                     f"{relationship_type} · {relationship.get('room_id') or 'No room'} · "
                     f"{relationship.get('cad_handle') or relationship_id}"
