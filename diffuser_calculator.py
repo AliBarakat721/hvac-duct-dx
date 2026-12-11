@@ -248,9 +248,10 @@ def selection_input_signature(
         total_cfm: float, sensible_load_btuh: float | None,
         geometry_signature: dict[str, object], type_label: str,
         application: str, max_nc: float | None,
-        max_dp_inwg: float,
+        max_dp_inwg: float | None,
         selected_option_index: int | None = None,
-        selected_option_key: str | None = None) -> dict[str, object]:
+        selected_option_key: str | None = None,
+        pressure_limit_mode: PressureLimitMode | str | None = None) -> dict[str, object]:
     """Stable inputs required to safely reuse a cached diffuser selection.
 
     The returned mapping always contains the *same* keys, including the
@@ -273,7 +274,10 @@ def selection_input_signature(
         "type_label": str(type_label),
         "application": str(application),
         "max_nc": float(max_nc) if max_nc is not None else None,
-        "max_dp_inwg": float(max_dp_inwg),
+        "max_dp_inwg": (
+            float(max_dp_inwg) if max_dp_inwg is not None else None),
+        "pressure_limit_mode": resolve_pressure_limit_mode(
+            pressure_limit_mode, max_dp_inwg).value,
         "selected_option_key": (
             str(selected_option_key) if selected_option_key else None),
         "selected_option_index": (
@@ -286,7 +290,9 @@ def selection_signature_from_stored(
         total_cfm: float, sensible_load_btuh: float | None,
         geometry_signature: dict[str, object], type_label: str,
         application: str, max_nc: float | None,
-        max_dp_inwg: float) -> dict[str, object]:
+        max_dp_inwg: float | None,
+        pressure_limit_mode: PressureLimitMode | str | None = None
+        ) -> dict[str, object]:
     """Rebuild the signature that a stored selection was written with.
 
     Readers must go through this helper instead of calling
@@ -299,7 +305,9 @@ def selection_signature_from_stored(
         total_cfm, sensible_load_btuh, geometry_signature, type_label,
         application, max_nc, max_dp_inwg,
         selection.get("selected_option_index"),
-        selection.get("selected_option_key"))
+        selection.get("selected_option_key"),
+        pressure_limit_mode if pressure_limit_mode is not None
+        else selection.get("pressure_limit_mode"))
 
 
 def selection_signatures_match(saved: object, current: dict[str, object]) -> bool:
