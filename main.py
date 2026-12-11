@@ -1654,6 +1654,21 @@ class App(QMainWindow):
                 f"{issue.field}: {issue.message}" for issue in requirement.issues))
         self.p3_requirement.setText("<br>".join(lines))
 
+    def _p3_design_conditions_changed(self, *_args):
+        """Invalidate candidates immediately when an operating condition changes."""
+        self._p3_outcome = None
+        self._p3_rows = []
+        if hasattr(self, "p3_table"):
+            self.p3_table.setRowCount(0)
+        if hasattr(self, "p3_detail"):
+            self.p3_detail.clear()
+        if hasattr(self, "p3_confirm_btn"):
+            self.p3_confirm_btn.setEnabled(False)
+        if hasattr(self, "p3_status"):
+            self.p3_status.setText(
+                "Design conditions changed. Request candidates again to re-evaluate."
+            )
+
     def _p3_search_candidates(self):
         # Rebuild from the current controls so edited design temperatures are
         # never ignored by a stale previously loaded requirement.
