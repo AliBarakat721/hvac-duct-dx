@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from typing import Any, Mapping
+from typing import Mapping
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -201,6 +201,10 @@ class AddFittingInputDialog(QDialog):
     def _refresh_search(self) -> None:
         if self._database is None:
             return
+        self._selected_key = None
+        self._evaluation = None
+        self.evaluate_button.setEnabled(False)
+        self.output_combo.clear()
         try:
             matches = self._database.search(self.search_edit.text(), limit=100)
         except (AshraeDatabaseError, ValueError) as exc:
@@ -217,7 +221,13 @@ class AddFittingInputDialog(QDialog):
             self.fitting_list.setCurrentRow(0)
 
     def _select_fitting(self, current: QListWidgetItem | None, _previous: QListWidgetItem | None) -> None:
-        if current is None or self._database is None:
+        if current is None:
+            self._selected_key = None
+            self._evaluation = None
+            self.evaluate_button.setEnabled(False)
+            self.output_combo.clear()
+            return
+        if self._database is None:
             return
         key = str(current.data(Qt.UserRole) or "")
         if not key:
@@ -251,7 +261,12 @@ class AddFittingInputDialog(QDialog):
             edit.setPlaceholderText("Required input" if default is None else "ASHRAE database default")
             unit = spec.ip_unit or "source units"
             self.input_form.addRow(f"{spec.prompt or spec.variable} [{spec.variable}] ({unit})", edit)
+            edit.textChanged.connect(self._invalidate_evaluation)
             self._input_edits[spec.variable] = edit
+
+    def _invalidate_evaluation(self) -> None:
+        self._evaluation = None
+        self.output_combo.clear()
 
     def _evaluate(self) -> None:
         if self._database is None or not self._selected_key:
