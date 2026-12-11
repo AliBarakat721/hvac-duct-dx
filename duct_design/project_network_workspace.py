@@ -252,6 +252,12 @@ class ProjectNetworkWorkspace(QWidget):
                 self.network_tree,
                 [f"Unmapped return records ({len(unmapped_return_records)})", "BLOCKED"],
             )
+            unmapped_group.setData(
+                0,
+                Qt.UserRole,
+                "These return-air records have no explicit canonical network and terminal mapping. "
+                "They cannot participate in a verified return pressure calculation.",
+            )
             for record in unmapped_return_records:
                 grille_id = str(record.get("return_grille_id") or "Unknown grille")
                 label = f"{grille_id} · {record.get('project_room_id') or 'Room unresolved'}"
