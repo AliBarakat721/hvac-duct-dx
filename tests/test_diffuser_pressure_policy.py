@@ -126,3 +126,12 @@ def test_pressure_mode_requires_an_explicit_limit(mode):
 def test_invalid_pressure_basis_is_rejected():
     result = _service({}).select(_request(pressure_basis="mixed"))
     assert result.status is DiffuserSelectionStatus.INVALID_REQUEST
+
+
+def test_pressure_assessment_requires_limit_for_enforced_modes():
+    with pytest.raises(ValueError, match="pressure limit is required"):
+        assess_pressure(
+            {"total_pressure_inwg": 0.1},
+            basis="total",
+            mode="hard_limit",
+        )
