@@ -210,7 +210,7 @@ def test_derive_relationship_id_is_order_independent_and_endpoint_sensitive():
 @pytest.mark.parametrize(
     "kind,identity",
     [
-        (RelationshipType.ROOM_INDOOR_UNIT, {"indoor_unit_id": "IU"}),
+        (RelationshipType.ROOM_INDOOR_UNIT, {"room_id": "R", "indoor_unit_id": "IU", "system_id": "S"}),
         (RelationshipType.OUTDOOR_INDOOR_UNIT, {"indoor_unit_id": "IU"}),
         (
             RelationshipType.ROOM_TERMINAL,
@@ -240,6 +240,39 @@ def test_relationship_identity_requires_every_explicit_type_key(kind, identity):
             derive_relationship_id(kind, **incomplete)
     with pytest.raises(RelationshipContractError, match="does not support fields"):
         derive_relationship_id(kind, **identity, unrelated_id="X")
+
+
+def test_one_indoor_unit_can_serve_multiple_rooms_with_distinct_relationships():
+    first_id = derive_relationship_id(
+        RelationshipType.ROOM_INDOOR_UNIT,
+        room_id="R1",
+        indoor_unit_id="IU",
+        system_id="S",
+    )
+    second_id = derive_relationship_id(
+        RelationshipType.ROOM_INDOOR_UNIT,
+        room_id="R2",
+        indoor_unit_id="IU",
+        system_id="S",
+    )
+    assert first_id != second_id
+
+    first = rel(
+        "room-unit-1",
+        RelationshipType.ROOM_INDOOR_UNIT,
+        room_id="R1",
+        indoor_unit_id="IU",
+        system_id="S",
+    )
+    second = rel(
+        "room-unit-2",
+        RelationshipType.ROOM_INDOOR_UNIT,
+        room_id="R2",
+        indoor_unit_id="IU",
+        system_id="S",
+    )
+    registry = ProjectRelationshipRegistry((first, second))
+    assert len(registry.for_indoor_unit("IU")) == 2
 
 
 def test_segment_identity_is_order_independent_and_endpoints_are_included():
@@ -289,11 +322,11 @@ def test_relationship_identity_rejects_missing_or_blank_identifiers(identity):
             lambda: rel(
                 "b",
                 RelationshipType.ROOM_INDOOR_UNIT,
-                room_id="R2",
+                room_id="R1",
                 indoor_unit_id="IU",
                 system_id="S",
             ),
-            "indoor_unit_id",
+            "room_indoor_unit",
         ),
         (
             lambda: rel(
