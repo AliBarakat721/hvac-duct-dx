@@ -20,9 +20,9 @@ The Project Networks tab consumes a defensive copy of the persisted P4 state thr
 - after project open restores P4 state; and
 - during project-open rollback.
 
-It displays the stored network identity/type/system, nodes, segments, terminal records, canonical terminal mappings, mapped room IDs, input/result fingerprints, dependency status, critical-path evidence, ESP verification evidence, and stored fitting-loss provenance where present.
+It displays the stored network identity/type/system, nodes, segments, terminal records, canonical terminal mappings, mapped room IDs, explicit return-air records (including unmapped records as BLOCKED), input/result fingerprints, dependency status, critical-path evidence, ESP verification evidence, and stored fitting-loss provenance where present.
 
-The view is intentionally **read-only** in this increment. It does not create a second `DuctNetwork` model and does not write back to `p4_state`. Network mutations must continue through the validated P4 application service and relationship registry. A missing P4 calculation snapshot is displayed as BLOCKED; stale results remain STALE.
+The topology view is intentionally **read-only** in this increment. It does not create a second `DuctNetwork` model. A narrow validated service now supports editing the airflow of exactly one explicitly mapped return grille: it updates both the `ReturnAirTerminalRecord` and the corresponding typed `DuctTerminal`, increments the record revision, validates the network, and marks the saved result STALE. A system-level return airflow is never divided among multiple return grilles; multi-terminal systems remain blocked until each room's airflow is explicitly allocated. A missing P4 calculation snapshot is displayed as BLOCKED; stale results remain STALE.
 
 ### Pressure and ESP disclosure
 
@@ -52,11 +52,11 @@ The provenance label is informational and does not alter the calculation engine'
 
 ## Remaining work before this redesign can be considered complete
 
-1. Define validated P4 network editing/creation commands using the existing typed model and application service; do not write directly from the widget.
-2. Complete topology/terminal relationship editing with explicit room, terminal, and network mapping validation.
+1. Define validated P4 network topology editing/creation commands using the existing typed model and application service; do not write directly from the widget.
+2. Complete UI capture and relationship editing for unmapped return grilles and multi-room return airflow allocations.
 3. Verify Supply and Return pressure/ESP boundaries separately; do not claim Return pressure verification where unsupported.
 4. Surface complete fitting coefficient provenance and applicability, including records that are provisional or unsupported.
-5. Verify dependency invalidation, current/stale/blocked state transitions, report gates, and project save/open round trips.
+5. Wire and verify dependency invalidation for equipment confirmation, HAP source changes, canonical room geometry, diffuser placement, return airflow, CAD mapping changes, and network topology; verify current/stale/blocked transitions, report gates, and project save/open round trips.
 6. Run the full automated suite, Ruff, compile checks, DB/package validation, installed-wheel GUI smoke tests, and focused P4 integration/persistence tests after all implementation changes are written.
 7. Perform the Fedora local smoke test and final UI review.
 
