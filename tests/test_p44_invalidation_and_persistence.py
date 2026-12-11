@@ -1183,7 +1183,7 @@ def test_main_removes_missing_cad_terminal_mapping_and_stales_network(monkeypatc
 
 
 
-def test_recalculation_persists_typed_fitting_inputs():
+def test_recalculation_persists_typed_fitting_inputs(tmp_path):
     from duct_design.fitting.models import (
         CoefficientSource,
         CoefficientValidity,
@@ -1195,7 +1195,7 @@ def test_recalculation_persists_typed_fitting_inputs():
     )
     from integration.cad_p4_application import recalculate_p4_network
 
-    _, ctx, p4_state, _, _, _ = _build_full_project()
+    service, ctx, p4_state, _, _, _ = _build_full_project()
     segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
     fitting_type = FittingType.ELBOW_90_RECTANGULAR
     fitting = FittingInput(
@@ -1245,6 +1245,32 @@ def test_recalculation_persists_typed_fitting_inputs():
         ["W", "in"], ["H", "in"]
     ]
     assert snapshot["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-01"
+
+    document = create_project_document(
+        ctx.cart,
+        _settings(),
+        systems=[
+            {"system_id": "SYS-1", "name": "SYS-1"},
+            {"system_id": "SYS-2", "name": "SYS-2"},
+        ],
+        project_name="P4 Fitting Density Round Trip",
+        selections=list(ctx.confirmed_selections.values()),
+        engineering_data={
+            "unified_dependencies": ctx.unified_dependencies,
+            "unified_room_registry": service.to_dict(),
+            "project_components": ctx.project_components,
+            "project_relationships": ctx.project_relationships.to_dict(),
+            "p4_state": result.p4_state,
+        },
+    )
+    path = tmp_path / "p4-fitting-density.ductdx"
+    save_project(path, document)
+    restored = restore_p4_state(load_project(path))
+    restored_inputs = restored["networks"]["SUP-1"]["result_snapshot"][
+        "provenance"
+    ]["calculation_inputs"]
+    assert restored_inputs["fan_boundary"]["air_density_kg_m3"] == pytest.approx(1.204)
+    assert restored_inputs["fittings"][0]["air_density_kg_m3"] == pytest.approx(1.204)
 
 
 def test_main_fitting_editor_handler_persists_inputs_transactionally():
