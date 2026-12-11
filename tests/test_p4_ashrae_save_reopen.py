@@ -1,5 +1,7 @@
 """End-to-end P4 persistence coverage for evaluated ASHRAE fitting inputs."""
 
+from dataclasses import replace
+
 from duct_design.fitting.database import (
     AshraeFittingDatabase,
     fitting_input_from_evaluation,
@@ -33,7 +35,7 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
 
     service, ctx, p4_state, _, _, _ = _build_full_project()
     segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
-    fitting = __import__("dataclasses").replace(fitting, segment_id=segment_id)
+    fitting = replace(fitting, segment_id=segment_id)
     calculated = recalculate_p4_network(
         ctx,
         p4_state,
@@ -51,8 +53,8 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
         ctx.cart,
         _settings(),
         systems=[
-            {"system_id": "SYS-1", "name": "SYS-1"},
-            {"system_id": "SYS-2", "name": "SYS-2"},
+            {"system_id": "SYS-1", "name": "SYS-1", "total_btu": 36000.0, "sensible_btu": 28000.0, "cfm": 896.0, "heating_btu": 0.0, "esp": 0.25, "status": "Added", "model": "53QDMT60-518"},
+            {"system_id": "SYS-2", "name": "SYS-2", "total_btu": 24000.0, "sensible_btu": 18000.0, "cfm": 500.0, "heating_btu": 0.0, "esp": 0.25, "status": "Added", "model": "53QDMT60-518"},
         ],
         project_name="P4 ASHRAE round trip",
         selections=list(ctx.confirmed_selections.values()),
