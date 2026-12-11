@@ -1,0 +1,64 @@
+import pytest
+from air_distribution.catalog_adapter import catalog_area_evidence, resolve_ashrae_ao
+from air_distribution.geometry import JetCone3D, Room3D, calculate_3d_geometric_coverage
+from air_distribution.interaction import JetMomentum, combine_jet_momentum, screen_jet_overlap
+from air_distribution.jet_models import estimate_jet_spread, gaussian_velocity_profile
+
+def test_ccd_catalog_area_is_evidence_not_ashrae_ao():
+    evidence = catalog_area_evidence("CCD-12")
+    assert evidence.catalog_reported_area_m2 == pytest.approx(0.038)
+    assert evidence.source_page == 8
+    assert not evidence.compatible_with_ashrae_ao and evidence.ashrae_ao_m2 is None
+
+def test_4scd_ak_is_not_ashrae_ao_and_raw_anomaly_is_preserved():
+    evidence = catalog_area_evidence("4SCD-18")
+    assert evidence.area_kind == "catalog_ak"
+    assert evidence.catalog_reported_area_m2 == pytest.approx(0.13 * 0.09290304)
+    assert not evidence.compatible_with_ashrae_ao
+
+def test_3scd_does_not_borrow_4scd_ak():
+    evidence = catalog_area_evidence("3SCD-12")
+    assert evidence.catalog_reported_area_m2 is None
+    assert evidence.area_kind == "not_available"
+
+def test_ao_resolution_requires_traceable_explicit_equivalence():
+    evidence = catalog_area_evidence("CCD-12")
+    with pytest.raises(ValueError):
+        resolve_ashrae_ao(evidence, effective_outlet_area_m2=0.038,
+                          equivalence_verified=False, equivalence_source=None)
+    resolved = resolve_ashrae_ao(evidence, effective_outlet_area_m2=0.038,
+        equivalence_verified=True, equivalence_source="Approved manufacturer definition, revision X")
+    assert resolved.effective_outlet_area_m2 == pytest.approx(0.038)
+
+def test_gaussian_profile_is_half_at_half_velocity_radius():
+    result = gaussian_velocity_profile(centerline_velocity_m_s=1.0,
+        radial_distance_m=0.2, half_velocity_radius_m=0.2)
+    assert result.local_velocity_m_s == pytest.approx(0.5)
+
+def test_spread_approximation_requires_explicit_angle_and_grows():
+    result = estimate_jet_spread(distance_m=3.0,
+        initial_half_velocity_radius_m=0.05, divergence_angle_deg=22.0)
+    assert result.estimated_half_velocity_radius_m > 0.05
+    assert result.verification_status == "engineering_approximation_not_product_verified"
+
+def test_momentum_combination_cancels_opposed_equal_jets():
+    result = combine_jet_momentum((
+        JetMomentum(0.1, 1.2, 1.0, 0.0, 0.0),
+        JetMomentum(0.1, 1.2, -1.0, 0.0, 0.0)))
+    assert result.mixed_velocity_x_m_s == pytest.approx(0.0, abs=1e-12)
+
+def test_overlap_screen():
+    assert screen_jet_overlap(centerline_separation_m=0.8,
+        half_width_a_m=0.5, half_width_b_m=0.4).overlap
+
+def test_3d_geometric_coverage_is_bounded_and_directional():
+    room = Room3D(4.0, 3.0, 2.5)
+    jet = JetCone3D(2.0, 1.5, 2.5, 0.0, 0.0, -1.0, 25.0, 2.5)
+    result = calculate_3d_geometric_coverage(room, (jet,), cells_per_axis=(16, 12, 10))
+    assert 0.0 < result.coverage_fraction <= 1.0
+    assert result.coverage_percent == pytest.approx(result.coverage_fraction * 100.0)
+    assert result.verification_status == "3d_geometric_envelope_approximation"
+
+def test_empty_jet_set_rejected():
+    with pytest.raises(ValueError):
+        calculate_3d_geometric_coverage(Room3D(1, 1, 1), ())
