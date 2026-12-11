@@ -390,6 +390,38 @@ def run_room_diffuser_selection(
         project_key=ctx.project_key,
         expected_system_id=system_id,
     )
+    if result.selected:
+        room_dimensions = None
+        mounting_height = None
+        if canonical_room is not None:
+            points = tuple(canonical_room.exterior_polygon_m)
+            if points:
+                xs = [point[0] for point in points]
+                ys = [point[1] for point in points]
+                mounting_height = canonical_room.ceiling_height_m
+                room_dimensions = (
+                    max(xs) - min(xs),
+                    max(ys) - min(ys),
+                    mounting_height,
+                )
+        from air_distribution.selection import evaluate_selected_diffuser_screening
+
+        screening = evaluate_selected_diffuser_screening(
+            result.candidate,
+            airflow_per_diffuser_cfm=float(result.airflow_per_diffuser_cfm or 0.0),
+            room_dimensions_m=room_dimensions,
+            mounting_height_m=mounting_height,
+        )
+        candidate = dict(result.candidate)
+        candidate["air_distribution_screening"] = screening
+        result = replace(
+            result,
+            candidate=candidate,
+            result_fingerprint=fingerprint({
+                "catalog_result_fingerprint": result.result_fingerprint,
+                "air_distribution_screening": screening,
+            }),
+        )
     if not result.selected:
         raise DuctNetworkIntegrationError(
             f"Diffuser selection failed for room {room_id!r}: "
