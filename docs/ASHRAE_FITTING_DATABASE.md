@@ -73,16 +73,17 @@ integration; legacy aggregate `fitting_k` is not silently added a second time.
 - Equation evaluation uses an AST allow-list. Arbitrary Python, attribute
   access, indexing, comprehensions, and unknown functions are rejected.
 - `fcn()` supports 1-D, 2-D, and 3-D table blocks with linear interpolation.
-  Extrapolation is rejected rather than guessed. The supplied SQLite snapshot
-  has 33 multi-axis blocks whose second row axis is truncated to one stored
-  coordinate; these are explicitly rejected pending a corrected `.TBL` import.
+  Duplicate cells, incomplete grids and out-of-range extrapolation are rejected.
+  The supplied SQLite snapshot has 33 multi-axis blocks whose second row axis
+  is truncated to one stored coordinate; these are explicitly rejected pending
+  a corrected `.TBL` import.
 - `IFIP`, `IFLE0`, `IFLT0`, `ABS`, `ATN`, `TAN`, `SQR`, `MAX`, `MIN`, and
   `FRICTION` (Colebrook-White iteration) are supported. Any other source
   function fails explicitly and must be implemented and benchmarked before
   the corresponding fitting can be evaluated.
 - The supplied source snapshot has 237 fitting leaves; a local audit found
   33 incomplete multi-axis blocks. A default-IP evaluation smoke test succeeded
-  for 205 leaves and correctly rejected 32 that needed missing/partial table
+  for 204 leaves and correctly rejected 33 that needed missing/partial source
   data, non-default geometry, or source-record repair. This is not a claim that
   all 237 fittings are fully calculated or engineering-verified.
 - Some source records contain missing/typo keys, malformed outputs, incomplete
