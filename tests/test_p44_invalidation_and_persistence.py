@@ -1076,8 +1076,10 @@ def test_manufacturer_fitting_survives_project_save_reopen_and_recalculation(tmp
     restored_fitting = restored_snapshot["provenance"]["calculation_inputs"]["fittings"][0]
     assert restored_fitting == first_fittings[0]
     assert restored_snapshot["input_fingerprint"] == first_snapshot["input_fingerprint"]
+    assert restored_snapshot["result_fingerprint"] == first_snapshot["result_fingerprint"]
 
     second = recalculate_p4_network(ctx, restored_p4, network_id="SUP-1")
     second_snapshot = second.p4_state["networks"]["SUP-1"]["result_snapshot"]
     assert second_snapshot["input_fingerprint"] == first_snapshot["input_fingerprint"]
+    assert second_snapshot["result_fingerprint"] == first_snapshot["result_fingerprint"]
     assert second_snapshot["fitting_results"] == first_snapshot["fitting_results"]
