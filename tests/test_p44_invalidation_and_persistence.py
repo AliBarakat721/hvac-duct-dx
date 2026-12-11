@@ -358,6 +358,15 @@ def test_recalculate_p4_system_rolls_back_every_network_when_a_later_network_fai
     import integration.cad_p4_application as application
 
     _, ctx, p4_state, _, _, _ = _build_full_project()
+    p4_state["system_results"]["SYS-1"] = {
+        "system_id": "SYS-1",
+        "network_ids": ["RET-1", "SUP-1"],
+        "dependency_status": "CURRENT",
+        "stale_reason": None,
+        "input_fingerprint": "system-input",
+        "result_fingerprint": "system-result",
+        "fan_boundary": {"fan_id": "FAN-1"},
+    }
     original_state = copy.deepcopy(p4_state)
     original_dependencies = copy.deepcopy(ctx.unified_dependencies)
     original_relationships = ctx.project_relationships.to_dict()
@@ -384,6 +393,7 @@ def test_recalculate_p4_system_rolls_back_every_network_when_a_later_network_fai
         staged_state["networks"][network_id]["result_snapshot"]["dependency_status"] == "STALE"
         for network_id in ("SUP-1", "RET-1")
     )
+    assert staged_state["system_results"]["SYS-1"]["dependency_status"] == "STALE"
     assert ctx.unified_dependencies == original_dependencies
     assert ctx.project_relationships.to_dict() == original_relationships
     assert ctx.project_room_service.create_snapshot() == original_rooms
