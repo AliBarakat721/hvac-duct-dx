@@ -2352,14 +2352,16 @@ def rank_options(total_cfm: float, application: str = "office_priv",
 
 def select_diffuser(total_cfm: float, application: str = "office_priv",
                     catalog: list[DiffuserModel] = ANDALOSIA_SUPPLY_CCD,
-                    max_nc: float | None = None, max_dp_inwg: float = 0.20,
+                    max_nc: float | None = None, max_dp_inwg: float | None = None,
                     room: RoomLayout | None = None,
                     delta_t_f: float | None = None,
                     total_load_btuh: float | None = None,
                     sensible_load_btuh: float | None = None,
                     strict: bool = False,
                     max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
-                    min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
+                    min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
+                    pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
+                    pressure_limit_mode: PressureLimitMode | str | None = None
                     ) -> DiffuserSelection:
     """Best option.  If nothing satisfies every rule the least-bad one is returned
     with the violated rules listed in .warnings (never silent)."""
@@ -2373,7 +2375,9 @@ def select_diffuser(total_cfm: float, application: str = "office_priv",
                         total_load_btuh=total_load_btuh,
                         sensible_load_btuh=sensible_load_btuh, strict=strict,
                         max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
-                        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
+                        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2,
+                        pressure_basis=pressure_basis,
+                        pressure_limit_mode=pressure_limit_mode)
     if not opts:
         raise RuntimeError("No catalog diffuser can handle this airflow"
                            + (" without violating a selection rule." if strict else "."))
@@ -2611,7 +2615,9 @@ def select_layout_for_geometry(
                 max_dp_inwg=max_dp_inwg, delta_t_f=delta_t_f, top=1,
                 sensible_load_btuh=sensible_load,
                 max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
-                min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
+                min_area_per_diffuser_ft2=min_area_per_diffuser_ft2,
+                pressure_basis=pressure_basis,
+                pressure_limit_mode=pressure_limit_mode)
         except (RuntimeError, ValueError) as exc:
             placement_errors.append(str(exc))
             continue
