@@ -6730,6 +6730,34 @@ class App(QMainWindow):
             + ("; engineering review required." if layout.warnings else "."))
         self._mark_project_dirty()
 
+    def _recalculate_p4_network(self, network_id: str) -> bool:
+        """Recalculate one saved P4 network through the canonical application service."""
+        from integration.cad_p4_application import (
+            CadP4ApplicationError,
+            recalculate_p4_network,
+        )
+
+        try:
+            result = recalculate_p4_network(
+                self._equipment_context(),
+                self._p4_state,
+                network_id=network_id,
+            )
+        except (CadP4ApplicationError, TypeError, ValueError) as exc:
+            self.duct_design_page.set_project_network_state(self._p4_state)
+            self.status.setText(f"P4 network recalculation blocked: {exc}")
+            return False
+
+        self._p4_state = result.p4_state
+        self.project_relationships = result.relationships
+        self.duct_design_page.set_project_network_state(self._p4_state)
+        self._mark_project_dirty()
+        self.status.setText(
+            f"Canonical network {network_id} recalculated. Review validation, pressure "
+            "boundary and ESP evidence before treating the result as compliant."
+        )
+        return True
+
     def _update_p4_return_terminal_airflow(
         self, system_id: str, return_grille_id: str, airflow_cfm: float
     ) -> bool:
