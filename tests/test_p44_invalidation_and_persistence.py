@@ -485,6 +485,10 @@ def test_saved_fitting_input_reconstructs_typed_enum_and_geometry_fields():
 
     restored = _fitting_input_from_dict(to_primitive(original))
     assert restored == original
+    assert restored.coefficient.geometry_bindings == (
+        ("W", "inlet_width_in", "in"), ("H", "inlet_height_in", "in")
+    )
+    assert restored.coefficient.validity is CoefficientValidity.PROVISIONAL
 
 def test_legacy_p4_network_without_saved_calculation_inputs_fails_closed():
     from copy import deepcopy
@@ -1081,9 +1085,6 @@ def test_manufacturer_fitting_survives_project_save_reopen_and_recalculation(tmp
     restored_snapshot = restored_p4["networks"]["SUP-1"]["result_snapshot"]
     restored_fitting = restored_snapshot["provenance"]["calculation_inputs"]["fittings"][0]
     assert restored_fitting == first_fittings[0]
-    assert restored_fitting["coefficient"]["geometry_bindings"] == [
-        ["W", "inlet_width_in", "in"], ["H", "inlet_height_in", "in"]
-    ]
     assert restored_fitting["coefficient"]["validity"] == "PROVISIONAL"
     assert restored_snapshot["input_fingerprint"] == first_snapshot["input_fingerprint"]
     assert restored_snapshot["result_fingerprint"] == first_snapshot["result_fingerprint"]
