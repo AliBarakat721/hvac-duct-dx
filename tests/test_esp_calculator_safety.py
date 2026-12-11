@@ -62,3 +62,21 @@ def test_negative_or_non_finite_pressure_inputs_are_rejected(field, value):
 def test_invalid_fitting_counts_are_rejected(field, value):
     with pytest.raises(ValueError, match="non-negative integer"):
         calculate_esp(ESPInput(**{field: value}))
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("supply_duct_length_m", True),
+        ("return_duct_length_m", False),
+        ("custom_additions", True),
+    ],
+)
+def test_boolean_pressure_inputs_are_rejected(field, value):
+    with pytest.raises(ValueError, match="finite number"):
+        calculate_esp(ESPInput(**{field: value}))
+
+
+def test_malformed_accessory_collection_is_rejected():
+    with pytest.raises(ValueError, match="list or tuple"):
+        calculate_esp(ESPInput(accessories=None))
