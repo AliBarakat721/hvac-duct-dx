@@ -183,3 +183,32 @@ def test_application_is_preserved_for_rooftop():
     requirement = requirement_from_room(_room(application=APPLICATION_ROOFTOP))
     assert requirement.application == APPLICATION_ROOFTOP
     assert requirement.application != APPLICATION_DUCT_SPLIT
+
+
+def test_missing_required_sensible_or_airflow_is_incomplete_not_a_zero_requirement():
+    sensible_missing = requirement_from_room(_room(sensible_btu=None))
+    airflow_missing = requirement_from_room(_room(cfm=None))
+    assert sensible_missing.status is RequirementStatus.INCOMPLETE
+    assert sensible_missing.required_sensible_capacity_btuh is None
+    assert sensible_missing.provenance["input_states"]["sensible"] == "missing"
+    assert airflow_missing.status is RequirementStatus.INCOMPLETE
+    assert airflow_missing.required_airflow_cfm is None
+    assert airflow_missing.provenance["input_states"]["airflow"] == "missing"
+
+
+def test_invalid_numeric_and_non_finite_inputs_are_not_treated_as_missing_zero():
+    invalid_text = requirement_from_room(_room(total_btu="not-a-number"))
+    invalid_bool = requirement_from_room(_room(sensible_btu=True))
+    invalid_nan = requirement_from_room(_room(total_btu=float("nan")))
+    assert invalid_text.status is RequirementStatus.INVALID
+    assert invalid_text.provenance["input_states"]["total"] == "invalid"
+    assert invalid_bool.status is RequirementStatus.INVALID
+    assert invalid_bool.provenance["input_states"]["sensible"] == "invalid"
+    assert invalid_nan.status is RequirementStatus.INVALID
+
+
+def test_mbh_and_w_units_are_converted_explicitly():
+    mbh = requirement_from_room({**_room(), "total_btu": 24.0, "units": {"thermal_load": "MBH", "airflow": "CFM"}})
+    watts = requirement_from_room({**_room(), "total_btu": 7000.0, "units": {"thermal_load": "W", "airflow": "CFM"}})
+    assert mbh.required_total_capacity_btuh == pytest.approx(24_000)
+    assert watts.required_total_capacity_btuh == pytest.approx(7000 * BTUH_PER_KW / 1000)
