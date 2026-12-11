@@ -48,3 +48,37 @@ def test_roughness_catalog_selection_displays_exact_source_provenance(qapp):
         assert str(record["source_sha256"]) in text
     finally:
         page.close()
+
+def test_project_network_relationship_confirmation_signal_is_forwarded(qapp):
+    from duct_design.qt_page import DuctDesignTab
+
+    page = DuctDesignTab()
+    requests = []
+    page.relationship_resolution_requested.connect(requests.append)
+    try:
+        page.set_project_network_state(
+            {"networks": {}},
+            {"relationships": [{
+                "relationship_id": "REL-STALE-1",
+                "relationship_type": "ROOM_TERMINAL",
+                "status": "STALE",
+                "stale_reasons": ["source_revision_changed"],
+                "room_id": "ROOM-1",
+                "system_id": "SYS-1",
+                "network_id": "SUP-1",
+                "terminal_id": "TERM-1",
+                "air_terminal_id": "DIFF-1",
+                "cad_handle": "A1",
+            }]},
+        )
+        tree = page.project_network_workspace.network_tree
+        review_group = tree.topLevelItem(0)
+        assert "Relationship review" in review_group.text(0)
+        relationship_item = review_group.child(0)
+        tree.setCurrentItem(relationship_item)
+        assert page.project_network_workspace.confirm_mapping_button.isEnabled()
+        page.project_network_workspace.confirm_mapping_button.click()
+        assert requests == ["REL-STALE-1"]
+    finally:
+        page.close()
+
