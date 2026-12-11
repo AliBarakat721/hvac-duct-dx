@@ -1,0 +1,124 @@
+"""Room-aware diffuser throw screening for the Diffuser Selection workflow.
+
+This module evaluates only candidates with an explicit ASHRAE Table 1 family
+and a parseable neck size. It does not override catalog selection, predict
+comfort, or treat vendor throw data as verified.
+"""
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from .engine import JetFamily, calculate_throw
+
+
+_FAMILY_MAP = {
+    "ccd-supply": JetFamily.CCD_RADIAL,
+    "4scd": JetFamily.FOUR_WAY_CEILING,
+    "3scd": JetFamily.THREE_WAY_CEILING,
+}
+
+
+def _neck_area_m2(family: str, neck_size: str) -> float | None:
+    values = [float(value) for value in re.findall(r"\d+(?:\.\d+)?", neck_size)]
+    if not values:
+        return None
+    if family == "ccd-supply":
+        diameter_m = values[0] * 0.0254
+        return math.pi * diameter_m ** 2 / 4.0
+    if family == "4scd":
+        side_a = values[0]
+        side_b = values[1] if len(values) > 1 else side_a
+        return side_a * side_b * 0.0254 ** 2
+    return None
+
+
+def evaluate_selected_diffuser_screening(
+    candidate: Mapping[str, Any],
+    *,
+    airflow_per_diffuser_cfm: float,
+    room_dimensions_m: Sequence[float | None] | None = None,
+    mounting_height_m: float | None = None,
+    target_velocities_fpm: Sequence[float] = (50.0, 100.0, 150.0),
+) -> dict[str, Any]:
+    """Calculate generic ASHRAE Zone 3 throw estimates for one selected diffuser.
+
+    The function is intentionally non-blocking: unsupported or incomplete
+    catalog evidence returns a status and warnings rather than inventing Ao.
+    """
+    family = str(candidate.get("family") or "").strip().lower()
+    model_id = str(candidate.get("model_id") or "unknown")
+    warnings: list[str] = [
+        "Generic ASHRAE screening only; this is not a manufacturer performance curve.",
+        "The 50 fpm result is a Zone 3 estimate; apply the conditional 30% Zone 4 reduction only when Zone 4 applicability is established.",
+    ]
+    result: dict[str, Any] = {
+        "model_id": model_id,
+        "family": family,
+        "airflow_per_diffuser_cfm": float(airflow_per_diffuser_cfm),
+        "mounting_height_m": mounting_height_m,
+        "room_dimensions_m": list(room_dimensions_m) if room_dimensions_m else None,
+        "area_basis": "neck",
+        "source": "ASHRAE_Fundamentals_2025_Ch20_Table1",
+        "verification_status": "generic_standard_reference_not_product_verified",
+        "status": "not_screened",
+        "warnings": warnings,
+    }
+    jet_family = _FAMILY_MAP.get(family)
+    if jet_family is None:
+        result["status"] = (
+            "unsupported_generic_coefficient"
+            if family == "3scd"
+            else "not_applicable_or_unknown_family"
+        )
+        warnings.append("No generic ASHRAE Kc3 is configured for this diffuser family.")
+        return result
+    neck_size = str(candidate.get("neck_size") or "")
+    area_m2 = _neck_area_m2(family, neck_size)
+    if area_m2 is None or not math.isfinite(area_m2) or area_m2 <= 0:
+        result["status"] = "neck_area_unavailable"
+        warnings.append("A valid neck size is required to calculate the Table 1 Ao basis.")
+        return result
+    if isinstance(airflow_per_diffuser_cfm, bool) or not math.isfinite(float(airflow_per_diffuser_cfm)) or airflow_per_diffuser_cfm <= 0:
+        result["status"] = "invalid_airflow"
+        warnings.append("Airflow per diffuser must be finite and positive.")
+        return result
+
+    throws: dict[str, float] = {}
+    for target_fpm in target_velocities_fpm:
+        if isinstance(target_fpm, bool) or not math.isfinite(float(target_fpm)) or target_fpm <= 0:
+            raise ValueError("target velocities must be finite and positive")
+        calculation = calculate_throw(
+            airflow_cfm=float(airflow_per_diffuser_cfm),
+            effective_outlet_area_m2=area_m2,
+            target_velocity_m_s=float(target_fpm) * 0.00508,
+            family=jet_family,
+        )
+        throws[str(float(target_fpm))] = calculation.throw_m
+    result.update({
+        "status": "screened",
+        "kc3": {
+            JetFamily.CCD_RADIAL: 1.1,
+            JetFamily.FOUR_WAY_CEILING: 3.8,
+        }[jet_family],
+        "ao_m2": area_m2,
+        "ao_basis": "neck",
+        "throw_zone3_m_by_terminal_velocity_fpm": throws,
+        "throw_zone3_ft_by_terminal_velocity_fpm": {
+            key: value / 0.3048 for key, value in throws.items()
+        },
+        "room_span_m": (
+            max(float(value) for value in room_dimensions_m[:2])
+            if room_dimensions_m and len(room_dimensions_m) >= 2
+            and all(value is not None and math.isfinite(float(value)) and float(value) > 0
+                    for value in room_dimensions_m[:2])
+            else None
+        ),
+        "manufacturer_throw_max_ft": candidate.get("throw_max_ft"),
+        "manufacturer_data_verification_status": candidate.get("verification_status"),
+    })
+    if candidate.get("verification_status") != "verified":
+        warnings.append("Manufacturer operating-point data are not verified; do not use them as certified throw.")
+    return result
