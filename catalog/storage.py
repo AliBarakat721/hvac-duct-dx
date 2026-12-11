@@ -349,40 +349,54 @@ def write_records(
 
         airflow = record.values.get("airflow_cfm")
         esp = record.values.get("esp_inwg")
-        esp_value = float(esp) if isinstance(esp, (int, float)) else 0.0
-        if isinstance(airflow, (int, float)) and airflow > 0:
+        fan_speed = record.values.get("fan_speed")
+        esp_value = float(esp) if isinstance(esp, (int, float)) else None
+        has_operating_point = (
+            isinstance(fan_speed, str) and bool(fan_speed.strip())
+            and esp_value is not None
+        )
+        if has_operating_point and isinstance(airflow, (int, float)) and airflow > 0:
             connection.execute(
                 f'INSERT INTO "{airflow_table}" '
                 "(equipment_model_id, fan_speed, esp_inwg, esp_pa, airflow_cfm, airflow_m3h) "
                 "VALUES (?,?,?,?,?,?)",
-                (equipment_model_id, "High", esp_value, int(round(inwg_to_pa(esp_value))),
+                (equipment_model_id, fan_speed.strip(), esp_value, int(round(inwg_to_pa(esp_value))),
                  int(round(airflow)), int(round(cfm_to_m3h(airflow)))),
             )
             counts["airflow"] += 1
 
         sound = record.values.get("sound_dba")
-        if isinstance(sound, (int, float)) and sound > 0:
+        if has_operating_point and isinstance(sound, (int, float)) and sound > 0:
             connection.execute(
                 f'INSERT INTO "{sound_table}" '
                 "(equipment_model_id, fan_speed, esp_inwg, esp_pa, sound_dba) "
                 "VALUES (?,?,?,?,?)",
-                (equipment_model_id, "High", esp_value,
+                (equipment_model_id, fan_speed.strip(), esp_value,
                  int(round(inwg_to_pa(esp_value))), float(sound)),
             )
             counts["sound"] += 1
 
         total = record.values.get("total_capacity_btuh")
         sensible = record.values.get("sensible_capacity_btuh")
-        if isinstance(total, (int, float)) and isinstance(sensible, (int, float)):
+        indoor_db = record.values.get("indoor_db_c")
+        indoor_wb = record.values.get("indoor_wb_c")
+        outdoor_db = record.values.get("outdoor_db_c")
+        if (
+            has_operating_point
+            and isinstance(total, (int, float))
+            and isinstance(sensible, (int, float))
+            and all(isinstance(value, (int, float)) for value in (indoor_db, indoor_wb, outdoor_db))
+        ):
             connection.execute(
                 f'INSERT INTO "{cooling_table}" '
                 "(equipment_model_id, esp_inwg, fan_speed, airflow_cfm, indoor_db_c, "
                 "indoor_wb_c, outdoor_db_c, total_capacity_btuh, sensible_capacity_btuh, "
                 "input_w, source_page, is_anomaly) VALUES (?,?,?,?,?,?,?,?,?,?,?,0)",
                 (
-                    equipment_model_id, esp_value, "High",
+                    equipment_model_id, esp_value, fan_speed.strip(),
                     int(round(airflow)) if isinstance(airflow, (int, float)) else None,
-                    27, 19, 43, int(round(total)), int(round(sensible)),
+                    float(indoor_db), float(indoor_wb), float(outdoor_db),
+                    int(round(total)), int(round(sensible)),
                     int(round(record.values["cooling_input_w"]))
                     if isinstance(record.values.get("cooling_input_w"), (int, float)) else None,
                     record.values.get("source_page"),
@@ -391,16 +405,22 @@ def write_records(
             counts["cooling"] += 1
 
         heating = record.values.get("rated_heating_btuh")
-        if isinstance(heating, (int, float)) and heating > 0:
+        heating_condition = record.values.get("heating_outdoor_condition")
+        if (
+            has_operating_point
+            and isinstance(heating, (int, float)) and heating > 0
+            and isinstance(heating_condition, str) and heating_condition.strip()
+        ):
             connection.execute(
                 f'INSERT INTO "{heating_table}" '
                 "(equipment_model_id, esp_inwg, fan_speed, airflow_cfm, indoor_db_c, "
                 "outdoor_condition, total_capacity_btuh, input_w, source_page) "
                 "VALUES (?,?,?,?,?,?,?,?,?)",
                 (
-                    equipment_model_id, esp_value, "High",
+                    equipment_model_id, esp_value, fan_speed.strip(),
                     int(round(airflow)) if isinstance(airflow, (int, float)) else None,
-                    15, "2/1\u00b0C", int(round(heating)),
+                    float(indoor_db) if isinstance(indoor_db, (int, float)) else None,
+                    heating_condition.strip(), int(round(heating)),
                     int(round(record.values["heating_input_w"]))
                     if isinstance(record.values.get("heating_input_w"), (int, float)) else None,
                     record.values.get("source_page"),
