@@ -273,6 +273,24 @@ def validate_coefficient(coefficient: FittingCoefficient) -> None:
                 raise FittingCalculationError(
                     f"Coefficient {field_name} units must be strings or None."
                 )
+    if not isinstance(coefficient.geometry_bindings, (tuple, list)):
+        raise FittingCalculationError("Coefficient geometry_bindings must be a sequence.")
+    bound_variables: set[str] = set()
+    for binding in coefficient.geometry_bindings:
+        if (
+            not isinstance(binding, (tuple, list))
+            or len(binding) != 3
+            or any(not isinstance(item, str) or not item.strip() for item in binding)
+        ):
+            raise FittingCalculationError(
+                "Coefficient geometry_bindings must contain variable, geometry-field, and source-unit strings."
+            )
+        variable, geometry_field, source_unit = binding
+        if variable in bound_variables:
+            raise FittingCalculationError(
+                "Coefficient geometry_bindings contains a duplicate equation variable."
+            )
+        bound_variables.add(variable)
     for label, value in (
         ("minimum Reynolds number", coefficient.reynolds_min),
         ("maximum Reynolds number", coefficient.reynolds_max),
