@@ -1704,6 +1704,27 @@ class App(QMainWindow):
         if cad_import is None or not callable(identity_builder):
             self.status.setText("CAD → P4 blocked: the accepted CAD drawing context is unavailable.")
             return False
+        replace_existing = False
+        existing_entry = (self._p4_state.get("networks") or {}).get(
+            getattr(network, "network_id", "")
+        )
+        if isinstance(existing_entry, dict) and isinstance(existing_entry.get("network"), dict):
+            from duct_design.orchestrator import to_primitive
+
+            if existing_entry["network"] != to_primitive(network):
+                answer = QMessageBox.question(
+                    self,
+                    "Replace Canonical Duct Network?",
+                    f"Network {network.network_id} already exists with different topology. "
+                    "Replace its saved topology and recalculate it using the current project "
+                    "relationships and engineering inputs?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if answer != QMessageBox.Yes:
+                    self.status.setText("CAD → P4 replacement cancelled; existing network was preserved.")
+                    return False
+                replace_existing = True
         try:
             system_id = str(system_provider() or "").strip() if callable(system_provider) else ""
             ctx = self._equipment_context()
@@ -1717,6 +1738,7 @@ class App(QMainWindow):
                 identity=identity_builder(),
                 system_id=system_id,
                 options=self.duct_design_page._options(),
+                replace_existing=replace_existing,
             )
         except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError) as exc:
             if (
