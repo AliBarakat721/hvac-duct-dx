@@ -1012,7 +1012,7 @@ def test_manufacturer_fitting_survives_project_save_reopen_and_recalculation(tmp
     from duct_design.fitting.models import FittingGeometry, FittingType, ReferenceVelocity
     from integration.cad_p4_application import recalculate_p4_network
 
-    _, ctx, p4_state, _, _, _ = _build_full_project()
+    service, ctx, p4_state, _, _, _ = _build_full_project()
     network = p4_state["networks"]["SUP-1"]["network"]
     segment_id = network["segments"][0]["segment_id"]
     fitting = build_manual_fitting_input(
@@ -1063,7 +1063,7 @@ def test_manufacturer_fitting_survives_project_save_reopen_and_recalculation(tmp
         selections=list(ctx.confirmed_selections.values()),
         engineering_data={
             "unified_dependencies": ctx.unified_dependencies,
-            "unified_room_registry": ctx.project_room_service.to_dict(),
+            "unified_room_registry": service.to_dict(),
             "project_components": ctx.project_components,
             "project_relationships": ctx.project_relationships.to_dict(),
             "p4_state": first.p4_state,
