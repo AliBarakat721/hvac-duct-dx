@@ -3,6 +3,25 @@ from __future__ import annotations
 from typing import Any
 from .models import AshraeEvaluation, AshraeEvaluationError
 
+def is_dimensionless_coefficient_output(variable: str, unit: str | None) -> bool:
+    """Return whether an ASHRAE output is safely interpretable as a loss coefficient.
+
+    Known coefficient symbols are accepted only when the source does not attach
+    a contradictory dimensional unit. Other symbols require an explicit,
+    recognizable dimensionless unit; numeric values alone are never sufficient.
+    """
+    symbol = str(variable or "").strip().upper()
+    normalized_unit = str(unit or "").strip().lower().replace(" ", "")
+    dimensionless_units = {
+        "1", "(1)", "-", "dimensionless", "(dimensionless)",
+        "unitless", "(unitless)", "(co)", "(k)", "(cb)", "(cs)",
+    }
+    known_symbols = {"CO", "K", "CB", "CS"}
+    if normalized_unit:
+        return normalized_unit in dimensionless_units
+    return symbol in known_symbols
+
+
 def coefficient_from_evaluation(
     evaluation: AshraeEvaluation, *, fitting_type: Any, reference_velocity: Any,
     coefficient_variable: str | None = None,
@@ -18,6 +37,11 @@ def coefficient_from_evaluation(
         raise AshraeEvaluationError(
             f"No coefficient output found for {evaluation.fitting.key}; specify a valid output variable"
         )
+    unit = (evaluation.units or {}).get(variable)
+    if not is_dimensionless_coefficient_output(variable, unit):
+        raise AshraeEvaluationError(
+            f"ASHRAE output {variable!r} has unit {unit!r}; it is not verified as dimensionless and cannot be used as K"
+        )
     value = evaluation.outputs[variable]
     if value < 0:
         raise AshraeEvaluationError(
@@ -31,6 +55,20 @@ def coefficient_from_evaluation(
         validity=CoefficientValidity.PROVISIONAL,
         source_document="ASHRAE Duct Fitting Database",
         coefficient_definition=variable,
+        source_version=evaluation.source_version,
+        evaluation_unit_system=evaluation.unit_system,
+        evaluation_inputs=tuple(sorted(
+            (str(name), float(value)) for name, value in evaluation.inputs.items()
+        )),
+        evaluation_input_units=tuple(sorted(
+            (str(name), unit) for name, unit in (evaluation.input_units or {}).items()
+        )),
+        evaluation_outputs=tuple(sorted(
+            (str(name), float(value)) for name, value in evaluation.outputs.items()
+        )),
+        evaluation_output_units=tuple(sorted(
+            (str(name), unit) for name, unit in evaluation.units.items()
+        )),
     )
 
 

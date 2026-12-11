@@ -1,7 +1,8 @@
+from types import SimpleNamespace
+
 import pytest
 
-import integration.cad_p4_application as cad_p4_application
-from integration.duct_network_integration import DuctNetworkIntegrationError
+from duct_design.engine import DuctDesignOptions
 from duct_design.cad.models import (
     CadEntity,
     CadEntityKind,
@@ -11,6 +12,8 @@ from duct_design.cad.models import (
     EngineeringCategory,
     LayerMapping,
 )
+import integration.cad_p4_application as cad_p4_application
+from integration.duct_network_integration import DuctNetworkIntegrationError
 from integration.cad_p4_application import (
     CadP4ApplicationError,
     integrate_cad_network_into_p4,
@@ -18,7 +21,7 @@ from integration.cad_p4_application import (
 from integration.cad_relationship_adapters import CadDrawingIdentity
 from integration.equipment_cart_integration import ProjectEquipmentContext
 from integration.p4_dependency_coordinator import empty_p4_state
-from integration.project_relationships import ProjectRelationshipRegistry
+from integration.project_relationships import ProjectRelationshipRegistry, RelationshipStatus
 from integration.project_room_service import ProjectRoomService
 
 
@@ -104,6 +107,7 @@ def test_application_handoff_requires_an_explicit_system():
             system_id="",
         )
 
+
 def test_p4_failure_rolls_back_all_mutable_project_context(monkeypatch):
     cad, mapping, layers = _inputs()
     ctx = _context()
@@ -119,7 +123,7 @@ def test_p4_failure_rolls_back_all_mutable_project_context(monkeypatch):
         "dependencies": dict(ctx.unified_dependencies),
     }
 
-    def fail_after_relationship_import(working_ctx, *args, **kwargs):
+    def fail_after_relationship_import(working_ctx, *_args, **_kwargs):
         assert any(
             item.relationship_type.value == "room_network"
             for item in working_ctx.project_relationships.relationships
@@ -133,7 +137,6 @@ def test_p4_failure_rolls_back_all_mutable_project_context(monkeypatch):
     monkeypatch.setattr(
         cad_p4_application, "run_integrated_duct_network", fail_after_relationship_import
     )
-
     with pytest.raises(CadP4ApplicationError, match="forced P4 failure"):
         integrate_cad_network_into_p4(
             ctx,
@@ -143,6 +146,7 @@ def test_p4_failure_rolls_back_all_mutable_project_context(monkeypatch):
             layer_mapping=layers,
             identity=CadDrawingIdentity("DRAWING-1", "SESSION-1", "rev-1", "fp-1"),
             system_id="SYSTEM-1",
+            options=DuctDesignOptions(),
         )
 
     assert ctx.cart == before["cart"]
@@ -151,6 +155,90 @@ def test_p4_failure_rolls_back_all_mutable_project_context(monkeypatch):
     assert "partial" not in ctx.project_components
     assert ctx.project_relationships.to_dict() == before["relationships"]
     assert ctx.unified_dependencies == before["dependencies"]
+
+
+
+def test_changed_cad_relationships_are_staged_for_review_after_atomic_failure(monkeypatch):
+    cad, mapping, layers = _inputs()
+    ctx = _context()
+    original_import = cad_p4_application.import_cad_relationships
+    staged = {}
+
+    def import_with_stale_geometry(*args, **kwargs):
+        imported = original_import(*args, **kwargs)
+        relationship = next(
+            item for item in imported.registry.relationships if item.cad_handle
+        )
+        registry = imported.registry.with_status(
+            relationship.relationship_id,
+            RelationshipStatus.STALE,
+            actor="cad-sync",
+            reason="Source CAD geometry changed and requires review.",
+            stale_reasons=("source_entity_geometry_changed",),
+        )
+        staged["registry"] = registry
+        return SimpleNamespace(registry=registry)
+
+    def fail_calculation(*_args, **_kwargs):
+        raise DuctNetworkIntegrationError("stale CAD relationship requires review")
+
+    monkeypatch.setattr(
+        cad_p4_application, "import_cad_relationships", import_with_stale_geometry
+    )
+    monkeypatch.setattr(
+        cad_p4_application, "run_integrated_duct_network", fail_calculation
+    )
+
+    with pytest.raises(CadP4ApplicationError, match="stale CAD relationship") as caught:
+        integrate_cad_network_into_p4(
+            ctx,
+            empty_p4_state(),
+            cad_import=cad,
+            mapping=mapping,
+            layer_mapping=layers,
+            identity=CadDrawingIdentity("DRAWING-1", "SESSION-1", "rev-2", "fp-2"),
+            system_id="SYSTEM-1",
+            options=DuctDesignOptions(),
+        )
+
+    error = caught.value
+    assert error.review_registry is staged["registry"]
+    assert error.staged_p4_state["networks"]["NET-1"]["network"]["network_id"] == "NET-1"
+    assert error.staged_p4_state["networks"]["NET-1"]["result_snapshot"]["dependency_status"] == "BLOCKED"
+    assert error.affected_room_ids == ("ROOM-1",)
+    assert error.affected_cad_handles
+    assert ctx.project_relationships.relationships == ()
+
+
+def test_unexpected_p4_failure_rolls_back_context_and_preserves_exception_type(monkeypatch):
+    cad, mapping, layers = _inputs()
+    ctx = _context()
+    before_relationships = ctx.project_relationships.to_dict()
+    before_dependencies = dict(ctx.unified_dependencies)
+
+    def fail_unexpectedly(working_ctx, *_args, **_kwargs):
+        working_ctx.cart["partial"] = {"equipment_id": "EQ-PARTIAL"}
+        working_ctx.unified_dependencies["partial"] = {"status": "STALE"}
+        raise RuntimeError("unexpected integration defect")
+
+    monkeypatch.setattr(
+        cad_p4_application, "run_integrated_duct_network", fail_unexpectedly
+    )
+    with pytest.raises(RuntimeError, match="unexpected integration defect"):
+        integrate_cad_network_into_p4(
+            ctx,
+            empty_p4_state(),
+            cad_import=cad,
+            mapping=mapping,
+            layer_mapping=layers,
+            identity=CadDrawingIdentity("DRAWING-1", "SESSION-1", "rev-3", "fp-3"),
+            system_id="SYSTEM-1",
+            options=DuctDesignOptions(),
+        )
+
+    assert ctx.cart == {}
+    assert ctx.unified_dependencies == before_dependencies
+    assert ctx.project_relationships.to_dict() == before_relationships
 
 
 def test_repository_real_dxf_fixture_is_not_promoted_without_explicit_hvac_mapping():

@@ -10,6 +10,14 @@ from duct_design.fitting.database import (
 )
 
 
+@pytest.fixture(scope="module")
+def qapp():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
 def make_database(path):
     connection = sqlite3.connect(path)
     connection.executescript(
@@ -157,6 +165,13 @@ def test_evaluation_bridges_into_existing_typed_network_input(fitting_db):
     assert network_input.coefficient.k == pytest.approx(7.5)
     assert network_input.coefficient.source.value == "CATALOG_REFERENCE"
     assert network_input.coefficient.validity.value == "PROVISIONAL"
+    assert network_input.coefficient.source_version == "test-1"
+    assert network_input.coefficient.evaluation_unit_system == "IP"
+    assert dict(network_input.coefficient.evaluation_inputs) == {"X": 5.0, "Y": 5.0}
+    assert dict(network_input.coefficient.evaluation_input_units) == {
+        "X": "(X)", "Y": "(Y)"
+    }
+    assert dict(network_input.coefficient.evaluation_outputs) == {"Co": 7.5}
 
 
 def test_incomplete_interpolation_grid_is_rejected(fitting_db):
@@ -168,3 +183,194 @@ def test_incomplete_interpolation_grid_is_rejected(fitting_db):
     connection.close()
     with pytest.raises(AshraeEvaluationError, match="grid is incomplete"):
         fitting_db.evaluate("TST-1", {"X": 5, "Y": 5})
+
+
+def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_segments(
+    monkeypatch, qapp
+):
+    from duct_design.fitting.ashrae_database.models import (
+        AshraeEvaluation,
+        AshraeFitting,
+        AshraeInput,
+        AshraeOutput,
+    )
+    import duct_design.fitting.qt_dialog as qt_dialog
+
+    fitting = AshraeFitting(
+        key="TST-1",
+        label="Test elbow",
+        title="Test elbow",
+        description=None,
+        path=("Duct fittings", "Elbows", "Test elbow"),
+    )
+    evaluation = AshraeEvaluation(
+        fitting=fitting,
+        inputs={"W": 12.0, "H": 10.0},
+        outputs={"Co": 0.5, "Po": 0.08},
+        units={"Co": "(Co)", "Po": "(in.w.g.)"},
+        coefficient_variable=None,
+        coefficient_value=None,
+        pressure_loss_variable="Po",
+        pressure_loss_value=0.08,
+        source_version="test-1",
+        input_units={"W": "in", "H": "in"},
+        unit_system="IP",
+    )
+
+    class FakeDatabase:
+        version = "test-1"
+
+        def __init__(self):
+            self.closed = False
+
+        def search(self, _query, limit=100):
+            return [fitting]
+
+        def get_fitting(self, _key):
+            return fitting
+
+        def fitting_inputs(self, _key):
+            return [
+                AshraeInput("W", "Inlet width", "in", "mm", 12.0, 304.8, 1.0, 60.0, 25.4, 1524.0),
+                AshraeInput("H", "Inlet height", "in", "mm", 10.0, 254.0, 1.0, 60.0, 25.4, 1524.0),
+            ]
+
+        def fitting_outputs(self, _key):
+            return [
+                AshraeOutput("Co", "Loss coefficient", "(Co)", "(Co)"),
+                AshraeOutput("Po", "Pressure loss", "(in.w.g.)", "(Pa)"),
+            ]
+
+        def evaluate(self, _key, values, imperial=True):
+            self.last_values = dict(values)
+            return AshraeEvaluation(
+                fitting=fitting,
+                inputs=dict(values),
+                outputs=dict(evaluation.outputs),
+                units=dict(evaluation.units),
+                coefficient_variable=None,
+                coefficient_value=None,
+                pressure_loss_variable="Po",
+                pressure_loss_value=0.08,
+                source_version="test-1",
+                input_units={"W": "in", "H": "in"},
+                unit_system="IP",
+            )
+
+        def close(self):
+            self.closed = True
+
+    fake_database = FakeDatabase()
+    monkeypatch.setattr(qt_dialog, "AshraeFittingDatabase", lambda: fake_database)
+    dialog = qt_dialog.AddFittingInputDialog({
+        "segments": [
+            {"segment_id": "S1", "airflow_cfm": 500.0, "fitting_k": 0.0},
+            {"segment_id": "S2", "airflow_cfm": 600.0, "fitting_k": 0.25},
+        ],
+    })
+    try:
+        assert dialog.segment_combo.findData("S1") >= 0
+        assert dialog.segment_combo.findData("S2") == -1
+        dialog._input_edits["W"].setText("12.5")
+        dialog._evaluate()
+        assert fake_database.last_values == {"W": 12.5, "H": 10.0}
+        assert not dialog.output_combo.currentData()
+
+        dialog.output_combo.setCurrentIndex(dialog.output_combo.findData("Co"))
+        dialog.fitting_id_edit.setText("FIT-01")
+        dialog.segment_combo.setCurrentIndex(dialog.segment_combo.findData("S1"))
+        dialog.fitting_type_combo.setCurrentIndex(
+            dialog.fitting_type_combo.findData("ELBOW_90_RECTANGULAR")
+        )
+        dialog.reference_combo.setCurrentIndex(dialog.reference_combo.findData("INLET"))
+        dialog.density_edit.setText("1.204")
+        dialog._geometry_edits["inlet_width_in"].setText("12.5")
+        dialog._geometry_edits["inlet_height_in"].setText("10")
+        dialog.turning_vane_count_edit.setText("2")
+        dialog.flow_direction_combo.setCurrentIndex(
+            dialog.flow_direction_combo.findData("STRAIGHT")
+        )
+        dialog.viscosity_edit.setText("1.81e-5")
+        dialog.distance_edit.setText("10")
+        dialog.k_uncertainty_edit.setText("0.02")
+        dialog.density_uncertainty_edit.setText("0.01")
+        dialog.velocity_uncertainty_edit.setText("5")
+        dialog.uncertainties_independent_checkbox.setChecked(True)
+        dialog.geometry_consistency_checkbox.setChecked(True)
+        dialog._accept_input()
+
+        assert dialog.result_input is not None
+        assert dialog.result_input.segment_id == "S1"
+        assert dialog.result_input.airflow_cfm == 500.0
+        assert dialog.result_input.coefficient.k == 0.5
+        assert dialog.result_input.coefficient.validity.value == "PROVISIONAL"
+        assert dialog.result_input.geometry.inlet_width_in == 12.5
+        assert dict(dialog.result_input.coefficient.evaluation_inputs) == {
+            "W": 12.5, "H": 10.0
+        }
+        assert dict(dialog.result_input.coefficient.evaluation_input_units) == {
+            "W": "in", "H": "in"
+        }
+        assert dialog.result_input.coefficient.evaluation_unit_system == "IP"
+        assert dialog.result_input.geometry.turning_vane_count == 2
+        assert dialog.result_input.geometry.flow_direction == "STRAIGHT"
+        assert dialog.result_input.air_dynamic_viscosity_pa_s == 1.81e-5
+        assert dialog.result_input.distance_along_segment_in == 10.0
+        assert dialog.result_input.coefficient.standard_uncertainty_k == 0.02
+        assert dialog.result_input.air_density_standard_uncertainty_kg_m3 == 0.01
+        assert dialog.result_input.reference_velocity_standard_uncertainty_fpm == 5.0
+        assert dialog.result_input.uncertainties_independent is True
+    finally:
+        dialog.reject()
+    assert fake_database.closed
+
+
+def test_bridge_rejects_dimensional_output_as_loss_coefficient(fitting_db):
+    from duct_design.fitting.ashrae_database.bridge import coefficient_from_evaluation
+    from duct_design.fitting.ashrae_database.models import AshraeEvaluation
+    from duct_design.fitting.models import FittingType, ReferenceVelocity
+
+    fitting = fitting_db.get_fitting("TST-1")
+    dimensional = AshraeEvaluation(
+        fitting=fitting,
+        inputs={"X": 5.0},
+        outputs={"Velocity": 900.0},
+        units={"Velocity": "(fpm)"},
+        coefficient_variable=None,
+        coefficient_value=None,
+        pressure_loss_variable=None,
+        pressure_loss_value=None,
+        source_version="test-1",
+    )
+    with pytest.raises(AshraeEvaluationError, match="not verified as dimensionless"):
+        coefficient_from_evaluation(
+            dimensional,
+            fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+            reference_velocity=ReferenceVelocity.INLET,
+            coefficient_variable="Velocity",
+        )
+
+
+def test_bridge_accepts_explicit_dimensionless_nonstandard_output(fitting_db):
+    from duct_design.fitting.ashrae_database.bridge import coefficient_from_evaluation
+    from duct_design.fitting.ashrae_database.models import AshraeEvaluation
+    from duct_design.fitting.models import FittingType, ReferenceVelocity
+
+    evaluation = AshraeEvaluation(
+        fitting=fitting_db.get_fitting("TST-1"),
+        inputs={"X": 5.0},
+        outputs={"LossCoeff": 0.42},
+        units={"LossCoeff": "dimensionless"},
+        coefficient_variable=None,
+        coefficient_value=None,
+        pressure_loss_variable=None,
+        pressure_loss_value=None,
+        source_version="test-1",
+    )
+    coefficient = coefficient_from_evaluation(
+        evaluation,
+        fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        reference_velocity=ReferenceVelocity.INLET,
+        coefficient_variable="LossCoeff",
+    )
+    assert coefficient.k == pytest.approx(0.42)

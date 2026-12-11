@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import os
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -57,6 +58,7 @@ from integration.p4_dependency_coordinator import (
     record_p4_network_outcome,
     set_p4_allocations,
     set_p4_return_terminals,
+    update_p4_return_terminal_airflow,
 )
 from integration.project_relationships import (
     AirTerminalKind,
@@ -269,6 +271,7 @@ def _build_full_project():
     all_nets = (sup_net_1, sup_net_2, ret_net_1)
     sys_ids = {"SUP-1": "SYS-1", "SUP-2": "SYS-2", "RET-1": "SYS-1"}
     cad_ctx = (CadDrawingContext("DWG-1", cad_import),)
+    ctx.cad_drawings = cad_ctx
     out_s1 = run_integrated_duct_network(
         ctx, sup_net_1, _options(), system_id="SYS-1", allocations=allocs[:2],
         diffuser_results_by_room={r1.room_id: diff_1, r2.room_id: diff_2},
@@ -287,6 +290,302 @@ def _build_full_project():
     record_p4_network_outcome(p4_state, sup_net_2, out_s2)
     record_p4_network_outcome(p4_state, ret_net_1, out_r1)
     return service, ctx, p4_state, (r1, r2, r3), (sup_net_1, sup_net_2, ret_net_1), (out_s1, out_s2, out_r1)
+
+
+
+def test_return_airflow_update_changes_typed_network_and_stales_snapshot():
+    _, _, p4_state, (room_a, _, _), _, _ = _build_full_project()
+
+    network_id = update_p4_return_terminal_airflow(
+        p4_state,
+        system_id="SYS-1",
+        return_grille_id="RG-1",
+        airflow_cfm=400.0,
+    )
+
+    assert network_id == "RET-1"
+    return_record = p4_state["return_terminals"][0]
+    assert return_record["return_airflow"] == 400.0
+    assert return_record["return_airflow_unit"] == "CFM"
+    assert return_record["revision"] == 2
+    network_record = p4_state["networks"]["RET-1"]["network"]
+    terminal = next(
+        row for row in network_record["terminals"]
+        if row["terminal_id"] == "TR-1"
+    )
+    assert terminal["required_airflow_cfm"] == 400.0
+    snapshot = p4_state["networks"]["RET-1"]["result_snapshot"]
+    assert snapshot["dependency_status"] == "STALE"
+    assert room_a.room_id in snapshot["mapped_room_ids"]
+
+
+
+
+def test_individual_return_grille_edit_preserves_other_room_airflow():
+    from duct_design.orchestrator import to_primitive
+
+    _, _, p4_state, (room_a, room_b, _), _, _ = _build_full_project()
+    return_network = DuctNetwork(
+        "RET-1",
+        NetworkType.RETURN,
+        (
+            DuctNode("RGA", NodeType.TERMINAL),
+            DuctNode("RGB", NodeType.TERMINAL),
+            DuctNode("RJ", NodeType.JUNCTION),
+            DuctNode("AHU", NodeType.END),
+        ),
+        (
+            DuctNetworkSegment("RET-A", "RGA", "RJ", 10.0),
+            DuctNetworkSegment("RET-B", "RGB", "RJ", 12.0),
+            DuctNetworkSegment("RET-MAIN", "RJ", "AHU", 15.0),
+        ),
+        (
+            DuctTerminal("TR-A", "RGA", 350.0, room_a.room_id),
+            DuctTerminal("TR-B", "RGB", 450.0, room_b.room_id),
+        ),
+        "AHU",
+        sink_node_id="AHU",
+    )
+    p4_state["networks"]["RET-1"]["network"] = to_primitive(return_network)
+    set_p4_return_terminals(
+        p4_state,
+        (
+            ReturnAirTerminalRecord(
+                "RG-A", room_a.room_id, "SYS-1", 350.0,
+                terminal_id="TR-A", network_id="RET-1",
+            ),
+            ReturnAirTerminalRecord(
+                "RG-B", room_b.room_id, "SYS-1", 450.0,
+                terminal_id="TR-B", network_id="RET-1",
+            ),
+        ),
+    )
+
+    update_p4_return_terminal_airflow(
+        p4_state,
+        system_id="SYS-1",
+        return_grille_id="RG-A",
+        airflow_cfm=400.0,
+    )
+
+    records = {item["return_grille_id"]: item for item in p4_state["return_terminals"]}
+    assert records["RG-A"]["return_airflow_cfm"] == 400.0
+    assert records["RG-B"]["return_airflow_cfm"] == 450.0
+    terminals = {
+        item["terminal_id"]: item
+        for item in p4_state["networks"]["RET-1"]["network"]["terminals"]
+    }
+    assert terminals["TR-A"]["required_airflow_cfm"] == 400.0
+    assert terminals["TR-B"]["required_airflow_cfm"] == 450.0
+    assert p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+
+
+
+
+def test_saved_p4_network_recalculation_failure_restores_context_and_state(monkeypatch):
+    import integration.cad_p4_application as cad_p4_application
+    from integration.cad_p4_application import CadP4ApplicationError, recalculate_p4_network
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    before_state = copy.deepcopy(p4_state)
+    before_dependencies = copy.deepcopy(ctx.unified_dependencies)
+    before_relationships = ctx.project_relationships
+
+    def fail_calculation(*_args, **_kwargs):
+        ctx.unified_dependencies["temporary"] = {"status": "STALE"}
+        raise ValueError("deliberate recalculation failure")
+
+    monkeypatch.setattr(
+        cad_p4_application, "run_integrated_duct_network", fail_calculation
+    )
+    with pytest.raises(CadP4ApplicationError, match="deliberate recalculation failure"):
+        recalculate_p4_network(ctx, p4_state, network_id="SUP-1")
+
+    assert p4_state == before_state
+    assert ctx.unified_dependencies == before_dependencies
+    assert ctx.project_relationships is before_relationships
+
+
+def test_saved_p4_network_recalculation_uses_canonical_state():
+    from integration.cad_p4_application import recalculate_p4_network
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    before = p4_state["networks"]["SUP-1"]["result_snapshot"]
+    calculation_inputs = before["provenance"]["calculation_inputs"]
+    assert calculation_inputs["options"]["max_velocity_fpm"] == pytest.approx(1500.0)
+    assert calculation_inputs["fan_boundary"]["boundaries_defined"] is False
+    assert calculation_inputs["fittings"] == []
+
+    result = recalculate_p4_network(
+        ctx,
+        p4_state,
+        network_id="SUP-1",
+    )
+
+    assert result.network.network_id == "SUP-1"
+    after = result.p4_state["networks"]["SUP-1"]["result_snapshot"]
+    assert after["dependency_status"] == "CURRENT"
+    assert after["input_fingerprint"] == before["input_fingerprint"]
+    assert p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "CURRENT"
+
+
+
+def test_saved_fitting_input_reconstructs_typed_enum_and_geometry_fields():
+    from duct_design.fitting.models import (
+        CoefficientSource,
+        CoefficientValidity,
+        FittingCoefficient,
+        FittingGeometry,
+        FittingInput,
+        FittingType,
+        ReferenceVelocity,
+    )
+    from duct_design.orchestrator import to_primitive
+    from integration.cad_p4_application import _fitting_input_from_dict
+
+    original = FittingInput(
+        fitting_id="FIT-ELBOW-1",
+        segment_id="SUP-MAIN",
+        fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        airflow_cfm=800.0,
+        air_density_kg_m3=1.204,
+        coefficient=FittingCoefficient(
+            coefficient_id="COEF-ELBOW-1",
+            fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+            k=0.42,
+            reference_velocity=ReferenceVelocity.INLET,
+            source=CoefficientSource.USER_SUPPLIED,
+            source_reference="Engineering schedule E-01",
+            validity=CoefficientValidity.PROVISIONAL,
+            standard_uncertainty_k=0.02,
+            flow_directions=("FORWARD",),
+            source_version="v4.0.0",
+            evaluation_unit_system="IP",
+            evaluation_inputs=(("W", 12.0), ("H", 10.0)),
+            evaluation_input_units=(("W", "in"), ("H", "in")),
+            evaluation_outputs=(("Co", 0.42),),
+            evaluation_output_units=(("Co", "(Co)"),),
+        ),
+        geometry=FittingGeometry(
+            inlet_width_in=18.0,
+            inlet_height_in=12.0,
+            angle_deg=90.0,
+            radius_in=9.0,
+            turning_vane_count=2,
+            flow_direction="STRAIGHT",
+        ),
+        reference_velocity_fpm=900.0,
+        air_dynamic_viscosity_pa_s=1.81e-5,
+        air_density_standard_uncertainty_kg_m3=0.01,
+        reference_velocity_standard_uncertainty_fpm=10.0,
+        uncertainties_independent=True,
+        distance_along_segment_in=36.0,
+    )
+
+    restored = _fitting_input_from_dict(to_primitive(original))
+    assert restored == original
+
+def test_legacy_p4_network_without_saved_calculation_inputs_fails_closed():
+    from copy import deepcopy
+    from integration.cad_p4_application import (
+        CadP4ApplicationError,
+        recalculate_p4_network,
+    )
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    legacy_state = deepcopy(p4_state)
+    del legacy_state["networks"]["SUP-1"]["result_snapshot"]["provenance"]["calculation_inputs"]
+
+    with pytest.raises(CadP4ApplicationError, match="predates reproducible calculation-input snapshots"):
+        recalculate_p4_network(ctx, legacy_state, network_id="SUP-1")
+
+
+
+def test_main_return_airflow_handler_updates_canonical_p4_and_marks_dirty():
+    import main
+    from types import SimpleNamespace
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    app = SimpleNamespace()
+    app._p4_state = p4_state
+    app._unified_dependencies = ctx.unified_dependencies
+    app.project_relationships = ctx.project_relationships
+    app._equipment_context = lambda: ctx
+    app._mark_project_dirty = lambda: setattr(app, "project_dirty", True)
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app.duct_design_page = SimpleNamespace(
+        set_project_network_state=lambda state, _relationships=None: setattr(
+            app, "rendered_p4_state", state
+        )
+    )
+
+    assert main.App._on_p4_return_airflow_edit_requested(
+        app, "SYS-1", "RG-1", 400.0
+    )
+    assert app._p4_state["return_terminals"][0]["return_airflow_cfm"] == pytest.approx(400.0)
+    assert app._p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert app.rendered_p4_state is app._p4_state
+    assert app.project_dirty is True
+    assert "recalculate" in app.status_text.lower()
+
+
+def test_main_relationship_confirmation_handler_uses_registry_transition():
+    import main
+    from types import SimpleNamespace
+    from integration.project_relationships import RelationshipStatus
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    relationship = ctx.project_relationships.relationships[0]
+    registry = ctx.project_relationships.with_status(
+        relationship.relationship_id,
+        RelationshipStatus.STALE,
+        stale_reasons=("source_revision_changed",),
+        actor="test",
+        reason="Simulate a changed CAD source revision.",
+    )
+    app = main.App.__new__(main.App)
+    app.project_relationships = registry
+    app._p4_state = p4_state
+    app._mark_project_dirty = lambda: setattr(app, "project_dirty", True)
+    app._refresh_relationship_diagnostics = lambda validate=False: SimpleNamespace(
+        is_valid=True, errors=()
+    )
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app.duct_design_page = SimpleNamespace(
+        set_project_network_state=lambda state, relationships: setattr(
+            app, "rendered_relationships", relationships
+        )
+    )
+
+    assert main.App._on_p4_relationship_resolution_requested(
+        app, relationship.relationship_id
+    )
+    resolved = app.project_relationships.get(relationship.relationship_id)
+    assert resolved.status is RelationshipStatus.RESOLVED
+    assert app.rendered_relationships is app.project_relationships
+    assert app.project_dirty is True
+
+def test_main_geometry_invalidation_updates_p4_network_snapshots():
+    import main
+
+    _, ctx, p4_state, (room_a, _, _), _, _ = _build_full_project()
+    app = main.App.__new__(main.App)
+    app._p4_state = p4_state
+    app._unified_dependencies = ctx.unified_dependencies
+    app._equipment_context = lambda: ctx
+    app.project_relationships = ctx.project_relationships
+    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda state, _relationships=None: setattr(
+        app, "rendered_p4_state", state))
+
+    app._invalidate_project_dependency(
+        "geometry",
+        "Canonical room geometry changed.",
+        source_value={"project_room_id": room_a.room_id},
+    )
+
+    assert app._p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert app._p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert app.rendered_p4_state is app._p4_state
 
 
 def test_scoped_invalidation_across_all_15_upstream_events():
@@ -439,6 +738,10 @@ def test_full_p4_save_reopen_legacy_malformed_and_app_rollback(tmp_path, monkeyp
     assert restored_p4["diffuser_results"][r1.room_id]["input_fingerprint"]
     assert restored_p4["networks"]["SUP-1"]["result_snapshot"]["input_fingerprint"] == out_s1.input_fingerprint
     assert restored_p4["networks"]["RET-1"]["result_snapshot"]["input_fingerprint"] == out_r1.input_fingerprint
+    assert (
+        restored_p4["networks"]["SUP-1"]["result_snapshot"]["provenance"]["calculation_inputs"]
+        == p4_state["networks"]["SUP-1"]["result_snapshot"]["provenance"]["calculation_inputs"]
+    )
     assert restore_project_components(loaded)["outdoor_units"][0]["connected_indoor_unit_ids"] == ["IDU-1"]
     assert len(restore_selections(loaded)) == 2
     assert len(restore_project_relationships(loaded).relationships) > 0
@@ -484,3 +787,223 @@ def test_full_p4_save_reopen_legacy_malformed_and_app_rollback(tmp_path, monkeyp
     finally:
         window._shutdown_accepted = True
         window.close()
+
+def test_main_return_mapping_handler_persists_relationships_and_stales_network(monkeypatch):
+    import main
+    from types import SimpleNamespace
+    import integration.referential_integrity as integrity_module
+
+    _, ctx, p4_state, (room_a, _, _), _, _ = _build_full_project()
+    raw_record = p4_state["return_terminals"][0]
+    raw_record["network_id"] = None
+    raw_record["terminal_id"] = None
+    registry = ctx.project_relationships
+    for relationship in tuple(registry.relationships):
+        if (
+            relationship.air_terminal_id == "RG-1"
+            or relationship.terminal_id == "TR-1"
+            or relationship.network_id == "RET-1"
+        ):
+            registry = registry.without(relationship.relationship_id)
+    ctx.project_relationships = registry
+
+    monkeypatch.setattr(
+        integrity_module,
+        "validate_project_relationships",
+        lambda **_kwargs: SimpleNamespace(is_valid=True, errors=()),
+    )
+    app = main.App.__new__(main.App)
+    app._p4_state = p4_state
+    app._unified_dependencies = ctx.unified_dependencies
+    app.project_relationships = registry
+    app._equipment_context = lambda: ctx
+    app._relationship_validation_context = lambda: {}
+    app._mark_project_dirty = lambda: setattr(app, "project_dirty", True)
+    app._refresh_relationship_diagnostics = lambda: None
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app.duct_design_page = SimpleNamespace(
+        set_project_network_state=lambda state, relationships: setattr(
+            app, "rendered_state", (state, relationships)
+        )
+    )
+
+    assert main.App._on_p4_return_mapping_requested(
+        app, "SYS-1", "RG-1", "RET-1", "TR-1"
+    )
+    mapped = app._p4_state["return_terminals"][0]
+    assert mapped["network_id"] == "RET-1"
+    assert mapped["terminal_id"] == "TR-1"
+    assert app._p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert any(
+        rel.air_terminal_id == "RG-1"
+        for rel in app.project_relationships.relationships
+    )
+    assert app.rendered_state[0] is app._p4_state
+    assert app.project_dirty is True
+
+def test_main_removes_missing_cad_terminal_mapping_and_stales_network(monkeypatch):
+    import main
+    from types import SimpleNamespace
+    from integration.project_relationships import RelationshipStatus
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    relationship = next(
+        rel for rel in ctx.project_relationships.relationships
+        if rel.air_terminal_id == "DIFF-1" and rel.relationship_type.value.upper() == "ROOM_TERMINAL"
+    )
+    ctx.project_relationships = ctx.project_relationships.with_status(
+        relationship.relationship_id,
+        RelationshipStatus.STALE,
+        stale_reasons=("source_entity_missing_from_revision",),
+        actor="test",
+        reason="The source CAD entity was removed.",
+    )
+    monkeypatch.setattr(main.QMessageBox, "question", lambda *_args, **_kwargs: main.QMessageBox.Yes)
+    app = main.App.__new__(main.App)
+    app._p4_state = p4_state
+    app._unified_dependencies = ctx.unified_dependencies
+    app.project_relationships = ctx.project_relationships
+    app._equipment_context = lambda: ctx
+    app._mark_project_dirty = lambda: setattr(app, "project_dirty", True)
+    app._refresh_relationship_diagnostics = lambda: None
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app.duct_design_page = SimpleNamespace(
+        set_project_network_state=lambda state, relationships: setattr(
+            app, "rendered_state", (state, relationships)
+        )
+    )
+
+    assert main.App._on_p4_relationship_removal_requested(
+        app, relationship.relationship_id
+    )
+    assert app.project_relationships.get(relationship.relationship_id) is None
+    assert app._p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert app.rendered_state[0] is app._p4_state
+    assert app.project_dirty is True
+
+
+
+def test_recalculation_persists_typed_fitting_inputs():
+    from duct_design.fitting.models import (
+        CoefficientSource,
+        CoefficientValidity,
+        FittingCoefficient,
+        FittingGeometry,
+        FittingInput,
+        FittingType,
+        ReferenceVelocity,
+    )
+    from integration.cad_p4_application import recalculate_p4_network
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
+    fitting_type = FittingType.ELBOW_90_RECTANGULAR
+    fitting = FittingInput(
+        fitting_id="FIT-ASHRAE-01",
+        segment_id=segment_id,
+        fitting_type=fitting_type,
+        airflow_cfm=0.0,
+        air_density_kg_m3=1.204,
+        coefficient=FittingCoefficient(
+            coefficient_id="ASHRAE-TST-1-Co",
+            fitting_type=fitting_type,
+            k=0.42,
+            reference_velocity=ReferenceVelocity.INLET,
+            source=CoefficientSource.CATALOG_REFERENCE,
+            source_reference="ASHRAE Duct Fitting Database vtest-1, TST-1, output Co",
+            validity=CoefficientValidity.PROVISIONAL,
+            source_document="ASHRAE Duct Fitting Database",
+            coefficient_definition="Co",
+            source_version="test-1",
+            evaluation_unit_system="IP",
+            evaluation_inputs=(("W", 12.0), ("H", 12.0)),
+            evaluation_input_units=(("W", "in"), ("H", "in")),
+            evaluation_outputs=(("Co", 0.42),),
+            evaluation_output_units=(("Co", "(Co)"),),
+        ),
+        geometry=FittingGeometry(inlet_width_in=12.0, inlet_height_in=12.0),
+        reference_velocity_fpm=900.0,
+    )
+
+    result = recalculate_p4_network(
+        ctx,
+        p4_state,
+        network_id="SUP-1",
+        fittings=(fitting,),
+    )
+
+    snapshot = result.p4_state["networks"]["SUP-1"]["result_snapshot"]
+    saved = snapshot["provenance"]["calculation_inputs"]["fittings"]
+    assert len(saved) == 1
+    assert saved[0]["fitting_id"] == "FIT-ASHRAE-01"
+    assert saved[0]["coefficient"]["validity"] == "PROVISIONAL"
+    assert saved[0]["coefficient"]["source"] == "CATALOG_REFERENCE"
+    assert saved[0]["coefficient"]["source_version"] == "test-1"
+    assert saved[0]["coefficient"]["evaluation_inputs"] == [
+        ["W", 12.0], ["H", 12.0]
+    ]
+    assert saved[0]["coefficient"]["evaluation_input_units"] == [
+        ["W", "in"], ["H", "in"]
+    ]
+    assert snapshot["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-01"
+
+
+def test_main_fitting_editor_handler_persists_inputs_transactionally():
+    import main
+    from types import SimpleNamespace
+    from duct_design.fitting.models import (
+        CoefficientSource,
+        CoefficientValidity,
+        FittingCoefficient,
+        FittingGeometry,
+        FittingInput,
+        FittingType,
+        ReferenceVelocity,
+    )
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
+    fitting_type = FittingType.ELBOW_90_RECTANGULAR
+    fitting = FittingInput(
+        fitting_id="FIT-HANDLER-01",
+        segment_id=segment_id,
+        fitting_type=fitting_type,
+        airflow_cfm=0.0,
+        air_density_kg_m3=1.204,
+        coefficient=FittingCoefficient(
+            coefficient_id="ASHRAE-HANDLER-01",
+            fitting_type=fitting_type,
+            k=0.35,
+            reference_velocity=ReferenceVelocity.INLET,
+            source=CoefficientSource.CATALOG_REFERENCE,
+            source_reference="ASHRAE Duct Fitting Database vtest-1",
+            validity=CoefficientValidity.PROVISIONAL,
+        ),
+        geometry=FittingGeometry(inlet_width_in=12.0, inlet_height_in=12.0),
+        reference_velocity_fpm=850.0,
+    )
+    app = main.App.__new__(main.App)
+    app._p4_state = p4_state
+    app.project_relationships = ctx.project_relationships
+    app._unified_dependencies = ctx.unified_dependencies
+    app._equipment_context = lambda: ctx
+    app._current_cad_drawing_contexts = lambda: ()
+    app._mark_project_dirty = lambda: setattr(app, "project_dirty", True)
+    app._refresh_relationship_diagnostics = lambda: None
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app.duct_design_page = SimpleNamespace(
+        set_project_network_state=lambda state, _relationships: setattr(
+            app, "rendered_p4_state", state
+        )
+    )
+
+    assert main.App._on_p4_fitting_inputs_edit_requested(
+        app, "SUP-1", (fitting,)
+    )
+    saved = app._p4_state["networks"]["SUP-1"]["result_snapshot"][
+        "provenance"
+    ]["calculation_inputs"]["fittings"]
+    assert saved[0]["fitting_id"] == "FIT-HANDLER-01"
+    assert app.rendered_p4_state is app._p4_state
+    assert app.project_dirty is True
+    assert "Saved 1 typed fitting input" in app.status_text

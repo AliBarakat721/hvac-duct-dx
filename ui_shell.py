@@ -967,6 +967,7 @@ def build_shell(app):
     app.stack.addWidget(_build_diffuser_page(app))
     app.duct_design_page = build_duct_design_page()
     app.duct_design_page.project_changed.connect(app._mark_project_dirty)
+    app.duct_design_page.set_project_network_state(app._p4_state, app.project_relationships)
     app.stack.addWidget(app.duct_design_page)
     app.cad_page = CadIntegrationPage()
     app.cad_page.set_canonical_room_context(
@@ -980,10 +981,8 @@ def build_shell(app):
         app.cad_page.project_changed.connect(app._mark_project_dirty)
     if hasattr(app.cad_page, "network_calculated"):
         app.cad_page.network_calculated.connect(app._integrate_cad_network_into_p4)
-    # CAD contains several vertically stacked engineering workflows
-    # (mapping, diagnostics, and P6 routing). Keep the page reference on
-    # app.cad_page for signals and persistence, but scroll its full content
-    # inside the stacked-page viewport on smaller displays.
+    # Keep the CAD page reference for signals and persistence while making its
+    # stacked mapping/diagnostic/routing workflows scrollable on smaller displays.
     app.stack.addWidget(_scroll(app.cad_page))
     app.stack.addWidget(_build_reports_page(app))
     body.addWidget(app.stack)

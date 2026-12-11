@@ -68,6 +68,9 @@ integration; legacy aggregate `fitting_k` is not silently added a second time.
 
 - Database coefficients are tagged `CATALOG_REFERENCE` and `PROVISIONAL`.
   The adapter does not promote them to verified design values.
+- The typed coefficient retains the source database version, exact evaluated input/output
+  variables, unit system, and units. P4 calculation snapshots therefore preserve the
+  equation inputs needed to audit the selected coefficient later.
 - The user must explicitly select the coefficient output variable, fitting
   category, reference-velocity convention, and actual segment geometry.
 - Equation evaluation uses an AST allow-list. Arbitrary Python, attribute

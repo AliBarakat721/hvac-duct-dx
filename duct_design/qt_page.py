@@ -23,11 +23,13 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from .catalog import DuctCatalogRepository
+from .project_network_workspace import ProjectNetworkWorkspace
 from .engine import (
     DuctDesignCalculationError,
     DuctDesignOptions,
@@ -58,6 +60,12 @@ class DuctDesignTab(QWidget):
     TARGET_FRICTION = "Target Friction"
 
     project_changed = Signal()
+    return_airflow_edit_requested = Signal(str, str, float)
+    network_recalculation_requested = Signal(str)
+    relationship_resolution_requested = Signal(str)
+    relationship_removal_requested = Signal(str)
+    return_mapping_requested = Signal(str, str, str, str)
+    fitting_inputs_edit_requested = Signal(str, object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -70,7 +78,41 @@ class DuctDesignTab(QWidget):
         root.setContentsMargins(22, 20, 22, 22)
         root.setSpacing(12)
 
-        title = QLabel("Rectangular Duct Design")
+        self.workspace_tabs = QTabWidget()
+        self.workspace_tabs.setObjectName("ductDesignWorkspaceTabs")
+        self.network_workspace = QWidget()
+        self.network_workspace.setObjectName("ductNetworkWorkspace")
+        self.network_workspace_layout = QVBoxLayout(self.network_workspace)
+        self.network_workspace_layout.setContentsMargins(4, 8, 4, 4)
+        self.network_workspace_layout.setSpacing(12)
+        self.sizing_workspace = QWidget()
+        self.sizing_workspace.setObjectName("independentSizingWorkspace")
+        self.sizing_workspace_layout = QVBoxLayout(self.sizing_workspace)
+        self.sizing_workspace_layout.setContentsMargins(4, 8, 4, 4)
+        self.sizing_workspace_layout.setSpacing(12)
+        self.project_network_workspace = ProjectNetworkWorkspace()
+        self.project_network_workspace.return_airflow_edit_requested.connect(
+            self.return_airflow_edit_requested
+        )
+        self.project_network_workspace.network_recalculation_requested.connect(
+            self.network_recalculation_requested
+        )
+        self.project_network_workspace.relationship_resolution_requested.connect(
+            self.relationship_resolution_requested
+        )
+        self.project_network_workspace.relationship_removal_requested.connect(
+            self.relationship_removal_requested
+        )
+        self.project_network_workspace.return_mapping_requested.connect(
+            self.return_mapping_requested
+        )
+        self.project_network_workspace.fitting_inputs_edit_requested.connect(
+            self.fitting_inputs_edit_requested
+        )
+        self.workspace_tabs.addTab(self.project_network_workspace, "Project Networks")
+        self.workspace_tabs.addTab(self.network_workspace, "Manual Network (Advanced)")
+        self.workspace_tabs.addTab(self.sizing_workspace, "Independent Sizing")
+        title = QLabel("Duct Design Workspace")
         title.setObjectName("pageTitle")
         root.addWidget(title)
         subtitle = QLabel(
@@ -80,13 +122,14 @@ class DuctDesignTab(QWidget):
         subtitle.setObjectName("pageSub")
         subtitle.setWordWrap(True)
         root.addWidget(subtitle)
+        root.addWidget(self.workspace_tabs, 1)
 
-        network_group = QGroupBox("Connected supply / return network")
+        network_group = QGroupBox("Manual Network Engineering — Advanced")
         network_layout = QVBoxLayout(network_group)
         network_help = QLabel(
-            "Preferred path: load a selected system from the project Cart; this uses "
-            "the saved equipment and diffuser allocation. The JSON editor below is "
-            "an explicit manual-network path (its template is not project data)."
+            "This workspace currently calculates a manually authored network. The Selection Cart "
+            "action below creates a review-only preview; it is not the authoritative multi-branch "
+            "project network. The JSON editor and template are manual inputs, not saved P4 network data."
         )
         network_help.setWordWrap(True)
         network_layout.addWidget(network_help)
@@ -97,11 +140,11 @@ class DuctDesignTab(QWidget):
         self.engineering_input.setPlainText(self._default_network_json())
         network_layout.addWidget(self.engineering_input)
         integration_actions = QHBoxLayout()
-        integration_actions.addWidget(QLabel("Project system"))
+        integration_actions.addWidget(QLabel("Selection Cart system"))
         self.integration_system_combo = QComboBox()
         self.integration_system_combo.setObjectName("integrationSystemCombo")
         integration_actions.addWidget(self.integration_system_combo, 1)
-        self.load_cart_network_button = QPushButton("Load from Selection Cart")
+        self.load_cart_network_button = QPushButton("Preview Selection Cart")
         icons.set_button(self.load_cart_network_button, "load", role="default")
         self.load_cart_network_button.setObjectName("secondary")
         self.load_cart_network_button.clicked.connect(
@@ -110,16 +153,16 @@ class DuctDesignTab(QWidget):
         integration_actions.addWidget(self.load_cart_network_button)
         network_layout.addLayout(integration_actions)
         workflow_actions = QHBoxLayout()
-        self.calculate_network_button = QPushButton("Calculate connected network")
+        self.calculate_network_button = QPushButton("Calculate Manual Network")
         icons.set_button(self.calculate_network_button, "calculate", role="on_primary")
         self.calculate_network_button.setObjectName("success")
         self.calculate_network_button.clicked.connect(self.calculate_connected_network)
         workflow_actions.addWidget(self.calculate_network_button)
-        self.export_engineering_button = QPushButton("Export authoritative report")
+        self.export_engineering_button = QPushButton("Export Manual Network Report")
         icons.set_button(self.export_engineering_button, "export", role="default")
         self.export_engineering_button.setObjectName("secondary")
         self._set_export_available(
-            False, "Calculate a current connected network before exporting an authoritative report."
+            False, "Calculate a current manual-network result before exporting its report."
         )
         # ``clicked`` emits ``checked: bool``; discard it so it can never be
         # mistaken for the optional ``path`` argument.
@@ -137,23 +180,23 @@ class DuctDesignTab(QWidget):
         self.engineering_output.setReadOnly(True)
         self.engineering_output.setMaximumHeight(210)
         network_layout.addWidget(self.engineering_output)
-        root.addWidget(network_group)
+        self.network_workspace_layout.addWidget(network_group)
 
         notice = QLabel(
-            "Engineering boundary: this tool does not solve a connected duct network, "
-            "balance terminals, select fittings, determine fan static pressure, or verify "
-            "SMACNA construction compliance. Enter a justified total K for each segment. "
-            "Final dimensions and pressure losses require engineer review."
+            "Independent sizing only: these rows are separate constant-flow sections, not a "
+            "connected project network. ΣK is an aggregate user input; fitting-specific "
+            "applicability, system balancing, fan boundary completeness, and SMACNA construction "
+            "compliance are not established by this screening workflow. Engineer review is required."
         )
         notice.setObjectName("warn")
         notice.setWordWrap(True)
         notice.setFrameShape(QFrame.StyledPanel)
         notice.setContentsMargins(10, 8, 10, 8)
-        root.addWidget(notice)
+        self.sizing_workspace_layout.addWidget(notice)
 
         content = QHBoxLayout()
         content.setSpacing(14)
-        root.addLayout(content, 1)
+        self.sizing_workspace_layout.addLayout(content, 1)
 
         left = QVBoxLayout()
         left.setSpacing(10)
@@ -263,12 +306,20 @@ class DuctDesignTab(QWidget):
         criteria.addWidget(self.roughness_material_combo, 8, 1)
         criteria.addWidget(QLabel("Material condition"), 8, 2)
         criteria.addWidget(self.roughness_condition_combo, 8, 3)
+        self.roughness_provenance_label = QLabel(
+            "Custom roughness: user-supplied value; no catalog source is asserted."
+        )
+        self.roughness_provenance_label.setObjectName("ductRoughnessProvenance")
+        self.roughness_provenance_label.setWordWrap(True)
+        criteria.addWidget(self.roughness_provenance_label, 9, 0, 1, 4)
         left.addWidget(criteria_group)
 
         self.roughness_material_combo.currentTextChanged.connect(
             self._roughness_material_changed
         )
-        self.roughness_condition_combo.currentTextChanged.connect(self._mark_stale)
+        self.roughness_condition_combo.currentTextChanged.connect(
+            self._roughness_provenance_changed
+        )
         actions = QHBoxLayout()
         self.calculate_button = QPushButton("Calculate duct sizes")
         self.calculate_button.setObjectName("success")
@@ -295,7 +346,7 @@ class DuctDesignTab(QWidget):
         self.results_table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.results_table.setSelectionBehavior(QTableWidget.SelectRows)
         results_layout.addWidget(self.results_table)
-        root.addWidget(results_group, 1)
+        self.sizing_workspace_layout.addWidget(results_group, 1)
         self.segment_table.itemChanged.connect(self._mark_stale)
         self.engineering_input.textChanged.connect(self._engineering_inputs_changed)
         for widget in (
@@ -366,6 +417,41 @@ class DuctDesignTab(QWidget):
             self.roughness.setEnabled(False)
         self.roughness_condition_combo.setCurrentIndex(0)
         self.roughness_condition_combo.blockSignals(False)
+        self._roughness_provenance_changed()
+
+    def _roughness_provenance_changed(self, *_args) -> None:
+        """Show the exact catalog source or identify a user-entered roughness."""
+        material = self.roughness_material_combo.currentText()
+        condition = self.roughness_condition_combo.currentText()
+        if self.roughness_material_combo.currentIndex() == 0:
+            self.roughness_provenance_label.setText(
+                "Custom roughness: user-supplied value; no catalog source is asserted."
+            )
+        elif condition == "Select condition":
+            self.roughness_provenance_label.setText(
+                "Select a material condition to inspect its source provenance."
+            )
+        else:
+            record = next(
+                (
+                    row for row in self._roughness_records
+                    if row["material"] == material and row["condition"] == condition
+                ),
+                None,
+            )
+            if record is None:
+                self.roughness_provenance_label.setText(
+                    "Catalog record unavailable; roughness provenance is unverified."
+                )
+            else:
+                self.roughness_provenance_label.setText(
+                    f"Catalog value: {record['roughness_mm']} mm · "
+                    f"Source: {record.get('source') or 'Not recorded'} · "
+                    f"Workbook: {record.get('source_workbook') or 'Not recorded'} · "
+                    f"Sheet/row: {record.get('source_sheet') or 'Not recorded'} / "
+                    f"{record.get('source_row') or 'Not recorded'} · "
+                    f"SHA-256: {record.get('source_sha256') or 'Not recorded'}"
+                )
         self._mark_stale()
 
     def _sizing_mode_changed(self, *_args) -> None:
@@ -410,6 +496,10 @@ class DuctDesignTab(QWidget):
     def _engineering_inputs_changed(self) -> None:
         self._clear_engineering_result()
         self.project_changed.emit()
+
+    def set_project_network_state(self, p4_state: dict | None, relationships=None) -> None:
+        """Render canonical P4 networks and the relationship review queue."""
+        self.project_network_workspace.set_project_state(p4_state, relationships)
 
     def set_selection_cart(self, cart: dict | None) -> None:
         """Expose persisted Cart records to the engineering integration UI."""
@@ -509,7 +599,7 @@ class DuctDesignTab(QWidget):
             "(duct-path screening only; not complete fan/system approval)."
         )
         self._set_export_available(
-            False, "The Cart snapshot is not an authoritative network calculation. Run Calculate connected network before exporting."
+            False, "The Cart snapshot is review-only. Run Calculate Manual Network before exporting."
         )
         self.project_changed.emit()
         return True
@@ -519,9 +609,9 @@ class DuctDesignTab(QWidget):
         self._cart_result_snapshot = None
         if hasattr(self, "engineering_output"):
             self.engineering_output.clear()
-            self.engineering_status.setText("Inputs changed; connected-network result is stale. Recalculate.")
+            self.engineering_status.setText("Inputs changed; manual-network result is stale. Recalculate.")
             self._set_export_available(
-                False, "Inputs changed or calculation failed; recalculate a current connected network before exporting."
+                False, "Inputs changed or calculation failed; recalculate a current manual-network result before exporting."
             )
 
     def _segments_from_table(self) -> tuple[DuctSegmentInput, ...]:
@@ -731,7 +821,7 @@ class DuctDesignTab(QWidget):
 
     def export_engineering_report(self, path: str | None = None) -> bool:
         if self._engineering_result is None:
-            self.engineering_status.setText("Calculate a connected network before exporting a report.")
+            self.engineering_status.setText("Calculate a manual network before exporting a report.")
             return False
         if path is None:
             path, _ = QFileDialog.getSaveFileName(
@@ -746,7 +836,7 @@ class DuctDesignTab(QWidget):
             logger.exception("Engineering report export failed")
             self.engineering_status.setText(f"Report export failed: {exc}")
             return False
-        self.engineering_status.setText(f"Authoritative report exported: {destination}")
+        self.engineering_status.setText(f"Manual network report exported: {destination}")
         return True
 
     def to_project_data(self) -> dict:

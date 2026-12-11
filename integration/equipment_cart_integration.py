@@ -65,6 +65,7 @@ class ProjectEquipmentContext:
     project_room_service: ProjectRoomService
     unified_dependencies: dict[str, dict[str, Any]]
     project_key: str | None = None
+    cad_drawings: tuple[Any, ...] = ()
 
 
 def _finite_positive(value: Any) -> float | None:

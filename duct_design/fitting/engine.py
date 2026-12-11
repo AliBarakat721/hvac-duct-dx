@@ -229,6 +229,42 @@ def validate_coefficient(coefficient: FittingCoefficient) -> None:
         CoefficientValidity(coefficient.validity)
     except (TypeError, ValueError) as exc:
         raise FittingCalculationError("Fitting coefficient metadata is invalid.") from exc
+    if coefficient.source_version is not None and (
+        not isinstance(coefficient.source_version, str)
+        or not coefficient.source_version.strip()
+    ):
+        raise FittingCalculationError("Coefficient source_version must be non-empty when supplied.")
+    if coefficient.evaluation_unit_system not in (None, "IP", "SI"):
+        raise FittingCalculationError("Coefficient evaluation_unit_system must be IP or SI.")
+    for field_name, numeric_values in (
+        ("evaluation_inputs", True),
+        ("evaluation_outputs", True),
+        ("evaluation_input_units", False),
+        ("evaluation_output_units", False),
+    ):
+        records = getattr(coefficient, field_name)
+        if not isinstance(records, (tuple, list)):
+            raise FittingCalculationError(f"Coefficient {field_name} must be a sequence of pairs.")
+        seen_names: set[str] = set()
+        for pair in records:
+            if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+                raise FittingCalculationError(
+                    f"Coefficient {field_name} must contain name/value pairs."
+                )
+            name, value = pair
+            if not isinstance(name, str) or not name.strip() or name in seen_names:
+                raise FittingCalculationError(
+                    f"Coefficient {field_name} contains an invalid or duplicate variable name."
+                )
+            seen_names.add(name)
+            if numeric_values and not _number(value):
+                raise FittingCalculationError(
+                    f"Coefficient {field_name} values must be finite numbers."
+                )
+            if not numeric_values and value is not None and not isinstance(value, str):
+                raise FittingCalculationError(
+                    f"Coefficient {field_name} units must be strings or None."
+                )
     for label, value in (
         ("minimum Reynolds number", coefficient.reynolds_min),
         ("maximum Reynolds number", coefficient.reynolds_max),

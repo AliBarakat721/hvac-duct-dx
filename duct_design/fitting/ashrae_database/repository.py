@@ -247,6 +247,11 @@ class AshraeFittingDatabase:
             pressure_loss_variable=pressure_variable,
             pressure_loss_value=outputs.get(pressure_variable) if pressure_variable else None,
             source_version=self.version,
+            input_units={
+                spec.variable: spec.ip_unit if imperial else spec.si_unit
+                for spec in specs
+            },
+            unit_system="IP" if imperial else "SI",
         )
 
     def _table_value(

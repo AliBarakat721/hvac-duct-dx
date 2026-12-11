@@ -14,8 +14,17 @@ from diffuser_selection import DiffuserSelectionResult, DiffuserSelectionStatus
 from duct_design.cad.mapping import build_network_from_cad
 from duct_design.cad.models import CadImport, CadNetworkMapping, LayerMapping
 from duct_design.engine import DuctDesignOptions
+from duct_design.fitting.models import (
+    CoefficientSource,
+    CoefficientValidity,
+    FittingCoefficient,
+    FittingGeometry,
+    FittingInput,
+    FittingType,
+    ReferenceVelocity,
+)
 from duct_design.network import DuctNetwork
-from duct_design.orchestrator import FanBoundaryInput, network_from_mapping
+from duct_design.orchestrator import FanBoundaryInput, network_from_mapping, to_primitive
 from integration.airflow_allocation import AirflowAllocationRecord
 from integration.cad_relationship_adapters import (
     CadDrawingIdentity,
@@ -30,12 +39,28 @@ from integration.duct_network_integration import (
     run_integrated_duct_network,
 )
 from integration.p4_dependency_coordinator import record_p4_network_outcome
-from integration.project_relationships import AirTerminalKind
+from integration.project_relationships import AirTerminalKind, RelationshipStatus
 from integration.equipment_cart_integration import ProjectEquipmentContext
+from integration.referential_integrity import CadDrawingContext
 
 
 class CadP4ApplicationError(ValueError):
     """A CAD network cannot be promoted into a valid project P4 calculation."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        review_registry: Any = None,
+        staged_p4_state: dict[str, Any] | None = None,
+        affected_room_ids: tuple[str, ...] = (),
+        affected_cad_handles: tuple[str, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.review_registry = review_registry
+        self.staged_p4_state = staged_p4_state
+        self.affected_room_ids = affected_room_ids
+        self.affected_cad_handles = affected_cad_handles
 
 
 @dataclass(frozen=True)
@@ -44,6 +69,86 @@ class CadP4ApplicationResult:
     outcome: Any
     relationships: Any
     p4_state: dict[str, Any]
+
+
+def _fitting_input_from_dict(payload: Mapping[str, Any]) -> FittingInput:
+    """Rebuild a typed fitting input from its persisted, enum-normalized snapshot."""
+    if not isinstance(payload, Mapping):
+        raise CadP4ApplicationError("Persisted fitting input must be an object.")
+    values = dict(payload)
+    coefficient = values.get("coefficient")
+    if not isinstance(coefficient, Mapping):
+        raise CadP4ApplicationError("Persisted fitting input has no coefficient record.")
+    coefficient_values = dict(coefficient)
+    try:
+        coefficient_values["fitting_type"] = FittingType(
+            coefficient_values["fitting_type"]
+        )
+        coefficient_values["reference_velocity"] = ReferenceVelocity(
+            coefficient_values["reference_velocity"]
+        )
+        coefficient_values["source"] = CoefficientSource(coefficient_values["source"])
+        coefficient_values["validity"] = CoefficientValidity(
+            coefficient_values.get("validity", "PROVISIONAL")
+        )
+        coefficient_values["flow_directions"] = tuple(
+            coefficient_values.get("flow_directions") or ()
+        )
+        for key in (
+            "evaluation_inputs",
+            "evaluation_input_units",
+            "evaluation_outputs",
+            "evaluation_output_units",
+        ):
+            coefficient_values[key] = tuple(
+                tuple(item) for item in (coefficient_values.get(key) or ())
+            )
+        values["fitting_type"] = FittingType(values["fitting_type"])
+        values["coefficient"] = FittingCoefficient(**coefficient_values)
+        geometry = values.get("geometry")
+        values["geometry"] = (
+            FittingGeometry(**dict(geometry))
+            if isinstance(geometry, Mapping) else FittingGeometry()
+        )
+        return FittingInput(**values)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise CadP4ApplicationError(
+            f"Persisted fitting input is invalid: {exc}"
+        ) from exc
+
+
+def _saved_calculation_inputs(
+    entry: Mapping[str, Any],
+) -> tuple[DuctDesignOptions, tuple[FittingInput, ...], FanBoundaryInput]:
+    snapshot = entry.get("result_snapshot")
+    snapshot = snapshot if isinstance(snapshot, Mapping) else {}
+    provenance = snapshot.get("provenance")
+    provenance = provenance if isinstance(provenance, Mapping) else {}
+    saved = provenance.get("calculation_inputs")
+    if not isinstance(saved, Mapping):
+        raise CadP4ApplicationError(
+            "This saved P4 network predates reproducible calculation-input snapshots. "
+            "Re-import/recalculate it with explicit engineering options and fitting inputs; "
+            "no default values will be substituted."
+        )
+    try:
+        options_data = saved.get("options")
+        fan_data = saved.get("fan_boundary")
+        fittings_data = saved.get("fittings")
+        if not isinstance(options_data, Mapping) or not isinstance(fan_data, Mapping):
+            raise CadP4ApplicationError(
+                "Saved P4 calculation options or fan-boundary inputs are incomplete."
+            )
+        if not isinstance(fittings_data, (list, tuple)):
+            raise CadP4ApplicationError("Saved P4 fitting inputs must be an array.")
+        options = DuctDesignOptions(**dict(options_data))
+        fan_boundary = FanBoundaryInput(**dict(fan_data))
+        fittings = tuple(_fitting_input_from_dict(item) for item in fittings_data)
+    except (TypeError, ValueError) as exc:
+        raise CadP4ApplicationError(
+            f"Saved P4 calculation inputs cannot be reconstructed: {exc}"
+        ) from exc
+    return options, fittings, fan_boundary
 
 
 def _diffuser_result_from_dict(payload: Mapping[str, Any]) -> DiffuserSelectionResult:
@@ -126,6 +231,7 @@ def integrate_cad_network_into_p4(
     network: DuctNetwork | None = None,
     options: DuctDesignOptions | None = None,
     fan_boundary: FanBoundaryInput | None = None,
+    replace_existing: bool = False,
 ) -> CadP4ApplicationResult:
     """Promote one explicitly mapped CAD network into canonical relationships and P4.
 
@@ -141,7 +247,6 @@ def integrate_cad_network_into_p4(
         raise TypeError("ctx must be a ProjectEquipmentContext.")
     if not isinstance(p4_state, Mapping):
         raise TypeError("p4_state must be a mapping.")
-
     if network is None:
         network, diagnostics = build_network_from_cad(cad_import, mapping, layer_mapping)
         if network is None:
@@ -188,6 +293,11 @@ def integrate_cad_network_into_p4(
 
     if not placements:
         raise CadP4ApplicationError("The CAD network contains no explicitly mapped air terminals.")
+    if options is None:
+        raise CadP4ApplicationError(
+            "Explicit DuctDesignOptions are required for CAD → P4 integration; "
+            "the application must pass the current Duct Design workspace settings."
+        )
 
     imported = import_cad_relationships(
         CadRelationshipImport(
@@ -224,53 +334,230 @@ def integrate_cad_network_into_p4(
     prior_networks, network_system_ids = _persisted_networks(next_state)
     by_id = {item.network_id: item for item in prior_networks}
     previous = by_id.get(network.network_id)
-    if previous is not None and previous != network:
+    previous_system_id = network_system_ids.get(network.network_id)
+    if previous is not None and previous_system_id != system_id:
         raise CadP4ApplicationError(
-            f"CAD network {network.network_id!r} conflicts with a different persisted P4 network."
+            f"CAD network {network.network_id!r} belongs to a different confirmed system."
         )
+    if previous is not None and previous != network:
+        if not replace_existing:
+            raise CadP4ApplicationError(
+                f"CAD network {network.network_id!r} already exists with different topology. "
+                "Explicit replacement approval is required."
+            )
+        if previous.network_type is not network.network_type:
+            raise CadP4ApplicationError(
+                "A canonical network replacement cannot change SUPPLY/RETURN network type."
+            )
     by_id[network.network_id] = network
     network_system_ids[network.network_id] = system_id
     all_networks = tuple(by_id.values())
 
-    # P4 integration mutates the supplied project context as it records
-    # dependency outcomes. Snapshot every mutable project-owned container so a
-    # rejected CAD promotion cannot leave imported relationships or partial
-    # dependency changes behind.
-    relationships_before = ctx.project_relationships
-    cart_before = deepcopy(ctx.cart)
-    selections_before = dict(ctx.confirmed_selections)
-    components_before = deepcopy(ctx.project_components)
-    dependencies_before = deepcopy(ctx.unified_dependencies)
-    room_snapshot_before = ctx.project_room_service.create_snapshot()
-
+    previous_cart = deepcopy(ctx.cart)
+    previous_confirmed_selections = deepcopy(ctx.confirmed_selections)
+    previous_project_components = deepcopy(ctx.project_components)
+    previous_dependencies = deepcopy(ctx.unified_dependencies)
+    previous_relationships = ctx.project_relationships
+    previous_room_snapshot = ctx.project_room_service.create_snapshot()
     ctx.project_relationships = imported.registry
     try:
         outcome = run_integrated_duct_network(
             ctx,
             network,
-            options or DuctDesignOptions(),
+            options,
             system_id=system_id,
-            fan_boundary=fan_boundary or FanBoundaryInput(),
+            fan_boundary=(
+                fan_boundary
+                if fan_boundary is not None
+                else FanBoundaryInput(
+                    fan_id="UNSPECIFIED",
+                    boundaries_defined=False,
+                    known_components_complete=False,
+                )
+            ),
             allocations=allocations,
             diffuser_results_by_room=diffuser_results,
             return_terminals=return_terminals,
             all_networks=all_networks,
             network_system_ids=network_system_ids,
+            cad_drawings=(CadDrawingContext(identity.drawing_id, cad_import, identity.session_id),),
         )
         record_p4_network_outcome(next_state, network, outcome)
     except Exception as exc:
+        stale_relationships = tuple(
+            relationship
+            for relationship in imported.registry.relationships
+            if relationship.status is RelationshipStatus.STALE
+        )
+        staged_state = None
+        affected_room_ids: set[str] = set()
+        affected_cad_handles: set[str] = set()
+        if stale_relationships:
+            staged_state = deepcopy(next_state)
+            staged_networks = dict(staged_state.get("networks") or {})
+            previous_entry = staged_networks.get(network.network_id)
+            previous_entry = dict(previous_entry) if isinstance(previous_entry, Mapping) else {}
+            snapshot = deepcopy(previous_entry.get("result_snapshot") or {})
+            snapshot["dependency_status"] = "STALE" if snapshot else "BLOCKED"
+            snapshot["stale_reason"] = (
+                "CAD mapping or topology changed. Review stale relationships, then recalculate."
+            )
+            snapshot["mapped_room_ids"] = sorted({
+                str(terminal.room_id)
+                for terminal in network.terminals
+                if terminal.room_id
+            })
+            staged_networks[network.network_id] = {
+                "system_id": system_id,
+                "network": to_primitive(network),
+                "result_snapshot": snapshot,
+            }
+            staged_state["networks"] = staged_networks
+            affected_room_ids.update(
+                str(terminal.room_id)
+                for terminal in network.terminals
+                if terminal.room_id
+            )
+            affected_room_ids.update(
+                str(relationship.room_id)
+                for relationship in stale_relationships
+                if relationship.room_id
+            )
+            affected_cad_handles.update(
+                str(relationship.cad_handle)
+                for relationship in stale_relationships
+                if relationship.cad_handle
+            )
+
         ctx.cart.clear()
-        ctx.cart.update(cart_before)
+        ctx.cart.update(previous_cart)
         ctx.confirmed_selections.clear()
-        ctx.confirmed_selections.update(selections_before)
+        ctx.confirmed_selections.update(previous_confirmed_selections)
         ctx.project_components.clear()
-        ctx.project_components.update(components_before)
-        ctx.project_relationships = relationships_before
+        ctx.project_components.update(previous_project_components)
         ctx.unified_dependencies.clear()
-        ctx.unified_dependencies.update(dependencies_before)
-        ctx.project_room_service.restore_snapshot(room_snapshot_before)
+        ctx.unified_dependencies.update(previous_dependencies)
+        ctx.project_relationships = previous_relationships
+        ctx.project_room_service.restore_snapshot(previous_room_snapshot)
         if isinstance(exc, (DuctNetworkIntegrationError, ValueError, TypeError, KeyError)):
-            raise CadP4ApplicationError(str(exc)) from exc
+            raise CadP4ApplicationError(
+                str(exc),
+                review_registry=imported.registry if stale_relationships else None,
+                staged_p4_state=staged_state,
+                affected_room_ids=tuple(sorted(affected_room_ids)),
+                affected_cad_handles=tuple(sorted(affected_cad_handles)),
+            ) from exc
+        raise
+    return CadP4ApplicationResult(
+        network=network,
+        outcome=outcome,
+        relationships=ctx.project_relationships,
+        p4_state=next_state,
+    )
+
+
+
+def recalculate_p4_network(
+    ctx: ProjectEquipmentContext,
+    p4_state: Mapping[str, Any],
+    *,
+    network_id: str,
+    options: DuctDesignOptions | None = None,
+    fittings: tuple[FittingInput, ...] | None = None,
+    fan_boundary: FanBoundaryInput | None = None,
+    cad_drawings: tuple[CadDrawingContext, ...] | None = None,
+) -> CadP4ApplicationResult:
+    """Recalculate one saved canonical P4 network from current project inputs.
+
+    The saved typed network and P4 records are the only inputs. The operation
+    fails closed on stale/unresolved relationships and publishes a detached P4
+    state only after the engineering orchestrator succeeds.
+    """
+    target_id = str(network_id or "").strip()
+    if not target_id:
+        raise CadP4ApplicationError("Select a canonical project network to recalculate.")
+    next_state = deepcopy(dict(p4_state))
+    networks, network_system_ids = _persisted_networks(next_state)
+    by_id = {item.network_id: item for item in networks}
+    network = by_id.get(target_id)
+    if network is None:
+        raise CadP4ApplicationError(f"Canonical P4 network {target_id!r} is unavailable.")
+    system_id = network_system_ids[target_id]
+    effective_cad_drawings = (
+        tuple(cad_drawings)
+        if cad_drawings is not None
+        else tuple(getattr(ctx, "cad_drawings", ()) or ())
+    )
+    saved_options, saved_fittings, saved_fan_boundary = _saved_calculation_inputs(
+        next_state["networks"][target_id]
+    )
+    effective_options = options if options is not None else saved_options
+    effective_fittings = tuple(fittings) if fittings is not None else saved_fittings
+    effective_fan_boundary = (
+        fan_boundary if fan_boundary is not None else saved_fan_boundary
+    )
+
+    allocations = tuple(
+        AirflowAllocationRecord.from_dict(row)
+        for row in next_state.get("airflow_allocations", ())
+        if isinstance(row, Mapping) and str(row.get("system_id") or "") == system_id
+    )
+    diffuser_results = {
+        str(room_id): _room_diffuser_result_from_dict(row)
+        for room_id, row in (next_state.get("diffuser_results") or {}).items()
+        if isinstance(row, Mapping) and str(row.get("system_id") or "") == system_id
+    }
+    return_terminals = tuple(
+        ReturnAirTerminalRecord.from_dict(row)
+        for row in next_state.get("return_terminals", ())
+        if isinstance(row, Mapping) and str(row.get("system_id") or "") == system_id
+    )
+
+    previous_dependencies = deepcopy(ctx.unified_dependencies)
+    previous_relationships = ctx.project_relationships
+    previous_room_snapshot = ctx.project_room_service.create_snapshot()
+    try:
+        available_room_layouts = {}
+        for layout_system_id, cart_item in (ctx.cart or {}).items():
+            if not isinstance(cart_item, Mapping):
+                continue
+            room_data = cart_item.get("cad_room_data")
+            if isinstance(room_data, Mapping):
+                available_room_layouts[str(layout_system_id)] = (room_data,)
+        # None means no Room Designer snapshot was supplied by the project.
+        # An empty mapping means an authoritative snapshot exists and contains
+        # zero layouts; passing {} here incorrectly invalidated every linked
+        # terminal and indoor unit during recalculation.
+        room_layouts_by_system = available_room_layouts or None
+
+        outcome = run_integrated_duct_network(
+            ctx,
+            network,
+            effective_options,
+            system_id=system_id,
+            fittings=effective_fittings,
+            fan_boundary=effective_fan_boundary,
+            allocations=allocations,
+            diffuser_results_by_room=diffuser_results,
+            return_terminals=return_terminals,
+            all_networks=networks,
+            network_system_ids=network_system_ids,
+            room_layouts_by_system=room_layouts_by_system,
+            cad_drawings=effective_cad_drawings,
+        )
+        record_p4_network_outcome(next_state, network, outcome)
+    except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError) as exc:
+        ctx.unified_dependencies.clear()
+        ctx.unified_dependencies.update(previous_dependencies)
+        ctx.project_relationships = previous_relationships
+        ctx.project_room_service.restore_snapshot(previous_room_snapshot)
+        raise CadP4ApplicationError(str(exc)) from exc
+    except RuntimeError:
+        # Preserve unexpected runtime failures, but never leak partial mutations.
+        ctx.unified_dependencies.clear()
+        ctx.unified_dependencies.update(previous_dependencies)
+        ctx.project_relationships = previous_relationships
+        ctx.project_room_service.restore_snapshot(previous_room_snapshot)
         raise
 
     return CadP4ApplicationResult(
@@ -285,4 +572,5 @@ __all__ = [
     "CadP4ApplicationError",
     "CadP4ApplicationResult",
     "integrate_cad_network_into_p4",
+    "recalculate_p4_network",
 ]

@@ -349,12 +349,23 @@ def test_selection_without_physical_placements_is_explicitly_unverified():
 def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeypatch):
     import main
     import integration.duct_network_integration as duct_network_integration
+    import integration.p4_dependency_coordinator as p4_coordinator
     from integration.p4_dependency_coordinator import (
         empty_p4_state,
         set_p4_allocations,
     )
 
     _, ctx, _, _, allocations = _setup()
+    invalidated_rooms = []
+    original_invalidate = p4_coordinator.invalidate_for_diffuser_change
+
+    def track_invalidation(context, p4_state, *, room_id, **kwargs):
+        invalidated_rooms.append(room_id)
+        return original_invalidate(
+            context, p4_state, room_id=room_id, **kwargs)
+
+    monkeypatch.setattr(
+        p4_coordinator, "invalidate_for_diffuser_change", track_invalidation)
     monkeypatch.setattr(
         duct_network_integration, "run_room_diffuser_selection",
         _run_room_diffuser_selection,
@@ -364,6 +375,16 @@ def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeyp
     app._confirmed_selections = ctx.confirmed_selections
     app._p4_state = empty_p4_state()
     set_p4_allocations(app._p4_state, allocations)
+    app._p4_state["networks"] = {
+        f"SUP-{index}": {
+            "network": {"network_type": "SUPPLY"},
+            "result_snapshot": {
+                "dependency_status": "CURRENT",
+                "mapped_room_ids": [allocation.project_room_id],
+            },
+        }
+        for index, allocation in enumerate(allocations, start=1)
+    }
     app.diff_sys_combo = SimpleNamespace(currentText=lambda: "SYS-1")
     app.diff_type_combo = SimpleNamespace(currentText=lambda: "Circular (CCD)")
     app.diff_max_nc = SimpleNamespace(value=lambda: 0)
@@ -376,6 +397,8 @@ def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeyp
     app.diff_metrics_lbl = SimpleNamespace(setText=lambda value: setattr(app, "metrics_text", value))
     app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
     app._equipment_context = lambda: ctx
+    app.project_relationships = ctx.project_relationships
+    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda *_args: None)
     app._cancel_diffuser_worker = lambda: None
     app._invalidate_diffuser_fallback = lambda: None
     app._populate_diffuser_candidate_choices = lambda *_args: None
@@ -394,6 +417,192 @@ def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeyp
     assert set(app._p4_state["diffuser_results"]) == {
         allocation.project_room_id for allocation in allocations
     }
+    assert set(invalidated_rooms) == {
+        allocation.project_room_id for allocation in allocations
+    }
+    assert all(
+        entry["result_snapshot"]["dependency_status"] == "STALE"
+        for entry in app._p4_state["networks"].values()
+    )
+
+
+
+def test_main_return_airflow_updates_single_explicit_p4_return_record(monkeypatch):
+    import main
+    import integration.p4_dependency_coordinator as p4_coordinator
+    from duct_design.orchestrator import to_primitive
+    from integration.duct_network_integration import ReturnAirTerminalRecord
+    from integration.p4_dependency_coordinator import (
+        empty_p4_state,
+        set_p4_allocations,
+        set_p4_return_terminals,
+    )
+
+    _, ctx, room_a, _, allocations = _setup()
+    invalidations = []
+    monkeypatch.setattr(
+        p4_coordinator,
+        "invalidate_for_return_change",
+        lambda _ctx, _state, **kwargs: invalidations.append(kwargs),
+    )
+    app = main.App.__new__(main.App)
+    app.diff_sys_combo = SimpleNamespace(currentText=lambda: "SYS-1")
+    app.cart = {"SYS-1": {}}
+    app._p4_state = empty_p4_state()
+    set_p4_allocations(app._p4_state, allocations)
+    set_p4_return_terminals(
+        app._p4_state,
+        (ReturnAirTerminalRecord(
+            "RG-A", room_a.room_id, "SYS-1", 350.0,
+            terminal_id="TR-A", network_id="RET-1",
+        ),),
+    )
+    return_network = DuctNetwork(
+        "RET-1",
+        NetworkType.RETURN,
+        (DuctNode("RGA", NodeType.TERMINAL), DuctNode("AHU", NodeType.END)),
+        (DuctNetworkSegment("RET-SEG", "RGA", "AHU", 10.0),),
+        (DuctTerminal("TR-A", "RGA", 350.0, room_a.room_id),),
+        "AHU",
+        sink_node_id="AHU",
+    )
+    app._p4_state["networks"]["RET-1"] = {
+        "system_id": "SYS-1",
+        "network": to_primitive(return_network),
+        "result_snapshot": {"dependency_status": "CURRENT"},
+    }
+    app._equipment_context = lambda: ctx
+    app.project_relationships = ctx.project_relationships
+    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda *_args: None)
+    app._mark_project_dirty = lambda: None
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app._calculate_current_diffuser = lambda: pytest.fail(
+        "Return-only changes must not recalculate supply diffuser selection"
+    )
+
+    app._on_return_cfm_changed(400.0)
+
+    updated = app._p4_state["return_terminals"][0]
+    assert updated["return_airflow"] == 400.0
+    assert updated["return_airflow_unit"] == "CFM"
+    assert updated["revision"] == 2
+    terminal = app._p4_state["networks"]["RET-1"]["network"]["terminals"][0]
+    assert terminal["required_airflow_cfm"] == 400.0
+    assert app._p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert invalidations[0]["room_id"] == room_a.room_id
+    assert invalidations[0]["network_ids"] == ("RET-1",)
+    assert "network is now STALE" in app.status_text
+
+
+
+def test_main_return_airflow_does_not_split_system_total_across_multiple_p4_rooms(monkeypatch):
+    import main
+    import integration.p4_dependency_coordinator as p4_coordinator
+    from integration.duct_network_integration import ReturnAirTerminalRecord
+    from integration.p4_dependency_coordinator import (
+        empty_p4_state,
+        set_p4_allocations,
+        set_p4_return_terminals,
+    )
+
+    _, ctx, room_a, room_b, allocations = _setup()
+    invalidations = []
+    monkeypatch.setattr(
+        p4_coordinator,
+        "invalidate_for_return_change",
+        lambda _ctx, _state, **kwargs: invalidations.append(kwargs),
+    )
+    app = main.App.__new__(main.App)
+    app.diff_sys_combo = SimpleNamespace(currentText=lambda: "SYS-1")
+    app.cart = {"SYS-1": {}}
+    app._p4_state = empty_p4_state()
+    set_p4_allocations(app._p4_state, allocations)
+    set_p4_return_terminals(
+        app._p4_state,
+        (
+            ReturnAirTerminalRecord(
+                "RG-A", room_a.room_id, "SYS-1", 300.0,
+                terminal_id="TR-A", network_id="RET-1",
+            ),
+            ReturnAirTerminalRecord(
+                "RG-B", room_b.room_id, "SYS-1", 400.0,
+                terminal_id="TR-B", network_id="RET-1",
+            ),
+        ),
+    )
+    app._equipment_context = lambda: ctx
+    app.project_relationships = ctx.project_relationships
+    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda *_args: None)
+    app._mark_project_dirty = lambda: None
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app._calculate_current_diffuser = lambda: pytest.fail(
+        "Return-only changes must not recalculate supply diffuser selection")
+
+    app._on_return_cfm_changed(900.0)
+
+    assert [record["return_airflow"] for record in app._p4_state["return_terminals"]] == [
+        300.0, 400.0
+    ]
+    assert len(invalidations) == 2
+    assert "was not split between rooms" in app.status_text
+
+
+
+def test_missing_cad_room_terminal_mapping_is_removed_and_network_staled(monkeypatch):
+    import main
+    from types import SimpleNamespace
+    from integration.project_relationships import (
+        AirTerminalKind,
+        ProjectRelationship,
+        ProjectRelationshipRegistry,
+        RelationshipSource,
+        RelationshipStatus,
+        RelationshipType,
+    )
+
+    _, ctx, room_a, _, _ = _setup()
+    relationship = ProjectRelationship(
+        relationship_id="REL-OLD",
+        relationship_type=RelationshipType.ROOM_TERMINAL,
+        status=RelationshipStatus.STALE,
+        source=RelationshipSource.IMPORTED,
+        room_id=room_a.room_id,
+        system_id="SYS-1",
+        network_id="SUP-1",
+        terminal_id="TERM-OLD",
+        air_terminal_id="DIFF-OLD",
+        air_terminal_kind=AirTerminalKind.DIFFUSER,
+        cad_handle="OLD-HANDLE",
+        stale_reasons=("source_entity_missing_from_revision",),
+    )
+    registry = ProjectRelationshipRegistry((relationship,), project_key="PROJECT-1")
+    ctx.project_relationships = registry
+    app = main.App.__new__(main.App)
+    app.project_relationships = registry
+    app._p4_state = {
+        "networks": {
+            "SUP-1": {
+                "system_id": "SYS-1",
+                "network": {"network_id": "SUP-1", "nodes": [], "segments": [], "terminals": []},
+                "result_snapshot": {"dependency_status": "CURRENT"},
+            },
+        },
+    }
+    app._equipment_context = lambda: ctx
+    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda *_args: None)
+    app._mark_project_dirty = lambda: None
+    app._refresh_relationship_diagnostics = lambda: None
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    monkeypatch.setattr(
+        main.QMessageBox, "question",
+        lambda *_args, **_kwargs: main.QMessageBox.Yes,
+    )
+    monkeypatch.setattr(main.QMessageBox, "warning", lambda *_args, **_kwargs: None)
+
+    assert app._on_p4_relationship_removal_requested("REL-OLD") is True
+    assert app.project_relationships.relationships == ()
+    assert app._p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert "Affected networks are STALE" in app.status_text
 
 
 def test_p4_report_handles_missing_pressure_and_nc_without_legacy_layout(monkeypatch):

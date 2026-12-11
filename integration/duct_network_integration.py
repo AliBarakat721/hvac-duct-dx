@@ -37,6 +37,7 @@ from duct_design.orchestrator import (
     EngineeringCalculationResult,
     EngineeringOrchestrator,
     FanBoundaryInput,
+    to_primitive,
 )
 from integration.airflow_allocation import (
     AirflowAllocationRecord,
@@ -811,6 +812,13 @@ def run_integrated_duct_network(
         "system_id": system_id,
         "mapped_room_ids": list(mapped_rooms_tuple),
         "terminal_mappings": terminal_mapping_records,
+        # Persist the exact engineering inputs so a later P4 recalculation is
+        # reproducible and cannot silently fall back to defaults or lose fittings.
+        "calculation_inputs": {
+            "options": to_primitive(options),
+            "fittings": to_primitive(fittings),
+            "fan_boundary": to_primitive(fan_boundary),
+        },
     }
 
     if net_type is NetworkType.SUPPLY:
