@@ -547,6 +547,94 @@ def test_main_return_airflow_does_not_split_system_total_across_multiple_p4_room
     assert "was not split between rooms" in app.status_text
 
 
+
+def test_missing_cad_relationship_can_be_retired_only_when_not_used_by_p4(monkeypatch):
+    import main
+    from types import SimpleNamespace
+    from integration.project_relationships import (
+        ProjectRelationship,
+        ProjectRelationshipRegistry,
+        RelationshipSource,
+        RelationshipStatus,
+        RelationshipType,
+    )
+
+    relationship = ProjectRelationship(
+        relationship_id="REL-OLD",
+        relationship_type=RelationshipType.CAD_SEGMENT_NETWORK,
+        status=RelationshipStatus.STALE,
+        source=RelationshipSource.IMPORTED,
+        network_id="OLD-NET",
+        cad_handle="OLD-HANDLE",
+        segment_ids=("OLD-SEG",),
+        stale_reasons=("source_entity_missing_from_revision",),
+    )
+    app = main.App.__new__(main.App)
+    app.project_relationships = ProjectRelationshipRegistry(
+        (relationship,), project_key="PROJECT-1"
+    )
+    app._p4_state = {"networks": {}}
+    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda *_args: None)
+    app._refresh_relationship_diagnostics = lambda validate=False: SimpleNamespace(
+        is_valid=True, errors=()
+    )
+    app._mark_project_dirty = lambda: None
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    monkeypatch.setattr(main.QMessageBox, "question", lambda *_args, **_kwargs: main.QMessageBox.Yes)
+    monkeypatch.setattr(main.QMessageBox, "warning", lambda *_args, **_kwargs: None)
+
+    assert app._on_p4_relationship_removal_requested("REL-OLD") is True
+    assert app.project_relationships.relationships == ()
+
+
+def test_missing_cad_relationship_cannot_be_removed_while_segment_is_in_active_network(monkeypatch):
+    import main
+    from types import SimpleNamespace
+    from integration.project_relationships import (
+        ProjectRelationship,
+        ProjectRelationshipRegistry,
+        RelationshipSource,
+        RelationshipStatus,
+        RelationshipType,
+    )
+
+    relationship = ProjectRelationship(
+        relationship_id="REL-OLD",
+        relationship_type=RelationshipType.CAD_SEGMENT_NETWORK,
+        status=RelationshipStatus.STALE,
+        source=RelationshipSource.IMPORTED,
+        network_id="NET-1",
+        cad_handle="OLD-HANDLE",
+        segment_ids=("SEG-1",),
+        stale_reasons=("source_entity_missing_from_revision",),
+    )
+    app = main.App.__new__(main.App)
+    app.project_relationships = ProjectRelationshipRegistry(
+        (relationship,), project_key="PROJECT-1"
+    )
+    app._p4_state = {
+        "networks": {
+            "NET-1": {
+                "network": {
+                    "network_id": "NET-1",
+                    "segments": [{"segment_id": "SEG-1"}],
+                    "terminals": [],
+                },
+            },
+        },
+    }
+    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda *_args: None)
+    app._refresh_relationship_diagnostics = lambda validate=False: SimpleNamespace(
+        is_valid=True, errors=()
+    )
+    app._mark_project_dirty = lambda: None
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    monkeypatch.setattr(main.QMessageBox, "warning", lambda *_args, **_kwargs: None)
+
+    assert app._on_p4_relationship_removal_requested("REL-OLD") is False
+    assert app.project_relationships.relationships == (relationship,)
+
+
 def test_p4_report_handles_missing_pressure_and_nc_without_legacy_layout(monkeypatch):
     import diffuser_report
     from openpyxl import Workbook
