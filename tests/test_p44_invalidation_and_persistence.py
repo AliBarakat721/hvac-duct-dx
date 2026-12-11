@@ -463,6 +463,7 @@ def test_saved_fitting_input_reconstructs_typed_enum_and_geometry_fields():
             evaluation_unit_system="IP",
             evaluation_inputs=(("W", 12.0), ("H", 10.0)),
             evaluation_input_units=(("W", "in"), ("H", "in")),
+            geometry_bindings=(("W", "inlet_width_in", "in"), ("H", "inlet_height_in", "in")),
             evaluation_outputs=(("Co", 0.42),),
             evaluation_output_units=(("Co", "(Co)"),),
         ),
@@ -944,6 +945,10 @@ def test_recalculation_persists_typed_fitting_inputs():
     assert saved[0]["coefficient"]["evaluation_input_units"] == [
         ["W", "in"], ["H", "in"]
     ]
+    assert saved[0]["coefficient"]["geometry_bindings"] == [
+        ["W", "inlet_width_in", "in"], ["H", "inlet_height_in", "in"]
+    ]
+    assert saved[0]["coefficient"]["validity"] == "PROVISIONAL"
     assert snapshot["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-01"
 
 
@@ -1075,6 +1080,10 @@ def test_manufacturer_fitting_survives_project_save_reopen_and_recalculation(tmp
     restored_snapshot = restored_p4["networks"]["SUP-1"]["result_snapshot"]
     restored_fitting = restored_snapshot["provenance"]["calculation_inputs"]["fittings"][0]
     assert restored_fitting == first_fittings[0]
+    assert restored_fitting["coefficient"]["geometry_bindings"] == [
+        ["W", "inlet_width_in", "in"], ["H", "inlet_height_in", "in"]
+    ]
+    assert restored_fitting["coefficient"]["validity"] == "PROVISIONAL"
     assert restored_snapshot["input_fingerprint"] == first_snapshot["input_fingerprint"]
     assert restored_snapshot["result_fingerprint"] == first_snapshot["result_fingerprint"]
 
