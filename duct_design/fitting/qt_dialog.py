@@ -173,10 +173,17 @@ class AddFittingInputDialog(QDialog):
         self.reference_combo.currentIndexChanged.connect(self._update_velocity_hint)
         self._refresh_search()
 
-    def closeEvent(self, event) -> None:
+    def _close_database(self) -> None:
         if self._database is not None:
             self._database.close()
             self._database = None
+
+    def done(self, result: int) -> None:
+        self._close_database()
+        super().done(result)
+
+    def closeEvent(self, event) -> None:
+        self._close_database()
         super().closeEvent(event)
 
     def _refresh_search(self) -> None:
