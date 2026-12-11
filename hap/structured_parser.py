@@ -7,6 +7,7 @@ from pathlib import Path
 from extractors import PDFNativeText, RTFNativeText
 
 from .file_detector import FileDetector
+from .normalization import parse_number
 from .models import (
     AirSystem,
     CoolingData,
@@ -23,7 +24,7 @@ from .models import (
 from .section_splitter import SectionSplitter
 from .validation import validate_system
 
-_NUMBER = r"[+-]?(?:\d+(?:[,.]\d+)?|\.\d+)"
+_NUMBER = r"[+-]?(?:\d{1,3}(?:[,.]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?|\.\d+)"
 
 
 class StructuredHAPParser:
@@ -117,7 +118,7 @@ class StructuredHAPParser:
                 zone_name=zone_name,
                 area=cls._source(values[4], "ft²", "ft²", section.name, line + 8),
                 cooling_load=LoadData(
-                    total=cls._source(values[0], "MBH", "Btu/hr", section.name, line + 2, factor=1000),
+                    sensible=cls._source(values[0], "MBH", "Btu/hr", section.name, line + 2, factor=1000),
                     airflow=cls._source(values[1], "CFM", "CFM", section.name, line + 3),
                 ),
                 heating_load=LoadData(
@@ -171,7 +172,7 @@ class StructuredHAPParser:
                     multiplier=cls._source(values[0], "multiplier", "ratio", section.name, line + 1),
                     area=cls._source(values[4], "ft²", "ft²", section.name, line + 6),
                     cooling_load=LoadData(
-                        total=cls._source(values[1], "MBH", "Btu/hr", section.name, line + 3, factor=1000),
+                        sensible=cls._source(values[1], "MBH", "Btu/hr", section.name, line + 3, factor=1000),
                         airflow=cls._source(values[2], "CFM", "CFM", section.name, line + 5),
                     ),
                     heating_load=LoadData(
@@ -195,16 +196,17 @@ class StructuredHAPParser:
                     continue
                 skip_next = False
             if skip_time and re.search(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b", line, re.I):
-                skip_next = True
+                # HAP prints the peak month/time in its own table cell. Skip
+                # that cell only; the following numeric cell is a real value.
+                skip_next = False
                 continue
             stripped = line.strip()
             if not stripped or not re.fullmatch(r"[+\-0-9., \t]+", stripped):
                 continue
             for token in re.findall(_NUMBER, stripped):
-                try:
-                    values.append(float(token.replace(",", ".")))
-                except ValueError:
-                    pass
+                parsed = parse_number(token)
+                if parsed.state == "extracted" and parsed.value is not None:
+                    values.append(parsed.value)
         return values
 
     @staticmethod
@@ -243,11 +245,10 @@ class StructuredHAPParser:
         match = pattern.search(joined)
         if not match:
             return None
-        raw = match.group("number").replace(",", ".")
-        try:
-            original = float(raw)
-        except ValueError:
+        parsed = parse_number(match.group("number"))
+        if parsed.state != "extracted" or parsed.value is None:
             return None
+        original = parsed.value
         unit = (match.groupdict().get("unit") or "").strip() or None
         normalized, normalized_unit = cls._normalize(original, unit, quantity)
         line = joined[:match.start("number")].count("\n") + section.start_line
