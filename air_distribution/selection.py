@@ -34,6 +34,61 @@ def _neck_area_m2(family: str, neck_size: str) -> float | None:
     return None
 
 
+def _catalog_ceiling_airflow_limit(mounting_height_m: float | None) -> dict[str, Any]:
+    """Interpolate the existing page-5 catalog ceiling-height limit without extrapolation."""
+    if mounting_height_m is None:
+        return {"status": "mounting_height_unavailable"}
+    try:
+        height_ft = float(mounting_height_m) / 0.3048
+    except (TypeError, ValueError):
+        return {"status": "invalid_mounting_height"}
+    if not math.isfinite(height_ft) or height_ft <= 0:
+        return {"status": "invalid_mounting_height"}
+    from diffuser_catalog_records import ceiling_selection_limits
+
+    rows = ceiling_selection_limits()
+    if not rows or height_ft < rows[0].ceiling_height_ft or height_ft > rows[-1].ceiling_height_ft:
+        return {
+            "status": "outside_catalog_height_range",
+            "mounting_height_ft": height_ft,
+            "source_page": 5,
+            "verification_status": "transcribed_needs_vendor_confirmation",
+        }
+    for row in rows:
+        if math.isclose(height_ft, row.ceiling_height_ft, rel_tol=0.0, abs_tol=1e-9):
+            maximum = row.max_airflow_cfm_per_diffuser
+            return {
+                "status": "available",
+                "mounting_height_ft": height_ft,
+                "max_airflow_cfm_per_diffuser": maximum,
+                "max_supply_delta_t_f": row.max_supply_delta_t_f,
+                "source_page": row.printed_page,
+                "verification_status": row.verification_status,
+                "notes": row.notes,
+            }
+    for low, high in zip(rows, rows[1:]):
+        if low.ceiling_height_ft < height_ft < high.ceiling_height_ft:
+            fraction = (height_ft - low.ceiling_height_ft) / (
+                high.ceiling_height_ft - low.ceiling_height_ft
+            )
+            maximum = low.max_airflow_cfm_per_diffuser + fraction * (
+                high.max_airflow_cfm_per_diffuser - low.max_airflow_cfm_per_diffuser
+            )
+            delta_t = low.max_supply_delta_t_f + fraction * (
+                high.max_supply_delta_t_f - low.max_supply_delta_t_f
+            )
+            return {
+                "status": "interpolated",
+                "mounting_height_ft": height_ft,
+                "max_airflow_cfm_per_diffuser": maximum,
+                "max_supply_delta_t_f": delta_t,
+                "source_page": low.printed_page,
+                "verification_status": "transcribed_needs_vendor_confirmation",
+                "notes": "Linear interpolation between printed catalog ceiling-height rows; not vendor-confirmed.",
+            }
+    return {"status": "unavailable"}
+
+
 def evaluate_selected_diffuser_screening(
     candidate: Mapping[str, Any],
     *,
@@ -73,6 +128,23 @@ def evaluate_selected_diffuser_screening(
         "status": "not_screened",
         "warnings": warnings,
     }
+    height_limit = _catalog_ceiling_airflow_limit(mounting_height_m)
+    result["catalog_ceiling_height_limit"] = height_limit
+    if height_limit.get("status") in {"available", "interpolated"}:
+        maximum = height_limit["max_airflow_cfm_per_diffuser"]
+        height_status = (
+            "above_transcribed_limit"
+            if airflow_value > maximum
+            else "within_transcribed_limit"
+        )
+        result["catalog_height_airflow_status"] = height_status
+        if height_status == "above_transcribed_limit":
+            warnings.append(
+                "Per-diffuser airflow exceeds the transcribed page-5 ceiling-height limit; "
+                "this is an unverified catalog advisory, not an automatic rejection."
+            )
+    else:
+        result["catalog_height_airflow_status"] = height_limit.get("status")
     if family == "3scd":
         result["status"] = "unsupported_generic_coefficient"
         warnings.append("No generic ASHRAE Kc3 is published here for the three-way ceiling pattern.")
