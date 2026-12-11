@@ -1156,6 +1156,15 @@ def _validate_p4_state(
         ):
             raise ProjectFileError(
                 f"p4_state.system_results[{system_id!r}].network_ids must be a non-empty unique string array.")
+        expected_network_ids = {
+            network_id
+            for network_id, entry in state.get("networks", {}).items()
+            if isinstance(entry, Mapping) and entry.get("system_id") == system_id
+        }
+        if status == "CURRENT" and set(network_ids) != expected_network_ids:
+            raise ProjectFileError(
+                f"p4_state.system_results[{system_id!r}].network_ids must include every network in the system."
+            )
         status = obj.get("dependency_status", "CURRENT")
         if status not in DEPENDENCY_STATUSES:
             raise ProjectFileError(
@@ -1218,14 +1227,7 @@ def _validate_p4_state(
                 f"p4_state.system_results[{system_id!r}].fan_boundary air density must be finite and positive.")
 
         if status == "CURRENT":
-            expected_network_ids = {
-                network_id
-                for network_id, entry in state.get("networks", {}).items()
-                if isinstance(entry, Mapping) and entry.get("system_id") == system_id
-            }
-            if set(network_ids) != expected_network_ids:
-                raise ProjectFileError(
-                    f"p4_state.system_results[{system_id!r}].network_ids must include every network in the system.")
+
             network_types = {
                 parsed_networks[network_id].network_type.value
                 for network_id in network_ids
