@@ -258,8 +258,81 @@ def integrate_cad_network_into_p4(
     )
 
 
+
+def recalculate_p4_network(
+    ctx: ProjectEquipmentContext,
+    p4_state: Mapping[str, Any],
+    *,
+    network_id: str,
+    options: DuctDesignOptions | None = None,
+    fan_boundary: FanBoundaryInput | None = None,
+) -> CadP4ApplicationResult:
+    """Recalculate one saved canonical P4 network from current project inputs.
+
+    The saved typed network and P4 records are the only inputs. The operation
+    fails closed on stale/unresolved relationships and publishes a detached P4
+    state only after the engineering orchestrator succeeds.
+    """
+    target_id = str(network_id or "").strip()
+    if not target_id:
+        raise CadP4ApplicationError("Select a canonical project network to recalculate.")
+    next_state = deepcopy(dict(p4_state))
+    networks, network_system_ids = _persisted_networks(next_state)
+    by_id = {item.network_id: item for item in networks}
+    network = by_id.get(target_id)
+    if network is None:
+        raise CadP4ApplicationError(f"Canonical P4 network {target_id!r} is unavailable.")
+    system_id = network_system_ids[target_id]
+
+    allocations = tuple(
+        AirflowAllocationRecord.from_dict(row)
+        for row in next_state.get("airflow_allocations", ())
+        if isinstance(row, Mapping) and str(row.get("system_id") or "") == system_id
+    )
+    diffuser_results = {
+        str(room_id): _room_diffuser_result_from_dict(row)
+        for room_id, row in (next_state.get("diffuser_results") or {}).items()
+        if isinstance(row, Mapping) and str(row.get("system_id") or "") == system_id
+    }
+    return_terminals = tuple(
+        ReturnAirTerminalRecord.from_dict(row)
+        for row in next_state.get("return_terminals", ())
+        if isinstance(row, Mapping) and str(row.get("system_id") or "") == system_id
+    )
+
+    previous_dependencies = deepcopy(ctx.unified_dependencies)
+    previous_relationships = ctx.project_relationships
+    try:
+        outcome = run_integrated_duct_network(
+            ctx,
+            network,
+            options or DuctDesignOptions(),
+            system_id=system_id,
+            fan_boundary=fan_boundary or FanBoundaryInput(),
+            allocations=allocations,
+            diffuser_results_by_room=diffuser_results,
+            return_terminals=return_terminals,
+            all_networks=networks,
+            network_system_ids=network_system_ids,
+        )
+    except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError) as exc:
+        ctx.unified_dependencies.clear()
+        ctx.unified_dependencies.update(previous_dependencies)
+        ctx.project_relationships = previous_relationships
+        raise CadP4ApplicationError(str(exc)) from exc
+
+    record_p4_network_outcome(next_state, network, outcome)
+    return CadP4ApplicationResult(
+        network=network,
+        outcome=outcome,
+        relationships=ctx.project_relationships,
+        p4_state=next_state,
+    )
+
+
 __all__ = [
     "CadP4ApplicationError",
     "CadP4ApplicationResult",
     "integrate_cad_network_into_p4",
+    "recalculate_p4_network",
 ]
