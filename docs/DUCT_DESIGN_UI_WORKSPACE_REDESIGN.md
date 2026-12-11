@@ -1,6 +1,6 @@
 # Duct Design UI Workspace Redesign
 
-**Status:** Gate 2 refinement and Gate 3 integration in progress; fitting authoring implemented, verification pending  
+**Status:** Gate 2 implementation in progress; complete Supply/Return calculation core added, P4/UI integration and verification pending  
 **Base:** `main` at `fbc22294a602415faf8fc0266e96656bc100db62`  
 **Branch:** `feature/duct-design-ui-workspace`
 
@@ -74,6 +74,24 @@ The provenance label is informational and does not alter the calculation engine'
 - Roughness catalog values and custom roughness behavior.
 - Existing `to_project_data` / `restore_project_data` payload structure and fingerprint checks.
 - P4 project state and relationship-registry ownership.
+
+## Gate 2 — Supply + Return implementation
+
+The Gate 2 branch adds `EngineeringOrchestrator.calculate_system` as a system-level calculation entry point. It accepts one or more canonical SUPPLY and RETURN networks, sizes and analyzes each network using the existing engineering engines, then builds one `FanSystemType.COMPLETE` pressure budget from the governing critical path of every network. Component IDs are namespaced by network so identical local segment/terminal IDs cannot collide when networks are combined.
+
+The complete-circuit calculation:
+- requires at least one SUPPLY and one RETURN network;
+- sums parallel network airflow separately for each side and checks both sides against the fan design airflow;
+- selects the governing critical pressure path per side through the existing fan engine;
+- keeps terminal pressure requirements explicit; missing terminal pressure prevents a complete pressure budget;
+- retains the existing non-authoritative FESP disclosure;
+- preserves provisional/unverified fitting and legacy aggregate `ΣK` evidence as PRELIMINARY rather than promoting it to verified.
+
+Fan boundary velocity handling now distinguishes missing values from invalid values. Missing inlet/outlet velocity is reported as incomplete evidence: component loss and eligible external-static screening may remain visible, but fan total pressure is not calculated. Negative or non-finite velocities remain blocking input errors. No default velocity is synthesized.
+
+Focused regressions are added in `tests/test_gate2_supply_return_system.py` and `tests/test_fan_static_pressure.py`.
+
+**Not yet complete:** this core API is not yet wired into the canonical P4 save/recalculate workflow or a dedicated Project Networks fan-boundary editor. Gate 2 must not be accepted until those UI/persistence paths, per-system fan boundary component inputs, Supply/Return pressure checks, and the full test/installed-GUI round trip are implemented and verified.
 
 ## Remaining work before this redesign can be considered complete
 
