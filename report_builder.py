@@ -702,7 +702,10 @@ def generate_detailed_report(db_path, system_model, design_conditions,
 
         if esp is not None and fan:
             sound = _get_sound(conn, model['id'], fan, esp, prefix=table_prefix)
-            heat = _get_heating(conn, model['id'], fan, esp, prefix=table_prefix)
+            heat = _get_heating(
+                conn, model['id'], fan, esp, prefix=table_prefix,
+                outdoor_condition=design_conditions.get('heating_outdoor_condition'),
+            )
         else:
             sound = heat = None
 
