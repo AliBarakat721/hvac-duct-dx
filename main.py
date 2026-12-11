@@ -2658,7 +2658,11 @@ class App(QMainWindow):
         for key in sorted(drawing_contexts):
             source = drawing_sources.get(key)
             if source is None:
-                raise ValueError(f"CAD drawing context {key!r} has no persisted source evidence.")
+                logging.getLogger(__name__).warning(
+                    "CAD drawing context %r has no persisted source evidence; withholding it.",
+                    key,
+                )
+                continue
             try:
                 fingerprint = sha256(Path(source["source_path"]).read_bytes()).hexdigest()
             except OSError as exc:
