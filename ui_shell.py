@@ -2933,30 +2933,42 @@ def refresh_shell(app):
         app.eq_title.setText("MANUAL REQUIREMENTS")
     _refresh_best(app)
 
-    # diffuser page — keep combo + summary in sync with cart
+    # diffuser page — preserve the selected system by stable key, not list index.
     if hasattr(app, "diff_sys_combo"):
-        prev = app.diff_sys_combo.currentIndex()
-        app.diff_sys_combo.blockSignals(True)
-        app.diff_sys_combo.clear()
-        for k in app.cart:
-            app.diff_sys_combo.addItem(k)
-        if 0 <= prev < app.diff_sys_combo.count():
-            app.diff_sys_combo.setCurrentIndex(prev)
-        elif app.diff_sys_combo.count() > 0:
-            app.diff_sys_combo.setCurrentIndex(0)
-        app.diff_sys_combo.blockSignals(False)
+        previous_name = app.diff_sys_combo.currentText()
+        was_blocked = app.diff_sys_combo.blockSignals(True)
+        try:
+            app.diff_sys_combo.clear()
+            for system_key in app.cart:
+                app.diff_sys_combo.addItem(system_key)
+            restored_index = app.diff_sys_combo.findText(previous_name)
+            if restored_index >= 0:
+                app.diff_sys_combo.setCurrentIndex(restored_index)
+            elif app.diff_sys_combo.count() > 0:
+                app.diff_sys_combo.setCurrentIndex(0)
+        finally:
+            app.diff_sys_combo.blockSignals(was_blocked)
 
         if (app.diff_sys_combo.count() > 0
                 and hasattr(app, "_on_diffuser_sys_changed")):
             project_loading = getattr(app, "_project_loading", False)
             app._on_diffuser_sys_changed(recalculate=False)
-            if not project_loading:
+            if (not project_loading
+                    and not getattr(app, "_diffuser_calculation_pending", False)):
                 current_name = app.diff_sys_combo.currentText()
                 item = app.cart.get(current_name, {})
                 selection = item.get("diffuser_selection") or {}
+                candidate_owner = getattr(
+                    app, "_diffuser_candidate_system_key", None)
                 if (not selection
-                        or not _diffuser_selection_matches_inputs(app, item)):
+                        or not _diffuser_selection_matches_inputs(app, item)
+                        or candidate_owner != current_name):
                     app._on_diffuser_sys_changed(recalculate=True)
+        else:
+            clear_candidates = getattr(
+                app, "_clear_diffuser_candidate_choices", None)
+            if clear_candidates is not None:
+                clear_candidates()
 
         if hasattr(app, "diff_progress"):
             app.diff_progress.setText(diffuser_progress_text(
