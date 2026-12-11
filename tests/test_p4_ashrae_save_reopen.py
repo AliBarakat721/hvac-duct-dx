@@ -14,6 +14,7 @@ from duct_design.fitting.models import (
     FittingType,
     ReferenceVelocity,
 )
+from duct_design.orchestrator import FanBoundaryInput
 from integration.cad_p4_application import recalculate_p4_network
 from project_persistence import create_project_document, load_project, restore_p4_state, save_project
 from test_ashrae_fitting_database import make_database
@@ -135,5 +136,16 @@ def test_p4_recalculation_rejects_density_mismatch_without_mutating_saved_state(
     with pytest.raises(CadP4ApplicationError, match="does not match Fan Boundary air density"):
         recalculate_p4_network(
             ctx, p4_state, network_id="SUP-1", fittings=(fitting,),
+        )
+    assert p4_state == original_state
+
+    matching_fitting = replace(fitting, air_density_kg_m3=1.204)
+    with pytest.raises(CadP4ApplicationError, match="does not match Fan Boundary air density"):
+        recalculate_p4_network(
+            ctx,
+            p4_state,
+            network_id="SUP-1",
+            fittings=(matching_fitting,),
+            fan_boundary=FanBoundaryInput(air_density_kg_m3=1.30),
         )
     assert p4_state == original_state
