@@ -66,6 +66,11 @@ jobs:
       - name: Compile sources
         run: python -m compileall -q .
 
+      - name: Build and validate the unified internal database
+        run: |
+          python build_db.py
+          python build_db.py --validate-only
+
       - name: Run tests
         env:
           QT_QPA_PLATFORM: offscreen
