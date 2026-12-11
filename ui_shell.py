@@ -1937,6 +1937,8 @@ def _build_engineering_selection_panel(app):
     app.p3_status.setWordWrap(True)
     app.p3_status.setStyleSheet(f"color:{C_MUTED};background:transparent;")
     v.addWidget(app.p3_status)
+    for field in (app.p3_indoor_db, app.p3_indoor_wb, app.p3_outdoor_db):
+        field.textChanged.connect(app._p3_design_conditions_changed)
     return panel
 
 
