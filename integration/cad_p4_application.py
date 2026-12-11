@@ -439,7 +439,7 @@ def integrate_cad_network_into_p4(
         ctx.unified_dependencies.update(previous_dependencies)
         ctx.project_relationships = previous_relationships
         ctx.project_room_service.restore_snapshot(previous_room_snapshot)
-        if isinstance(exc, (DuctNetworkIntegrationError, ValueError, TypeError, KeyError, RuntimeError)):
+        if isinstance(exc, (DuctNetworkIntegrationError, ValueError, TypeError, KeyError)):
             raise CadP4ApplicationError(
                 str(exc),
                 review_registry=imported.registry if stale_relationships else None,
