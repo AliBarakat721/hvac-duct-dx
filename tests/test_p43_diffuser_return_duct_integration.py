@@ -492,6 +492,58 @@ def test_main_return_airflow_updates_single_explicit_p4_return_record(monkeypatc
     assert "network is now STALE" in app.status_text
 
 
+
+def test_main_return_airflow_does_not_split_system_total_across_multiple_p4_rooms(monkeypatch):
+    import main
+    import integration.p4_dependency_coordinator as p4_coordinator
+    from integration.duct_network_integration import ReturnAirTerminalRecord
+    from integration.p4_dependency_coordinator import (
+        empty_p4_state,
+        set_p4_allocations,
+        set_p4_return_terminals,
+    )
+
+    _, ctx, room_a, room_b, allocations = _setup()
+    invalidations = []
+    monkeypatch.setattr(
+        p4_coordinator,
+        "invalidate_for_return_change",
+        lambda _ctx, _state, **kwargs: invalidations.append(kwargs),
+    )
+    app = main.App.__new__(main.App)
+    app.diff_sys_combo = SimpleNamespace(currentText=lambda: "SYS-1")
+    app.cart = {"SYS-1": {}}
+    app._p4_state = empty_p4_state()
+    set_p4_allocations(app._p4_state, allocations)
+    set_p4_return_terminals(
+        app._p4_state,
+        (
+            ReturnAirTerminalRecord(
+                "RG-A", room_a.room_id, "SYS-1", 300.0,
+                terminal_id="TR-A", network_id="RET-1",
+            ),
+            ReturnAirTerminalRecord(
+                "RG-B", room_b.room_id, "SYS-1", 400.0,
+                terminal_id="TR-B", network_id="RET-1",
+            ),
+        ),
+    )
+    app._equipment_context = lambda: ctx
+    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda _state: None)
+    app._mark_project_dirty = lambda: None
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app._calculate_current_diffuser = lambda: pytest.fail(
+        "Return-only changes must not recalculate supply diffuser selection")
+
+    app._on_return_cfm_changed(900.0)
+
+    assert [record["return_airflow"] for record in app._p4_state["return_terminals"]] == [
+        300.0, 400.0
+    ]
+    assert len(invalidations) == 2
+    assert "was not split between rooms" in app.status_text
+
+
 def test_p4_report_handles_missing_pressure_and_nc_without_legacy_layout(monkeypatch):
     import diffuser_report
     from openpyxl import Workbook
