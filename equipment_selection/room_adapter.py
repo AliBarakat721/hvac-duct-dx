@@ -168,6 +168,7 @@ def provenance_for_room(room: RoomEngineering) -> dict[str, Any]:
         "extraction_metadata": dict(room.extraction_metadata),
         "validation_status": room.validation_status,
         "validation_messages": list(room.validation_messages),
+        "heating_outdoor_condition": (str(getattr(design, "heating_outdoor_condition", "") or "").strip() or None),
         "values": {
             "total_cooling": _value_provenance(
                 _load_value(room, "total_cooling_w"), BTUH_PER_W, THERMAL_UNIT
