@@ -247,6 +247,11 @@ class DiffuserSelectionService:
             )
             return self._rejected(request, status, invalid)
 
+        pressure_mode = request.pressure_limit_mode or (
+            PressureLimitMode.HARD_LIMIT.value
+            if request.max_pressure_drop_inwg is not None
+            else PressureLimitMode.UNSPECIFIED.value
+        )
         request_system_id = request.metadata.get("system_id")
         if expected_system_id is not None and (
                 str(request_system_id or "").strip() != str(expected_system_id).strip()):
@@ -324,7 +329,7 @@ class DiffuserSelectionService:
                     pressure_assessment = assess_pressure(
                         record,
                         basis=request.pressure_basis,
-                        mode=request.pressure_limit_mode,
+                        mode=pressure_mode,
                         limit_inwg=request.max_pressure_drop_inwg,
                     )
                     if pressure_assessment.rejection_reason:
@@ -375,7 +380,7 @@ class DiffuserSelectionService:
             if request.max_nc is not None:
                 rejected.append("no candidate satisfies the requested NC limit")
             if (request.max_pressure_drop_inwg is not None
-                    and request.pressure_limit_mode == PressureLimitMode.HARD_LIMIT.value
+                    and pressure_mode == PressureLimitMode.HARD_LIMIT.value
                     and not pressure_rejections):
                 rejected.append("no candidate satisfies the requested pressure limit")
             if request.required_throw_ft is not None:
@@ -398,7 +403,7 @@ class DiffuserSelectionService:
             "max_nc": request.max_nc,
             "max_pressure_drop_inwg": request.max_pressure_drop_inwg,
             "pressure_basis": request.pressure_basis,
-            "pressure_limit_mode": request.pressure_limit_mode,
+            "pressure_limit_mode": pressure_mode,
             "required_throw_ft": request.required_throw_ft,
             "neck_size": request.neck_size,
             "allow_additional_diffusers": request.allow_additional_diffusers,
@@ -513,13 +518,15 @@ class DiffuserSelectionService:
             PressureBasis(request.pressure_basis)
         except (TypeError, ValueError):
             errors.append("pressure_basis must be 'total' or 'static'")
-        try:
-            PressureLimitMode(request.pressure_limit_mode)
-        except (TypeError, ValueError):
-            errors.append(
-                "pressure_limit_mode must be 'hard_limit', 'preference', or 'unspecified'"
-            )
-        if (request.pressure_limit_mode != PressureLimitMode.UNSPECIFIED.value
+        if request.pressure_limit_mode is not None:
+            try:
+                PressureLimitMode(request.pressure_limit_mode)
+            except (TypeError, ValueError):
+                errors.append(
+                    "pressure_limit_mode must be 'hard_limit', 'preference', or 'unspecified'"
+                )
+        if (request.pressure_limit_mode is not None
+                and request.pressure_limit_mode != PressureLimitMode.UNSPECIFIED.value
                 and request.max_pressure_drop_inwg is None):
             errors.append("a pressure limit is required for hard_limit or preference mode")
         if not isinstance(request.metadata, Mapping):
