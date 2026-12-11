@@ -45,6 +45,7 @@ class CoefficientSource(StrEnum):
     MANUFACTURER = "MANUFACTURER"
     VERIFIED_REFERENCE = "VERIFIED_REFERENCE"
     ESTIMATE = "ESTIMATE"
+    CATALOG_REFERENCE = "CATALOG_REFERENCE"
 
 
 class CoefficientValidity(StrEnum):
