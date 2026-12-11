@@ -259,7 +259,10 @@ class AddFittingInputDialog(QDialog):
         while self.input_form.rowCount():
             self.input_form.removeRow(0)
         self._input_edits.clear()
-        self.input_form.addRow("Source", QLabel("ASHRAE Duct Fitting Database"))
+        self.input_form.addRow(
+            "Source",
+            QLabel(f"ASHRAE Duct Fitting Database v{self._database.version}"),
+        )
         self.input_form.addRow("Source path", QLabel(" / ".join(fitting.path)))
         for spec in specs:
             edit = QLineEdit()
@@ -267,6 +270,10 @@ class AddFittingInputDialog(QDialog):
             edit.setText("" if default is None else str(default))
             edit.setPlaceholderText("Required input" if default is None else "ASHRAE database default")
             unit = spec.ip_unit or "source units"
+            edit.setToolTip(
+                f"Database range: {spec.ip_minimum if spec.ip_minimum is not None else '—'} "
+                f"to {spec.ip_maximum if spec.ip_maximum is not None else '—'} {unit}"
+            )
             self.input_form.addRow(f"{spec.prompt or spec.variable} [{spec.variable}] ({unit})", edit)
             edit.textChanged.connect(self._invalidate_evaluation)
             self._input_edits[spec.variable] = edit
