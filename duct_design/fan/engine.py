@@ -115,12 +115,27 @@ def pressure_path_from_critical_path(
         and terminal_path.terminal_pressure_loss_inwg is not None
         and terminal_path.terminal_pressure_loss_inwg > 0
     ):
+        terminal_airflow_cfm = airflow_cfm
+        if terminal_path.segment_losses:
+            # Supply paths are fan-to-terminal; explicit return paths are
+            # terminal-to-fan. The terminal-side segment carries the terminal
+            # airflow, which may be only a fraction of total fan airflow.
+            terminal_segment = (
+                terminal_path.segment_losses[0]
+                if analysis.network_type is NetworkType.RETURN
+                else terminal_path.segment_losses[-1]
+            )
+            if not _finite_positive(terminal_segment.airflow_cfm):
+                raise FanPressureCalculationError(
+                    "Critical terminal path has no valid terminal airflow."
+                )
+            terminal_airflow_cfm = terminal_segment.airflow_cfm
         contributions.append(PressureContribution(
             component_id=f"{analysis.critical_terminal_id}:terminal",
             component_type=PressureComponentType.TERMINAL,
             pressure_loss=terminal_path.terminal_pressure_loss_inwg,
             pressure_unit=PressureUnit.IN_WG,
-            airflow_cfm=airflow_cfm,
+            airflow_cfm=terminal_airflow_cfm,
             data_source=PressureDataSource.MANUFACTURER,
             boundary=boundary,
             network_id=analysis.network_id,
