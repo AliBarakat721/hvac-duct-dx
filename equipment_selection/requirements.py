@@ -30,6 +30,7 @@ from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
 from calculation_context import CalculationContext
+from hap.normalization import parse_number
 
 #: Canonical application labels. A requirement's application decides which
 #: catalog categories are eligible; it is never inferred from a model name.
@@ -344,28 +345,16 @@ class EquipmentRequirement:
 
 
 def _parse_input_number(source: Mapping[str, Any], keys: tuple[str, ...]) -> tuple[float | None, str, Any, str | None]:
+    """Parse engineering numbers with the shared HAP/room normalizer."""
     for key in keys:
-        if key not in source or source[key] in (None, ""):
+        if key not in source:
             continue
-        raw = source[key]
-        if isinstance(raw, bool):
-            return None, "invalid", raw, key
-        try:
-            if isinstance(raw, str):
-                text = raw.strip().replace(" ", "").replace("'", "")
-                if "," in text and "." in text:
-                    text = text.replace(",", "") if text.rfind(".") > text.rfind(",") else text.replace(".", "").replace(",", ".")
-                elif "," in text:
-                    left, right = text.rsplit(",", 1)
-                    text = left + right if len(right) == 3 else left + "." + right
-                number = float(text)
-            else:
-                number = float(raw)
-        except (TypeError, ValueError, OverflowError):
-            return None, "invalid", raw, key
-        if not math.isfinite(number):
-            return None, "invalid", raw, key
-        return number, "extracted", raw, key
+        parsed = parse_number(source[key])
+        if parsed.state == "missing":
+            continue
+        if parsed.state == "invalid":
+            return None, "invalid", parsed.raw, key
+        return parsed.value, "extracted", parsed.raw, key
     return None, "missing", None, None
 
 
