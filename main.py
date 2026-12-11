@@ -1694,6 +1694,30 @@ class App(QMainWindow):
             QMessageBox.critical(self, "Confirmation Failed", str(exc))
             return
         self.project_relationships = ctx.project_relationships
+        from integration.p4_dependency_coordinator import invalidate_for_equipment_change
+
+        affected_room_ids = {
+            str(selection.room_id),
+            *(
+                str(saved.room_id)
+                for saved in self._confirmed_selections.values()
+                if saved.equipment_id == selection.equipment_id
+            ),
+        }
+        invalidate_for_equipment_change(
+            ctx,
+            self._p4_state,
+            affected_room_ids=tuple(sorted(affected_room_ids)),
+            reason=(
+                f"Confirmed equipment selection {selection.selection_id} changed "
+                "the equipment dependency."
+            ),
+            source_value={
+                "equipment_id": selection.equipment_id,
+                "selection_id": selection.selection_id,
+            },
+        )
+        self.duct_design_page.set_project_network_state(self._p4_state)
         self._p3_revalidations.pop(selection.selection_id, None)
         self._mark_project_dirty()
         self._p3_render_saved()
