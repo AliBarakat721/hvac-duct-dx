@@ -260,7 +260,7 @@ def _validate_fitting_fan_density(
         ):
             raise EngineeringWorkflowError(
                 f"Fitting {fitting.fitting_id!r} air density "
-                f"({float(fitting_density):g} kg/m3) does not match Fan Boundary air density "
+                f"({float(fitting_density):g} kg/m3) does not match fan-boundary air density "
                 f"({float(boundary_density):g} kg/m3). "
                 "Update the fitting input or the system fan boundary before recalculation."
             )
