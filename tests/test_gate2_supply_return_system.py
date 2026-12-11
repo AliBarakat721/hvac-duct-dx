@@ -1,0 +1,201 @@
+"""Gate 2 regressions for complete Supply/Return fan circuits."""
+
+from dataclasses import replace
+
+import pytest
+
+from duct_design import (
+    DuctDesignOptions,
+    DuctNetwork,
+    DuctNetworkSegment,
+    DuctNode,
+    DuctTerminal,
+    EngineeringOrchestrator,
+    EngineeringWorkflowError,
+    FanBoundaryInput,
+    FanCalculationStatus,
+    NetworkType,
+    NodeType,
+)
+
+
+def _options():
+    return DuctDesignOptions(
+        max_velocity_fpm=100_000,
+        max_friction_inwg_100ft=10,
+        min_width_in=8,
+        max_width_in=16,
+        min_height_in=8,
+        max_height_in=16,
+    )
+
+
+def _supply_network(airflows=(250.0, 250.0)):
+    return DuctNetwork(
+        "SUPPLY-1",
+        NetworkType.SUPPLY,
+        (
+            DuctNode("AHU-S", NodeType.SOURCE),
+            DuctNode("S-J", NodeType.JUNCTION),
+            DuctNode("S-G1", NodeType.TERMINAL),
+            DuctNode("S-G2", NodeType.TERMINAL),
+        ),
+        (
+            DuctNetworkSegment("S-MAIN", "AHU-S", "S-J", 20),
+            DuctNetworkSegment("S-B1", "S-J", "S-G1", 15),
+            DuctNetworkSegment("S-B2", "S-J", "S-G2", 18),
+        ),
+        (
+            DuctTerminal("SD-1", "S-G1", airflows[0], "ROOM-1", 0.0),
+            DuctTerminal("SD-2", "S-G2", airflows[1], "ROOM-2", 0.0),
+        ),
+        "AHU-S",
+    )
+
+
+def _return_network(airflows=(250.0, 250.0), *, terminal_losses=(0.0, 0.0)):
+    return DuctNetwork(
+        "RETURN-1",
+        NetworkType.RETURN,
+        (
+            DuctNode("R-G1", NodeType.TERMINAL),
+            DuctNode("R-G2", NodeType.TERMINAL),
+            DuctNode("R-J", NodeType.JUNCTION),
+            DuctNode("AHU-R", NodeType.END),
+        ),
+        (
+            DuctNetworkSegment("R-B1", "R-G1", "R-J", 15),
+            DuctNetworkSegment("R-B2", "R-G2", "R-J", 18),
+            DuctNetworkSegment("R-MAIN", "R-J", "AHU-R", 20),
+        ),
+        (
+            DuctTerminal("RG-1", "R-G1", airflows[0], "ROOM-1", terminal_losses[0]),
+            DuctTerminal("RG-2", "R-G2", airflows[1], "ROOM-2", terminal_losses[1]),
+        ),
+        "AHU-R",
+        sink_node_id="AHU-R",
+    )
+
+
+def _boundary(**overrides):
+    values = {
+        "fan_id": "AHU-1",
+        "inlet_reference": "AHU return inlet plane",
+        "outlet_reference": "AHU supply outlet plane",
+        "inlet_velocity_fpm": 0.0,
+        "outlet_velocity_fpm": 0.0,
+        "boundaries_defined": True,
+        "known_components_complete": True,
+    }
+    values.update(overrides)
+    return FanBoundaryInput(**values)
+
+
+def test_complete_system_combines_supply_and_return_critical_paths():
+    result = EngineeringOrchestrator().calculate_system(
+        (_return_network(), _supply_network()),
+        _options(),
+        fan_boundary=_boundary(),
+    )
+
+    assert result.supply_airflow_cfm == pytest.approx(500.0)
+    assert result.return_airflow_cfm == pytest.approx(500.0)
+    assert {item.network.network_type for item in result.network_results} == {
+        NetworkType.SUPPLY,
+        NetworkType.RETURN,
+    }
+    assert result.fan_result.status is FanCalculationStatus.COMPLETE_MODELLED
+    assert result.fan_result.supply_pressure_loss_inwg is not None
+    assert result.fan_result.return_pressure_loss_inwg is not None
+    assert result.fan_result.component_pressure_loss_inwg == pytest.approx(
+        result.fan_result.supply_pressure_loss_inwg
+        + result.fan_result.return_pressure_loss_inwg
+    )
+    assert result.fan_result.fan_total_pressure_inwg == pytest.approx(
+        result.fan_result.component_pressure_loss_inwg
+    )
+    assert result.fan_result.fesp_is_authoritative is False
+
+
+def test_return_multiple_grilles_use_the_governing_branch_and_shared_trunk():
+    result = EngineeringOrchestrator().calculate_system(
+        (_supply_network(), _return_network((200.0, 300.0))),
+        _options(),
+        fan_boundary=_boundary(),
+    )
+    return_result = next(
+        item for item in result.network_results
+        if item.network.network_type is NetworkType.RETURN
+    )
+
+    assert return_result.critical_path is not None
+    assert return_result.critical_path.critical_terminal_id == "RG-2"
+    assert return_result.critical_path.critical_path_segment_ids == (
+        "R-B2",
+        "R-MAIN",
+    )
+    assert result.fan_result.return_pressure_loss_inwg == pytest.approx(
+        return_result.critical_path.critical_path_pressure_loss_inwg
+    )
+    assert result.return_airflow_cfm == pytest.approx(500.0)
+
+
+def test_supply_return_airflow_mismatch_blocks_complete_fan_result():
+    result = EngineeringOrchestrator().calculate_system(
+        (_supply_network(), _return_network((200.0, 200.0))),
+        _options(),
+        fan_boundary=_boundary(),
+    )
+
+    assert result.supply_airflow_cfm == pytest.approx(500.0)
+    assert result.return_airflow_cfm == pytest.approx(400.0)
+    assert result.fan_result.status is FanCalculationStatus.INCOMPLETE
+    assert any(
+        item.code == "path_airflow_mismatch"
+        for item in result.fan_result.diagnostics
+    )
+    assert result.fan_result.fan_total_pressure_inwg is None
+
+
+def test_missing_return_terminal_pressure_keeps_complete_esp_unverified():
+    result = EngineeringOrchestrator().calculate_system(
+        (
+            _supply_network(),
+            _return_network(terminal_losses=(0.0, None)),
+        ),
+        _options(),
+        fan_boundary=_boundary(),
+    )
+
+    assert result.fan_result.status is FanCalculationStatus.PRELIMINARY
+    assert result.fan_result.fan_total_pressure_inwg is None
+    assert result.fan_result.fan_external_static_pressure_inwg is None
+    assert any(
+        item.code == "incomplete_terminal_pressure_budget"
+        for item in result.fan_result.diagnostics
+    )
+
+
+def test_complete_circuit_requires_both_supply_and_return_networks():
+    with pytest.raises(EngineeringWorkflowError, match="at least one SUPPLY and one RETURN"):
+        EngineeringOrchestrator().calculate_system(
+            (_supply_network(),),
+            _options(),
+            fan_boundary=_boundary(),
+        )
+
+
+def test_system_fingerprints_are_stable_when_network_input_order_changes():
+    forward = EngineeringOrchestrator().calculate_system(
+        (_supply_network(), _return_network()),
+        _options(),
+        fan_boundary=_boundary(),
+    )
+    reverse = EngineeringOrchestrator().calculate_system(
+        (_return_network(), _supply_network()),
+        _options(),
+        fan_boundary=_boundary(),
+    )
+
+    assert forward.input_fingerprint == reverse.input_fingerprint
+    assert forward.result_fingerprint == reverse.result_fingerprint
