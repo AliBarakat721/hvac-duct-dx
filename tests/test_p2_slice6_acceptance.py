@@ -304,13 +304,42 @@ def test_app_project_switching_replaces_relationship_registry_without_leakage(
         assert window.open_project(str(project_b))
         ids_b = {item.relationship_id for item in window.project_relationships.relationships}
         room_ids_b = {room.project_room_id for room in window.project_room_service.list_all_rooms()}
-        assert ids_b and ids_b == ids_a
+        assert ids_b and ids_b != ids_a
         assert room_ids_b and room_ids_b != room_ids_a
-        # Relationship IDs are deterministic from semantic endpoint IDs and
-        # may legitimately be equal across projects; the owning endpoints
-        # and the registry instance must still be replaced.
-        assert imported_a.registry.to_dict() != imported_b.registry.to_dict()
+
+        # Relationships whose identity does not include a project room remain
+        # stable across project imports. ROOM_NETWORK is intentionally keyed
+        # by (room_id, network_id), so its IDs must follow each project's
+        # distinct canonical room IDs rather than leak across projects.
+        non_room_network_a = {
+            item.relationship_id
+            for item in imported_a.registry.relationships
+            if item.relationship_type is not RelationshipType.ROOM_NETWORK
+        }
+        non_room_network_b = {
+            item.relationship_id
+            for item in imported_b.registry.relationships
+            if item.relationship_type is not RelationshipType.ROOM_NETWORK
+        }
+        assert non_room_network_a == non_room_network_b
+
+        room_network_a = {
+            (item.room_id, item.network_id)
+            for item in imported_a.registry.relationships
+            if item.relationship_type is RelationshipType.ROOM_NETWORK
+        }
+        room_network_b = {
+            (item.room_id, item.network_id)
+            for item in imported_b.registry.relationships
+            if item.relationship_type is RelationshipType.ROOM_NETWORK
+        }
+        assert {room_id for room_id, _ in room_network_a} == room_ids_a
+        assert {room_id for room_id, _ in room_network_b} == room_ids_b
+        assert {network_id for _, network_id in room_network_a} == {
+            network_id for _, network_id in room_network_b
+        }
         assert not room_ids_a & room_ids_b
+        assert imported_a.registry.to_dict() != imported_b.registry.to_dict()
         assert window.open_project(str(project_a))
         assert {
             item.relationship_id for item in window.project_relationships.relationships
