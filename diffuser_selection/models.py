@@ -28,7 +28,7 @@ class DiffuserSelectionRequest:
     max_nc: float | None = None
     max_pressure_drop_inwg: float | None = None
     pressure_basis: str = "total"
-    pressure_limit_mode: str = "hard_limit"
+    pressure_limit_mode: str | None = None
     required_throw_ft: float | None = None
     neck_size: str | None = None
     allow_additional_diffusers: bool = True
