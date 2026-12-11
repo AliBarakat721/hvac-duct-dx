@@ -61,6 +61,8 @@ class AshraeEvaluation:
     pressure_loss_variable: str | None
     pressure_loss_value: float | None
     source_version: str
+    input_units: Mapping[str, str | None] | None = None
+    unit_system: str = "IP"
 
 
 def default_database_path() -> Path | None:
