@@ -1,6 +1,9 @@
 """End-to-end P4 persistence coverage for evaluated ASHRAE fitting inputs."""
 
 from dataclasses import replace
+import copy
+
+import pytest
 
 from duct_design.fitting.database import (
     AshraeFittingDatabase,
@@ -45,6 +48,10 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
     snapshot = calculated.p4_state["networks"]["SUP-1"]["result_snapshot"]
     saved_inputs = snapshot["provenance"]["calculation_inputs"]["fittings"]
     assert len(saved_inputs) == 1
+    saved_boundary = snapshot["provenance"]["calculation_inputs"]["fan_boundary"]
+    assert saved_inputs[0]["air_density_kg_m3"] == 1.204
+    assert saved_boundary["air_density_kg_m3"] == 1.204
+    assert saved_inputs[0]["air_density_kg_m3"] == saved_boundary["air_density_kg_m3"]
     assert saved_inputs[0]["coefficient"]["source"] == "CATALOG_REFERENCE"
     assert saved_inputs[0]["coefficient"]["validity"] == "PROVISIONAL"
     assert saved_inputs[0]["coefficient"]["source_version"] == "test-1"
@@ -73,7 +80,10 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
     restored = restore_p4_state(reopened)
     restored_snapshot = restored["networks"]["SUP-1"]["result_snapshot"]
     restored_inputs = restored_snapshot["provenance"]["calculation_inputs"]["fittings"]
+    restored_boundary = restored_snapshot["provenance"]["calculation_inputs"]["fan_boundary"]
     assert restored_inputs == saved_inputs
+    assert restored_boundary == saved_boundary
+    assert restored_inputs[0]["air_density_kg_m3"] == restored_boundary["air_density_kg_m3"]
 
     recalculated = recalculate_p4_network(
         ctx,
@@ -91,3 +101,39 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
     assert recalculated_input["coefficient"]["evaluation_output_units"] == [["Co", "(Co)"]]
     assert recalculated_snapshot["input_fingerprint"] == restored_snapshot["input_fingerprint"]
     assert recalculated_snapshot["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-ROUNDTRIP"
+
+
+def test_p4_recalculation_rejects_density_mismatch_without_mutating_saved_state():
+    from duct_design.fitting.models import (
+        CoefficientSource,
+        CoefficientValidity,
+        FittingCoefficient,
+        FittingInput,
+    )
+    from integration.cad_p4_application import CadP4ApplicationError
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
+    fitting = FittingInput(
+        fitting_id="FIT-DENSITY-MISMATCH",
+        segment_id=segment_id,
+        fitting_type=FittingType.OTHER,
+        airflow_cfm=0.0,
+        air_density_kg_m3=1.25,
+        coefficient=FittingCoefficient(
+            coefficient_id="DENSITY-MISMATCH-K",
+            fitting_type=FittingType.OTHER,
+            k=0.3,
+            reference_velocity=ReferenceVelocity.USER_DEFINED,
+            source=CoefficientSource.USER_SUPPLIED,
+            source_reference="P4 density mismatch regression",
+            validity=CoefficientValidity.PROVISIONAL,
+        ),
+        reference_velocity_fpm=0.0,
+    )
+    original_state = copy.deepcopy(p4_state)
+    with pytest.raises(CadP4ApplicationError, match="does not match Fan Boundary air density"):
+        recalculate_p4_network(
+            ctx, p4_state, network_id="SUP-1", fittings=(fitting,),
+        )
+    assert p4_state == original_state
