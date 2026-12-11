@@ -548,10 +548,11 @@ def test_main_return_airflow_does_not_split_system_total_across_multiple_p4_room
 
 
 
-def test_missing_cad_relationship_can_be_retired_only_when_not_used_by_p4(monkeypatch):
+def test_missing_cad_room_terminal_mapping_is_removed_and_network_staled(monkeypatch):
     import main
     from types import SimpleNamespace
     from integration.project_relationships import (
+        AirTerminalKind,
         ProjectRelationship,
         ProjectRelationshipRegistry,
         RelationshipSource,
@@ -559,80 +560,49 @@ def test_missing_cad_relationship_can_be_retired_only_when_not_used_by_p4(monkey
         RelationshipType,
     )
 
+    _, ctx, room_a, _, _ = _setup()
     relationship = ProjectRelationship(
         relationship_id="REL-OLD",
-        relationship_type=RelationshipType.CAD_SEGMENT_NETWORK,
+        relationship_type=RelationshipType.ROOM_TERMINAL,
         status=RelationshipStatus.STALE,
         source=RelationshipSource.IMPORTED,
-        network_id="OLD-NET",
+        room_id=room_a.room_id,
+        system_id="SYS-1",
+        network_id="SUP-1",
+        terminal_id="TERM-OLD",
+        air_terminal_id="DIFF-OLD",
+        air_terminal_kind=AirTerminalKind.DIFFUSER,
         cad_handle="OLD-HANDLE",
-        segment_ids=("OLD-SEG",),
         stale_reasons=("source_entity_missing_from_revision",),
     )
+    registry = ProjectRelationshipRegistry((relationship,), project_key="PROJECT-1")
+    ctx.project_relationships = registry
     app = main.App.__new__(main.App)
-    app.project_relationships = ProjectRelationshipRegistry(
-        (relationship,), project_key="PROJECT-1"
-    )
-    app._p4_state = {"networks": {}}
+    app.project_relationships = registry
+    app._p4_state = {
+        "networks": {
+            "SUP-1": {
+                "system_id": "SYS-1",
+                "network": {"network_id": "SUP-1", "nodes": [], "segments": [], "terminals": []},
+                "result_snapshot": {"dependency_status": "CURRENT"},
+            },
+        },
+    }
+    app._equipment_context = lambda: ctx
     app.duct_design_page = SimpleNamespace(set_project_network_state=lambda *_args: None)
-    app._refresh_relationship_diagnostics = lambda validate=False: SimpleNamespace(
-        is_valid=True, errors=()
-    )
     app._mark_project_dirty = lambda: None
+    app._refresh_relationship_diagnostics = lambda: None
     app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
-    monkeypatch.setattr(main.QMessageBox, "question", lambda *_args, **_kwargs: main.QMessageBox.Yes)
+    monkeypatch.setattr(
+        main.QMessageBox, "question",
+        lambda *_args, **_kwargs: main.QMessageBox.Yes,
+    )
     monkeypatch.setattr(main.QMessageBox, "warning", lambda *_args, **_kwargs: None)
 
     assert app._on_p4_relationship_removal_requested("REL-OLD") is True
     assert app.project_relationships.relationships == ()
-
-
-def test_missing_cad_relationship_cannot_be_removed_while_segment_is_in_active_network(monkeypatch):
-    import main
-    from types import SimpleNamespace
-    from integration.project_relationships import (
-        ProjectRelationship,
-        ProjectRelationshipRegistry,
-        RelationshipSource,
-        RelationshipStatus,
-        RelationshipType,
-    )
-
-    relationship = ProjectRelationship(
-        relationship_id="REL-OLD",
-        relationship_type=RelationshipType.CAD_SEGMENT_NETWORK,
-        status=RelationshipStatus.STALE,
-        source=RelationshipSource.IMPORTED,
-        network_id="NET-1",
-        cad_handle="OLD-HANDLE",
-        segment_ids=("SEG-1",),
-        stale_reasons=("source_entity_missing_from_revision",),
-    )
-    app = main.App.__new__(main.App)
-    app.project_relationships = ProjectRelationshipRegistry(
-        (relationship,), project_key="PROJECT-1"
-    )
-    app._p4_state = {
-        "networks": {
-            "NET-1": {
-                "network": {
-                    "network_id": "NET-1",
-                    "segments": [{"segment_id": "SEG-1"}],
-                    "terminals": [],
-                },
-            },
-        },
-    }
-    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda *_args: None)
-    app._refresh_relationship_diagnostics = lambda validate=False: SimpleNamespace(
-        is_valid=True, errors=()
-    )
-    app._mark_project_dirty = lambda: None
-    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
-    monkeypatch.setattr(main.QMessageBox, "warning", lambda *_args, **_kwargs: None)
-
-    assert app._on_p4_relationship_removal_requested("REL-OLD") is False
-    assert app.project_relationships.relationships == (relationship,)
+    assert app._p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert "Affected networks are STALE" in app.status_text
 
 
 def test_p4_report_handles_missing_pressure_and_nc_without_legacy_layout(monkeypatch):
