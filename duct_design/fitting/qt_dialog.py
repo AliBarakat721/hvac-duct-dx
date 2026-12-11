@@ -190,6 +190,7 @@ class AddFittingInputDialog(QDialog):
         self.fitting_list.currentItemChanged.connect(self._select_fitting)
         self.evaluate_button.clicked.connect(self._evaluate)
         self.reference_combo.currentIndexChanged.connect(self._update_velocity_hint)
+        self._update_velocity_hint()
         self._refresh_search()
 
     def _close_database(self) -> None:
@@ -344,6 +345,10 @@ class AddFittingInputDialog(QDialog):
         self.velocity_edit.setPlaceholderText(hints.get(
             str(reference or ""), "Required only for USER_DEFINED (FPM)"
         ))
+        is_user_defined = reference == ReferenceVelocity.USER_DEFINED.value
+        self.velocity_edit.setEnabled(is_user_defined)
+        if not is_user_defined:
+            self.velocity_edit.clear()
 
     def _accept_input(self) -> None:
         if self._database is None or self._evaluation is None:
