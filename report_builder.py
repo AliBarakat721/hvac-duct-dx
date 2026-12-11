@@ -133,7 +133,7 @@ def _resolve_fan(conn, table, mid, requested):
 
 def _get_performance(conn, mid, esp, fan, outdoor_db,
                      indoor_db=27, indoor_wb=19, prefix=''):
-    """Return the cooling-performance row closest to the design point."""
+    """Return a published cooling point meeting or exceeding requested ESP/ambient."""
     table = f'{prefix}cooling_performance'
     fan = _resolve_fan(conn, table, mid, fan)
     if fan is None:
