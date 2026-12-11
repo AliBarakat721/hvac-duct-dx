@@ -1044,6 +1044,12 @@ class App(QMainWindow):
         # consume the persisted canonical IDs and geometry revisions.
         self.project_room_service = ProjectRoomService()
         self.build()
+        self.duct_design_page.return_airflow_edit_requested.connect(
+            self._on_p4_return_airflow_edit_requested
+        )
+        self.duct_design_page.network_recalculation_requested.connect(
+            self._on_p4_network_recalculation_requested
+        )
         self.esp.textChanged.connect(self._on_esp_input_changed)
         self.esp_source.textChanged.connect(self._on_esp_source_changed)
         self._refresh_relationship_diagnostics()
@@ -1718,6 +1724,100 @@ class App(QMainWindow):
             f"{result.outcome.network_id}; "
             f"{len(result.outcome.mapped_room_ids)} room(s); "
             f"input fingerprint {result.outcome.input_fingerprint[:12]}."
+        )
+        return True
+
+
+    def _on_p4_return_airflow_edit_requested(
+        self, system_id: str, return_grille_id: str, airflow_cfm: float
+    ) -> bool:
+        """Apply an explicit return-grille edit through the canonical P4 services."""
+        from copy import deepcopy
+        from integration.p4_dependency_coordinator import (
+            invalidate_for_return_change,
+            update_p4_return_terminal_airflow,
+        )
+
+        next_state = deepcopy(self._p4_state)
+        try:
+            network_id = update_p4_return_terminal_airflow(
+                next_state,
+                system_id=system_id,
+                return_grille_id=return_grille_id,
+                airflow_cfm=airflow_cfm,
+            )
+            record = next(
+                item for item in next_state.get("return_terminals", [])
+                if isinstance(item, dict)
+                and str(item.get("system_id") or "") == str(system_id)
+                and str(item.get("return_grille_id") or "") == str(return_grille_id)
+            )
+            room_id = str(record.get("project_room_id") or "").strip()
+            if not room_id:
+                raise ValueError(
+                    "The selected return grille has no canonical room mapping."
+                )
+            ctx = self._equipment_context()
+            reason = (
+                f"Return airflow for grille {return_grille_id!r} changed to "
+                f"{float(airflow_cfm):g} CFM; recalculate its RETURN network."
+            )
+            invalidate_for_return_change(
+                ctx,
+                next_state,
+                room_id=room_id,
+                reason=reason,
+                network_ids=(network_id,),
+                source_value={
+                    "system_id": str(system_id),
+                    "return_grille_id": str(return_grille_id),
+                    "airflow_cfm": float(airflow_cfm),
+                },
+            )
+        except (StopIteration, KeyError, TypeError, ValueError, RuntimeError) as exc:
+            self.status.setText(f"Return airflow update blocked: {exc}")
+            QMessageBox.warning(self, "Return Airflow Update Blocked", str(exc))
+            return False
+
+        self._p4_state = next_state
+        self._unified_dependencies = ctx.unified_dependencies
+        self.duct_design_page.set_project_network_state(self._p4_state)
+        self._mark_project_dirty()
+        self.status.setText(
+            f"Return grille {return_grille_id} updated to {float(airflow_cfm):g} CFM. "
+            f"Network {network_id} is STALE; recalculate before relying on its results."
+        )
+        return True
+
+    def _on_p4_network_recalculation_requested(self, network_id: str) -> bool:
+        """Recalculate a persisted canonical network using the P4 orchestrator."""
+        from integration.cad_p4_application import (
+            CadP4ApplicationError,
+            recalculate_p4_network,
+        )
+
+        ctx = self._equipment_context()
+        try:
+            result = recalculate_p4_network(
+                ctx,
+                self._p4_state,
+                network_id=network_id,
+            )
+        except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+            self.status.setText(f"P4 network recalculation blocked: {exc}")
+            QMessageBox.warning(self, "Network Recalculation Blocked", str(exc))
+            return False
+
+        self.project_relationships = result.relationships
+        self._unified_dependencies = ctx.unified_dependencies
+        self._p4_state = result.p4_state
+        self.duct_design_page.set_project_network_state(self._p4_state)
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        self.status.setText(
+            f"Canonical network {network_id} recalculated. "
+            f"Dependency status: {result.outcome.dependency_status}. "
+            "Review critical-path, fan-boundary, and ESP evidence before design release."
         )
         return True
 
