@@ -47,6 +47,7 @@ from integration.equipment_cart_integration import (
     replace_equipment_selection,
     replace_outdoor_unit,
 )
+from integration.cad_p4_application import CadP4ApplicationError, recalculate_p4_system
 from integration.p4_dependency_coordinator import (
     empty_p4_state,
     invalidate_for_cad_change,
@@ -306,6 +307,80 @@ def test_p4_snapshot_preserves_exact_enriched_calculation_network():
         )
         assert snapshot["calculation_network"]["network_id"] == source_network.network_id
 
+
+
+def test_recalculate_p4_system_publishes_supply_return_and_survives_save_reopen(tmp_path):
+    service, ctx, p4_state, _, _, _ = _build_full_project()
+
+    result = recalculate_p4_system(ctx, p4_state, system_id="SYS-1")
+
+    assert result.system_id == "SYS-1"
+    assert {item.network_id for item in result.network_outcomes} == {"SUP-1", "RET-1"}
+    system_snapshot = result.p4_state["system_results"]["SYS-1"]
+    assert system_snapshot["dependency_status"] == "CURRENT"
+    assert system_snapshot["network_ids"] == ["RET-1", "SUP-1"]
+    assert system_snapshot["fan_boundary"]["fan_id"] == "FAN-1"
+    assert system_snapshot["calculation_result"]["fan_result"]["system_type"] == "COMPLETE"
+    assert system_snapshot["calculation_status"] == result.outcome.fan_result.status.value
+    assert all(
+        result.p4_state["networks"][network_id]["result_snapshot"]["dependency_status"] == "CURRENT"
+        for network_id in ("SUP-1", "RET-1")
+    )
+
+    doc = create_project_document(
+        ctx.cart,
+        _settings(),
+        systems=[
+            {"system_id": "SYS-1", "name": "SYS-1"},
+            {"system_id": "SYS-2", "name": "SYS-2"},
+        ],
+        project_name="System P4 Round Trip",
+        selections=list(ctx.confirmed_selections.values()),
+        engineering_data={
+            "unified_dependencies": ctx.unified_dependencies,
+            "unified_room_registry": service.to_dict(),
+            "project_components": ctx.project_components,
+            "project_relationships": ctx.project_relationships.to_dict(),
+            "p4_state": result.p4_state,
+        },
+    )
+    path = tmp_path / "system-p4.ductdx"
+    save_project(path, doc)
+    restored = restore_p4_state(load_project(path))
+    restored_system = restored["system_results"]["SYS-1"]
+    assert restored_system["input_fingerprint"] == system_snapshot["input_fingerprint"]
+    assert restored_system["result_fingerprint"] == system_snapshot["result_fingerprint"]
+    assert restored_system["fan_boundary"] == system_snapshot["fan_boundary"]
+    assert restored_system["calculation_result"] == system_snapshot["calculation_result"]
+
+
+def test_recalculate_p4_system_rolls_back_every_network_when_a_later_network_fails(monkeypatch):
+    import integration.cad_p4_application as application
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    original_state = copy.deepcopy(p4_state)
+    original_dependencies = copy.deepcopy(ctx.unified_dependencies)
+    original_relationships = ctx.project_relationships.to_dict()
+    original_rooms = ctx.project_room_service.create_snapshot()
+    original_run = application.run_integrated_duct_network
+    calls = 0
+
+    def fail_on_second_network(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise ValueError("injected second-network failure")
+        return original_run(*args, **kwargs)
+
+    monkeypatch.setattr(application, "run_integrated_duct_network", fail_on_second_network)
+    with pytest.raises(CadP4ApplicationError, match="injected second-network failure"):
+        recalculate_p4_system(ctx, p4_state, system_id="SYS-1")
+
+    assert calls == 2
+    assert p4_state == original_state
+    assert ctx.unified_dependencies == original_dependencies
+    assert ctx.project_relationships.to_dict() == original_relationships
+    assert ctx.project_room_service.create_snapshot() == original_rooms
 
 def test_system_fan_boundary_update_stales_every_network_in_that_system():
     _, _, p4_state, _, _, _ = _build_full_project()
