@@ -10,6 +10,8 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
+from .catalog import DuctCatalogRepository
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QGroupBox,
@@ -76,6 +78,11 @@ class ProjectNetworkWorkspace(QWidget):
         root.addWidget(self.summary_label)
         self._item_details: dict[int, str] = {}
         self._network_state: dict[str, Any] = {}
+        self._fitting_catalog = {
+            str(record.get("fitting_id")): record
+            for record in DuctCatalogRepository().list_fitting_coefficients()
+            if record.get("fitting_id")
+        }
 
     @staticmethod
     def _mapping(value: Any) -> Mapping[str, Any]:
@@ -262,11 +269,28 @@ class ProjectNetworkWorkspace(QWidget):
                         continue
                     fitting_id = fitting.get("fitting_id") or "Fitting"
                     applicability_status = str(fitting.get("applicability_status") or "UNVERIFIED").upper()
-                    label = f"{fitting_id} · K={fitting.get('k')} · {applicability_status}"
+                    coefficient_id = str(fitting.get("coefficient_id") or "")
+                    catalog_record = self._fitting_catalog.get(coefficient_id)
+                    catalog_validity = (
+                        str(catalog_record.get("validity") or "UNVERIFIED").upper()
+                        if catalog_record else "CATALOG_RECORD_MISSING"
+                    )
+                    label = (
+                        f"{fitting_id} · K={fitting.get('k')} · "
+                        f"{applicability_status}/{catalog_validity}"
+                    )
                     detail = (
                         f"Fitting: {fitting_id}\nType: {fitting.get('fitting_type')}\n"
-                        f"Coefficient ID: {fitting.get('coefficient_id')}\n"
+                        f"Coefficient ID: {coefficient_id}\n"
                         f"K: {fitting.get('k')}\nCalculation status: {fitting.get('status')}\n"
+                        f"Catalog validity: {catalog_validity}\n"
+                        f"Catalog raw K: {catalog_record.get('k_raw') if catalog_record else 'Unavailable'}\n"
+                        f"Catalog parsed K: {catalog_record.get('k_value') if catalog_record else 'Unavailable'}\n"
+                        f"Catalog notes: {catalog_record.get('notes') if catalog_record else 'Unavailable'}\n"
+                        f"Catalog workbook: {catalog_record.get('source_workbook') if catalog_record else 'Unavailable'}\n"
+                        f"Catalog sheet/row: {catalog_record.get('source_sheet') if catalog_record else 'Unavailable'} / "
+                        f"{catalog_record.get('source_row') if catalog_record else 'Unavailable'}\n"
+                        f"Catalog SHA-256: {catalog_record.get('source_sha256') if catalog_record else 'Unavailable'}\n"
                         f"Reference velocity basis: {fitting.get('reference_velocity')}\n"
                         f"Reference velocity: {fitting.get('reference_velocity_fpm')} FPM\n"
                         f"Pressure loss: {fitting.get('pressure_loss_inwg')} in.w.g.\n"
