@@ -804,6 +804,19 @@ class ProjectNetworkWorkspace(QWidget):
             from .fitting.qt_dialog import FittingInputEditorDialog
 
             fittings = tuple(_fitting_input_from_dict(record) for record in saved)
+            fan_boundary = self._mapping(calculation_inputs.get("fan_boundary"))
+            density = fan_boundary.get("air_density_kg_m3")
+            if (
+                isinstance(density, bool)
+                or not isinstance(density, (int, float))
+                or not math.isfinite(float(density))
+                or float(density) <= 0
+            ):
+                raise ValueError(
+                    "The saved system Fan Boundary has no valid air density. "
+                    "Repair the system boundary before editing fitting inputs."
+                )
+            fan_boundary_density = float(density)
         except (ImportError, TypeError, ValueError, KeyError) as exc:
             QMessageBox.warning(self, "Fitting Snapshot Invalid", str(exc))
             return
@@ -818,7 +831,12 @@ class ProjectNetworkWorkspace(QWidget):
             result = segment_results.get(str(segment.get("segment_id") or ""))
             if result and result.get("calculated_airflow_cfm") is not None:
                 segment["airflow_cfm"] = result.get("calculated_airflow_cfm")
-        dialog = FittingInputEditorDialog(network_for_editor, fittings, parent=self)
+        dialog = FittingInputEditorDialog(
+            network_for_editor,
+            fittings,
+            fan_boundary_density=fan_boundary_density,
+            parent=self,
+        )
         if dialog.exec() == QDialog.Accepted:
             self.fitting_inputs_edit_requested.emit(network_id, dialog.fittings)
 
