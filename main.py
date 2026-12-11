@@ -407,7 +407,6 @@ class ESPDialog(QDialog):
         """)
         self.build_ui()
         self.apply_preset()
-        self.suggest_from_cfm()
 
     def build_ui(self):
         root = QVBoxLayout(self)
@@ -419,8 +418,9 @@ class ESPDialog(QDialog):
 
         hint = QLabel(
             "Preliminary estimate only: fixed generic loss constants are not a "
-            "traceable pressure-path calculation. Do not use this value as a "
-            "documented selection requirement."
+            "traceable pressure-path calculation. Enter actual duct lengths and "
+            "component counts; airflow does not determine duct geometry or ESP. "
+            "Do not use this value as a documented selection requirement."
         )
         hint.setStyleSheet("color: #9ca3af; font-size: 11px;")
         hint.setWordWrap(True)
@@ -544,19 +544,6 @@ class ESPDialog(QDialog):
             self.preset_info.setText(
                 f"Recommended range: {preset['range'][0]} - {preset['range'][1]} in.wg\n{preset['desc']}"
             )
-
-    def suggest_from_cfm(self):
-        if self.initial_cfm > 0:
-            esp = suggest_esp_from_cfm(self.initial_cfm)
-            if esp > 0.15:
-                self.supply_len.setValue(8.0)
-                self.return_len.setValue(4.0)
-            elif esp > 0.10:
-                self.supply_len.setValue(5.0)
-                self.return_len.setValue(3.0)
-            else:
-                self.supply_len.setValue(3.0)
-                self.return_len.setValue(2.0)
 
     def calculate(self):
         accessories = [k for k, cb in self.acc_checks.items() if cb.isChecked()]
