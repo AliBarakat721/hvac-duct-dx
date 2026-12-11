@@ -24,7 +24,7 @@ class ParsedNumber:
     message: str | None = None
 
 
-_NUMBER_RE = re.compile(r"^[+\-]?\d[\d\s.,']*(?:[eE][+\-]?\d+)?$")
+_NUMBER_RE = re.compile(r"^[+\-]?(?:\d[\d\s.,']*|\.\d+)(?:[eE][+\-]?\d+)?$")
 
 
 def parse_number(value: Any) -> ParsedNumber:
