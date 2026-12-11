@@ -431,6 +431,8 @@ def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeyp
     assert selection["calculation_source"] == "P4"
     assert selection["status"] == "p4_catalog_selected"
     assert len(selection["p4_room_results"]) == 2
+    assert "ASHRAE Zone 3 screening" in app.metrics_text
+    assert "evaluated options" in app.metrics_text
     assert set(app._p4_state["diffuser_results"]) == {
         allocation.project_room_id for allocation in allocations
     }
