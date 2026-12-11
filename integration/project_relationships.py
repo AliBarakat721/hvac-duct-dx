@@ -543,7 +543,7 @@ class ProjectRelationshipRegistry:
                     f"{rel.relationship_id!r}."
                 )
             seen_ids[rel.relationship_id] = rel
-            for key in _semantic_keys(rel):
+            for key in relationship_semantic_keys(rel):
                 previous = identities.get(key)
                 if previous:
                     if key[1] == "segment_id":
@@ -765,7 +765,7 @@ def derive_relationship_id(relationship_type: RelationshipType, **identity_field
 def _identity_field_names(relationship_type: RelationshipType) -> tuple[str, ...]:
     """Return stable semantic identity fields for deterministic ID creation."""
     return {
-        RelationshipType.ROOM_INDOOR_UNIT: ("indoor_unit_id",),
+        RelationshipType.ROOM_INDOOR_UNIT: ("room_id", "indoor_unit_id", "system_id"),
         RelationshipType.OUTDOOR_INDOOR_UNIT: ("indoor_unit_id",),
         RelationshipType.ROOM_TERMINAL: ("air_terminal_id", "air_terminal_kind", "terminal_id"),
         RelationshipType.TERMINAL_NETWORK: ("terminal_id",),
@@ -844,12 +844,12 @@ def _thaw_json(value: Any) -> Any:
     return value
 
 
-def _semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
+def relationship_semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
     """Return semantic exclusivity keys for a relationship."""
     t = rel.relationship_type
     keys: list[tuple[Any, ...]] = []
     if t is RelationshipType.ROOM_INDOOR_UNIT:
-        keys.append((t, "indoor_unit_id", rel.indoor_unit_id))
+        keys.append((t, "room_indoor_unit", rel.room_id, rel.indoor_unit_id, rel.system_id))
     elif t is RelationshipType.OUTDOOR_INDOOR_UNIT:
         keys.append((t, "indoor_unit_id", rel.indoor_unit_id))
     elif t is RelationshipType.ROOM_TERMINAL:
@@ -929,4 +929,5 @@ __all__ = [
     "RelationshipStatusEvent",
     "RelationshipType",
     "derive_relationship_id",
+    "relationship_semantic_keys",
 ]
