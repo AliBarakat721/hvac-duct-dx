@@ -919,3 +919,64 @@ def test_recalculation_persists_typed_fitting_inputs():
     assert saved[0]["coefficient"]["validity"] == "PROVISIONAL"
     assert saved[0]["coefficient"]["source"] == "CATALOG_REFERENCE"
     assert snapshot["fitting_results"][0]["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-01"
+
+
+def test_main_fitting_editor_handler_persists_inputs_transactionally():
+    import main
+    from types import SimpleNamespace
+    from duct_design.fitting.models import (
+        CoefficientSource,
+        CoefficientValidity,
+        FittingCoefficient,
+        FittingGeometry,
+        FittingInput,
+        FittingType,
+        ReferenceVelocity,
+    )
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
+    fitting_type = FittingType.ELBOW_90_RECTANGULAR
+    fitting = FittingInput(
+        fitting_id="FIT-HANDLER-01",
+        segment_id=segment_id,
+        fitting_type=fitting_type,
+        airflow_cfm=0.0,
+        air_density_kg_m3=1.204,
+        coefficient=FittingCoefficient(
+            coefficient_id="ASHRAE-HANDLER-01",
+            fitting_type=fitting_type,
+            k=0.35,
+            reference_velocity=ReferenceVelocity.INLET,
+            source=CoefficientSource.CATALOG_REFERENCE,
+            source_reference="ASHRAE Duct Fitting Database vtest-1",
+            validity=CoefficientValidity.PROVISIONAL,
+        ),
+        geometry=FittingGeometry(inlet_width_in=12.0, inlet_height_in=12.0),
+        reference_velocity_fpm=850.0,
+    )
+    app = main.App.__new__(main.App)
+    app._p4_state = p4_state
+    app.project_relationships = ctx.project_relationships
+    app._unified_dependencies = ctx.unified_dependencies
+    app._equipment_context = lambda: ctx
+    app._current_cad_drawing_contexts = lambda: ()
+    app._mark_project_dirty = lambda: setattr(app, "project_dirty", True)
+    app._refresh_relationship_diagnostics = lambda: None
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app.duct_design_page = SimpleNamespace(
+        set_project_network_state=lambda state, _relationships: setattr(
+            app, "rendered_p4_state", state
+        )
+    )
+
+    assert main.App._on_p4_fitting_inputs_edit_requested(
+        app, "SUP-1", (fitting,)
+    )
+    saved = app._p4_state["networks"]["SUP-1"]["result_snapshot"][
+        "provenance"
+    ]["calculation_inputs"]["fittings"]
+    assert saved[0]["fitting_id"] == "FIT-HANDLER-01"
+    assert app.rendered_p4_state is app._p4_state
+    assert app.project_dirty is True
+    assert "Saved 1 typed fitting input" in app.status_text
