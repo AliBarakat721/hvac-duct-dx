@@ -283,7 +283,7 @@ def test_app_reports_incomplete_when_phase2_room_has_no_load(qapp):
         window.close()
 
 
-def test_phase3_room_picker_and_sidebar_stay_on_the_same_system(qapp):
+def test_phase3_room_picker_and_sidebar_stay_on_the_same_system(qapp, monkeypatch):
     window = _window_with_room(_room(name="G01", total_btu=24_000.0))
     try:
         window.systems = [
@@ -301,6 +301,11 @@ def test_phase3_room_picker_and_sidebar_stay_on_the_same_system(qapp):
         window._p3_load_requirement()
         assert window._p3_requirement.system_id == "G01"
 
+        # Phase 3 navigation updates engineering context without running
+        # the independent legacy catalog search.
+        legacy_search_calls = []
+        monkeypatch.setattr(window, "search", lambda: legacy_search_calls.append(True))
+
         # Selecting G03 in Phase 3 must also select/load G03 in the main UI.
         window.p3_system_combo.setCurrentIndex(
             window.p3_system_combo.findData("G03")
@@ -310,11 +315,34 @@ def test_phase3_room_picker_and_sidebar_stay_on_the_same_system(qapp):
         assert window.p3_system_combo.currentData() == "G03"
         assert window._p3_requirement is None
         assert not window.p3_confirm_btn.isEnabled()
+        assert legacy_search_calls == []
 
-        # Selecting G01 from the main system navigation must sync Phase 3 back.
+        # Main/legacy navigation retains its original explicit search behavior.
         window._load_system_into_fields(0)
+        assert legacy_search_calls == [True]
         assert window.p3_system_combo.currentData() == "G01"
         assert window._p3_requirement is None
         assert not window.p3_confirm_btn.isEnabled()
+    finally:
+        window.close()
+
+
+
+def test_phase3_does_not_auto_select_a_room_from_another_system(qapp):
+    window = _window_with_room(_room(name="G01"))
+    try:
+        window.systems = [
+            _room(name="G01", total_btu=24_000.0),
+            _room(name="G03", total_btu=36_000.0),
+        ]
+        window.room_engineering_result = _phase2_payload()
+        window._current_system_idx = 1
+
+        window._p3_refresh_systems()
+
+        assert window.p3_system_combo.count() == 1
+        assert window.p3_system_combo.currentIndex() == -1
+        assert window.p3_system_combo.currentData() is None
+        assert window._p3_selected_room() is None
     finally:
         window.close()
