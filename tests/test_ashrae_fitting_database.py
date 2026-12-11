@@ -209,6 +209,8 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
     )
 
     class FakeDatabase:
+        version = "test-1"
+
         def __init__(self):
             self.closed = False
 
