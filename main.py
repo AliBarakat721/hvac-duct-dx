@@ -1053,6 +1053,9 @@ class App(QMainWindow):
         self.duct_design_page.relationship_resolution_requested.connect(
             self._on_p4_relationship_resolution_requested
         )
+        self.duct_design_page.relationship_removal_requested.connect(
+            self._on_p4_relationship_removal_requested
+        )
         self.duct_design_page.return_mapping_requested.connect(
             self._on_p4_return_mapping_requested
         )
