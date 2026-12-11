@@ -57,7 +57,7 @@ py-modules = [
   "entity_identity",
   "rooftop_loader", "room_designer", "room_geometry", "ui_shell",
 ]
-package-data = {hap = ["resources/hvac_equipment.sqlite"], hvac_icons = ["assets/*.svg"], CADViewer_Enhanced_Final = [
+package-data = {hap = ["resources/hvac_equipment.sqlite"], duct_design = ["data/units/*.json"], hvac_icons = ["assets/*.svg"], CADViewer_Enhanced_Final = [
   "README.md", "README_AR.md", "CHANGELOG.md",
   "requirements.txt", "requirements-dev.txt", "requirements-ai.txt",
   "run.sh", "run.bat", "sample_real_plan.dxf",
