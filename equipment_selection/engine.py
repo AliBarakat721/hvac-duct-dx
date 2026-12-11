@@ -73,6 +73,13 @@ class EquipmentSelectionEngine:
             if (not isinstance(value, (int, float)) or isinstance(value, bool)
                     or not math.isfinite(float(value))):
                 raise ValueError(f"A finite design {field_name} is required for catalog selection.")
+        if request.heating_load > 0 and (
+            not isinstance(request.heating_outdoor_condition, str)
+            or not request.heating_outdoor_condition.strip()
+        ):
+            raise ValueError(
+                "An explicit heating outdoor design condition is required when heating load is specified."
+            )
         prefix = request.catalog_prefix
         label = request.catalog_label
         t_eq = f"{prefix}equipment_model"
@@ -183,16 +190,18 @@ class EquipmentSelectionEngine:
                 ORDER BY ABS(esp_inwg - ?) LIMIT 1
             """, (mid, fan_to_use, request.required_esp - eps, request.required_esp)).fetchone()
             sound = sound_row[0] if sound_row else None
-            try:
-                heat_row = self.repository.execute(f"""
-                    SELECT total_capacity_btuh FROM {t_heat}
-                    WHERE equipment_model_id=? AND fan_speed=? AND outdoor_condition=?
-                      AND esp_inwg>=?
-                    ORDER BY ABS(esp_inwg - ?) LIMIT 1
-                """, (mid, fan_to_use, "2/1°C", request.required_esp - eps,
-                       request.required_esp)).fetchone()
-            except sqlite3.Error:
-                heat_row = None
+            heat_row = None
+            if request.heating_load > 0:
+                try:
+                    heat_row = self.repository.execute(f"""
+                        SELECT total_capacity_btuh FROM {t_heat}
+                        WHERE equipment_model_id=? AND fan_speed=? AND outdoor_condition=?
+                          AND esp_inwg>=?
+                        ORDER BY ABS(esp_inwg - ?) LIMIT 1
+                    """, (mid, fan_to_use, request.heating_outdoor_condition,
+                           request.required_esp - eps, request.required_esp)).fetchone()
+                except sqlite3.Error:
+                    heat_row = None
             heat_cap = heat_row[0] if heat_row else 0
 
             reasons = []
