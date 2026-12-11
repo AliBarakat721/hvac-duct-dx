@@ -1059,6 +1059,9 @@ class App(QMainWindow):
         self.duct_design_page.return_mapping_requested.connect(
             self._on_p4_return_mapping_requested
         )
+        self.duct_design_page.fitting_inputs_edit_requested.connect(
+            self._on_p4_fitting_inputs_edit_requested
+        )
         self.esp.textChanged.connect(self._on_esp_input_changed)
         self.esp_source.textChanged.connect(self._on_esp_source_changed)
         self._refresh_relationship_diagnostics()
@@ -1916,6 +1919,59 @@ class App(QMainWindow):
         )
         return True
 
+
+
+    def _on_p4_fitting_inputs_edit_requested(
+        self, network_id: str, fittings: tuple
+    ) -> bool:
+        """Persist typed fitting inputs by recalculating the canonical P4 network."""
+        from duct_design.fitting.models import FittingInput
+        from integration.cad_p4_application import (
+            CadP4ApplicationError,
+            recalculate_p4_network,
+        )
+
+        selected = tuple(fittings or ())
+        if any(not isinstance(item, FittingInput) for item in selected):
+            message = "Fitting update contains an invalid typed FittingInput record."
+            self.status.setText(message)
+            QMessageBox.warning(self, "Fitting Update Blocked", message)
+            return False
+        fitting_ids = [item.fitting_id for item in selected]
+        if len(fitting_ids) != len(set(fitting_ids)):
+            message = "Fitting IDs must be unique within the selected network."
+            self.status.setText(message)
+            QMessageBox.warning(self, "Fitting Update Blocked", message)
+            return False
+
+        ctx = self._equipment_context()
+        try:
+            result = recalculate_p4_network(
+                ctx,
+                self._p4_state,
+                network_id=str(network_id),
+                fittings=selected,
+                cad_drawings=self._current_cad_drawing_contexts(),
+            )
+        except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+            self.status.setText(f"P4 fitting update blocked: {exc}")
+            QMessageBox.warning(self, "Fitting Update Blocked", str(exc))
+            return False
+
+        self.project_relationships = result.relationships
+        self._unified_dependencies = ctx.unified_dependencies
+        self._p4_state = result.p4_state
+        self.duct_design_page.set_project_network_state(
+            self._p4_state, self.project_relationships
+        )
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        self.status.setText(
+            f"Saved {len(selected)} typed fitting input(s) and recalculated "
+            f"network {network_id}. Review coefficient applicability and fan-pressure "
+            "evidence before design release."
+        )
+        return True
 
 
     def _on_p4_return_mapping_requested(
