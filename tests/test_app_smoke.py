@@ -354,6 +354,11 @@ def test_stale_banner_follows_inputs(qapp):
         QApplication.processEvents()
         time.sleep(0.025)
     assert window.stale_banner.isHidden()
+    window.indoor_db_temp.setText("28")
+    assert not window.stale_banner.isHidden()
+    window.search()
+    _wait_for_search(window)
+    assert window.stale_banner.isHidden()
 
 
 @pytest.mark.skipif(not HAP_FIXTURE.exists(), reason="G01.RTF fixture missing")
