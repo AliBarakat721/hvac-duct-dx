@@ -432,20 +432,20 @@ def requirement_from_room(
     elif isinstance(room, RoomEngineeringInput):
         source = room
     else:
-        source = RoomEngineeringInput(
-            room_id=str(getattr(room, "room_id", "") or ""),
-            room_name=str(getattr(room, "room_name", "") or ""),
-            system_id=str(getattr(room, "system_id", "") or ""),
-            total_btuh=float(getattr(room, "total_btuh", 0.0) or 0.0),
-            sensible_btuh=float(getattr(room, "sensible_btuh", 0.0) or 0.0),
-            heating_btuh=float(getattr(room, "heating_btuh", 0.0) or 0.0),
-            airflow_cfm=float(getattr(room, "airflow_cfm", 0.0) or 0.0),
-            design_indoor_db_c=getattr(room, "design_indoor_db_c", None),
-            design_indoor_wb_c=getattr(room, "design_indoor_wb_c", None),
-            design_outdoor_db_c=getattr(room, "design_outdoor_db_c", None),
-            application=str(getattr(room, "application", APPLICATION_DUCT_SPLIT)),
-            source=str(getattr(room, "source", "room_engineering")),
-        )
+        source = RoomEngineeringInput.from_mapping({
+            "room_id": getattr(room, "room_id", None),
+            "room_name": getattr(room, "room_name", None),
+            "system_id": getattr(room, "system_id", None),
+            "total_btuh": getattr(room, "total_btuh", None),
+            "sensible_btuh": getattr(room, "sensible_btuh", None),
+            "heating_btuh": getattr(room, "heating_btuh", None),
+            "airflow_cfm": getattr(room, "airflow_cfm", None),
+            "design_indoor_db_c": getattr(room, "design_indoor_db_c", None),
+            "design_indoor_wb_c": getattr(room, "design_indoor_wb_c", None),
+            "design_outdoor_db_c": getattr(room, "design_outdoor_db_c", None),
+            "application": getattr(room, "application", APPLICATION_DUCT_SPLIT),
+            "source": getattr(room, "source", "room_engineering"),
+        })
 
     resolved_system = (system_id or source.system_id or "").strip()
     _require_room_ready_for_calculation(
@@ -466,15 +466,39 @@ def requirement_from_room(
     sensible = float(source.sensible_btuh or 0.0)
     heating = float(source.heating_btuh or 0.0)
     airflow = float(source.airflow_cfm or 0.0)
+    states = dict(source.value_states or {})
+    for field_name, attribute in (
+        ("total", "total_btuh"), ("sensible", "sensible_btuh"),
+        ("heating", "heating_btuh"), ("airflow", "airflow_cfm"),
+    ):
+        states.setdefault(field_name, "missing" if getattr(source, attribute) is None else "extracted")
+        if states[field_name] == "invalid":
+            issues.append(RequirementIssue(field_name, f"{field_name} engineering value is invalid"))
 
-    if total <= 0:
-        issues.append(
-            RequirementIssue(
-                "required_total_capacity_btuh",
-                "total cooling load is missing or zero; equipment cannot be sized",
-                IssueSeverity.WARNING,
-            )
-        )
+    if total <= 0 or states["total"] == "missing":
+        issues.append(RequirementIssue(
+            "required_total_capacity_btuh",
+            "total cooling load is missing or zero; equipment cannot be sized",
+            IssueSeverity.WARNING,
+        ))
+    if policy.require_sensible and (sensible <= 0 or states["sensible"] == "missing"):
+        issues.append(RequirementIssue(
+            "required_sensible_capacity_btuh",
+            "required sensible cooling load is missing or zero",
+            IssueSeverity.WARNING,
+        ))
+    if policy.require_airflow and (airflow <= 0 or states["airflow"] == "missing"):
+        issues.append(RequirementIssue(
+            "required_airflow_cfm",
+            "required supply airflow is missing or zero",
+            IssueSeverity.WARNING,
+        ))
+    if policy.require_heating and (heating <= 0 or states["heating"] == "missing"):
+        issues.append(RequirementIssue(
+            "required_heating_capacity_btuh",
+            "required heating load is missing or zero",
+            IssueSeverity.WARNING,
+        ))
     if total < 0 or sensible < 0 or heating < 0 or airflow < 0:
         issues.append(
             RequirementIssue(
@@ -505,12 +529,14 @@ def requirement_from_room(
 
     if any(issue.severity is IssueSeverity.ERROR for issue in issues):
         status = RequirementStatus.INVALID
-    elif total <= 0:
+    elif any(issue.severity is IssueSeverity.WARNING for issue in issues):
         status = RequirementStatus.INCOMPLETE
     else:
         status = RequirementStatus.VALID
 
     requirement_provenance = dict(provenance or {})
+    requirement_provenance["input_states"] = states
+    requirement_provenance["input_raw_values"] = dict(source.value_raw or {})
     if required_esp_source_reference is not None or required_esp_source_kind is not None:
         requirement_provenance["required_esp"] = {
             "status": (
