@@ -22,7 +22,10 @@ from integration.equipment_cart_integration import (
 )
 from integration.dependency_invalidation import default_dependency_graph
 from integration.project_relationships import (
+    ProjectRelationship,
     ProjectRelationshipRegistry,
+    RelationshipSource,
+    RelationshipStatus,
     RelationshipType,
 )
 from integration.project_room_service import ProjectRoomService, RoomCandidate
@@ -200,6 +203,40 @@ def test_confirm_registers_identities_airflow_contract_and_indoor_outdoor_links(
         project_components=ctx.project_components,
     )
     assert report.is_valid
+
+
+def test_confirmation_preserves_legacy_persisted_room_unit_relationship_id():
+    service, room = _approved_room_service()
+    ctx = _ctx(service)
+    legacy = ProjectRelationship(
+        relationship_id="legacy-room-unit-id",
+        relationship_type=RelationshipType.ROOM_INDOOR_UNIT,
+        status=RelationshipStatus.RESOLVED,
+        source=RelationshipSource.MANUAL,
+        room_id=room.room_id,
+        indoor_unit_id="IDU-1",
+        system_id="SYS-1",
+        actor="user",
+        reason="Restored from a saved project",
+    )
+    ctx.project_relationships = ProjectRelationshipRegistry(
+        (legacy,),
+        project_key="PROJ-1",
+    )
+
+    confirm_equipment_selection(
+        ctx,
+        _selection(room.room_id, "SYS-1"),
+        indoor_unit_id="IDU-1",
+    )
+
+    room_links = [
+        rel
+        for rel in ctx.project_relationships.for_room(room.room_id)
+        if rel.relationship_type is RelationshipType.ROOM_INDOOR_UNIT
+    ]
+    assert len(room_links) == 1
+    assert room_links[0].relationship_id == "legacy-room-unit-id"
 
 
 def test_duplicate_selection_and_missing_airflow_and_bad_outdoor_links_rejected():

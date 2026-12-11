@@ -96,7 +96,7 @@ Semantic exclusivity is enforced regardless of relationship status:
 
 | Relationship type | Exclusive identity key(s) |
 |---|---|
-| `room_indoor_unit` | `indoor_unit_id` |
+| `room_indoor_unit` | (`room_id`, `indoor_unit_id`, `system_id`) |
 | `outdoor_indoor_unit` | `indoor_unit_id` |
 | `room_terminal` | (`air_terminal_id`, `air_terminal_kind`); separately `terminal_id` |
 | `terminal_network` | `terminal_id` |

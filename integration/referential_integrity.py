@@ -24,6 +24,7 @@ from integration.project_relationships import (
     RelationshipSeverity,
     RelationshipStatus,
     RelationshipType,
+    relationship_semantic_keys,
 )
 from integration.project_room_service import ProjectRoom, ProjectRoomService
 
@@ -220,7 +221,7 @@ def validate_project_relationships(
             )
         else:
             seen_relationship_ids[rel.relationship_id] = rel
-        for key in _semantic_keys(rel):
+        for key in relationship_semantic_keys(rel):
             previous = seen_semantics.get(key)
             if previous is not None:
                 add(
@@ -1276,31 +1277,6 @@ def validate_project_relationships(
         )
     )
     return IntegrityValidationReport(ordered)
-
-
-def _semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
-    """Mirror the registry's semantic uniqueness contract for raw iterables."""
-    kind = rel.relationship_type
-    if kind is RelationshipType.ROOM_INDOOR_UNIT:
-        return ((kind, "room_indoor_unit", rel.room_id, rel.indoor_unit_id, rel.system_id),)
-    if kind is RelationshipType.OUTDOOR_INDOOR_UNIT:
-        return ((kind, "indoor_unit_id", rel.indoor_unit_id),)
-    if kind is RelationshipType.ROOM_TERMINAL:
-        return (
-            (kind, "air_terminal", rel.air_terminal_id, rel.air_terminal_kind),
-            (kind, "terminal_id", rel.terminal_id),
-        )
-    if kind is RelationshipType.TERMINAL_NETWORK:
-        return ((kind, "terminal_id", rel.terminal_id),)
-    if kind is RelationshipType.CAD_SEGMENT_NETWORK:
-        return tuple((kind, "segment_id", value) for value in rel.segment_ids) + (
-            (kind, "cad_handle", rel.cad_handle),
-        )
-    if kind is RelationshipType.ROOM_NETWORK:
-        return ((kind, "room_network", rel.room_id, rel.network_id),)
-    if kind is RelationshipType.CAD_ENTITY_ASSIGNMENT:
-        return ((kind, "cad_handle", rel.cad_handle),)
-    return ()
 
 
 def _value(source: Any, key: str, default: Any = None) -> Any:

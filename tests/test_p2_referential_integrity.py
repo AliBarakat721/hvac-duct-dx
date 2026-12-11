@@ -698,3 +698,70 @@ def test_raw_relationship_validation_rejects_indoor_unit_cross_system_reuse_with
 
     assert "indoor_unit_system_conflict" in {item.code for item in report.errors}
 
+
+def test_shared_indoor_unit_room_relationships_validate_for_registry_and_iterable():
+    service = ProjectRoomService()
+    service.set_project_context("PROJECT-1")
+    rooms = service.accept(
+        "SYS-1",
+        [
+            RoomCandidate("CAD-ROOM-1", "Office", SQUARE, source_drawing="plan.dxf"),
+            RoomCandidate(
+                "CAD-ROOM-2",
+                "Meeting Room",
+                ((5.0, 0.0), (9.0, 0.0), (9.0, 4.0), (5.0, 4.0)),
+                source_drawing="plan.dxf",
+            ),
+        ],
+    ).accepted
+    room_a, room_b = rooms
+    relationships = ProjectRelationshipRegistry(
+        (
+            _relationship(
+                RelationshipType.ROOM_INDOOR_UNIT,
+                "IU-ROOM-A",
+                room_id=room_a.project_room_id,
+                indoor_unit_id="IU-1",
+                system_id="SYS-1",
+            ),
+            _relationship(
+                RelationshipType.ROOM_INDOOR_UNIT,
+                "IU-ROOM-B",
+                room_id=room_b.project_room_id,
+                indoor_unit_id="IU-1",
+                system_id="SYS-1",
+            ),
+        )
+    )
+
+    report = validate_project_relationships(
+        relationships,
+        project_rooms=service,
+        room_layouts_by_system={
+            "SYS-1": [
+                {
+                    "canonical_room_id": room_a.project_room_id,
+                    "indoor_units": [{"indoor_unit_id": "IU-1"}],
+                },
+                {"canonical_room_id": room_b.project_room_id, "indoor_units": [{"indoor_unit_id": "IU-1"}]},
+            ]
+        },
+    )
+
+    assert report.is_valid, [item.message for item in report.errors]
+
+    # The iterable validation path must use the same semantic key as the registry.
+    raw_report = validate_project_relationships(
+        relationships.relationships,
+        project_rooms=service,
+        room_layouts_by_system={
+            "SYS-1": [
+                {
+                    "canonical_room_id": room_a.project_room_id,
+                    "indoor_units": [{"indoor_unit_id": "IU-1"}],
+                },
+                {"canonical_room_id": room_b.project_room_id, "indoor_units": [{"indoor_unit_id": "IU-1"}]},
+            ]
+        },
+    )
+    assert raw_report.is_valid, [item.message for item in raw_report.errors]

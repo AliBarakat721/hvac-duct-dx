@@ -554,7 +554,7 @@ class ProjectRelationshipRegistry:
                     f"{rel.relationship_id!r}."
                 )
             seen_ids[rel.relationship_id] = rel
-            for key in _semantic_keys(rel):
+            for key in relationship_semantic_keys(rel):
                 previous = identities.get(key)
                 if previous:
                     if key[1] == "segment_id":
@@ -855,7 +855,7 @@ def _thaw_json(value: Any) -> Any:
     return value
 
 
-def _semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
+def relationship_semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
     """Return semantic exclusivity keys for a relationship."""
     t = rel.relationship_type
     keys: list[tuple[Any, ...]] = []
@@ -940,4 +940,5 @@ __all__ = [
     "RelationshipStatusEvent",
     "RelationshipType",
     "derive_relationship_id",
+    "relationship_semantic_keys",
 ]
