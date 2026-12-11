@@ -192,6 +192,7 @@ class RoomEngineeringInput:
     source: str = "room_engineering"
     value_states: Mapping[str, str] = field(default_factory=dict)
     value_raw: Mapping[str, Any] = field(default_factory=dict)
+    value_units: Mapping[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_mapping(cls, room: Mapping[str, Any]) -> "RoomEngineeringInput":
@@ -257,6 +258,10 @@ class RoomEngineeringInput:
             source=str(room.get("source") or "room_engineering"),
             value_states=states,
             value_raw=raw_values,
+            value_units={
+                "total": thermal_unit, "sensible": thermal_unit,
+                "heating": thermal_unit, "airflow": airflow_unit,
+            },
         )
 
 
@@ -553,6 +558,7 @@ def requirement_from_room(
     requirement_provenance = dict(provenance or {})
     requirement_provenance["input_states"] = states
     requirement_provenance["input_raw_values"] = dict(source.value_raw or {})
+    requirement_provenance["input_units"] = dict(source.value_units or {})
     if required_esp_source_reference is not None or required_esp_source_kind is not None:
         requirement_provenance["required_esp"] = {
             "status": (
@@ -697,6 +703,10 @@ def aggregate_system_requirement(
             },
             "input_states_by_room": {
                 item.room_id: dict(item.provenance.get("input_states") or {})
+                for item in requirements
+            },
+            "input_units_by_room": {
+                item.room_id: dict(item.provenance.get("input_units") or {})
                 for item in requirements
             },
         },
