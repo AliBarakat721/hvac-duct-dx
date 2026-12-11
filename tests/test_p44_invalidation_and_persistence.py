@@ -773,7 +773,6 @@ def test_full_p4_save_reopen_legacy_malformed_and_app_rollback(tmp_path, monkeyp
 def test_main_return_mapping_handler_persists_relationships_and_stales_network(monkeypatch):
     import main
     from types import SimpleNamespace
-    from integration.project_relationships import ProjectRelationshipRegistry
     import integration.referential_integrity as integrity_module
 
     _, ctx, p4_state, (room_a, _, _), _, _ = _build_full_project()
@@ -782,7 +781,11 @@ def test_main_return_mapping_handler_persists_relationships_and_stales_network(m
     raw_record["terminal_id"] = None
     registry = ctx.project_relationships
     for relationship in tuple(registry.relationships):
-        if relationship.air_terminal_id == "RG-1":
+        if (
+            relationship.air_terminal_id == "RG-1"
+            or relationship.terminal_id == "TR-1"
+            or relationship.network_id == "RET-1"
+        ):
             registry = registry.without(relationship.relationship_id)
     ctx.project_relationships = registry
 
