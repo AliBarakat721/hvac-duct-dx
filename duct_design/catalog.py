@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import sqlite3
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -195,6 +196,7 @@ class DuctCatalogRepository:
         except sqlite3.Error:
             return None
 
+    @lru_cache(maxsize=64)
     def get_air_properties(
         self,
         temperature_c: float,
@@ -246,6 +248,7 @@ class DuctCatalogRepository:
         finally:
             connection.close()
 
+    @lru_cache(maxsize=64)
     def get_conversion_factor(self, conversion: str) -> float | None:
         """Return a named conversion factor, or None when it is not in the DB."""
         connection = self._connect()
@@ -262,6 +265,7 @@ class DuctCatalogRepository:
         finally:
             connection.close()
 
+    @lru_cache(maxsize=1)
     def list_air_conditions(self) -> tuple[dict[str, Any], ...]:
         """Return catalog air conditions with provenance for future UI selection."""
         connection = self._connect()
