@@ -194,38 +194,30 @@ def _get_sound(conn, mid, fan, esp, prefix=''):
     return {'fan_speed': row[0], 'esp_inwg': row[1], 'sound_dba': row[2]}
 
 
-def _get_heating(conn, mid, fan, esp, prefix=''):
-    """Return the heating row.
-
-    QDMT publishes heating at three outdoor conditions (2/1, 7/6, 24/18 °C);
-    we report the worst case (2/1 °C) so the summary is conservative.
-    Miraco publishes one row keyed '2/1°C' as well (electric resistance heat
-    — capacity is T-independent). '-K' (Cool Only) variants have no heating
-    rows and return None immediately.
-    """
+def _get_heating(conn, mid, fan, esp, prefix='', outdoor_condition=None):
+    """Return only the heating row for the explicitly requested outdoor condition."""
+    if not isinstance(outdoor_condition, str) or not outdoor_condition.strip():
+        return None
     table = f'{prefix}heating_performance'
-
-    # Quick existence check — avoids a wasteful query for Cool-Only variants.
-    count = conn.execute(
-        f'SELECT COUNT(*) FROM {table} WHERE equipment_model_id=?', (mid,)
-    ).fetchone()[0]
+    try:
+        count = conn.execute(
+            f'SELECT COUNT(*) FROM {table} WHERE equipment_model_id=?', (mid,)
+        ).fetchone()[0]
+    except sqlite3.Error:
+        return None
     if not count:
         return None
-
     fan = _resolve_fan(conn, table, mid, fan)
     if fan is None:
         return None
-
-    # Preferred: worst-case outdoor_condition (2/1 °C).
     row = conn.execute(f"""
         SELECT esp_inwg, fan_speed, airflow_cfm, outdoor_condition,
                total_capacity_btuh, input_w
         FROM {table}
         WHERE equipment_model_id=? AND fan_speed=?
-              AND outdoor_condition='2/1°C' AND esp_inwg>=?
+              AND outdoor_condition=? AND esp_inwg>=?
         ORDER BY ABS(esp_inwg - ?) LIMIT 1
-    """, (mid, fan, esp - 1e-9, esp)).fetchone()
-
+    """, (mid, fan, outdoor_condition.strip(), esp - 1e-9, esp)).fetchone()
     if not row:
         return None
     cols = ['esp_inwg', 'fan_speed', 'airflow_cfm', 'outdoor_condition',
@@ -392,7 +384,10 @@ def load_model_data(db_path, system_model, design_conditions, table_prefix=''):
 
         if esp is not None and fan:
             sound = _get_sound(conn, model['id'], fan, esp, prefix=table_prefix)
-            heat = _get_heating(conn, model['id'], fan, esp, prefix=table_prefix)
+            heat = _get_heating(
+                conn, model['id'], fan, esp, prefix=table_prefix,
+                outdoor_condition=design_conditions.get('heating_outdoor_condition'),
+            )
         else:
             sound = heat = None
 
