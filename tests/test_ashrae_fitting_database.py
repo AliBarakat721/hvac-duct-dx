@@ -315,3 +315,57 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
     finally:
         dialog.reject()
     assert fake_database.closed
+
+
+def test_bridge_rejects_dimensional_output_as_loss_coefficient(fitting_db):
+    from duct_design.fitting.ashrae_database.bridge import coefficient_from_evaluation
+    from duct_design.fitting.ashrae_database.models import (
+        AshraeEvaluation,
+        AshraeFitting,
+    )
+    from duct_design.fitting.models import FittingType, ReferenceVelocity
+
+    fitting = fitting_db.get_fitting("TST-1")
+    dimensional = AshraeEvaluation(
+        fitting=fitting,
+        inputs={"X": 5.0},
+        outputs={"Velocity": 900.0},
+        units={"Velocity": "(fpm)"},
+        coefficient_variable=None,
+        coefficient_value=None,
+        pressure_loss_variable=None,
+        pressure_loss_value=None,
+        source_version="test-1",
+    )
+    with pytest.raises(AshraeEvaluationError, match="not verified as dimensionless"):
+        coefficient_from_evaluation(
+            dimensional,
+            fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+            reference_velocity=ReferenceVelocity.INLET,
+            coefficient_variable="Velocity",
+        )
+
+
+def test_bridge_accepts_explicit_dimensionless_nonstandard_output(fitting_db):
+    from duct_design.fitting.ashrae_database.bridge import coefficient_from_evaluation
+    from duct_design.fitting.ashrae_database.models import AshraeEvaluation
+    from duct_design.fitting.models import FittingType, ReferenceVelocity
+
+    evaluation = AshraeEvaluation(
+        fitting=fitting_db.get_fitting("TST-1"),
+        inputs={"X": 5.0},
+        outputs={"LossCoeff": 0.42},
+        units={"LossCoeff": "dimensionless"},
+        coefficient_variable=None,
+        coefficient_value=None,
+        pressure_loss_variable=None,
+        pressure_loss_value=None,
+        source_version="test-1",
+    )
+    coefficient = coefficient_from_evaluation(
+        evaluation,
+        fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        reference_velocity=ReferenceVelocity.INLET,
+        coefficient_variable="LossCoeff",
+    )
+    assert coefficient.k == pytest.approx(0.42)
