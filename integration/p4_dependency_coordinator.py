@@ -189,6 +189,9 @@ def record_p4_network_outcome(
         "terminal_mappings": deepcopy(list(outcome.terminal_mappings)),
         "provenance": deepcopy(dict(outcome.provenance)),
         "esp_verification": to_primitive(outcome.esp_verification) if outcome.esp_verification else None,
+        # Preserve the exact enriched network consumed by the engineering engine.
+        # The canonical `network` stored beside this snapshot remains the editable source.
+        "calculation_network": to_primitive(calc.network),
         "network_result": to_primitive(calc.network_result),
         "critical_path": to_primitive(calc.critical_path) if calc.critical_path else None,
         "pressure_balancing": to_primitive(calc.pressure_balancing) if calc.pressure_balancing else None,
