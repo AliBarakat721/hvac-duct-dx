@@ -375,6 +375,16 @@ def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeyp
     app._confirmed_selections = ctx.confirmed_selections
     app._p4_state = empty_p4_state()
     set_p4_allocations(app._p4_state, allocations)
+    app._p4_state["networks"] = {
+        f"SUP-{index}": {
+            "network": {"network_type": "SUPPLY"},
+            "result_snapshot": {
+                "dependency_status": "CURRENT",
+                "mapped_room_ids": [allocation.project_room_id],
+            },
+        }
+        for index, allocation in enumerate(allocations, start=1)
+    }
     app.diff_sys_combo = SimpleNamespace(currentText=lambda: "SYS-1")
     app.diff_type_combo = SimpleNamespace(currentText=lambda: "Circular (CCD)")
     app.diff_max_nc = SimpleNamespace(value=lambda: 0)
@@ -409,6 +419,10 @@ def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeyp
     assert set(invalidated_rooms) == {
         allocation.project_room_id for allocation in allocations
     }
+    assert all(
+        entry["result_snapshot"]["dependency_status"] == "STALE"
+        for entry in app._p4_state["networks"].values()
+    )
 
 
 def test_p4_report_handles_missing_pressure_and_nc_without_legacy_layout(monkeypatch):
