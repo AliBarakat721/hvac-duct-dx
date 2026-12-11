@@ -867,3 +867,55 @@ def test_main_removes_missing_cad_terminal_mapping_and_stales_network(monkeypatc
     assert app.rendered_state[0] is app._p4_state
     assert app.project_dirty is True
 
+
+
+def test_recalculation_persists_typed_fitting_inputs():
+    from duct_design.fitting.models import (
+        CoefficientSource,
+        CoefficientValidity,
+        FittingCoefficient,
+        FittingGeometry,
+        FittingInput,
+        FittingType,
+        ReferenceVelocity,
+    )
+    from integration.cad_p4_application import recalculate_p4_network
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
+    fitting_type = FittingType.ELBOW_90_RECTANGULAR
+    fitting = FittingInput(
+        fitting_id="FIT-ASHRAE-01",
+        segment_id=segment_id,
+        fitting_type=fitting_type,
+        airflow_cfm=0.0,
+        air_density_kg_m3=1.204,
+        coefficient=FittingCoefficient(
+            coefficient_id="ASHRAE-TST-1-Co",
+            fitting_type=fitting_type,
+            k=0.42,
+            reference_velocity=ReferenceVelocity.INLET,
+            source=CoefficientSource.CATALOG_REFERENCE,
+            source_reference="ASHRAE Duct Fitting Database vtest-1, TST-1, output Co",
+            validity=CoefficientValidity.PROVISIONAL,
+            source_document="ASHRAE Duct Fitting Database",
+            coefficient_definition="Co",
+        ),
+        geometry=FittingGeometry(inlet_width_in=12.0, inlet_height_in=12.0),
+        reference_velocity_fpm=900.0,
+    )
+
+    result = recalculate_p4_network(
+        ctx,
+        p4_state,
+        network_id="SUP-1",
+        fittings=(fitting,),
+    )
+
+    snapshot = result.p4_state["networks"]["SUP-1"]["result_snapshot"]
+    saved = snapshot["provenance"]["calculation_inputs"]["fittings"]
+    assert len(saved) == 1
+    assert saved[0]["fitting_id"] == "FIT-ASHRAE-01"
+    assert saved[0]["coefficient"]["validity"] == "PROVISIONAL"
+    assert saved[0]["coefficient"]["source"] == "CATALOG_REFERENCE"
+    assert snapshot["fitting_results"][0]["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-01"
