@@ -227,7 +227,9 @@ class ProjectNetworkWorkspace(QWidget):
         ]
         review_records = [
             row for row in self._relationships
-            if str(row.get("status") or "").upper() in {"STALE", "UNRESOLVED", "BLOCKED"}
+            if str(row.get("status") or "").upper() in {
+                "STALE", "UNRESOLVED", "AMBIGUOUS", "INVALID", "BLOCKED"
+            }
         ]
         if not networks and not unmapped_return_records and not review_records:
             self.summary_label.setText(
