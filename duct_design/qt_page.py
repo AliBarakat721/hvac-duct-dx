@@ -85,8 +85,6 @@ class DuctDesignTab(QWidget):
         self.sizing_workspace_layout.setSpacing(12)
         self.workspace_tabs.addTab(self.network_workspace, "Connected Network (Manual)")
         self.workspace_tabs.addTab(self.sizing_workspace, "Independent Sizing")
-        root.addWidget(self.workspace_tabs, 1)
-
         title = QLabel("Duct Design Workspace")
         title.setObjectName("pageTitle")
         root.addWidget(title)
@@ -97,6 +95,7 @@ class DuctDesignTab(QWidget):
         subtitle.setObjectName("pageSub")
         subtitle.setWordWrap(True)
         root.addWidget(subtitle)
+        root.addWidget(self.workspace_tabs, 1)
 
         network_group = QGroupBox("Manual Network Engineering — Advanced")
         network_layout = QVBoxLayout(network_group)
@@ -114,7 +113,7 @@ class DuctDesignTab(QWidget):
         self.engineering_input.setPlainText(self._default_network_json())
         network_layout.addWidget(self.engineering_input)
         integration_actions = QHBoxLayout()
-        integration_actions.addWidget(QLabel("Project system"))
+        integration_actions.addWidget(QLabel("Selection Cart system"))
         self.integration_system_combo = QComboBox()
         self.integration_system_combo.setObjectName("integrationSystemCombo")
         integration_actions.addWidget(self.integration_system_combo, 1)
