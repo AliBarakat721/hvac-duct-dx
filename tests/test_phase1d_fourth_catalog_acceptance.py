@@ -28,11 +28,11 @@ ROOT = Path(__file__).resolve().parents[1]
 AURORA_CSV = """\
 Model,Category,Nominal Class kBTU,Rated Cooling BTUH,Sensible Capacity BTUH,\
 Rated Heating BTUH,Airflow CFM,ESP inwg,Sound dBA,Power Supply,Refrigerant,\
-Liquid Line,Gas Line,Dimensions mm,Weight kg,EER,Source Page
+Liquid Line,Gas Line,Dimensions mm,Weight kg,EER,Source Page,Fan Speed,Indoor DB C,Indoor WB C,Outdoor DB C,Heating Outdoor Condition
 AU-24K,duct_split,24,24000,16800,26000,800,0.30,45.5,220-240/1/50,R410A,\
-3/8",5/8",1000 x 250 x 700 mm,32,11.5,12
+3/8",5/8",1000 x 250 x 700 mm,32,11.5,12,High,27,19,43,2/1°C
 AU-36K,duct_split,36,36000,25200,38000,1200,0.40,49.0,380-415/3/50,R410A,\
-3/8",3/4",1200 x 300 x 800 mm,45,10.9,13
+3/8",3/4",1200 x 300 x 800 mm,45,10.9,13,High,27,19,43,2/1°C
 """
 
 
