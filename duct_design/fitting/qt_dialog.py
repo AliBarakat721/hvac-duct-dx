@@ -70,9 +70,19 @@ class AddFittingInputDialog(QDialog):
         self,
         network: Mapping[str, Any],
         *,
+        fan_boundary_density: float | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        if fan_boundary_density is not None and (
+            isinstance(fan_boundary_density, bool)
+            or not math.isfinite(float(fan_boundary_density))
+            or float(fan_boundary_density) <= 0
+        ):
+            raise ValueError("Fan-boundary air density must be finite and positive in kg/m3.")
+        self.fan_boundary_density = (
+            float(fan_boundary_density) if fan_boundary_density is not None else None
+        )
         self.setWindowTitle("Add Fitting Input")
         self.resize(760, 760)
         self.network = network
@@ -154,7 +164,13 @@ class AddFittingInputDialog(QDialog):
         identity_form.addRow("Reference velocity basis", self.reference_combo)
         self.density_edit = QLineEdit()
         self.density_edit.setPlaceholderText("Required; kg/m³")
-        identity_form.addRow("Air density (kg/m³; match fan boundary)", self.density_edit)
+        if self.fan_boundary_density is not None:
+            self.density_edit.setText(f"{self.fan_boundary_density:.12g}")
+            self.density_edit.setReadOnly(True)
+            self.density_edit.setToolTip(
+                "Locked to the active system Fan Boundary air density."
+            )
+        identity_form.addRow("Air density (kg/m³; system Fan Boundary)", self.density_edit)
         self.velocity_edit = QLineEdit()
         self.velocity_edit.setPlaceholderText("Required only for USER_DEFINED (FPM)")
         identity_form.addRow("Explicit reference velocity (FPM)", self.velocity_edit)
@@ -281,6 +297,8 @@ class AddFittingInputDialog(QDialog):
         self.output_combo.clear()
         self.fitting_id_edit.clear()
         self.density_edit.clear()
+        if self.fan_boundary_density is not None:
+            self.density_edit.setText(f"{self.fan_boundary_density:.12g}")
         self.velocity_edit.clear()
         self.fitting_type_combo.setCurrentIndex(0)
         self.reference_combo.setCurrentIndex(0)
@@ -407,6 +425,15 @@ class AddFittingInputDialog(QDialog):
             density = _optional_float(self.density_edit, "Air density")
             if density is None or density <= 0:
                 raise ValueError("Air density must be entered as a positive kg/m³ value.")
+            if self.fan_boundary_density is not None and not math.isclose(
+                density,
+                self.fan_boundary_density,
+                rel_tol=1e-9,
+                abs_tol=1e-12,
+            ):
+                raise ValueError(
+                    "Fitting air density must match the active system Fan Boundary."
+                )
             geometry_values = {
                 key: _optional_float(self._geometry_edits[key], label)
                 for key, label in self._GEOMETRY_FIELDS
@@ -527,9 +554,19 @@ class FittingInputEditorDialog(QDialog):
         network: Mapping[str, Any],
         fittings: tuple[FittingInput, ...] = (),
         *,
+        fan_boundary_density: float | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        if fan_boundary_density is not None and (
+            isinstance(fan_boundary_density, bool)
+            or not math.isfinite(float(fan_boundary_density))
+            or float(fan_boundary_density) <= 0
+        ):
+            raise ValueError("Fan-boundary air density must be finite and positive in kg/m3.")
+        self.fan_boundary_density = (
+            float(fan_boundary_density) if fan_boundary_density is not None else None
+        )
         self.setWindowTitle("Network Fitting Inputs")
         self.resize(700, 480)
         self.network = network
@@ -580,7 +617,11 @@ class FittingInputEditorDialog(QDialog):
 
     def _add_fitting(self) -> None:
         try:
-            dialog = AddFittingInputDialog(self.network, parent=self)
+            dialog = AddFittingInputDialog(
+                self.network,
+                fan_boundary_density=self.fan_boundary_density,
+                parent=self,
+            )
         except AshraeDatabaseError as exc:
             QMessageBox.warning(self, "ASHRAE Database Unavailable", str(exc))
             return
