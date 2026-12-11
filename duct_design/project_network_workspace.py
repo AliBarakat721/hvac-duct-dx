@@ -31,6 +31,7 @@ class ProjectNetworkWorkspace(QWidget):
     """Browse canonical P4 networks and edit only explicit return airflow inputs."""
 
     return_airflow_edit_requested = Signal(str, str, float)
+    network_recalculation_requested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -47,11 +48,19 @@ class ProjectNetworkWorkspace(QWidget):
         self.scope_label.setObjectName("projectNetworkScope")
         self.scope_label.setWordWrap(True)
         root.addWidget(self.scope_label)
+        actions = QHBoxLayout()
+        self.recalculate_network_button = QPushButton("Recalculate Selected Network")
+        self.recalculate_network_button.setObjectName("recalculateProjectNetworkButton")
+        self.recalculate_network_button.setEnabled(False)
+        self.recalculate_network_button.clicked.connect(self._recalculate_selected_network)
+        actions.addWidget(self.recalculate_network_button)
         self.edit_return_button = QPushButton("Edit Selected Return Airflow (CFM)")
         self.edit_return_button.setObjectName("editReturnAirflowButton")
         self.edit_return_button.setEnabled(False)
         self.edit_return_button.clicked.connect(self._edit_selected_return_airflow)
-        root.addWidget(self.edit_return_button, 0, Qt.AlignLeft)
+        actions.addWidget(self.edit_return_button)
+        actions.addStretch()
+        root.addLayout(actions)
 
         content = QHBoxLayout()
         content.setSpacing(12)
@@ -168,6 +177,7 @@ class ProjectNetworkWorkspace(QWidget):
                 [f"{network_type} · {network_id} · {system_id}", status],
             )
             top.setData(0, Qt.UserRole, self._network_details(network_id, entry, status, reason))
+            top.setData(0, Qt.UserRole + 2, str(network_id))
 
             nodes = self._mapping_by_id(network.get("nodes"), "node_id")
             segments = self._mapping_by_id(network.get("segments"), "segment_id")
@@ -434,12 +444,25 @@ class ProjectNetworkWorkspace(QWidget):
         if current is None:
             self.details.clear()
             self.edit_return_button.setEnabled(False)
+            self.recalculate_network_button.setEnabled(False)
             return
         self.details.setPlainText(str(current.data(0, Qt.UserRole) or current.text(0)))
         payload = current.data(0, Qt.UserRole + 1)
         self.edit_return_button.setEnabled(
             isinstance(payload, Mapping) and current.text(1) == "MAPPED"
         )
+        network_id = current.data(0, Qt.UserRole + 2)
+        self.recalculate_network_button.setEnabled(
+            bool(network_id) and current.text(1) in {"STALE", "BLOCKED"}
+        )
+
+    def _recalculate_selected_network(self) -> None:
+        item = self.network_tree.currentItem()
+        if item is None:
+            return
+        network_id = item.data(0, Qt.UserRole + 2)
+        if network_id:
+            self.network_recalculation_requested.emit(str(network_id))
 
     def _edit_selected_return_airflow(self) -> None:
         item = self.network_tree.currentItem()
