@@ -290,3 +290,48 @@ def test_all_workflow_pages_remain_reachable_and_equipment_layout_is_balanced(qa
     finally:
         window.close()
 
+
+
+def test_all_workflow_pages_and_duct_subtabs_have_vertical_scroll(qapp):
+    import main
+    import ui_shell
+    from PySide6.QtWidgets import QScrollArea
+
+    window = main.App()
+    try:
+        screen = qapp.primaryScreen().availableGeometry()
+        window.resize(min(1024, screen.width()), min(768, screen.height()))
+        window.show()
+        qapp.processEvents()
+
+        assert window.minimumWidth() <= min(1024, screen.width())
+        assert window.minimumHeight() <= min(768, screen.height())
+        if window.width() < 1200:
+            assert not window._sidebar_visible
+            assert window.sidebar_frame.isHidden()
+        assert window.stack.count() == len(ui_shell.PAGES) == 9
+        assert window.stack.widget(ui_shell.P_DUCT) is window.duct_design_page
+        assert all(
+            isinstance(window.stack.widget(index), QScrollArea)
+            for index in range(window.stack.count())
+            if index != ui_shell.P_DUCT
+        )
+
+        ui_shell.go_page(window, ui_shell.P_DIFF)
+        qapp.processEvents()
+        results_scroll = window.findChild(QScrollArea, "diffuserResultsScroll")
+        assert results_scroll is not None
+        assert results_scroll.widget() is not None
+        assert results_scroll.verticalScrollBarPolicy().name == "ScrollBarAsNeeded"
+
+        tabs = window.duct_design_page.workspace_tabs
+        assert tabs.count() == 3
+        assert all(
+            isinstance(tabs.widget(index), QScrollArea)
+            for index in range(tabs.count())
+        )
+        assert [tabs.tabText(index) for index in range(tabs.count())] == [
+            "Project Networks", "Manual Network (Advanced)", "Independent Sizing",
+        ]
+    finally:
+        window.close()

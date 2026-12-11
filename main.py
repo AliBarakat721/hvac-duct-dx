@@ -961,6 +961,19 @@ class App(QMainWindow):
     # Compatibility shape retained for the existing UI shell and reports.
     CATALOGS = tuple((spec.label, spec.prefix) for spec in SELECTION_CATALOGS)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if not hasattr(self, "body_splitter"):
+            return
+        width = self.width()
+        if width < 1200 and getattr(self, "_sidebar_visible", False):
+            self._sidebar_auto_hidden = True
+            ui_shell._set_sidebar_visible(self, False, persist=False)
+        elif width >= 1340 and getattr(self, "_sidebar_auto_hidden", False):
+            preferred = getattr(self, "_sidebar_preferred_visible", False)
+            ui_shell._set_sidebar_visible(self, preferred, persist=False)
+            self._sidebar_auto_hidden = False
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"{version_label()} - HAP Analyzer")
@@ -1010,6 +1023,7 @@ class App(QMainWindow):
         self.selection_service = EquipmentSelectionService(self.conn)
         self._confirmed_selections = {}  # (system_id, room_id) -> ConfirmedSelection
         self._p3_requirement = None
+        self._p3_requirement_room_id = None
         self._p3_outcome = None
         self._p3_rows = []
         self._p3_revalidations = {}
@@ -1371,6 +1385,7 @@ class App(QMainWindow):
     def _p3_after_project_load(self):
         self._p3_refresh_systems()
         self._p3_requirement = None
+        self._p3_requirement_room_id = None
         self._p3_outcome = None
         self._p3_rows = []
         self._p3_revalidations = {}
@@ -1381,9 +1396,49 @@ class App(QMainWindow):
             self.p3_detail.setText("")
         if hasattr(self, "p3_confirm_btn"):
             self.p3_confirm_btn.setEnabled(False)
+        if hasattr(self, "p3_search_btn"):
+            self.p3_search_btn.setEnabled(False)
+        if hasattr(self, "p3_detail"):
+            self.p3_detail.clear()
         self._p3_render_saved()
         if self._confirmed_selections:
             self._p3_revalidate_all()
+
+    def _p3_clear_requirement_state(self, message=None):
+        """Invalidate all candidates whenever their source inputs change."""
+        self._p3_requirement = None
+        self._p3_requirement_room_id = None
+        self._p3_outcome = None
+        self._p3_rows = []
+        if hasattr(self, "p3_table"):
+            self.p3_table.setRowCount(0)
+            self.p3_table.setColumnCount(0)
+        if hasattr(self, "p3_detail"):
+            self.p3_detail.clear()
+        if hasattr(self, "p3_confirm_btn"):
+            self.p3_confirm_btn.setEnabled(False)
+        if hasattr(self, "p3_search_btn"):
+            self.p3_search_btn.setEnabled(False)
+        if hasattr(self, "p3_requirement") and message:
+            self.p3_requirement.setText(message)
+        if hasattr(self, "p3_status"):
+            self.p3_status.clear()
+
+    def _p3_on_room_changed(self, *_):
+        """Load the newly selected room; never leave another room's results visible."""
+        if getattr(self, "_project_loading", False):
+            return
+        self._p3_clear_requirement_state(
+            "Room changed. Loading the selected room requirement…")
+        if self._p3_selected_room() is not None:
+            self._p3_load_requirement()
+
+    def _p3_on_requirement_inputs_changed(self, *_):
+        """Invalidate loaded requirements when ESP/application/phase/limits change."""
+        if getattr(self, "_project_loading", False):
+            return
+        self._p3_clear_requirement_state(
+            "Engineering inputs changed. Load Requirements again before requesting candidates.")
 
     def _p3_selected_room(self):
         if not hasattr(self, "p3_system_combo"):
@@ -1518,10 +1573,15 @@ class App(QMainWindow):
         return self._p3_requirement_for_room(room)
 
     def _p3_load_requirement(self):
+        if hasattr(self, "p3_detail"):
+            self.p3_detail.clear()
+        if hasattr(self, "p3_status"):
+            self.p3_status.clear()
         try:
             requirement = self._p3_build_requirement()
         except (KeyError, TypeError, ValueError) as exc:
             self._p3_requirement = None
+            self._p3_requirement_room_id = None
             self._p3_outcome = None
             self._p3_rows = []
             if hasattr(self, "p3_requirement"):
@@ -1535,6 +1595,11 @@ class App(QMainWindow):
                 self.p3_confirm_btn.setEnabled(False)
             return
         self._p3_requirement = requirement
+        selected_room = self._p3_selected_room()
+        self._p3_requirement_room_id = (
+            str(selected_room["room_id"]) if requirement is not None and selected_room
+            else None
+        )
         self._p3_outcome = None
         self._p3_rows = []
         if requirement is None:
@@ -1543,6 +1608,11 @@ class App(QMainWindow):
                     "No room/system is loaded. Import a HAP report first.")
             if hasattr(self, "p3_search_btn"):
                 self.p3_search_btn.setEnabled(False)
+            if hasattr(self, "p3_table"):
+                self.p3_table.setRowCount(0)
+                self.p3_table.setColumnCount(0)
+            if hasattr(self, "p3_confirm_btn"):
+                self.p3_confirm_btn.setEnabled(False)
             return
         self._p3_render_requirement()
         if hasattr(self, "p3_search_btn"):
@@ -1581,11 +1651,17 @@ class App(QMainWindow):
         self.p3_requirement.setText("<br>".join(lines))
 
     def _p3_search_candidates(self):
+        selected_room = self._p3_selected_room()
+        selected_room_id = (
+            str(selected_room["room_id"]) if selected_room is not None else None
+        )
         requirement = self._p3_requirement
-        if requirement is None:
+        if (requirement is None
+                or self._p3_requirement_room_id != selected_room_id):
             self._p3_load_requirement()
             requirement = self._p3_requirement
-        if requirement is None:
+        if (requirement is None or selected_room_id is None
+                or self._p3_requirement_room_id != selected_room_id):
             return
         if requirement.status is RequirementStatus.INVALID:
             self.p3_status.setText(
@@ -1657,6 +1733,15 @@ class App(QMainWindow):
                 f"Catalogs considered: {catalogs}.")
 
     def _p3_on_candidate_selected(self):
+        selected_room = self._p3_selected_room()
+        selected_room_id = (
+            str(selected_room["room_id"]) if selected_room is not None else None
+        )
+        if (self._p3_requirement is None
+                or self._p3_requirement_room_id != selected_room_id):
+            if hasattr(self, "p3_confirm_btn"):
+                self.p3_confirm_btn.setEnabled(False)
+            return
         row = self.p3_table.currentRow() if hasattr(self, "p3_table") else -1
         rows = self._p3_rows
         if not (0 <= row < len(rows)):
@@ -2370,10 +2455,18 @@ class App(QMainWindow):
         return True
 
     def _p3_confirm(self):
+        selected_room = self._p3_selected_room()
+        selected_room_id = (
+            str(selected_room["room_id"]) if selected_room is not None else None
+        )
         row = self.p3_table.currentRow() if hasattr(self, "p3_table") else -1
         rows = self._p3_rows
         requirement = self._p3_requirement
-        if requirement is None or not (0 <= row < len(rows)):
+        if (requirement is None or selected_room_id is None
+                or self._p3_requirement_room_id != selected_room_id
+                or not (0 <= row < len(rows))):
+            self._p3_clear_requirement_state(
+                "The selected room or engineering inputs changed. Reload requirements and candidates.")
             return
         evaluation = rows[row]
         if not evaluation.is_acceptable:
