@@ -364,6 +364,7 @@ class DiffuserSelectionService:
             alt_screening = evaluate_selected_diffuser_screening(
                 alt_record,
                 airflow_per_diffuser_cfm=alt_flow,
+                quantity=alt_quantity,
                 room_dimensions_m=room_dimensions_m,
                 mounting_height_m=mounting_height_m,
             )
