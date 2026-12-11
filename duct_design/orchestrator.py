@@ -83,6 +83,7 @@ class FanBoundaryInput:
     boundaries_defined: bool = False
     known_components_complete: bool = False
     air_density_kg_m3: float = 1.204
+    air_density_unit: str = "kg/m3"
 
 
 def to_primitive(value: Any) -> Any:
@@ -171,7 +172,7 @@ def _validate_fitting_air_density(
 ) -> None:
     """Require every connected fitting to use the system fan-boundary air state."""
     try:
-        boundary_density = validate_air_density(fan_boundary.air_density_kg_m3)
+        boundary_density = validate_air_density(fan_boundary.air_density_kg_m3, fan_boundary.air_density_unit)
     except ValueError as exc:
         raise EngineeringWorkflowError(
             f"Fan Boundary air density is invalid: {exc}"
@@ -194,6 +195,7 @@ def _validate_fitting_air_density(
                 f"does not match Fan Boundary air density ({boundary_density:g} kg/m3). "
                 "Use one consistent system air density before recalculating."
             )
+    return boundary_density
 
 
 class EngineeringOrchestrator:
@@ -225,7 +227,7 @@ class EngineeringOrchestrator:
 
         # A connected network has one system air state. Never combine fitting
         # losses evaluated at a different density with Fan Boundary pressure.
-        _validate_fitting_air_density(fittings, fan_boundary)
+        system_air_density = _validate_fitting_air_density(fittings, fan_boundary)
 
         # Network sizing uses only legacy aggregate K for segments that do not
         # carry typed fittings. Typed losses are added to the same result model
@@ -279,7 +281,7 @@ class EngineeringOrchestrator:
                     paths=(fan_path,),
                     fan_inlet_reference=fan_boundary.inlet_reference,
                     fan_outlet_reference=fan_boundary.outlet_reference,
-                    air_density_kg_m3=fan_boundary.air_density_kg_m3,
+                    air_density_kg_m3=system_air_density,
                     inlet_velocity_fpm=fan_boundary.inlet_velocity_fpm,
                     outlet_velocity_fpm=fan_boundary.outlet_velocity_fpm,
                     boundaries_defined=fan_boundary.boundaries_defined,
