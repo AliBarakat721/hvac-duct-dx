@@ -224,6 +224,7 @@ def test_missing_cad_source_relationship_cannot_be_confirmed(qapp):
                 "relationship_type": "room_terminal",
                 "status": "STALE",
                 "room_id": "ROOM-1",
+                "terminal_id": "TERM-MISSING",
                 "cad_handle": "H-MISSING",
                 "stale_reasons": ["source_entity_missing_from_revision"],
             }]},
