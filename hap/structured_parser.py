@@ -7,6 +7,7 @@ from pathlib import Path
 from extractors import PDFNativeText, RTFNativeText
 
 from .file_detector import FileDetector
+from .normalization import parse_number
 from .models import (
     AirSystem,
     CoolingData,
@@ -23,7 +24,7 @@ from .models import (
 from .section_splitter import SectionSplitter
 from .validation import validate_system
 
-_NUMBER = r"[+-]?(?:\d+(?:[,.]\d+)?|\.\d+)"
+_NUMBER = r"[+-]?(?:\d{1,3}(?:[,.]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?|\.\d+)"
 
 
 class StructuredHAPParser:
@@ -56,14 +57,14 @@ class StructuredHAPParser:
         fan_section = sections.get("fan_sizing")
         ventilation_section = sections.get("ventilation")
         cooling = CoolingData(
-            total_load=self._measurement(cooling_section, r"Total\s+coil\s+load", r"MBH|kW|Btu\s*/?\s*h(?:r)?", "load"),
-            sensible_load=self._measurement(cooling_section, r"Sensible\s+coil\s+load", r"MBH|kW|Btu\s*/?\s*h(?:r)?", "load"),
+            total_load=self._measurement(cooling_section, r"Total\s+coil\s+load", r"MBH|kW|W|Btu\s*/?\s*h(?:r)?", "load"),
+            sensible_load=self._measurement(cooling_section, r"Sensible\s+coil\s+load", r"MBH|kW|W|Btu\s*/?\s*h(?:r)?", "load"),
             total_tons=self._measurement(cooling_section, r"Total\s+coil\s+load", r"Tons?", "tons"),
             airflow=self._measurement(cooling_section, r"Coil\s+CFM\s+at", r"CFM", "airflow"),
             shr=self._measurement(cooling_section, r"Sensible\s+heat\s+ratio", r"%", "shr", unit_optional=True),
         )
         heating = HeatingData(
-            load=self._measurement(heating_section, r"Max\s+coil\s+load", r"MBH|kW|Btu\s*/?\s*h(?:r)?", "load"),
+            load=self._measurement(heating_section, r"Max\s+coil\s+load", r"MBH|kW|W|Btu\s*/?\s*h(?:r)?", "load"),
             airflow=self._measurement(heating_section, r"Coil\s+CFM\s+at", r"CFM", "airflow"),
         )
         fan = FanData(
@@ -90,7 +91,7 @@ class StructuredHAPParser:
         zones = self._parse_zones(sections.get("zone_sizing"), system_name)
         spaces = self._parse_spaces(sections.get("space_loads"), system_name, zones)
         system.zone_ids = [zone.zone_id for zone in zones]
-        validation = validate_system(system)
+        validation = validate_system(system, zones=zones, spaces=spaces)
         return HAPParseResult(
             project=HAPProject(project_name=system_name, location=location, systems=[system], zones=zones, spaces=spaces),
             sections=sections,
@@ -103,6 +104,7 @@ class StructuredHAPParser:
             return []
         matches = list(re.finditer(r"^\s*Zone\s+([0-9][A-Za-z0-9_-]*)\s*$", section.text, re.I | re.M))
         zones: list[Zone] = []
+        sensible_column = bool(re.search(r"\bSensible\b", section.text, re.I))
         for index, match in enumerate(matches):
             end = matches[index + 1].start() if index + 1 < len(matches) else len(section.text)
             block = section.text[match.end():end]
@@ -117,7 +119,8 @@ class StructuredHAPParser:
                 zone_name=zone_name,
                 area=cls._source(values[4], "ft²", "ft²", section.name, line + 8),
                 cooling_load=LoadData(
-                    total=cls._source(values[0], "MBH", "Btu/hr", section.name, line + 2, factor=1000),
+                    total=None if sensible_column else cls._source(values[0], "MBH", "Btu/hr", section.name, line + 2, factor=1000),
+                    sensible=cls._source(values[0], "MBH", "Btu/hr", section.name, line + 2, factor=1000) if sensible_column else None,
                     airflow=cls._source(values[1], "CFM", "CFM", section.name, line + 3),
                 ),
                 heating_load=LoadData(
@@ -133,6 +136,7 @@ class StructuredHAPParser:
         table_text = section.text.split("1. Summary", 1)[0]
         zone_matches = list(re.finditer(r"^\s*Zone\s+([0-9][A-Za-z0-9_-]*)\s*$", table_text, re.I | re.M))
         spaces: list[Space] = []
+        sensible_column = bool(re.search(r"\bSensible\b", table_text, re.I))
         for zone_index, zone_match in enumerate(zone_matches):
             zone_number = zone_match.group(1)
             zone_id = f"{system_name}:zone-{zone_number}"
@@ -171,7 +175,8 @@ class StructuredHAPParser:
                     multiplier=cls._source(values[0], "multiplier", "ratio", section.name, line + 1),
                     area=cls._source(values[4], "ft²", "ft²", section.name, line + 6),
                     cooling_load=LoadData(
-                        total=cls._source(values[1], "MBH", "Btu/hr", section.name, line + 3, factor=1000),
+                        total=None if sensible_column else cls._source(values[1], "MBH", "Btu/hr", section.name, line + 3, factor=1000),
+                        sensible=cls._source(values[1], "MBH", "Btu/hr", section.name, line + 3, factor=1000) if sensible_column else None,
                         airflow=cls._source(values[2], "CFM", "CFM", section.name, line + 5),
                     ),
                     heating_load=LoadData(
@@ -188,23 +193,24 @@ class StructuredHAPParser:
         skip_next = False
         for line in text.splitlines():
             if skip_next:
-                if re.fullmatch(r"\s*[+\-0-9., \t]+", line):
+                pending = line.strip()
+                time_match = re.fullmatch(r"(?:([01]?\d|2[0-3]):?([0-5]\d))", pending)
+                if time_match:
                     skip_next = False
-                    continue
-                if not line.strip():
                     continue
                 skip_next = False
             if skip_time and re.search(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b", line, re.I):
-                skip_next = True
+                # Extractors may keep month+HHMM together or split the time
+                # into the next cell. Skip only a valid HHMM cell, not CFM/load.
+                skip_next = not bool(re.search(r"\d", line))
                 continue
             stripped = line.strip()
             if not stripped or not re.fullmatch(r"[+\-0-9., \t]+", stripped):
                 continue
             for token in re.findall(_NUMBER, stripped):
-                try:
-                    values.append(float(token.replace(",", ".")))
-                except ValueError:
-                    pass
+                parsed = parse_number(token)
+                if parsed.state == "extracted" and parsed.value is not None:
+                    values.append(parsed.value)
         return values
 
     @staticmethod
@@ -243,11 +249,10 @@ class StructuredHAPParser:
         match = pattern.search(joined)
         if not match:
             return None
-        raw = match.group("number").replace(",", ".")
-        try:
-            original = float(raw)
-        except ValueError:
+        parsed = parse_number(match.group("number"))
+        if parsed.state != "extracted" or parsed.value is None:
             return None
+        original = parsed.value
         unit = (match.groupdict().get("unit") or "").strip() or None
         normalized, normalized_unit = cls._normalize(original, unit, quantity)
         line = joined[:match.start("number")].count("\n") + section.start_line
@@ -261,6 +266,8 @@ class StructuredHAPParser:
                 return value * 1000.0, "Btu/hr"
             if "kw" in unit_lower:
                 return value * 3412.142, "Btu/hr"
+            if unit_lower == "w":
+                return value * 3.412142, "Btu/hr"
             if "ton" in unit_lower:
                 return value * 12000.0, "Btu/hr"
             return value, "Btu/hr"

@@ -23,12 +23,14 @@ second room model.
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
 from calculation_context import CalculationContext
+from hap.normalization import parse_number
 
 #: Canonical application labels. A requirement's application decides which
 #: catalog categories are eligible; it is never inferred from a model name.
@@ -189,6 +191,9 @@ class RoomEngineeringInput:
     design_outdoor_db_c: float | None = None
     application: str = APPLICATION_DUCT_SPLIT
     source: str = "room_engineering"
+    value_states: Mapping[str, str] = field(default_factory=dict)
+    value_raw: Mapping[str, Any] = field(default_factory=dict)
+    value_units: Mapping[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_mapping(cls, room: Mapping[str, Any]) -> "RoomEngineeringInput":
@@ -201,18 +206,40 @@ class RoomEngineeringInput:
         present; otherwise the documented defaults apply.
         """
         units = dict(room.get("units") or {})
-        thermal_unit = str(units.get("thermal_load", "Btu/hr")).lower()
-        airflow_unit = str(units.get("airflow", "CFM")).lower()
+        thermal_unit = str(units.get("thermal_load", "Btu/hr")).strip().lower().replace(" ", "")
+        airflow_unit = str(units.get("airflow", "CFM")).strip().lower().replace(" ", "")
+        states: dict[str, str] = {}
+        raw_values: dict[str, Any] = {}
 
-        def thermal(*keys: str) -> float:
-            value = _first_number(room, keys)
-            if thermal_unit in {"kw", "kilowatt"}:
-                return value * BTUH_PER_KW
-            return value
+        def thermal(field_name: str, *keys: str) -> float:
+            value, state, raw, _ = _parse_input_number(room, keys)
+            states[field_name] = state
+            raw_values[field_name] = raw
+            factors = {
+                "btu/hr": 1.0, "btu/h": 1.0, "btuh": 1.0,
+                "mbh": 1000.0, "kw": BTUH_PER_KW, "kilowatt": BTUH_PER_KW,
+                "w": BTUH_PER_KW / 1000.0, "ton": 12000.0, "tons": 12000.0,
+            }
+            factor = factors.get(thermal_unit)
+            if factor is None and state == "extracted":
+                states[field_name] = "invalid"
+                return 0.0
+            return (value or 0.0) * (factor or 1.0)
 
-        airflow = _first_number(room, ("airflow_cfm", "cfm", "design_cfm"))
-        if airflow_unit in {"m3/h", "m3h", "m³/h"}:
-            airflow *= CFM_PER_M3H
+        airflow_value, airflow_state, airflow_raw, _ = _parse_input_number(
+            room, ("airflow_cfm", "cfm", "design_cfm")
+        )
+        states["airflow"] = airflow_state
+        raw_values["airflow"] = airflow_raw
+        airflow_factors = {
+            "cfm": 1.0, "m3/h": CFM_PER_M3H, "m3h": CFM_PER_M3H,
+            "m³/h": CFM_PER_M3H, "m3/s": 2118.8800032893,
+            "m³/s": 2118.8800032893, "l/s": 2.1188800032893,
+        }
+        airflow_factor = airflow_factors.get(airflow_unit)
+        if airflow_factor is None and airflow_state == "extracted":
+            states["airflow"] = "invalid"
+        airflow = (airflow_value or 0.0) * (airflow_factor or 1.0)
 
         name = str(room.get("room_name") or room.get("name") or "").strip()
         room_id = str(room.get("room_id") or room.get("id") or "").strip()
@@ -221,21 +248,21 @@ class RoomEngineeringInput:
             room_id=room_id,
             room_name=name or room_id,
             system_id=system_id,
-            total_btuh=thermal("total_capacity_btuh", "total_btuh", "total_btu"),
-            sensible_btuh=thermal(
-                "sensible_capacity_btuh", "sensible_btuh", "sensible_btu"
-            ),
-            heating_btuh=thermal(
-                "heating_capacity_btuh", "heating_btuh", "heating_btu"
-            ),
+            total_btuh=thermal("total", "total_capacity_btuh", "total_btuh", "total_btu"),
+            sensible_btuh=thermal("sensible", "sensible_capacity_btuh", "sensible_btuh", "sensible_btu"),
+            heating_btuh=thermal("heating", "heating_capacity_btuh", "heating_btuh", "heating_btu"),
             airflow_cfm=airflow,
             design_indoor_db_c=_optional_number(room, "design_indoor_db_c"),
             design_indoor_wb_c=_optional_number(room, "design_indoor_wb_c"),
-            design_outdoor_db_c=_optional_number(
-                room, "design_outdoor_db_c", "outdoor_db_c", "outdoor"
-            ),
+            design_outdoor_db_c=_optional_number(room, "design_outdoor_db_c", "outdoor_db_c", "outdoor"),
             application=str(room.get("application") or APPLICATION_DUCT_SPLIT),
             source=str(room.get("source") or "room_engineering"),
+            value_states=states,
+            value_raw=raw_values,
+            value_units={
+                "total": thermal_unit, "sensible": thermal_unit,
+                "heating": thermal_unit, "airflow": airflow_unit,
+            },
         )
 
 
@@ -317,14 +344,23 @@ class EquipmentRequirement:
         }
 
 
-def _first_number(source: Mapping[str, Any], keys: tuple[str, ...]) -> float:
+def _parse_input_number(source: Mapping[str, Any], keys: tuple[str, ...]) -> tuple[float | None, str, Any, str | None]:
+    """Parse engineering numbers with the shared HAP/room normalizer."""
     for key in keys:
-        if key in source and source[key] not in (None, ""):
-            try:
-                return float(source[key])
-            except (TypeError, ValueError):
-                continue
-    return 0.0
+        if key not in source:
+            continue
+        parsed = parse_number(source[key])
+        if parsed.state == "missing":
+            continue
+        if parsed.state == "invalid":
+            return None, "invalid", parsed.raw, key
+        return parsed.value, "extracted", parsed.raw, key
+    return None, "missing", None, None
+
+
+def _first_number(source: Mapping[str, Any], keys: tuple[str, ...]) -> float:
+    value, state, _, _ = _parse_input_number(source, keys)
+    return value if state == "extracted" and value is not None else 0.0
 
 
 def _optional_number(source: Mapping[str, Any], *keys: str) -> float | None:
@@ -390,20 +426,20 @@ def requirement_from_room(
     elif isinstance(room, RoomEngineeringInput):
         source = room
     else:
-        source = RoomEngineeringInput(
-            room_id=str(getattr(room, "room_id", "") or ""),
-            room_name=str(getattr(room, "room_name", "") or ""),
-            system_id=str(getattr(room, "system_id", "") or ""),
-            total_btuh=float(getattr(room, "total_btuh", 0.0) or 0.0),
-            sensible_btuh=float(getattr(room, "sensible_btuh", 0.0) or 0.0),
-            heating_btuh=float(getattr(room, "heating_btuh", 0.0) or 0.0),
-            airflow_cfm=float(getattr(room, "airflow_cfm", 0.0) or 0.0),
-            design_indoor_db_c=getattr(room, "design_indoor_db_c", None),
-            design_indoor_wb_c=getattr(room, "design_indoor_wb_c", None),
-            design_outdoor_db_c=getattr(room, "design_outdoor_db_c", None),
-            application=str(getattr(room, "application", APPLICATION_DUCT_SPLIT)),
-            source=str(getattr(room, "source", "room_engineering")),
-        )
+        source = RoomEngineeringInput.from_mapping({
+            "room_id": getattr(room, "room_id", None),
+            "room_name": getattr(room, "room_name", None),
+            "system_id": getattr(room, "system_id", None),
+            "total_btuh": getattr(room, "total_btuh", None),
+            "sensible_btuh": getattr(room, "sensible_btuh", None),
+            "heating_btuh": getattr(room, "heating_btuh", None),
+            "airflow_cfm": getattr(room, "airflow_cfm", None),
+            "design_indoor_db_c": getattr(room, "design_indoor_db_c", None),
+            "design_indoor_wb_c": getattr(room, "design_indoor_wb_c", None),
+            "design_outdoor_db_c": getattr(room, "design_outdoor_db_c", None),
+            "application": getattr(room, "application", APPLICATION_DUCT_SPLIT),
+            "source": getattr(room, "source", "room_engineering"),
+        })
 
     resolved_system = (system_id or source.system_id or "").strip()
     _require_room_ready_for_calculation(
@@ -424,15 +460,55 @@ def requirement_from_room(
     sensible = float(source.sensible_btuh or 0.0)
     heating = float(source.heating_btuh or 0.0)
     airflow = float(source.airflow_cfm or 0.0)
-
-    if total <= 0:
-        issues.append(
-            RequirementIssue(
-                "required_total_capacity_btuh",
-                "total cooling load is missing or zero; equipment cannot be sized",
-                IssueSeverity.WARNING,
-            )
+    states = dict(source.value_states or {})
+    numeric_values = {"total": total, "sensible": sensible, "heating": heating, "airflow": airflow}
+    for field_name, number in numeric_values.items():
+        if not math.isfinite(number):
+            states[field_name] = "invalid"
+            issues.append(RequirementIssue(field_name, f"{field_name} engineering value must be finite"))
+            numeric_values[field_name] = 0.0
+    total, sensible, heating, airflow = (
+        numeric_values["total"], numeric_values["sensible"],
+        numeric_values["heating"], numeric_values["airflow"],
+    )
+    for field_name, attribute in (
+        ("total", "total_btuh"), ("sensible", "sensible_btuh"),
+        ("heating", "heating_btuh"), ("airflow", "airflow_cfm"),
+    ):
+        states.setdefault(field_name, "missing" if getattr(source, attribute) is None else "extracted")
+        required_field = (
+            field_name == "total"
+            or (field_name == "sensible" and policy.require_sensible)
+            or (field_name == "airflow" and policy.require_airflow)
+            or (field_name == "heating" and policy.require_heating)
         )
+        if states[field_name] == "invalid" and required_field:
+            issues.append(RequirementIssue(field_name, f"{field_name} engineering value is invalid"))
+
+    if total <= 0 or states["total"] == "missing":
+        issues.append(RequirementIssue(
+            "required_total_capacity_btuh",
+            "total cooling load is missing or zero; equipment cannot be sized",
+            IssueSeverity.WARNING,
+        ))
+    if policy.require_sensible and (sensible <= 0 or states["sensible"] == "missing"):
+        issues.append(RequirementIssue(
+            "required_sensible_capacity_btuh",
+            "required sensible cooling load is missing or zero",
+            IssueSeverity.WARNING,
+        ))
+    if policy.require_airflow and (airflow <= 0 or states["airflow"] == "missing"):
+        issues.append(RequirementIssue(
+            "required_airflow_cfm",
+            "required supply airflow is missing or zero",
+            IssueSeverity.WARNING,
+        ))
+    if policy.require_heating and (heating <= 0 or states["heating"] == "missing"):
+        issues.append(RequirementIssue(
+            "required_heating_capacity_btuh",
+            "required heating load is missing or zero",
+            IssueSeverity.WARNING,
+        ))
     if total < 0 or sensible < 0 or heating < 0 or airflow < 0:
         issues.append(
             RequirementIssue(
@@ -463,12 +539,15 @@ def requirement_from_room(
 
     if any(issue.severity is IssueSeverity.ERROR for issue in issues):
         status = RequirementStatus.INVALID
-    elif total <= 0:
+    elif any(issue.severity is IssueSeverity.WARNING for issue in issues):
         status = RequirementStatus.INCOMPLETE
     else:
         status = RequirementStatus.VALID
 
     requirement_provenance = dict(provenance or {})
+    requirement_provenance["input_states"] = states
+    requirement_provenance["input_raw_values"] = dict(source.value_raw or {})
+    requirement_provenance["input_units"] = dict(source.value_units or {})
     if required_esp_source_reference is not None or required_esp_source_kind is not None:
         requirement_provenance["required_esp"] = {
             "status": (
@@ -603,11 +682,29 @@ def aggregate_system_requirement(
                 item.room_id: dict(item.provenance.get("required_esp") or {})
                 for item in requirements
             },
+            "input_states": {
+                field_name: (
+                    "invalid" if any(item.provenance.get("input_states", {}).get(field_name) == "invalid" for item in requirements)
+                    else "missing" if any(item.provenance.get("input_states", {}).get(field_name) == "missing" for item in requirements)
+                    else "extracted"
+                )
+                for field_name in ("total", "sensible", "heating", "airflow")
+            },
+            "input_states_by_room": {
+                item.room_id: dict(item.provenance.get("input_states") or {})
+                for item in requirements
+            },
+            "input_units_by_room": {
+                item.room_id: dict(item.provenance.get("input_units") or {})
+                for item in requirements
+            },
         },
         status=(
-            RequirementStatus.VALID
-            if all(item.is_valid for item in requirements)
-            else RequirementStatus.INVALID
+            RequirementStatus.INVALID
+            if any(item.status is RequirementStatus.INVALID for item in requirements)
+            else RequirementStatus.INCOMPLETE
+            if any(item.status is RequirementStatus.INCOMPLETE for item in requirements)
+            else RequirementStatus.VALID
         ),
         issues=tuple(issue for item in requirements for issue in item.issues),
         policy_version=policy.version,

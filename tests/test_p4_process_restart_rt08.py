@@ -16,10 +16,15 @@ def _run_roundtrip_process(mode, prefix):
         [sys.executable, str(ROUNDTRIP_SCRIPT), mode, str(prefix)],
         cwd=REPOSITORY_ROOT,
         env=env,
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
         timeout=120,
+    )
+    assert completed.returncode == 0, (
+        f"Round-trip subprocess {mode!r} failed with exit code "
+        f"{completed.returncode}.\\nSTDOUT:\\n{completed.stdout}\\n"
+        f"STDERR:\\n{completed.stderr}"
     )
     output_lines = [
         line for line in completed.stdout.splitlines()
