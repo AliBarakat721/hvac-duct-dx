@@ -549,6 +549,7 @@ class FittingInputEditorDialog(QDialog):
         actions.addStretch()
         root.addLayout(actions)
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Save).setText("Save & Recalculate")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
