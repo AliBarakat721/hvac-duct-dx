@@ -175,6 +175,59 @@ def test_mapped_return_terminal_edit_emits_explicit_grille_update(monkeypatch, q
 
 
 
+
+def test_stale_cad_relationship_can_be_explicitly_reviewed(qapp):
+    from duct_design.project_network_workspace import ProjectNetworkWorkspace
+
+    widget = ProjectNetworkWorkspace()
+    requests = []
+    widget.relationship_resolution_requested.connect(requests.append)
+    try:
+        widget.set_project_state(
+            {"networks": {}},
+            {"relationships": [{
+                "relationship_id": "REL-1",
+                "relationship_type": "ROOM_TERMINAL",
+                "status": "STALE",
+                "room_id": "ROOM-1",
+                "system_id": "SYS-1",
+                "cad_handle": "H-1",
+                "stale_reasons": ["source_entity_geometry_changed"],
+            }]},
+        )
+        group = widget.network_tree.topLevelItem(0)
+        relationship_item = group.child(0)
+        widget.network_tree.setCurrentItem(relationship_item)
+        assert widget.confirm_mapping_button.isEnabled()
+        widget.confirm_mapping_button.click()
+        assert requests == ["REL-1"]
+    finally:
+        widget.close()
+
+
+def test_missing_cad_source_relationship_cannot_be_confirmed(qapp):
+    from duct_design.project_network_workspace import ProjectNetworkWorkspace
+
+    widget = ProjectNetworkWorkspace()
+    try:
+        widget.set_project_state(
+            {"networks": {}},
+            {"relationships": [{
+                "relationship_id": "REL-MISSING",
+                "relationship_type": "ROOM_TERMINAL",
+                "status": "STALE",
+                "room_id": "ROOM-1",
+                "cad_handle": "H-MISSING",
+                "stale_reasons": ["source_entity_missing_from_revision"],
+            }]},
+        )
+        group = widget.network_tree.topLevelItem(0)
+        widget.network_tree.setCurrentItem(group.child(0))
+        assert not widget.confirm_mapping_button.isEnabled()
+    finally:
+        widget.close()
+
+
 def test_stale_network_exposes_recalculation_action(qapp):
     from duct_design.project_network_workspace import ProjectNetworkWorkspace
 
