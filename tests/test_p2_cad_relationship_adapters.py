@@ -161,6 +161,32 @@ def test_changed_fingerprint_stales_existing_relationship():
     assert len(room_terminal.status_history) == 1
 
 
+def test_changed_fingerprint_appends_stale_transition_to_existing_status_history():
+    first = import_cad_relationships(request(), project_key="PROJECT-1")
+    room_terminal = next(
+        item
+        for item in first.registry.relationships
+        if item.relationship_type is RelationshipType.ROOM_TERMINAL
+    )
+    reviewed = first.registry.with_status(
+        room_terminal.relationship_id,
+        RelationshipStatus.UNRESOLVED,
+        actor="reviewer",
+        reason="Explicit mapping review requested.",
+    )
+
+    second = import_cad_relationships(
+        request(fingerprint="fp-2"), existing=reviewed, project_key="PROJECT-1"
+    )
+    stale = second.registry.get(room_terminal.relationship_id)
+
+    assert stale.status is RelationshipStatus.STALE
+    assert len(stale.status_history) == 2
+    assert stale.status_history[0].new_status is RelationshipStatus.UNRESOLVED
+    assert stale.status_history[1].previous_status is RelationshipStatus.UNRESOLVED
+    assert stale.status_history[1].new_status is RelationshipStatus.STALE
+
+
 def test_failure_does_not_mutate_existing_registry():
     first = import_cad_relationships(request(), project_key="PROJECT-1")
     bad = replace(request(), mapping=replace(request().mapping, segment_handles=("MISSING",)))
