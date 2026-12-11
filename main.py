@@ -1352,21 +1352,102 @@ class App(QMainWindow):
             })
         return records
 
+    def _p3_reset_active_selection(self, message=None):
+        """Invalidate candidates whenever the selected room/system changes."""
+        self._p3_requirement = None
+        self._p3_outcome = None
+        self._p3_rows = []
+        if hasattr(self, "p3_table"):
+            self.p3_table.setRowCount(0)
+            self.p3_table.setColumnCount(0)
+        if hasattr(self, "p3_detail"):
+            self.p3_detail.clear()
+        if hasattr(self, "p3_confirm_btn"):
+            self.p3_confirm_btn.setEnabled(False)
+        if hasattr(self, "p3_search_btn"):
+            self.p3_search_btn.setEnabled(False)
+        if message and hasattr(self, "p3_requirement"):
+            self.p3_requirement.setText(message)
+
+    def _p3_sync_system_combo(self, system_id=None):
+        """Keep the Phase 3 room picker aligned with the active HAP system."""
+        combo = getattr(self, "p3_system_combo", None)
+        if combo is None:
+            return False
+        records = self._p3_room_records()
+        previous_room_id = combo.currentData()
+        previous_record = next(
+            (item for item in records if item["room_id"] == previous_room_id),
+            None,
+        )
+        if system_id is None and 0 <= self._current_system_idx < len(self.systems):
+            system_id = str(self.systems[self._current_system_idx].get("name") or "")
+        system_id = str(system_id or "").strip()
+
+        target_index = -1
+        if previous_record and (
+            not system_id or str(previous_record.get("system_id") or "") == system_id
+        ):
+            target_index = combo.findData(previous_room_id)
+        if target_index < 0 and system_id:
+            for index, record in enumerate(records):
+                if str(record.get("system_id") or "") == system_id:
+                    target_index = index
+                    break
+        if target_index < 0 and records and combo.currentIndex() < 0:
+            target_index = 0
+
+        previous_index = combo.currentIndex()
+        previous_data = combo.currentData()
+        self._p3_syncing_system = True
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            for record in records:
+                label = record.get("room_name") or record.get("room_id")
+                combo.addItem(str(label), record["room_id"])
+            if 0 <= target_index < combo.count():
+                combo.setCurrentIndex(target_index)
+        finally:
+            combo.blockSignals(False)
+            self._p3_syncing_system = False
+        return previous_data != combo.currentData() or previous_index != combo.currentIndex()
+
+    def _p3_on_system_combo_changed(self, *_):
+        """Selecting a Phase 3 room also selects its owning HAP system."""
+        if getattr(self, "_p3_syncing_system", False):
+            return
+        room = self._p3_selected_room()
+        if room is None:
+            self._p3_reset_active_selection(
+                "Select a valid room/system before loading requirements.")
+            return
+        system_id = str(room.get("system_id") or "").strip()
+        system_index = next(
+            (
+                index for index, system in enumerate(self.systems)
+                if str(system.get("name") or "").strip() == system_id
+            ),
+            -1,
+        )
+        if system_index < 0:
+            self._p3_reset_active_selection(
+                f"Selected room belongs to {system_id or 'an unknown system'}, "
+                "which is not present in the HAP systems list.")
+            return
+        if system_index != self._current_system_idx:
+            self._load_system_into_fields(system_index)
+        else:
+            self._p3_reset_active_selection(
+                "Room/system changed. Load Requirements to evaluate this selection.")
+
     def _p3_refresh_systems(self):
         if not hasattr(self, "p3_system_combo"):
             return
-        previous = self.p3_system_combo.currentData()
-        self.p3_system_combo.blockSignals(True)
-        try:
-            self.p3_system_combo.clear()
-            for record in self._p3_room_records():
-                self.p3_system_combo.addItem(record["room_name"], record["room_id"])
-            if previous is not None:
-                index = self.p3_system_combo.findData(previous)
-                if index >= 0:
-                    self.p3_system_combo.setCurrentIndex(index)
-        finally:
-            self.p3_system_combo.blockSignals(False)
+        system_id = None
+        if 0 <= self._current_system_idx < len(self.systems):
+            system_id = str(self.systems[self._current_system_idx].get("name") or "")
+        self._p3_sync_system_combo(system_id=system_id)
 
     def _p3_after_project_load(self):
         self._p3_refresh_systems()
@@ -2381,6 +2462,20 @@ class App(QMainWindow):
                 self, "Not Compatible",
                 "Only a compatible candidate can be confirmed.")
             return
+        selected_room = self._p3_selected_room()
+        if (
+            selected_room is None
+            or str(requirement.room_id) != str(selected_room.get("room_id") or "")
+            or str(requirement.system_id) != str(selected_room.get("system_id") or "")
+        ):
+            self._p3_reset_active_selection(
+                "The selected room/system changed after candidate evaluation. "
+                "Reload Requirements and request candidates again.")
+            QMessageBox.warning(
+                self, "Selection Context Changed",
+                "The candidate list belongs to a different room/system. "
+                "Reload requirements before confirming.")
+            return
         from integration.equipment_cart_integration import (
             EquipmentCartError,
             confirm_equipment_selection,
@@ -2389,7 +2484,11 @@ class App(QMainWindow):
         ctx = self._equipment_context()
         try:
             selection = self.selection_service.confirm(
-                requirement, evaluation, confirmed_by="user")
+                requirement,
+                evaluation,
+                confirmed_by="user",
+                expected_system_id=str(selected_room.get("system_id") or ""),
+            )
             confirm_equipment_selection(
                 ctx,
                 selection,
@@ -5755,7 +5854,15 @@ class App(QMainWindow):
         if not (0 <= idx < len(self.systems)):
             return
         s = self.systems[idx]
+        previous_system_idx = self._current_system_idx
         self._current_system_idx = idx
+        combo_changed = self._p3_sync_system_combo(
+            system_id=str(s.get("name") or "").strip()
+        )
+        if combo_changed and previous_system_idx != idx:
+            self._p3_reset_active_selection(
+                f"Active system changed to {s.get('name')}. Load Requirements "
+                "before requesting or confirming equipment.")
         self._hap_validation_status = str(s.get("validation_status") or "VALID")
         self._hap_validation_issues = tuple(
             str(issue) for issue in (
