@@ -183,6 +183,7 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
     from duct_design.fitting.ashrae_database.models import (
         AshraeEvaluation,
         AshraeFitting,
+        AshraeInput,
         AshraeOutput,
     )
     import duct_design.fitting.qt_dialog as qt_dialog
@@ -221,7 +222,10 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
             return fitting
 
         def fitting_inputs(self, _key):
-            return []
+            return [
+                AshraeInput("W", "Inlet width", "in", "mm", 12.0, 304.8, 1.0, 60.0, 25.4, 1524.0),
+                AshraeInput("H", "Inlet height", "in", "mm", 10.0, 254.0, 1.0, 60.0, 25.4, 1524.0),
+            ]
 
         def fitting_outputs(self, _key):
             return [
@@ -229,8 +233,21 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
                 AshraeOutput("Po", "Pressure loss", "(in.w.g.)", "(Pa)"),
             ]
 
-        def evaluate(self, _key, _values, imperial=True):
-            return evaluation
+        def evaluate(self, _key, values, imperial=True):
+            self.last_values = dict(values)
+            return AshraeEvaluation(
+                fitting=fitting,
+                inputs=dict(values),
+                outputs=dict(evaluation.outputs),
+                units=dict(evaluation.units),
+                coefficient_variable=None,
+                coefficient_value=None,
+                pressure_loss_variable="Po",
+                pressure_loss_value=0.08,
+                source_version="test-1",
+                input_units={"W": "in", "H": "in"},
+                unit_system="IP",
+            )
 
         def close(self):
             self.closed = True
@@ -246,7 +263,9 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
     try:
         assert dialog.segment_combo.findData("S1") >= 0
         assert dialog.segment_combo.findData("S2") == -1
+        dialog._input_edits["W"].setText("12.5")
         dialog._evaluate()
+        assert fake_database.last_values == {"W": 12.5, "H": 10.0}
         assert dialog.output_combo.currentData() == ""
 
         dialog.output_combo.setCurrentIndex(dialog.output_combo.findData("Co"))
@@ -257,7 +276,7 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
         )
         dialog.reference_combo.setCurrentIndex(dialog.reference_combo.findData("INLET"))
         dialog.density_edit.setText("1.204")
-        dialog._geometry_edits["inlet_width_in"].setText("12")
+        dialog._geometry_edits["inlet_width_in"].setText("12.5")
         dialog._geometry_edits["inlet_height_in"].setText("10")
         dialog.turning_vane_count_edit.setText("2")
         dialog.flow_direction_combo.setCurrentIndex(
@@ -277,9 +296,9 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
         assert dialog.result_input.airflow_cfm == 500.0
         assert dialog.result_input.coefficient.k == 0.5
         assert dialog.result_input.coefficient.validity.value == "PROVISIONAL"
-        assert dialog.result_input.geometry.inlet_width_in == 12.0
+        assert dialog.result_input.geometry.inlet_width_in == 12.5
         assert dict(dialog.result_input.coefficient.evaluation_inputs) == {
-            "W": 12.0, "H": 10.0
+            "W": 12.5, "H": 10.0
         }
         assert dict(dialog.result_input.coefficient.evaluation_input_units) == {
             "W": "in", "H": "in"
