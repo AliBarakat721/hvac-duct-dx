@@ -148,7 +148,7 @@ def seed_duct_reference_tables(connection: sqlite3.Connection) -> None:
             ("source_workbook", SOURCE_WORKBOOK),
             ("source_sha256", SOURCE_SHA256),
             ("import_scope", "Duct_Air, shared Pipe/Duct and Duct equations, Duct-relevant conversions; pipe-only data excluded"),
-            ("pressure_basis_note", "Workbook does not explicitly state absolute pressure; tabulated air properties are served only at 101.325 kPa."),
+            ("pressure_basis_note", "Workbook does not explicitly state absolute pressure; tabulated density is served only at 101.325 kPa, while viscosity is pressure-independent."),
             ("design_status", "REFERENCE_DATA_NOT_A_COMPLETE_DUCT_CATALOG"),
         ),
     )
