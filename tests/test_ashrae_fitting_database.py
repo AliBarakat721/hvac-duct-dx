@@ -157,3 +157,14 @@ def test_evaluation_bridges_into_existing_typed_network_input(fitting_db):
     assert network_input.coefficient.k == pytest.approx(7.5)
     assert network_input.coefficient.source.value == "CATALOG_REFERENCE"
     assert network_input.coefficient.validity.value == "PROVISIONAL"
+
+
+def test_incomplete_interpolation_grid_is_rejected(fitting_db):
+    connection = sqlite3.connect(fitting_db.path)
+    connection.execute(
+        "DELETE FROM TblDataPoint WHERE BlockID=1 AND RowKey1='10' AND ColKey='10'"
+    )
+    connection.commit()
+    connection.close()
+    with pytest.raises(AshraeEvaluationError, match="grid is incomplete"):
+        fitting_db.evaluate("TST-1", {"X": 5, "Y": 5})
