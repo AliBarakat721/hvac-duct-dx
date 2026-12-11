@@ -1703,6 +1703,8 @@ def _build_equipment_page(app):
     app.indoor_wb_temp = QLineEdit()
     app.indoor_wb_temp.setPlaceholderText("Indoor WB °C")
     app.indoor_wb_temp.setMaximumWidth(120)
+    app.heating_outdoor_condition = QLineEdit()
+    app.heating_outdoor_condition.setPlaceholderText("Heating ODB/OWB, e.g. 2/1°C")
     app.outdoor_temp = QComboBox()
     app.outdoor_temp.addItem("Select")
     app.outdoor_temp.addItems(["35", "43", "46", "52"])
@@ -1714,6 +1716,8 @@ def _build_equipment_page(app):
     t2l.addWidget(_row("Power supply", app.phase))
     t2l.addWidget(_row("Indoor DB (°C)", app.indoor_db_temp))
     t2l.addWidget(_row("Indoor WB (°C)", app.indoor_wb_temp))
+    t2l.addWidget(_row("Heating outdoor condition", app.heating_outdoor_condition,
+                       "Exact manufacturer table condition; required when heating load is specified."))
     t2l.addWidget(_row("Outdoor DB (°C)", app.outdoor_temp,
                        "Outdoor dry-bulb temperature used for equipment performance lookup."))
     t2l.addWidget(_row("Fan speed", app.fan_speed, "Preferred fan speed. 'Any' chooses a published speed, preferring High."))
@@ -1888,10 +1892,14 @@ def _build_engineering_selection_panel(app):
     app.p3_outdoor_db = QLineEdit()
     app.p3_outdoor_db.setPlaceholderText("Outdoor DB °C")
     app.p3_outdoor_db.setMaximumWidth(120)
+    app.p3_heating_outdoor = QLineEdit()
+    app.p3_heating_outdoor.setPlaceholderText("Heating condition")
+    app.p3_heating_outdoor.setMaximumWidth(150)
     conditions.addWidget(QLabel("Design conditions:"))
     conditions.addWidget(app.p3_indoor_db)
     conditions.addWidget(app.p3_indoor_wb)
     conditions.addWidget(app.p3_outdoor_db)
+    conditions.addWidget(app.p3_heating_outdoor)
     conditions.addStretch()
     v.addLayout(conditions)
 
@@ -1937,7 +1945,7 @@ def _build_engineering_selection_panel(app):
     app.p3_status.setWordWrap(True)
     app.p3_status.setStyleSheet(f"color:{C_MUTED};background:transparent;")
     v.addWidget(app.p3_status)
-    for field in (app.p3_indoor_db, app.p3_indoor_wb, app.p3_outdoor_db):
+    for field in (app.p3_indoor_db, app.p3_indoor_wb, app.p3_outdoor_db, app.p3_heating_outdoor):
         field.textChanged.connect(app._p3_design_conditions_changed)
     return panel
 
