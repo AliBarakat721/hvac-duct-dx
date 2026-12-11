@@ -39,7 +39,7 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
 
     service, ctx, p4_state, _, _, _ = _build_full_project()
     segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
-    fitting = replace(fitting, segment_id=segment_id, air_density_kg_m3=0.075167, air_density_unit="lb/ft³")
+    fitting = replace(fitting, segment_id=segment_id, air_density_kg_m3=(1.204 / 16.01846), air_density_unit="lb/ft³")
     calculated = recalculate_p4_network(
         ctx,
         p4_state,
@@ -50,7 +50,7 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
     saved_inputs = snapshot["provenance"]["calculation_inputs"]["fittings"]
     assert len(saved_inputs) == 1
     saved_boundary = snapshot["provenance"]["calculation_inputs"]["fan_boundary"]
-    assert saved_inputs[0]["air_density_kg_m3"] == 0.075167
+    assert saved_inputs[0]["air_density_kg_m3"] == (1.204 / 16.01846)
     assert saved_inputs[0]["air_density_unit"] == "lb/ft³"
     assert saved_boundary["air_density_kg_m3"] == 1.204
     assert saved_inputs[0]["air_density_kg_m3"] == 0.075167
