@@ -222,6 +222,7 @@ def integrate_cad_network_into_p4(
     network: DuctNetwork | None = None,
     options: DuctDesignOptions | None = None,
     fan_boundary: FanBoundaryInput | None = None,
+    replace_existing: bool = False,
 ) -> CadP4ApplicationResult:
     """Promote one explicitly mapped CAD network into canonical relationships and P4.
 
@@ -325,6 +326,16 @@ def integrate_cad_network_into_p4(
         raise CadP4ApplicationError(
             f"CAD network {network.network_id!r} belongs to a different confirmed system."
         )
+    if previous is not None and previous != network:
+        if not replace_existing:
+            raise CadP4ApplicationError(
+                f"CAD network {network.network_id!r} already exists with different topology. "
+                "Explicit replacement approval is required."
+            )
+        if previous.network_type is not network.network_type:
+            raise CadP4ApplicationError(
+                "A canonical network replacement cannot change SUPPLY/RETURN network type."
+            )
     by_id[network.network_id] = network
     network_system_ids[network.network_id] = system_id
     all_networks = tuple(by_id.values())
