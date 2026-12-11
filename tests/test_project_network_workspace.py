@@ -419,7 +419,14 @@ def test_project_network_workspace_opens_fitting_editor_and_emits_saved_inputs(m
     class FakeFittingEditor:
         Accepted = 1
 
-        def __init__(self, _network, _fittings, *, parent=None):
+        def __init__(
+            self,
+            _network,
+            _fittings,
+            *,
+            fan_boundary_density=None,
+            parent=None,
+        ):
             self.fittings = ()
 
         def exec(self):
@@ -460,7 +467,10 @@ def test_project_network_workspace_opens_fitting_editor_and_emits_saved_inputs(m
                             "segments": [],
                         },
                         "provenance": {
-                            "calculation_inputs": {"fittings": []},
+                            "calculation_inputs": {
+                                "fittings": [],
+                                "fan_boundary": {"air_density_kg_m3": 1.204},
+                            },
                         },
                     },
                 },
