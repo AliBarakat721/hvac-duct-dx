@@ -170,6 +170,10 @@ class CadViewerAdapter:
             self.viewer.unit_scale = UNIT_SCALES[resolved]
 
             def rendered():
+                # A new import or close can supersede this document while
+                # incremental scene batches are still pending.
+                if self._closed or generation != self._import_generation:
+                    return
                 self._apply_units(path, source_units, resolved)
                 on_done(resolved)
 
