@@ -62,3 +62,33 @@ def test_3d_geometric_coverage_is_bounded_and_directional():
 def test_empty_jet_set_rejected():
     with pytest.raises(ValueError):
         calculate_3d_geometric_coverage(Room3D(1, 1, 1), ())
+
+
+def test_momentum_combination_uses_mass_flow_weighting_and_vector_components():
+    result = combine_jet_momentum((
+        JetMomentum(0.1, 1.2, 2.0, 0.0, 0.0),
+        JetMomentum(0.2, 1.0, 0.0, 1.0, 0.0),
+    ))
+    assert result.mass_flow_kg_s == pytest.approx(0.32)
+    assert result.momentum_x_n == pytest.approx(0.24)
+    assert result.momentum_y_n == pytest.approx(0.20)
+    assert result.mixed_velocity_x_m_s == pytest.approx(0.75)
+    assert result.mixed_velocity_y_m_s == pytest.approx(0.625)
+
+
+@pytest.mark.parametrize("cells", [(2.5, 3, 4), (2, True, 4), (0, 3, 4)])
+def test_3d_coverage_rejects_non_integer_or_invalid_grid(cells):
+    with pytest.raises(ValueError, match="positive integers"):
+        calculate_3d_geometric_coverage(
+            Room3D(4.0, 3.0, 2.5),
+            (JetCone3D(2.0, 1.5, 2.5, 0, 0, -1, 25, 2.5),),
+            cells_per_axis=cells,
+        )
+
+
+def test_3d_coverage_rejects_non_finite_room_origin():
+    with pytest.raises(ValueError, match="room.origin_x_m"):
+        calculate_3d_geometric_coverage(
+            Room3D(4.0, 3.0, 2.5, origin_x_m=float("nan")),
+            (JetCone3D(2.0, 1.5, 2.5, 0, 0, -1, 25, 2.5),),
+        )
