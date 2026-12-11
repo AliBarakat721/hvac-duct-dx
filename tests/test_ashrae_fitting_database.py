@@ -1,0 +1,159 @@
+import sqlite3
+
+import pytest
+
+from duct_design.fitting.database import (
+    AshraeDatabaseError,
+    AshraeEvaluationError,
+    AshraeFittingDatabase,
+    fitting_input_from_evaluation,
+)
+
+
+def make_database(path):
+    connection = sqlite3.connect(path)
+    connection.executescript(
+        """
+        CREATE TABLE Version(Version TEXT);
+        INSERT INTO Version VALUES ('test-1');
+        CREATE TABLE Menu(Key TEXT PRIMARY KEY, Parent TEXT, Label TEXT, Title1 TEXT, Title2 TEXT, "Order" REAL);
+        CREATE TABLE Input(
+            InputID INTEGER PRIMARY KEY, Key TEXT, Variable TEXT, "Order" REAL,
+            Prompt TEXT, IPUnitID TEXT, IPDecimals INTEGER, IPMinimum REAL,
+            IPMaximum REAL, IPDefault REAL, SIUnitID TEXT, SIDecimals INTEGER,
+            SIMinimum REAL, SIMaximum REAL, SIDefault REAL
+        );
+        CREATE TABLE Output(
+            OutputID INTEGER PRIMARY KEY, Key TEXT, Variable TEXT, "Order" REAL,
+            Prompt TEXT, IPUnitID TEXT, IPDecimals REAL, SIUnitID TEXT, SIDecimals REAL
+        );
+        CREATE TABLE Equation(
+            EquationID INTEGER PRIMARY KEY, Key TEXT, "Order" REAL,
+            Equation TEXT, Input REAL, Value REAL
+        );
+        CREATE TABLE Constants(Variable TEXT PRIMARY KEY, IPValue REAL, SIValue REAL, Description TEXT, Calculated INTEGER);
+        CREATE TABLE TblFile(Key TEXT PRIMARY KEY, Title TEXT, Rev TEXT, Date TEXT, By TEXT, NoTable INTEGER, RawText TEXT);
+        CREATE TABLE TblBlock(BlockID INTEGER PRIMARY KEY, Key TEXT, Segment INTEGER, OutputVariable TEXT, ColVar TEXT, RowVar1 TEXT, RowVar2 TEXT, Kind TEXT);
+        CREATE TABLE TblDataPoint(BlockID INTEGER, RowKey1 TEXT, RowKey2 TEXT, ColKey TEXT, Value REAL);
+        """
+    )
+    connection.execute("INSERT INTO Menu VALUES ('TST',NULL,'Test','Test',NULL,0)")
+    connection.execute("INSERT INTO Menu VALUES ('TST-1','TST','Test fitting','Test fitting',NULL,1)")
+    connection.execute(
+        """INSERT INTO Input VALUES
+           (1,'TST-1','X',1,'Column input','(X)',2,0,100,5,'(X)',2,0,100,5),
+           (2,'TST-1','Y',2,'Row input','(Y)',2,0,10,5,'(Y)',2,0,10,5)"""
+    )
+    connection.execute(
+        "INSERT INTO Output VALUES (1,'TST-1','Co',1,'Loss coefficient','(Co)',3,'(Co)',3)"
+    )
+    connection.execute(
+        "INSERT INTO Equation VALUES (1,'TST-1',1,'Co=fcn(X,Y,1)',NULL,NULL)"
+    )
+    connection.execute(
+        "INSERT INTO TblBlock VALUES (1,'TST-1',0,'Co','X','Y',NULL,'table')"
+    )
+    for y, row in ((0, (0, 0)), (10, (10, 20))):
+        for x, value in ((0, row[0]), (10, row[1])):
+            connection.execute(
+                "INSERT INTO TblDataPoint VALUES (1,?,?,?,?)",
+                (str(y), None, str(x), value),
+            )
+    connection.commit()
+    connection.close()
+
+
+@pytest.fixture
+def fitting_db(tmp_path):
+    path = tmp_path / "ashrae_duct.sqlite"
+    make_database(path)
+    with AshraeFittingDatabase(path) as database:
+        yield database
+
+
+def test_database_tree_and_search(fitting_db):
+    assert fitting_db.categories()[0]["Key"] == "TST"
+    assert fitting_db.search("Test")[0].key == "TST-1"
+    assert fitting_db.get_fitting("TST-1").path == ("Test", "Test fitting")
+
+
+def test_safe_equation_and_bilinear_table_interpolation(fitting_db):
+    result = fitting_db.evaluate("TST-1", {"X": 5, "Y": 5})
+    assert result.coefficient_variable == "Co"
+    assert result.coefficient_value == pytest.approx(7.5)
+    assert result.outputs["Co"] == pytest.approx(7.5)
+    assert result.source_version == "test-1"
+
+
+def test_table_extrapolation_is_rejected(fitting_db):
+    with pytest.raises(AshraeEvaluationError, match="outside"):
+        fitting_db.evaluate("TST-1", {"X": 11, "Y": 5})
+
+
+def test_unknown_fitting_is_rejected(fitting_db):
+    with pytest.raises(KeyError):
+        fitting_db.evaluate("NO-SUCH-FITTING", {})
+
+
+def test_missing_database_is_actionable(tmp_path, monkeypatch):
+    monkeypatch.setenv("HVAC_DX_ASHRAE_FITTING_DB", str(tmp_path / "missing.sqlite"))
+    with pytest.raises(AshraeDatabaseError, match="HVAC_DX_ASHRAE_FITTING_DB"):
+        AshraeFittingDatabase()
+
+
+def test_unknown_python_expression_is_not_executed(fitting_db):
+    connection = sqlite3.connect(fitting_db.path)
+    connection.execute("UPDATE Equation SET Equation=? WHERE Key='TST-1'", ("Co=__import__('os').system('id')",))
+    connection.commit()
+    connection.close()
+    with pytest.raises(AshraeEvaluationError, match="Unsupported expression"):
+        fitting_db.evaluate("TST-1", {"X": 5, "Y": 5})
+
+
+def test_three_axis_table_uses_ashrae_fcn_argument_order(fitting_db):
+    connection = sqlite3.connect(fitting_db.path)
+    connection.execute(
+        "INSERT INTO Input VALUES (3,'TST-1','Z',3,'Third axis','(Z)',2,0,10,5,'(Z)',2,0,10,5)"
+    )
+    connection.execute("UPDATE Equation SET Equation='Co=fcn(X,Z,Y,1)' WHERE Key='TST-1'")
+    connection.execute("UPDATE TblBlock SET RowVar2='Z' WHERE Key='TST-1'")
+    connection.execute("DELETE FROM TblDataPoint WHERE BlockID=1")
+    for z in (0, 10):
+        for y in (0, 10):
+            for x in (0, 10):
+                connection.execute(
+                    "INSERT INTO TblDataPoint VALUES (1,?,?,?,?)",
+                    (str(y), str(z), str(x), float(x + y + z)),
+                )
+    connection.commit()
+    connection.close()
+    result = fitting_db.evaluate("TST-1", {"X": 5, "Y": 5, "Z": 5})
+    assert result.coefficient_value == pytest.approx(15)
+
+
+def test_audit_summary_reports_catalog_completeness(fitting_db):
+    audit = fitting_db.audit_summary()
+    assert audit["version"] == "test-1"
+    assert audit["fitting_leaves"] == 1
+    assert audit["fittings_missing_outputs"] == 0
+    assert audit["fittings_missing_equations"] == 0
+    assert audit["incomplete_multi_axis_table_blocks"] == 0
+
+
+def test_evaluation_bridges_into_existing_typed_network_input(fitting_db):
+    from duct_design.fitting.models import FittingGeometry, FittingType, ReferenceVelocity
+
+    result = fitting_db.evaluate("TST-1", {"X": 5, "Y": 5})
+    network_input = fitting_input_from_evaluation(
+        result,
+        fitting_id="F-01",
+        segment_id="S-01",
+        airflow_cfm=500,
+        air_density_kg_m3=1.2,
+        fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        reference_velocity=ReferenceVelocity.INLET,
+        geometry=FittingGeometry(inlet_width_in=12, inlet_height_in=12),
+    )
+    assert network_input.coefficient.k == pytest.approx(7.5)
+    assert network_input.coefficient.source.value == "CATALOG_REFERENCE"
+    assert network_input.coefficient.validity.value == "PROVISIONAL"
