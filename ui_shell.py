@@ -944,7 +944,7 @@ def build_shell(app):
     _avail = QApplication.primaryScreen().availableGeometry()
     # Respect the actual desktop geometry: the old fixed 1100 px minimum made
     # the window impossible to fit on common 1024 px displays.
-    app.setMinimumSize(min(1100, _avail.width()), min(620, _avail.height()))
+    app.setMinimumSize(min(900, _avail.width()), min(560, _avail.height()))
     app.resize(min(1600, _avail.width()), min(950, _avail.height()))
 
     # status label must exist before pages (backend writes to it)
