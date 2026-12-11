@@ -410,8 +410,8 @@ class AddFittingInputDialog(QDialog):
             if density is None or density <= 0:
                 raise ValueError("Air density must be entered as a positive kg/m³ value.")
             geometry_values = {
-                key: _optional_float(edit, label)
-                for (key, label), edit in zip(self._GEOMETRY_FIELDS, self._geometry_edits.values())
+                key: _optional_float(self._geometry_edits[key], label)
+                for key, label in self._GEOMETRY_FIELDS
             }
             turning_vane_raw = self.turning_vane_count_edit.text().strip()
             turning_vane_count = int(turning_vane_raw) if turning_vane_raw else None
@@ -484,7 +484,9 @@ class AddFittingInputDialog(QDialog):
                 QLineEdit(str(selected_segment.get("airflow_cfm") or "")),
                 "Segment airflow",
             )
-            if segment_flow is None or segment_flow < 0:
+            if segment_flow is not None and segment_flow < 0:
+                raise ValueError("Calculated segment airflow cannot be negative.")
+            if segment_flow is None:
                 segment_flow = 0.0
             self.result_input = fitting_input_from_evaluation(
                 self._evaluation,
