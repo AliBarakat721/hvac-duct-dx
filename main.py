@@ -265,6 +265,7 @@ class ESPResult:
     custom: float = 0.0
     total: float = 0.0
     breakdown: dict = field(default_factory=dict)
+    provenance_status: str = "PRELIMINARY_ESTIMATE_NOT_FOR_VERIFIED_SELECTION"
 
 
 def calculate_esp(data: ESPInput) -> ESPResult:
@@ -338,7 +339,6 @@ def calculate_esp(data: ESPInput) -> ESPResult:
         "Fittings": result.fittings_total,
         "Accessories": result.accessories_total,
         "Custom": result.custom,
-        "Status": "PRELIMINARY_ESTIMATE_NOT_FOR_VERIFIED_SELECTION",
     }
     return result
 
