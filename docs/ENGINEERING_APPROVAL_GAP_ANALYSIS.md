@@ -179,3 +179,24 @@ The 24-page AL-ANDALOSIA PDF includes round ceiling diffuser and square/rectangu
 3. Use ASHRAE database evaluations through the existing adapter only with explicit fitting category, reference-velocity convention and geometry. Keep generated coefficients `PROVISIONAL` until applicability and source evidence are checked.
 4. Keep the legacy ESP calculator clearly `PRELIMINARY`; its fixed generic friction/fitting/accessory constants are not a system pressure calculation. Unknown accessories must raise a validation error, never contribute zero silently. The equipment-selection path currently rejects values still marked as calculator estimates; preserve this guard.
 5. Create HAP report golden tests and CAD fixture tests as separate stages; do not claim paired CAD/HAP acceptance until explicit room mappings and load/airflow conservation pass.
+
+
+## Phase 1 implementation progress — 2026-12-11
+
+The following software fail-safe changes have been committed on this PR branch. They are not a Phase 1 acceptance claim; full regression and independent calculation benchmarks remain pending.
+
+- The legacy ESP dialog result is explicitly labelled as a preliminary estimate and carries `PRELIMINARY_ESTIMATE_NOT_FOR_VERIFIED_SELECTION`. Its existing equipment-selection rejection guard is retained.
+- Invalid, negative, non-finite, boolean, or malformed ESP inputs are rejected. Unknown accessory keys raise an error instead of silently adding zero pressure loss.
+- Report catalog lookups no longer substitute a different fan speed, a lower ESP point, a lower outdoor-temperature point, or a different heating outdoor condition. A missing required fan/design condition or an unavailable qualifying catalog point produces no performance lookup result.
+- Report operating inputs are normalized as finite numbers before lookup; missing/invalid ESP remains unavailable rather than becoming a numeric default.
+
+Regression coverage has been added for these guards, but it must be run on the final branch HEAD before any status is changed.
+
+### Phase 1 items still open
+
+- Independent benchmark ledger for duct friction, fitting losses, fan pressure and path aggregation.
+- Audit all selection/report/legacy code paths for assumed outdoor/indoor conditions, defaulted ESP, generated catalog points, and stale state.
+- Verify the full equipment-selection operating-point comparison and ensure maximum ESP is never treated as a delivered airflow point.
+- Confirm fitting applicability status/provenance propagates through orchestration, persistence, GUI and reports.
+- Review transitional-flow treatment and all unit conversions against independently derived reference cases.
+- Perform complete Python 3.11/3.12 CI and targeted GUI/integration regression after the implementation batch is complete.
