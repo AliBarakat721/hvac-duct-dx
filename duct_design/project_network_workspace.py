@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QTreeWidget,
@@ -35,6 +36,7 @@ class ProjectNetworkWorkspace(QWidget):
     relationship_resolution_requested = Signal(str)
     relationship_removal_requested = Signal(str)
     return_mapping_requested = Signal(str, str, str, str)
+    fitting_inputs_edit_requested = Signal(str, object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -72,6 +74,11 @@ class ProjectNetworkWorkspace(QWidget):
         self.recalculate_network_button.setEnabled(False)
         self.recalculate_network_button.clicked.connect(self._recalculate_selected_network)
         actions.addWidget(self.recalculate_network_button)
+        self.edit_fittings_button = QPushButton("Edit Fitting Inputs")
+        self.edit_fittings_button.setObjectName("editProjectNetworkFittingsButton")
+        self.edit_fittings_button.setEnabled(False)
+        self.edit_fittings_button.clicked.connect(self._edit_selected_fittings)
+        actions.addWidget(self.edit_fittings_button)
         self.edit_return_button = QPushButton("Edit Selected Return Airflow (CFM)")
         self.edit_return_button.setObjectName("editReturnAirflowButton")
         self.edit_return_button.setEnabled(False)
@@ -645,6 +652,7 @@ class ProjectNetworkWorkspace(QWidget):
             self.confirm_mapping_button.setEnabled(False)
             self.remove_mapping_button.setEnabled(False)
             self.map_return_button.setEnabled(False)
+            self.edit_fittings_button.setEnabled(False)
             return
         self.details.setPlainText(str(current.data(0, Qt.UserRole) or current.text(0)))
         payload = current.data(0, Qt.UserRole + 1)
@@ -655,6 +663,7 @@ class ProjectNetworkWorkspace(QWidget):
         self.recalculate_network_button.setEnabled(
             bool(network_id) and current.text(1) in {"STALE", "BLOCKED"}
         )
+        self.edit_fittings_button.setEnabled(bool(network_id))
         relationship_payload = current.data(0, Qt.UserRole + 1)
         self.confirm_mapping_button.setEnabled(
             isinstance(relationship_payload, Mapping)
@@ -687,6 +696,38 @@ class ProjectNetworkWorkspace(QWidget):
         network_id = item.data(0, Qt.UserRole + 2)
         if network_id:
             self.network_recalculation_requested.emit(str(network_id))
+
+    def _edit_selected_fittings(self) -> None:
+        item = self.network_tree.currentItem()
+        if item is None:
+            return
+        network_id = str(item.data(0, Qt.UserRole + 2) or "").strip()
+        networks = self._mapping(self._network_state.get("networks"))
+        entry = self._mapping(networks.get(network_id))
+        network = self._mapping(entry.get("network"))
+        snapshot = self._mapping(entry.get("result_snapshot"))
+        provenance = self._mapping(snapshot.get("provenance"))
+        calculation_inputs = self._mapping(provenance.get("calculation_inputs"))
+        saved = calculation_inputs.get("fittings")
+        if not network_id or not network or not isinstance(saved, (list, tuple)):
+            QMessageBox.warning(
+                self,
+                "Fitting Inputs Unavailable",
+                "This network has no reproducible calculation-input snapshot. "
+                "Re-import or recalculate it with explicit P4 inputs before editing fittings.",
+            )
+            return
+        try:
+            from integration.cad_p4_application import _fitting_input_from_dict
+            from .fitting.qt_dialog import FittingInputEditorDialog
+
+            fittings = tuple(_fitting_input_from_dict(record) for record in saved)
+        except (ImportError, TypeError, ValueError, KeyError) as exc:
+            QMessageBox.warning(self, "Fitting Snapshot Invalid", str(exc))
+            return
+        dialog = FittingInputEditorDialog(network, fittings, parent=self)
+        if dialog.exec() == dialog.Accepted:
+            self.fitting_inputs_edit_requested.emit(network_id, dialog.fittings)
 
 
 
