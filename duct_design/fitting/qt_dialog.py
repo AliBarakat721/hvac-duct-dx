@@ -33,6 +33,7 @@ from .ashrae_database import (
 )
 from .ashrae_database.bridge import is_dimensionless_coefficient_output
 from .manual_entry import ManualFittingEntryError, build_manual_fitting_input
+from .engine import evaluate_fitting_applicability
 from .models import FittingGeometry, FittingInput, FittingType, ReferenceVelocity
 
 
@@ -556,6 +557,12 @@ class AddFittingInputDialog(QDialog):
                     velocity if reference is ReferenceVelocity.USER_DEFINED else None
                 ),
             )
+            applicability = evaluate_fitting_applicability(self.result_input)
+            if applicability.status.value in {"NOT_APPLICABLE", "INSUFFICIENT_DATA"}:
+                raise ValueError(
+                    f"Fitting applicability check failed ({applicability.status.value}): "
+                    + "; ".join(applicability.reasons)
+                )
         except (ValueError, TypeError, AshraeDatabaseError) as exc:
             QMessageBox.warning(self, "Fitting Input Invalid", str(exc))
             return
