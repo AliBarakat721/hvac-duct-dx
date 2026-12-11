@@ -122,7 +122,7 @@ def evaluate_selected_diffuser_screening(
         "airflow_per_diffuser_cfm": airflow_value,
         "mounting_height_m": mounting_height_m,
         "room_dimensions_m": list(room_dimensions_m) if room_dimensions_m else None,
-        "area_basis": "neck",
+        "area_basis": None,
         "source": "ASHRAE_Fundamentals_2025_Ch20_Table1",
         "verification_status": "generic_standard_reference_not_product_verified",
         "status": "not_screened",
@@ -160,6 +160,7 @@ def evaluate_selected_diffuser_screening(
         result["status"] = "neck_area_unavailable"
         warnings.append("A valid neck size is required to calculate the Table 1 Ao basis.")
         return result
+    result["area_basis"] = "neck"
     if isinstance(airflow_per_diffuser_cfm, bool) or not math.isfinite(airflow_value) or airflow_value <= 0:
         result["status"] = "invalid_airflow"
         warnings.append("Airflow per diffuser must be finite and positive.")
