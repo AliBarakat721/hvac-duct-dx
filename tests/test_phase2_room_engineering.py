@@ -33,6 +33,7 @@ def test_numeric_and_unit_normalization_distinguishes_missing_and_invalid():
     assert parse_number(None).state == "missing"
     assert parse_number("1,234.5").value == pytest.approx(1234.5)
     assert parse_number("1.234,5").value == pytest.approx(1234.5)
+    assert parse_number("1,234,567").value == pytest.approx(1234567)
     assert parse_number(".5").value == pytest.approx(0.5)
     assert parse_number("not-a-number").state == "invalid"
     assert convert(100, "ft²", "area") == pytest.approx(9.290304)
