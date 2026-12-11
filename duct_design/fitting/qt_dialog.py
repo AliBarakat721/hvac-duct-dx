@@ -343,11 +343,25 @@ class AddFittingInputDialog(QDialog):
             coefficient_variable = self.output_combo.currentData()
             if not coefficient_variable:
                 raise ValueError("Select a valid coefficient output variable.")
+            selected_segment = next(
+                (
+                    segment for segment in (self.network.get("segments") or ())
+                    if isinstance(segment, Mapping)
+                    and str(segment.get("segment_id") or "") == segment_id
+                ),
+                {},
+            )
+            segment_flow = _optional_float(
+                QLineEdit(str(selected_segment.get("airflow_cfm") or "")),
+                "Segment airflow",
+            )
+            if segment_flow is None or segment_flow < 0:
+                segment_flow = 0.0
             self.result_input = fitting_input_from_evaluation(
                 self._evaluation,
                 fitting_id=fitting_id,
                 segment_id=segment_id,
-                airflow_cfm=0.0,
+                airflow_cfm=segment_flow,
                 air_density_kg_m3=density,
                 fitting_type=fitting_type,
                 reference_velocity=reference,
