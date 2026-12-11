@@ -256,13 +256,13 @@ class ProjectNetworkWorkspace(QWidget):
                 grille_id = str(record.get("return_grille_id") or "Unknown grille")
                 label = f"{grille_id} · {record.get('project_room_id') or 'Room unresolved'}"
                 detail = (
-                    f"Return grille: {grille_id}\\n"
-                    f"Canonical room: {record.get('project_room_id') or 'Not assigned'}\\n"
-                    f"System: {record.get('system_id') or 'Not assigned'}\\n"
+                    f"Return grille: {grille_id}\n"
+                    f"Canonical room: {record.get('project_room_id') or 'Not assigned'}\n"
+                    f"System: {record.get('system_id') or 'Not assigned'}\n"
                     f"Airflow: {record.get('return_airflow')} "
-                    f"{record.get('return_airflow_unit') or 'CFM'}\\n"
-                    f"Network: {record.get('network_id') or 'Not mapped'}\\n"
-                    f"Terminal: {record.get('terminal_id') or 'Not mapped'}\\n"
+                    f"{record.get('return_airflow_unit') or 'CFM'}\n"
+                    f"Network: {record.get('network_id') or 'Not mapped'}\n"
+                    f"Terminal: {record.get('terminal_id') or 'Not mapped'}\n"
                     "A return airflow record without an explicit network and terminal mapping "
                     "cannot participate in a verified return pressure calculation."
                 )
