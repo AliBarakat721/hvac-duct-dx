@@ -1383,6 +1383,10 @@ class App(QMainWindow):
             self.p3_detail.setText("")
         if hasattr(self, "p3_confirm_btn"):
             self.p3_confirm_btn.setEnabled(False)
+        if hasattr(self, "p3_search_btn"):
+            self.p3_search_btn.setEnabled(False)
+        if hasattr(self, "p3_detail"):
+            self.p3_detail.clear()
         self._p3_render_saved()
         if self._confirmed_selections:
             self._p3_revalidate_all()
@@ -1587,6 +1591,11 @@ class App(QMainWindow):
                     "No room/system is loaded. Import a HAP report first.")
             if hasattr(self, "p3_search_btn"):
                 self.p3_search_btn.setEnabled(False)
+            if hasattr(self, "p3_table"):
+                self.p3_table.setRowCount(0)
+                self.p3_table.setColumnCount(0)
+            if hasattr(self, "p3_confirm_btn"):
+                self.p3_confirm_btn.setEnabled(False)
             return
         self._p3_render_requirement()
         if hasattr(self, "p3_search_btn"):
