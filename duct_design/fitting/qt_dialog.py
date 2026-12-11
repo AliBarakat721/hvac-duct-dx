@@ -185,7 +185,11 @@ class AddFittingInputDialog(QDialog):
             self.flow_direction_combo.addItem(direction.title(), direction)
         geometry_form.addRow("Flow direction", self.flow_direction_combo)
         self.geometry_consistency_checkbox = QCheckBox(
-            "I confirm the ASHRAE equation inputs and network geometry describe the same fitting configuration."
+            "Manual review only: I checked source inputs against the actual fitting geometry."
+        )
+        self.geometry_consistency_checkbox.setToolTip(
+            "This is a user attestation, not an automatic geometry-equivalence check. "
+            "The source-input-to-network-geometry binding validator is still pending."
         )
         geometry_form.addRow(self.geometry_consistency_checkbox)
         content.addWidget(geometry_group)
@@ -691,10 +695,10 @@ class ManualFittingInputDialog(QDialog):
 
     def _refresh_range_labels(self) -> None:
         si = self.unit_system_combo.currentData() == "SI"
-        for index, (key, label, ip_unit, si_unit) in enumerate(self._RANGE_FIELDS):
-            self.applicability_form.labelForField(self.range_edits[key]).setText(
-                f"{label} ({si_unit if si else ip_unit})"
-            )
+        for key, label, ip_unit, si_unit in self._RANGE_FIELDS:
+            label_widget = self.applicability_form.labelForField(self.range_edits[key])
+            if label_widget is not None:
+                label_widget.setText(f"{label} ({si_unit if si else ip_unit})")
 
     def _update_velocity_enabled(self) -> None:
         self.velocity_edit.setEnabled(
