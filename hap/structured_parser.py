@@ -104,7 +104,7 @@ class StructuredHAPParser:
             return []
         matches = list(re.finditer(r"^\s*Zone\s+([0-9][A-Za-z0-9_-]*)\s*$", section.text, re.I | re.M))
         zones: list[Zone] = []
-        sensible_column = bool(re.search(r"\\bSensible\\b", section.text, re.I))
+        sensible_column = bool(re.search(r"\bSensible\b", section.text, re.I))
         for index, match in enumerate(matches):
             end = matches[index + 1].start() if index + 1 < len(matches) else len(section.text)
             block = section.text[match.end():end]
@@ -136,7 +136,7 @@ class StructuredHAPParser:
         table_text = section.text.split("1. Summary", 1)[0]
         zone_matches = list(re.finditer(r"^\s*Zone\s+([0-9][A-Za-z0-9_-]*)\s*$", table_text, re.I | re.M))
         spaces: list[Space] = []
-        sensible_column = bool(re.search(r"\\bSensible\\b", table_text, re.I))
+        sensible_column = bool(re.search(r"\bSensible\b", table_text, re.I))
         for zone_index, zone_match in enumerate(zone_matches):
             zone_number = zone_match.group(1)
             zone_id = f"{system_name}:zone-{zone_number}"
@@ -193,16 +193,16 @@ class StructuredHAPParser:
         skip_next = False
         for line in text.splitlines():
             if skip_next:
-                if re.fullmatch(r"\s*[+\-0-9., \t]+", line):
+                pending = line.strip()
+                time_match = re.fullmatch(r"(?:([01]?\d|2[0-3]):?([0-5]\d))", pending)
+                if time_match:
                     skip_next = False
-                    continue
-                if not line.strip():
                     continue
                 skip_next = False
             if skip_time and re.search(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b", line, re.I):
-                # HAP prints the peak month/time in its own table cell. Skip
-                # that cell only; the following numeric cell is a real value.
-                skip_next = False
+                # Extractors may keep month+HHMM together or split the time
+                # into the next cell. Skip only a valid HHMM cell, not CFM/load.
+                skip_next = not bool(re.search(r"\d", line))
                 continue
             stripped = line.strip()
             if not stripped or not re.fullmatch(r"[+\-0-9., \t]+", stripped):
