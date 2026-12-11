@@ -221,3 +221,13 @@ def test_system_aggregation_preserves_missing_input_state():
     assert combined.status is RequirementStatus.INCOMPLETE
     assert combined.provenance["input_states"]["total"] == "missing"
     assert combined.provenance["input_states_by_room"]["R-1"]["total"] == "missing"
+
+
+def test_mapping_requirement_records_original_units_for_each_input():
+    requirement = requirement_from_room({
+        **_room(),
+        "units": {"thermal_load": "kW", "airflow": "m3/h"},
+    })
+    assert requirement.provenance["input_units"] == {
+        "total": "kw", "sensible": "kw", "heating": "kw", "airflow": "m3/h",
+    }
