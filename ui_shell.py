@@ -2867,6 +2867,15 @@ def _generate_project_report(app):
 # ═══════════════════════════════════════════════════════════════
 #  REFRESH — keeps all derived UI in sync with backend state
 # ═══════════════════════════════════════════════════════════════
+def _restore_combo_text(combo, previous_text):
+    """Restore a combo selection by its stable text key after rebuilding items."""
+    index = combo.findText(previous_text) if previous_text else -1
+    if index >= 0:
+        combo.setCurrentIndex(index)
+    elif combo.count() > 0:
+        combo.setCurrentIndex(0)
+
+
 def refresh_shell(app):
     if not hasattr(app, "stack"):
         return  # shell not built yet (backend called early)
@@ -2941,11 +2950,7 @@ def refresh_shell(app):
             app.diff_sys_combo.clear()
             for system_key in app.cart:
                 app.diff_sys_combo.addItem(system_key)
-            restored_index = app.diff_sys_combo.findText(previous_name)
-            if restored_index >= 0:
-                app.diff_sys_combo.setCurrentIndex(restored_index)
-            elif app.diff_sys_combo.count() > 0:
-                app.diff_sys_combo.setCurrentIndex(0)
+            _restore_combo_text(app.diff_sys_combo, previous_name)
         finally:
             app.diff_sys_combo.blockSignals(was_blocked)
 
