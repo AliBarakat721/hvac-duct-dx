@@ -1178,11 +1178,15 @@ class App(QMainWindow):
         p4_invalidation_applied = False
         room_invalidation_source = None
         room_ids = []
-        if kind == "geometry" and isinstance(source_value, list):
+        if kind == "geometry":
             room_invalidation_source = "geometry"
+            geometry_records = (
+                source_value if isinstance(source_value, list)
+                else [source_value] if isinstance(source_value, dict) else []
+            )
             room_ids = sorted({
                 str(record.get("project_room_id") or "").strip()
-                for record in source_value
+                for record in geometry_records
                 if isinstance(record, dict) and record.get("project_room_id")
             })
         elif kind == "hap" and isinstance(source_value, dict):
