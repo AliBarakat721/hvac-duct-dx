@@ -237,9 +237,17 @@ class ProjectNetworkWorkspace(QWidget):
                     f"Source: {record.get('source') or 'Not recorded'}\n"
                     f"Provenance: {record.get('provenance') or 'Not recorded'}"
                 )
+                mapped_terminal = terminals.get(str(record.get("terminal_id") or ""))
                 mapping_state = (
                     "MAPPED"
-                    if network_type == "RETURN" and record.get("terminal_id")
+                    if (
+                        network_type == "RETURN"
+                        and mapped_terminal is not None
+                        and (
+                            not mapped_terminal.get("room_id")
+                            or mapped_terminal.get("room_id") == record.get("project_room_id")
+                        )
+                    )
                     else "BLOCKED"
                 )
                 self._item(return_group, label, mapping_state, detail, payload=record)
