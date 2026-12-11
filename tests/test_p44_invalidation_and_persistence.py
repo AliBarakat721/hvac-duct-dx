@@ -849,7 +849,7 @@ def test_main_removes_missing_cad_terminal_mapping_and_stales_network(monkeypatc
     _, ctx, p4_state, _, _, _ = _build_full_project()
     relationship = next(
         rel for rel in ctx.project_relationships.relationships
-        if rel.air_terminal_id == "DIFF-1" and rel.relationship_type.value == "ROOM_TERMINAL"
+        if rel.air_terminal_id == "DIFF-1" and rel.relationship_type.value.upper() == "ROOM_TERMINAL"
     )
     ctx.project_relationships = ctx.project_relationships.with_status(
         relationship.relationship_id,
