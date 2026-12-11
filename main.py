@@ -1050,6 +1050,9 @@ class App(QMainWindow):
         self.duct_design_page.network_recalculation_requested.connect(
             self._on_p4_network_recalculation_requested
         )
+        self.duct_design_page.relationship_resolution_requested.connect(
+            self._on_p4_relationship_resolution_requested
+        )
         self.esp.textChanged.connect(self._on_esp_input_changed)
         self.esp_source.textChanged.connect(self._on_esp_source_changed)
         self._refresh_relationship_diagnostics()
@@ -1818,6 +1821,50 @@ class App(QMainWindow):
             f"Canonical network {network_id} recalculated. "
             f"Dependency status: {result.outcome.dependency_status}. "
             "Review critical-path, fan-boundary, and ESP evidence before design release."
+        )
+        return True
+
+
+    def _on_p4_relationship_resolution_requested(self, relationship_id: str) -> bool:
+        """Confirm a stale CAD relationship only through the registry transition contract."""
+        from integration.project_relationships import (
+            RelationshipContractError,
+            RelationshipStatus,
+        )
+
+        try:
+            relationship = self.project_relationships.get(str(relationship_id))
+            if relationship is None:
+                raise RelationshipContractError(
+                    f"Relationship {relationship_id!r} is no longer present."
+                )
+            if relationship.status is not RelationshipStatus.STALE:
+                raise RelationshipContractError(
+                    "Only a stale relationship with retained source evidence can be confirmed."
+                )
+            self.project_relationships = self.project_relationships.with_status(
+                str(relationship_id),
+                RelationshipStatus.RESOLVED,
+                actor="user",
+                reason="User reviewed and confirmed the current CAD relationship evidence.",
+            )
+            diagnostics = self._refresh_relationship_diagnostics(validate=True)
+            if diagnostics is not None and not diagnostics.is_valid:
+                raise RelationshipContractError(
+                    "Relationship confirmation did not pass project integrity validation: "
+                    + "; ".join(item.message for item in diagnostics.errors)
+                )
+        except (RelationshipContractError, KeyError, TypeError, ValueError, RuntimeError) as exc:
+            self.status.setText(f"CAD relationship confirmation blocked: {exc}")
+            QMessageBox.warning(self, "CAD Relationship Confirmation Blocked", str(exc))
+            return False
+
+        self.duct_design_page.set_project_network_state(
+            self._p4_state, self.project_relationships
+        )
+        self._mark_project_dirty()
+        self.status.setText(
+            f"CAD relationship {relationship_id} confirmed. Review dependent network freshness."
         )
         return True
 
