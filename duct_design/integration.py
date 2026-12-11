@@ -12,6 +12,7 @@ from enum import StrEnum
 from typing import Any, Mapping, Sequence
 
 from .engine import DuctDesignOptions
+from .fan.models import FanCalculationStatus, FanPressureResult
 from .network import (
     CriticalPathAnalysisResult,
     DuctNetwork,
@@ -236,6 +237,81 @@ def verify_equipment_esp(
     return EspVerification(EspVerificationStatus.PASS, available, critical, margin)
 
 
+def verify_complete_system_esp(
+    equipment: Mapping[str, Any],
+    fan_result: FanPressureResult,
+    *,
+    tolerance_inwg: float = 0.005,
+) -> EspVerification:
+    """Compare verified equipment ESP with the modeled complete Supply+Return circuit.
+
+    PASS/FAIL is a screening comparison only. It is withheld when the complete
+    external pressure budget, equipment ESP provenance, or fan component evidence
+    is incomplete. Missing fan boundary velocities alone do not invalidate an
+    otherwise complete external-static comparison because they affect total
+    pressure velocity correction, not the external-only component sum.
+    """
+    if tolerance_inwg < 0 or not math.isfinite(tolerance_inwg):
+        raise ValueError("tolerance_inwg must be finite and non-negative")
+    available = _finite(equipment.get("available_esp_inwg"))
+    required = fan_result.fan_external_static_pressure_inwg
+    evidence = equipment.get("available_esp_provenance")
+    unresolved = tuple(
+        item for item in fan_result.diagnostics
+        if item.code != "missing_boundary_velocity"
+    )
+    scope = (
+        "COMPLETE-CIRCUIT SCREENING ONLY: compares verified equipment ESP with "
+        "the modeled external Supply plus Return pressure budget. It does not "
+        "certify fan selection or include unmodeled equipment internals, "
+        "construction leakage, field conditions, or acoustic compliance."
+    )
+    if (
+        fan_result.status not in {
+            FanCalculationStatus.COMPLETE_MODELLED,
+            FanCalculationStatus.PRELIMINARY,
+        }
+        or required is None
+        or unresolved
+    ):
+        reasons = tuple(item.message for item in unresolved) or (
+            "complete external Supply/Return pressure budget is unavailable",
+        )
+        return EspVerification(
+            EspVerificationStatus.UNVERIFIED, available, required, None,
+            reasons, scope,
+        )
+    evidence_airflow = _finite(evidence.get("airflow_cfm")) if isinstance(evidence, Mapping) else None
+    if (
+        available is None
+        or available <= 0
+        or not isinstance(evidence, Mapping)
+        or evidence.get("status") != "VERIFIED_CATALOG_OPERATING_POINT"
+        or _finite(evidence.get("value_inwg")) != available
+        or evidence_airflow is None
+        or not math.isclose(
+            evidence_airflow, fan_result.design_airflow_cfm,
+            rel_tol=1e-3, abs_tol=1.0,
+        )
+    ):
+        return EspVerification(
+            EspVerificationStatus.UNVERIFIED, None, required, None,
+            ("verified equipment ESP evidence at the calculated fan airflow is unavailable or inconsistent",),
+            scope,
+        )
+    margin = available - required
+    status = (
+        EspVerificationStatus.FAIL
+        if required > available + tolerance_inwg
+        else EspVerificationStatus.PASS
+    )
+    reasons = (
+        ("complete modeled external circuit pressure exceeds available equipment ESP",)
+        if status is EspVerificationStatus.FAIL else ()
+    )
+    return EspVerification(status, available, required, margin, reasons, scope)
+
+
 def calculate_integrated_network(
     equipment: Mapping[str, Any], terminals: Sequence[NetworkTerminalInput],
     options: DuctDesignOptions, *, network_id: str | None = None,
@@ -289,4 +365,5 @@ __all__ = [
     "EspVerification", "EspVerificationStatus", "IntegratedNetworkResult",
     "NetworkTerminalInput", "build_network_from_equipment", "calculate_integrated_network",
     "verify_equipment_esp",
+    "verify_complete_system_esp",
 ]

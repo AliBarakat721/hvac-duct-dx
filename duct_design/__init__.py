@@ -55,6 +55,7 @@ from .target_friction import (
 from .fan import (
     BoundaryClassification,
     FanCalculationStatus,
+    FanBoundaryComponent,
     FanPressureCalculationError,
     FanPressureDiagnostic,
     FanPressureInput,
@@ -73,10 +74,12 @@ from .fan import (
 )
 from .orchestrator import (
     EngineeringCalculationResult,
+    EngineeringSystemCalculationResult,
     EngineeringOrchestrator,
     EngineeringWorkflowController,
     EngineeringWorkflowError,
     FanBoundaryInput,
+    fan_boundary_from_mapping,
     fitting_from_mapping,
     network_from_mapping,
     to_primitive,
@@ -91,6 +94,7 @@ from .integration import (
     build_network_from_equipment,
     calculate_integrated_network,
     verify_equipment_esp,
+    verify_complete_system_esp,
 )
 from .network import (
     AirflowSolution,
@@ -167,6 +171,7 @@ __all__ = [
     "TargetFrictionSearchResult",
     "BoundaryClassification",
     "FanCalculationStatus",
+    "FanBoundaryComponent",
     "FanPressureCalculationError",
     "FanPressureDiagnostic",
     "FanPressureInput",
@@ -201,10 +206,12 @@ __all__ = [
     "PressureTerminalPath",
     "ValidationStatus",
     "EngineeringCalculationResult",
+    "EngineeringSystemCalculationResult",
     "EngineeringOrchestrator",
     "EngineeringWorkflowController",
     "EngineeringWorkflowError",
     "FanBoundaryInput",
+    "fan_boundary_from_mapping",
     "engineering_report_table",
     "export_engineering_report",
     "EspVerification",
@@ -214,6 +221,7 @@ __all__ = [
     "build_network_from_equipment",
     "calculate_integrated_network",
     "verify_equipment_esp",
+    "verify_complete_system_esp",
     "fitting_from_mapping",
     "network_from_mapping",
     "to_primitive",

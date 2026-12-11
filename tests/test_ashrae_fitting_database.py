@@ -262,13 +262,18 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
 
     fake_database = FakeDatabase()
     monkeypatch.setattr(qt_dialog, "AshraeFittingDatabase", lambda: fake_database)
-    dialog = qt_dialog.AddFittingInputDialog({
-        "segments": [
-            {"segment_id": "S1", "airflow_cfm": 500.0, "fitting_k": 0.0},
-            {"segment_id": "S2", "airflow_cfm": 600.0, "fitting_k": 0.25},
-        ],
-    })
+    dialog = qt_dialog.AddFittingInputDialog(
+        {
+            "segments": [
+                {"segment_id": "S1", "airflow_cfm": 500.0, "fitting_k": 0.0},
+                {"segment_id": "S2", "airflow_cfm": 600.0, "fitting_k": 0.25},
+            ],
+        },
+        fan_boundary_density=1.204,
+    )
     try:
+        assert dialog.density_edit.isReadOnly()
+        assert float(dialog.density_edit.text()) == pytest.approx(1.204)
         assert dialog.segment_combo.findData("S1") >= 0
         assert dialog.segment_combo.findData("S2") == -1
         dialog._input_edits["W"].setText("12.5")

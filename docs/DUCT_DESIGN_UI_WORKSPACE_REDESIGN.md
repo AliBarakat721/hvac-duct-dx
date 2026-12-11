@@ -1,7 +1,7 @@
 # Duct Design UI Workspace Redesign
 
-**Status:** Gate 2 refinement and Gate 3 integration in progress; fitting authoring implemented, verification pending  
-**Base:** `main` at `fbc22294a602415faf8fc0266e96656bc100db62`  
+**Status:** Gate 2 implementation in progress; complete Supply/Return calculation core added, P4/UI integration and verification pending  
+**Base:** `main` at `7354433b7e91cf9b651891fcacf1b4bb536bc4b5`  
 **Branch:** `feature/duct-design-ui-workspace`
 
 ## Workspace structure
@@ -46,7 +46,7 @@ Where P4 snapshots contain fitting results, the view resolves the coefficient ID
 
 ### Fitting input authoring
 
-The Project Networks workspace includes **Edit Fitting Inputs** for a saved canonical network. The editor searches and evaluates the locally installed ASHRAE Duct Fitting Database, then requires explicit selection of the network segment, coefficient output, engineering fitting type, reference-velocity basis, air density, and the geometry required by that basis, plus confirmation that the source-equation inputs and network geometry describe the same fitting configuration. Source inputs use the database's imperial units and show their source units. Optional viscosity, location, geometry descriptors, and uncertainty fields are captured when supplied. The current calculated segment airflow is carried into the input snapshot when available and is re-derived by the P4 orchestrator during every calculation.
+The Project Networks workspace includes **Edit Fitting Inputs** for a saved canonical network. The editor searches and evaluates the locally installed ASHRAE Duct Fitting Database, then requires explicit selection of the network segment, coefficient output, engineering fitting type, reference-velocity basis, and the geometry required by that basis, plus confirmation that the source-equation inputs and network geometry describe the same fitting configuration. Fitting air density is taken from the system Fan Boundary and is displayed read-only; users cannot enter a conflicting density through the connected editor. The engineering orchestrator independently rejects density mismatches in both single-network and complete-system calculations, including P4 recalculation paths. Changing the system Fan Boundary synchronizes the saved fitting density in every network snapshot and marks all dependent results STALE. Current P4 persistence validation requires explicit, matching density values and complete Supply + Return network coverage. Source inputs use the database's imperial units and show their source units. Optional viscosity, location, geometry descriptors, and uncertainty fields are captured when supplied. The current calculated segment airflow is carried into the input snapshot when available and is re-derived by the P4 orchestrator during every calculation.
 
 Typed fittings are not allowed on a segment that still has non-zero legacy aggregate `fitting_k`; this prevents double counting. Saving the editor result invokes the existing transactional P4 recalculation path, which persists the typed `FittingInput` records, coefficient provenance, ASHRAE source version, evaluated source inputs/outputs, and their units in `provenance.calculation_inputs.fittings`. The ASHRAE bridge marks catalog coefficients `CATALOG_REFERENCE` and `PROVISIONAL`; selecting or evaluating a coefficient does not certify its applicability or engineering suitability. If the local ASHRAE database is unavailable, the editor reports the installation requirement rather than fabricating a coefficient.
 The current authoring dialog adds ASHRAE database fittings; it does not yet provide a separate manual/manufacturer coefficient authoring form. Existing typed fitting records remain visible and removable.
@@ -74,6 +74,26 @@ The provenance label is informational and does not alter the calculation engine'
 - Roughness catalog values and custom roughness behavior.
 - Existing `to_project_data` / `restore_project_data` payload structure and fingerprint checks.
 - P4 project state and relationship-registry ownership.
+
+## Gate 2 — Supply + Return implementation
+
+The Gate 2 branch adds `EngineeringOrchestrator.calculate_system` as a system-level calculation entry point. It accepts one or more canonical SUPPLY and RETURN networks, sizes and analyzes each network using the existing engineering engines, then builds one `FanSystemType.COMPLETE` pressure budget from the governing critical path of every network. Component IDs are namespaced by network so identical local segment/terminal IDs cannot collide when networks are combined.
+
+The complete-circuit calculation:
+- requires at least one SUPPLY and one RETURN network;
+- sums parallel network airflow separately for each side and checks both sides against the fan design airflow;
+- accepts typed, side-specific filter/coil/damper/equipment pressure contributions with explicit loss, unit, airflow, source, and INTERNAL/EXTERNAL classification; these are included once in their side budget and airflow-mismatched components block the result;
+- selects the governing critical pressure path per side through the existing fan engine;
+- keeps terminal pressure requirements explicit; missing terminal pressure prevents a complete pressure budget;
+- retains the existing non-authoritative FESP disclosure;
+- exposes `verify_complete_system_esp` to compare complete-circuit external static pressure with an airflow-matched, provenance-verified equipment ESP operating point;
+- preserves provisional/unverified fitting and legacy aggregate `ΣK` evidence as PRELIMINARY rather than promoting it to verified.
+
+Fan boundary velocity handling now distinguishes missing values from invalid values. Missing inlet/outlet velocity is reported as incomplete evidence: component loss and eligible external-static screening may remain visible, but fan total pressure is not calculated. Negative or non-finite velocities remain blocking input errors. No default velocity is synthesized.
+
+Focused regressions are added in `tests/test_gate2_supply_return_system.py` and `tests/test_fan_static_pressure.py`.
+
+**P4 system integration added in this branch:** `recalculate_p4_system` reconstructs saved inputs for every network in one system, validates/enriches each network through the canonical P4 integration path, then calls `EngineeringOrchestrator.calculate_system` for the combined Supply + Return result. Network snapshots and a system-level snapshot (including the exact Fan Boundary, options, fittings, combined result, and ESP verification) are published together only after the complete operation succeeds. A failed network produces a staged fail-closed state that marks every network and the prior system result STALE; the UI publishes that stale state rather than leaving a mixed CURRENT/STALE system. Individual network recalculation also invalidates any prior combined system result. `system_results` is validated and preserved through project save/restore. The Project Networks recalculation action now recalculates the whole containing fan system. **Still not complete:** dedicated fan-boundary editing UI, full multi-room Return mapping/airflow verification, broader Save/Close/Reopen/Recalculate and real-project acceptance, and installed Fedora GUI smoke testing remain required before Gate 2 acceptance.
 
 ## Remaining work before this redesign can be considered complete
 

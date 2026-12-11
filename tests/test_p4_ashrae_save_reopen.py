@@ -139,14 +139,14 @@ def test_p4_recalculation_rejects_density_mismatch_without_mutating_saved_state(
         reference_velocity_fpm=0.0,
     )
     original_state = copy.deepcopy(p4_state)
-    with pytest.raises(CadP4ApplicationError, match="does not match Fan Boundary air density"):
+    with pytest.raises(CadP4ApplicationError, match="does not match fan-boundary air density"):
         recalculate_p4_network(
             ctx, p4_state, network_id="SUP-1", fittings=(fitting,),
         )
     assert p4_state == original_state
 
     matching_fitting = replace(fitting, air_density_kg_m3=1.204)
-    with pytest.raises(CadP4ApplicationError, match="does not match Fan Boundary air density"):
+    with pytest.raises(CadP4ApplicationError, match="does not match fan-boundary air density"):
         recalculate_p4_network(
             ctx,
             p4_state,

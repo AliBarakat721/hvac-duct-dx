@@ -10,6 +10,7 @@ from .engine import (
 from .models import (
     BoundaryClassification,
     FanCalculationStatus,
+    FanBoundaryComponent,
     FanPressureDiagnostic,
     FanPressureInput,
     FanPressurePath,
@@ -25,6 +26,7 @@ from .models import (
 __all__ = [
     "BoundaryClassification",
     "FanCalculationStatus",
+    "FanBoundaryComponent",
     "FanPressureCalculationError",
     "FanPressureDiagnostic",
     "FanPressureInput",
