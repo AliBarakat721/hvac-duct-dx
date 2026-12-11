@@ -110,3 +110,27 @@ screening envelope rather than a room-flow solver.
 
 No manufacturer catalog data or legacy selection calculation is modified.
 Do not enable automatic ADPI or comfort decisions from geometric coverage.
+
+
+## Diffuser Selection integration
+
+The P4 room-allocation integration now attaches an informational ASHRAE Zone 3
+throw screen to the selected catalog result and up to eight ranked catalog
+alternatives. Each alternative uses its own airflow per diffuser, quantity,
+family, and neck size. The current supported production mappings are:
+- `CCD-supply`: circular neck area and generic 360° horizontal ceiling Kc3.
+- `4SCD`: square neck area and generic four-way/little-deflection Kc3.
+- `3SCD`: explicitly unsupported for generic Kc3; no throw is fabricated.
+
+Canonical room bounding dimensions and ceiling height are included when
+available. The 50/100/150 fpm outputs are Zone 3 estimates. A 50 fpm result
+is not automatically reduced by 30%; that adjustment remains conditional on
+proof that the terminal point is in Zone 4. The ASHRAE screen is informational
+and does not alter the existing catalog ranking, quantity, or acceptance
+decision. Manufacturer throw data remain separately identified with their
+catalog verification status.
+
+This integration does not yet compute aerodynamic vane deflection, actual
+wall/obstacle interaction, occupied-zone velocity coverage, or ADPI. Those
+remain Phase 4/5 limitations until validated spatial models and source data
+are available.
