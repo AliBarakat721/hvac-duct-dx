@@ -193,15 +193,15 @@ class ProjectNetworkWorkspace(QWidget):
                 airflow = record.get("return_airflow_cfm")
                 label = f"{grille_id} · {room_id} · {airflow} CFM"
                 detail = (
-                    f"Return grille: {grille_id}\\nCanonical room: {room_id}\\n"
-                    f"System: {record.get('system_id')}\\n"
+                    f"Return grille: {grille_id}\nCanonical room: {room_id}\n"
+                    f"System: {record.get('system_id')}\n"
                     f"Return airflow: {record.get('return_airflow')} "
-                    f"{record.get('return_airflow_unit') or 'CFM'}\\n"
-                    f"Normalized airflow: {airflow} CFM\\n"
-                    f"Terminal: {record.get('terminal_id') or 'Not mapped'}\\n"
-                    f"Placement: {record.get('placement_id') or 'Not recorded'}\\n"
-                    f"Revision: {record.get('revision') or 'Unknown'}\\n"
-                    f"Source: {record.get('source') or 'Not recorded'}\\n"
+                    f"{record.get('return_airflow_unit') or 'CFM'}\n"
+                    f"Normalized airflow: {airflow} CFM\n"
+                    f"Terminal: {record.get('terminal_id') or 'Not mapped'}\n"
+                    f"Placement: {record.get('placement_id') or 'Not recorded'}\n"
+                    f"Revision: {record.get('revision') or 'Unknown'}\n"
+                    f"Source: {record.get('source') or 'Not recorded'}\n"
                     f"Provenance: {record.get('provenance') or 'Not recorded'}"
                 )
                 self._item(return_group, label, "EXPLICIT", detail)
