@@ -63,6 +63,7 @@ class DuctDesignTab(QWidget):
     return_airflow_edit_requested = Signal(str, str, float)
     network_recalculation_requested = Signal(str)
     relationship_resolution_requested = Signal(str)
+    relationship_resolution_requested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -93,6 +94,9 @@ class DuctDesignTab(QWidget):
         )
         self.project_network_workspace.network_recalculation_requested.connect(
             self.network_recalculation_requested
+        )
+        self.project_network_workspace.relationship_resolution_requested.connect(
+            self.relationship_resolution_requested
         )
         self.project_network_workspace.relationship_resolution_requested.connect(
             self.relationship_resolution_requested
