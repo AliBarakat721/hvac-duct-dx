@@ -451,3 +451,92 @@ def test_project_network_workspace_opens_fitting_editor_and_emits_saved_inputs(m
         assert requests == [("SUP-1", ())]
     finally:
         widget.close()
+
+
+def test_flat_p4_fitting_results_render_saved_ashrae_provenance(monkeypatch, qapp):
+    from duct_design.catalog import DuctCatalogRepository
+    from duct_design.project_network_workspace import ProjectNetworkWorkspace
+
+    monkeypatch.setattr(
+        DuctCatalogRepository,
+        "list_fitting_coefficients",
+        lambda _self: (),
+    )
+    widget = ProjectNetworkWorkspace()
+    try:
+        widget.set_project_state({
+            "networks": {
+                "SUP-1": {
+                    "system_id": "SYS-1",
+                    "network": {
+                        "network_id": "SUP-1",
+                        "network_type": "SUPPLY",
+                        "source_node_id": "SOURCE",
+                        "nodes": [],
+                        "segments": [{
+                            "segment_id": "S1",
+                            "start_node_id": "SOURCE",
+                            "end_node_id": "TERM",
+                            "length_ft": 20.0,
+                            "fitting_k": 0.0,
+                        }],
+                        "terminals": [],
+                    },
+                    "result_snapshot": {
+                        "dependency_status": "CURRENT",
+                        "input_fingerprint": "input",
+                        "result_fingerprint": "result",
+                        "network_result": {
+                            "calculation_status": "COMPLETE",
+                            "validation": {"is_valid": True},
+                            "segments": [],
+                        },
+                        "fitting_results": [{
+                            "fitting_id": "FIT-ASHRAE-01",
+                            "segment_id": "S1",
+                            "fitting_type": "ELBOW_90_RECTANGULAR",
+                            "coefficient_id": "ASHRAE-CR3-1-Co",
+                            "k": 0.42,
+                            "status": "COMPLETE",
+                            "reference_velocity": "INLET",
+                            "reference_velocity_fpm": 900.0,
+                            "coefficient_source": "CATALOG_REFERENCE",
+                            "source_reference": "ASHRAE Duct Fitting Database v4.0.0, CR3-1, output Co",
+                            "source_document": "ASHRAE Duct Fitting Database",
+                            "applicability_status": "UNVERIFIED",
+                            "applicability_reasons": ["Provisional coefficient"],
+                            "uncertainty_status": "UNAVAILABLE",
+                            "close_coupling_status": "NOT_EVALUATED",
+                        }],
+                        "provenance": {
+                            "calculation_inputs": {
+                                "fittings": [{
+                                    "fitting_id": "FIT-ASHRAE-01",
+                                    "coefficient": {
+                                        "coefficient_id": "ASHRAE-CR3-1-Co",
+                                        "k": 0.42,
+                                        "validity": "PROVISIONAL",
+                                        "source": "CATALOG_REFERENCE",
+                                        "source_reference": "ASHRAE Duct Fitting Database v4.0.0, CR3-1, output Co",
+                                        "source_document": "ASHRAE Duct Fitting Database",
+                                        "coefficient_definition": "Co",
+                                    },
+                                }],
+                            },
+                        },
+                    },
+                },
+            },
+        })
+        network = widget.network_tree.topLevelItem(0)
+        fitting_group = network.child(6)
+        assert "Fitting evidence (1)" in fitting_group.text(0)
+        fitting_item = fitting_group.child(0)
+        widget.network_tree.setCurrentItem(fitting_item)
+        details = widget.details.toPlainText()
+        assert "Coefficient validity: PROVISIONAL" in details
+        assert "Coefficient source: CATALOG_REFERENCE" in details
+        assert "Coefficient definition: Co" in details
+        assert "ASHRAE Duct Fitting Database" in details
+    finally:
+        widget.close()
