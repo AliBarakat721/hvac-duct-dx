@@ -112,6 +112,7 @@ def _stale_p4_results(
                     rec["diffuser_result"]["dependency_status"] = "STALE"
                     rec["diffuser_result"]["dependency_reason"] = reason
     if stale_duct:
+        network_ids = tuple(network_ids)
         networks = p4_state.setdefault("networks", {})
         for net_id in network_ids:
             entry = networks.get(net_id)
@@ -122,6 +123,7 @@ def _stale_p4_results(
             str((networks.get(net_id) or {}).get("system_id") or "")
             for net_id in network_ids
             if isinstance(networks.get(net_id), Mapping)
+            and str((networks.get(net_id) or {}).get("system_id") or "").strip()
         }
         system_results = p4_state.setdefault("system_results", {})
         for system_id in affected_systems:
