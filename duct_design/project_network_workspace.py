@@ -1,8 +1,8 @@
-"""Read-only workspace for canonical P4 project duct networks.
+"""Canonical P4 network workspace with guarded return-airflow editing.
 
-The project P4 state remains the only source of truth. This widget deliberately
-renders persisted network records and their engineering snapshots without
-creating a second editable network model or implying unsupported pressure data.
+The project P4 state remains the only source of truth. Network topology is
+rendered from persisted records; the only editable value is an explicitly
+mapped return grille airflow, changed through a validated P4 service.
 """
 from __future__ import annotations
 
