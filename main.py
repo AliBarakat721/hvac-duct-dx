@@ -1360,7 +1360,8 @@ class App(QMainWindow):
                 "source": "hap_room_engineering",
                 "phase2_room": None,
                 "esp_source_reference": (
-                    (getattr(self, "_hap_import_lifecycle", {}).get("current") or {})
+                    system.get("esp_source_reference")
+                    or (getattr(self, "_hap_import_lifecycle", {}).get("current") or {})
                     .get("source_filename")
                 ),
             })
