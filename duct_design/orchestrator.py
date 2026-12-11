@@ -169,8 +169,8 @@ def _canonical_input(network: DuctNetwork, options: DuctDesignOptions,
 
 def _validate_fitting_air_density(
     fittings: tuple[FittingInput, ...], fan_boundary: FanBoundaryInput,
-) -> None:
-    """Require every connected fitting to use the system fan-boundary air state."""
+) -> float:
+    """Require one connected air state and return canonical kg/m3 density."""
     try:
         boundary_density = validate_air_density(fan_boundary.air_density_kg_m3, fan_boundary.air_density_unit)
     except ValueError as exc:
