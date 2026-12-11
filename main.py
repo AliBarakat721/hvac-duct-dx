@@ -268,18 +268,61 @@ class ESPResult:
 
 
 def calculate_esp(data: ESPInput) -> ESPResult:
+    """Return a legacy *preliminary estimate*, never a verified system ESP.
+
+    The constants used here are generic UI estimates, not traceable pressure
+    losses derived from actual duct geometry, airflow, fitting coefficients,
+    or manufacturer component data. Keep this calculator out of verified
+    equipment-selection decisions.
+    """
+    lengths = {
+        "supply_duct_length_m": data.supply_duct_length_m,
+        "return_duct_length_m": data.return_duct_length_m,
+        "custom_additions": data.custom_additions,
+    }
+    for name, value in lengths.items():
+        if not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"{name} must be a finite number.")
+        if value < 0:
+            raise ValueError(f"{name} cannot be negative.")
+
+    fitting_counts = {
+        "elbow_90_count": data.elbow_90_count,
+        "elbow_45_count": data.elbow_45_count,
+        "tee_count": data.tee_count,
+        "reducer_count": data.reducer_count,
+        "transition_count": data.transition_count,
+    }
+    for name, value in fitting_counts.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"{name} must be a non-negative integer.")
+
+    unknown_accessories = sorted({
+        accessory for accessory in data.accessories
+        if not isinstance(accessory, str)
+        or accessory not in ACCESSORIES_PRESSURE
+    }, key=str)
+    if unknown_accessories:
+        raise ValueError(
+            "Unsupported accessory type(s); no pressure loss was assumed: "
+            + ", ".join(map(str, unknown_accessories))
+        )
+
     result = ESPResult()
     result.supply_friction = data.supply_duct_length_m * FRICTION_PER_METER
     result.return_friction = data.return_duct_length_m * FRICTION_PER_METER
-    result.fittings_total = (
-        data.elbow_90_count * FITTINGS_PRESSURE["elbow_90"]
-        + data.elbow_45_count * FITTINGS_PRESSURE["elbow_45"]
-        + data.tee_count * FITTINGS_PRESSURE["tee"]
-        + data.reducer_count * FITTINGS_PRESSURE["reducer"]
-        + data.transition_count * FITTINGS_PRESSURE["transition"]
+    result.fittings_total = sum(
+        fitting_counts[name] * FITTINGS_PRESSURE[key]
+        for name, key in (
+            ("elbow_90_count", "elbow_90"),
+            ("elbow_45_count", "elbow_45"),
+            ("tee_count", "tee"),
+            ("reducer_count", "reducer"),
+            ("transition_count", "transition"),
+        )
     )
     result.accessories_total = sum(
-        ACCESSORIES_PRESSURE.get(a, 0.0) for a in data.accessories
+        ACCESSORIES_PRESSURE[accessory] for accessory in data.accessories
     )
     result.custom = data.custom_additions
     result.total = (
@@ -295,6 +338,7 @@ def calculate_esp(data: ESPInput) -> ESPResult:
         "Fittings": result.fittings_total,
         "Accessories": result.accessories_total,
         "Custom": result.custom,
+        "Status": "PRELIMINARY_ESTIMATE_NOT_FOR_VERIFIED_SELECTION",
     }
     return result
 
@@ -520,9 +564,20 @@ class ESPDialog(QDialog):
             accessories=accessories,
             custom_additions=self.custom.value(),
         )
-        result = calculate_esp(data)
+        try:
+            result = calculate_esp(data)
+        except ValueError as exc:
+            self.result_esp = None
+            self.apply_btn.setEnabled(False)
+            self.result_label.setText("ESP estimate unavailable — input validation failed")
+            self.breakdown_view.setPlainText(str(exc))
+            QMessageBox.warning(self, "Invalid ESP estimate inputs", str(exc))
+            return
+
         self.result_esp = result.total
-        self.result_label.setText(f"ESP = {result.total:.3f} in.wg")
+        self.result_label.setText(
+            f"PRELIMINARY ESTIMATE — {result.total:.3f} in.wg"
+        )
 
         warnings = []
         if result.total > 2.0:
