@@ -27,6 +27,15 @@ jobs:
 
       - name: Install system dependencies
         run: |
+          # GitHub-hosted images may include Microsoft's optional apt feed.
+          # It is not needed by this project and can intermittently return 403,
+          # causing apt-get update to fail before project dependencies are installed.
+          sudo find /etc/apt/sources.list.d -type f \
+            \( -name '*.list' -o -name '*.sources' \) \
+            -exec grep -lZ 'packages.microsoft.com' {} + \
+            | while IFS= read -r -d '' source; do
+                sudo mv "$source" "$source.disabled"
+              done
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libegl1 libgl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0 \
