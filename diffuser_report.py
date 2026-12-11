@@ -121,7 +121,14 @@ def _solve_supply_diffuser(item: dict[str, Any],
     max_nc = ds.get("max_nc") or None
     if max_nc is not None and float(max_nc) <= 0:
         max_nc = None
-    max_dp = float(ds.get("max_dp", 0.20) or 0.20)
+    pressure_mode = ds.get("pressure_limit_mode")
+    if pressure_mode is None:
+        pressure_mode = (
+            "hard_limit" if ds.get("max_dp") is not None else "unspecified"
+        )
+    max_dp = (
+        float(ds["max_dp"]) if ds.get("max_dp") is not None else None
+    )
     reusable_selection = False
     if cad_room is not None:
         from room_geometry import RoomGeometry
@@ -182,7 +189,8 @@ def _solve_supply_diffuser(item: dict[str, Any],
     expected_input_signature = selection_signature_from_stored(
         ds, total_cfm=cfm, sensible_load_btuh=sensible_load_btuh,
         geometry_signature=current_signature, type_label=type_label,
-        application=app_key, max_nc=max_nc, max_dp_inwg=max_dp)
+        application=app_key, max_nc=max_nc, max_dp_inwg=max_dp,
+        pressure_limit_mode=pressure_mode)
     reusable_selection = ds.get("input_signature") == expected_input_signature
     if reusable_selection and cad_room is not None:
         if cad_room.get("layout_stale") or ds.get("layout_stale"):
@@ -258,7 +266,8 @@ def _solve_supply_diffuser(item: dict[str, Any],
         geometry = current_geometry
         result = select_layout_for_geometry(
             geometry, cfm, app_key, catalog, max_nc, max_dp,
-            sensible_load_btuh=sensible_load_btuh)
+            sensible_load_btuh=sensible_load_btuh,
+            pressure_limit_mode=pressure_mode)
         if not result.success or result.performance is None:
             return {
                 "system": name,
@@ -314,7 +323,8 @@ def _solve_supply_diffuser(item: dict[str, Any],
             ft_to_m(h))
         layout = select_layout_for_geometry(
             geometry, cfm, app_key, catalog, max_nc, max_dp,
-            sensible_load_btuh=sensible_load_btuh)
+            sensible_load_btuh=sensible_load_btuh,
+            pressure_limit_mode=pressure_mode)
     except (TypeError, ValueError, KeyError, IndexError, ZeroDivisionError,
             RuntimeError) as exc:
         logger.warning("Diffuser layout selection failed for %s: %s", name, exc)
