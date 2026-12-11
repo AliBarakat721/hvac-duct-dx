@@ -1003,6 +1003,11 @@ def build_shell(app):
     if not app._sidebar_visible:
         app.sidebar_frame.hide()
     app.body_splitter = body
+    # Apply compact-mode sidebar collapse immediately as well as on later
+    # resize events (the first resize can happen before the splitter exists).
+    if app.width() < 1200 and app._sidebar_visible:
+        app._sidebar_auto_hidden = True
+        _set_sidebar_visible(app, False, persist=False)
     body.splitterMoved.connect(lambda *_: _remember_sidebar_width(app))
     root.addWidget(body, 1)
 
