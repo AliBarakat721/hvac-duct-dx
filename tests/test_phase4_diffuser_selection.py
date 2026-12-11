@@ -202,3 +202,19 @@ def test_interpolated_nc_uses_worse_verified_bracket_endpoint_for_limit():
     ))
     assert accepted.status is DiffuserSelectionStatus.SELECTED
     assert accepted.nc_numeric == pytest.approx(25.0)
+
+
+def test_explicit_empty_project_room_registry_fails_closed():
+    from integration.project_room_service import ProjectRoomService
+
+    registry = ProjectRoomService()
+    request = DiffuserSelectionRequest(
+        room_id="UNREGISTERED",
+        equipment_id="AHU-1",
+        room_airflow_cfm=400.0,
+        equipment_airflow_cfm=995.0,
+        family="CCD-supply",
+    )
+
+    with pytest.raises(KeyError, match="Unknown canonical room ID"):
+        DiffuserSelectionService().select(request, room_registry=registry)

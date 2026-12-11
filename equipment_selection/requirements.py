@@ -346,7 +346,7 @@ def _require_room_ready_for_calculation(
             raise ValueError("Use calculation_context instead of separate registry arguments.")
         calculation_context.require_ready(room_id, expected_system_id=system_id or None)
         return
-    if room_registry is None or not getattr(room_registry, "has_rooms", False):
+    if room_registry is None:
         return
     if not room_id:
         raise ValueError(
@@ -541,7 +541,7 @@ def aggregate_system_requirement(
     served = [item.room_id for item in requirements]
     if len(set(served)) != len(served):
         raise ValueError("duplicate room requirements would double-count the load")
-    if room_registry is not None and room_registry.has_rooms:
+    if room_registry is not None:
         if any(item.system_id != system_id for item in requirements):
             raise ValueError("room requirements must belong to the selected system")
         room_registry.require_rooms_ready_for_calculation(
