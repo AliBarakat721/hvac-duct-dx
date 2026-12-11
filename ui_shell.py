@@ -972,7 +972,7 @@ def build_shell(app):
     app.duct_design_page.network_recalculation_requested.connect(
         app._recalculate_p4_network)
     app.duct_design_page.relationship_resolution_requested.connect(
-        app._resolve_p4_relationship)
+        app._on_p4_relationship_resolution_requested)
     app.duct_design_page.set_project_network_state(app._p4_state, app.project_relationships)
     app.stack.addWidget(app.duct_design_page)
     app.cad_page = CadIntegrationPage()
