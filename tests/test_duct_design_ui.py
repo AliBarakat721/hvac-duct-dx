@@ -206,6 +206,15 @@ def test_roughness_material_and_condition_controls_select_exact_catalog_value(
         options = page._options()
         assert options.roughness_material == "Galvanized steel"
         assert options.roughness_condition == "Poor / aged"
+        saved = page.to_project_data()
+        reopened = DuctDesignTab()
+        try:
+            assert reopened.restore_project_data(saved) is True
+            assert reopened.roughness_material_combo.currentText() == "Galvanized steel"
+            assert reopened.roughness_condition_combo.currentText() == "Poor / aged"
+        finally:
+            reopened.close()
+
         page.roughness_material_combo.setCurrentIndex(0)
         assert page.roughness.isEnabled()
         assert page._options().roughness_material is None
