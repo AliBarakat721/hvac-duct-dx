@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import json
+import math
 from dataclasses import asdict
 
 from PySide6.QtCore import Qt, Signal
@@ -780,6 +781,7 @@ class DuctDesignTab(QWidget):
             if (
                 not isinstance(roughness_mm, (int, float))
                 or isinstance(roughness_mm, bool)
+                or not math.isfinite(roughness_mm)
             ):
                 raise ValueError("Saved roughness_mm must be a finite number.")
             self.roughness.setValue(float(roughness_mm))
