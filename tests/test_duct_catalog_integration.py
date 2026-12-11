@@ -37,7 +37,7 @@ def test_seeded_database_contains_only_scoped_duct_reference_data(tmp_path):
         ).fetchone()[0] == 5
 
 
-def test_repository_returns_exact_air_state_and_pressure_adjusts_density(tmp_path):
+def test_repository_returns_exact_air_state_without_assuming_pressure_basis(tmp_path):
     repository = _catalog_database(tmp_path / "hvac.sqlite")
 
     density, viscosity = repository.get_air_properties(20.0)
