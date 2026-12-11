@@ -1199,7 +1199,7 @@ def test_stale_network_snapshot_remains_blocked_after_save_reopen(tmp_path):
         for row in rows
     )
     assert not any(
-        row[0] == "P4 Duct Network" and row[1] == "SUP-1"
+        row[0] == "P4 Duct Network Calculations" and row[1] == "SUP-1"
         for row in rows
     )
 
