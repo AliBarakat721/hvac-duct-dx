@@ -384,6 +384,12 @@ def test_saved_p4_network_recalculation_uses_canonical_state():
     from integration.cad_p4_application import recalculate_p4_network
 
     _, ctx, p4_state, _, _, _ = _build_full_project()
+    before = p4_state["networks"]["SUP-1"]["result_snapshot"]
+    calculation_inputs = before["provenance"]["calculation_inputs"]
+    assert calculation_inputs["options"]["max_velocity_fpm"] == pytest.approx(1500.0)
+    assert calculation_inputs["fan_boundary"]["boundaries_defined"] is False
+    assert calculation_inputs["fittings"] == []
+
     result = recalculate_p4_network(
         ctx,
         p4_state,
@@ -391,8 +397,25 @@ def test_saved_p4_network_recalculation_uses_canonical_state():
     )
 
     assert result.network.network_id == "SUP-1"
-    assert result.p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "CURRENT"
+    after = result.p4_state["networks"]["SUP-1"]["result_snapshot"]
+    assert after["dependency_status"] == "CURRENT"
+    assert after["input_fingerprint"] == before["input_fingerprint"]
     assert p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "CURRENT"
+
+
+def test_legacy_p4_network_without_saved_calculation_inputs_fails_closed():
+    from copy import deepcopy
+    from integration.cad_p4_application import (
+        CadP4ApplicationError,
+        recalculate_p4_network,
+    )
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    legacy_state = deepcopy(p4_state)
+    del legacy_state["networks"]["SUP-1"]["result_snapshot"]["provenance"]["calculation_inputs"]
+
+    with pytest.raises(CadP4ApplicationError, match="predates reproducible calculation-input snapshots"):
+        recalculate_p4_network(ctx, legacy_state, network_id="SUP-1")
 
 
 def test_main_geometry_invalidation_updates_p4_network_snapshots():
