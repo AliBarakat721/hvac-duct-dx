@@ -182,3 +182,17 @@ def test_invalid_airflow_does_not_report_within_catalog_height_limit():
     )
     assert result["status"] == "invalid_airflow"
     assert "catalog_height_airflow_status" not in result
+
+
+def test_mounting_height_catalog_limit_interpolates_between_published_rows():
+    from air_distribution.selection import evaluate_selected_diffuser_screening
+
+    result = evaluate_selected_diffuser_screening(
+        {"model_id": "CCD-12", "family": "CCD-supply", "neck_size": "12 in diameter"},
+        airflow_per_diffuser_cfm=1300.0,
+        mounting_height_m=9.0 * 0.3048,
+    )
+    limit = result["catalog_ceiling_height_limit"]
+    assert limit["status"] == "interpolated"
+    assert limit["max_airflow_cfm_per_diffuser"] == pytest.approx(1400.0)
+    assert result["catalog_height_airflow_status"] == "within_transcribed_limit"
