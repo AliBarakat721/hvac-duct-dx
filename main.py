@@ -6587,14 +6587,28 @@ class App(QMainWindow):
         nc_values = {result.diffuser_result.nc_numeric for result in results}
         model_summary = next(iter(models)) if len(models) == 1 else "Multiple P4 selections"
         size_summary = next(iter(sizes)) if len(sizes) == 1 else "Multiple sizes"
-        room_lines = [
-            f"{result.project_room_id}: {result.diffuser_result.quantity} × "
-            f"{result.diffuser_result.model_id} at "
-            f"{result.allocated_room_airflow_cfm:,.0f} allocated CFM; "
-            f"catalog ΔP {result.diffuser_result.pressure_drop_inwg if result.diffuser_result.pressure_drop_inwg is not None else '—'} "
-            f"in.wg; NC {result.diffuser_result.nc_numeric if result.diffuser_result.nc_numeric is not None else '—'}"
-            for result in results
-        ]
+        room_lines = []
+        for room_result in results:
+            selected = room_result.diffuser_result
+            line = (
+                f"{room_result.project_room_id}: {selected.quantity} × "
+                f"{selected.model_id} at "
+                f"{room_result.allocated_room_airflow_cfm:,.0f} allocated CFM; "
+                f"catalog ΔP {selected.pressure_drop_inwg if selected.pressure_drop_inwg is not None else '—'} "
+                f"in.wg; NC {selected.nc_numeric if selected.nc_numeric is not None else '—'}"
+            )
+            screening = selected.candidate.get("air_distribution_screening", {})
+            if screening.get("status") == "screened":
+                throws_ft = screening.get("throw_zone3_ft_by_terminal_velocity_fpm", {})
+                line += (
+                    f"; ASHRAE Zone 3 screening T50/T100/T150 = "
+                    f"{throws_ft.get('50.0', float('nan')):.1f}/"
+                    f"{throws_ft.get('100.0', float('nan')):.1f}/"
+                    f"{throws_ft.get('150.0', float('nan')):.1f} ft"
+                )
+            else:
+                line += f"; ASHRAE screening: {screening.get('status', 'unavailable')}"
+            room_lines.append(line)
         item = self.cart[sys_name]
         item["diffuser_selection"] = {
             "success": True,
