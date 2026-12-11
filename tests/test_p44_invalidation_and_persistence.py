@@ -769,3 +769,54 @@ def test_full_p4_save_reopen_legacy_malformed_and_app_rollback(tmp_path, monkeyp
     finally:
         window._shutdown_accepted = True
         window.close()
+
+def test_main_return_mapping_handler_persists_relationships_and_stales_network(monkeypatch):
+    import main
+    from types import SimpleNamespace
+    from integration.project_relationships import ProjectRelationshipRegistry
+    import integration.referential_integrity as integrity_module
+
+    _, ctx, p4_state, (room_a, _, _), _, _ = _build_full_project()
+    raw_record = p4_state["return_terminals"][0]
+    raw_record["network_id"] = None
+    raw_record["terminal_id"] = None
+    registry = ctx.project_relationships
+    for relationship in tuple(registry.relationships):
+        if relationship.air_terminal_id == "RG-1":
+            registry = registry.without(relationship.relationship_id)
+    ctx.project_relationships = registry
+
+    monkeypatch.setattr(
+        integrity_module,
+        "validate_project_relationships",
+        lambda **_kwargs: SimpleNamespace(is_valid=True, errors=()),
+    )
+    app = main.App.__new__(main.App)
+    app._p4_state = p4_state
+    app._unified_dependencies = ctx.unified_dependencies
+    app.project_relationships = registry
+    app._equipment_context = lambda: ctx
+    app._relationship_validation_context = lambda: {}
+    app._mark_project_dirty = lambda: setattr(app, "project_dirty", True)
+    app._refresh_relationship_diagnostics = lambda: None
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app.duct_design_page = SimpleNamespace(
+        set_project_network_state=lambda state, relationships: setattr(
+            app, "rendered_state", (state, relationships)
+        )
+    )
+
+    assert main.App._on_p4_return_mapping_requested(
+        app, "SYS-1", "RG-1", "RET-1", "TR-1"
+    )
+    mapped = app._p4_state["return_terminals"][0]
+    assert mapped["network_id"] == "RET-1"
+    assert mapped["terminal_id"] == "TR-1"
+    assert app._p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert any(
+        rel.air_terminal_id == "RG-1"
+        for rel in app.project_relationships.relationships
+    )
+    assert app.rendered_state[0] is app._p4_state
+    assert app.project_dirty is True
+
