@@ -222,3 +222,4 @@ The following selection-path corrections are now committed for review. They are 
 - Review heating-condition selection separately; no unverified heating condition may be substituted.
 - Validate each accepted point against the original manufacturer source document, including document revision, page/table, model configuration, and licensing status.
 - Add independent operating-point benchmarks and qualified engineer review before any verified-for-design claim.
+- Catalog import no longer fabricates `High`, 27/19/43 °C, or 2/1 °C operating points from model-level ratings. A cooling operating point is written only when the source provides fan speed, ESP, indoor DB/WB, and outdoor DB; a heating point requires an exact source heating outdoor condition. Generic catalogs without these fields remain registered but cannot be treated as verified operating-point candidates.
