@@ -293,9 +293,6 @@ def update_p4_return_terminal_airflow(
     networks = p4_state.get("networks")
     if not isinstance(networks, dict):
         raise ValueError("Canonical P4 network records are unavailable.")
-    system_results = p4_state.get("system_results")
-    if system_results is not None and not isinstance(system_results, dict):
-        raise ValueError("Canonical P4 system result records are invalid.")
     entry = networks.get(record.network_id)
     if not isinstance(entry, dict) or not isinstance(entry.get("network"), Mapping):
         raise ValueError(f"Canonical return network {record.network_id!r} is unavailable.")
@@ -601,6 +598,9 @@ def update_p4_system_fan_boundary(
     networks = p4_state.get("networks")
     if not isinstance(networks, dict):
         raise ValueError("Canonical P4 network records are unavailable.")
+    system_results = p4_state.get("system_results")
+    if system_results is not None and not isinstance(system_results, dict):
+        raise ValueError("Canonical P4 system result records are invalid.")
     affected = [
         (str(network_id), entry)
         for network_id, entry in networks.items()
