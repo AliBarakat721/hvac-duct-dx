@@ -75,6 +75,7 @@ from project_persistence import (
     restore_p4_state,
     restore_project_components,
     restore_project_relationships,
+    restore_project_state,
     restore_selections,
     save_project,
 )
@@ -1108,9 +1109,9 @@ def test_gate32_equipment_identity_replacement_updates_room_indoor_unit_links():
         if rel.relationship_type.value == "room_indoor_unit"
     ]
     assert old_links == []
-    assert len(new_links) == 1
-    assert new_links[0].room_id == r1.room_id
-    assert new_links[0].system_id == "SYS-1"
+    assert len(new_links) == 2
+    assert {rel.room_id for rel in new_links} == {r1.room_id, r2.room_id}
+    assert {rel.system_id for rel in new_links} == {"SYS-1"}
     assert service.dependency_state(r1.room_id)["diffuser"]["status"] == "STALE"
 
 
@@ -1154,8 +1155,7 @@ def test_gate3_persistence_roundtrip_keeps_room_equipment_relationship_and_p4_co
         rel for rel in restored_relationships.for_indoor_unit(indoor_id)
         if rel.relationship_type.value == "room_indoor_unit"
     ]
-    assert len(ownership) == 1
-    assert ownership[0].room_id == r1.room_id
+    assert {rel.room_id for rel in ownership} == {r1.room_id, _r2.room_id}
     assert restored_components["outdoor_units"][0]["connected_indoor_unit_ids"] == ["IDU-1"]
     assert restored_p4["networks"]["SUP-1"]["result_snapshot"]["input_fingerprint"] == out_s1.input_fingerprint
     assert restored_p4["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "CURRENT"
