@@ -379,6 +379,22 @@ def test_individual_return_grille_edit_preserves_other_room_airflow():
     assert p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
 
 
+
+def test_saved_p4_network_recalculation_uses_canonical_state():
+    from integration.cad_p4_application import recalculate_p4_network
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    result = recalculate_p4_network(
+        ctx,
+        p4_state,
+        network_id="SUP-1",
+    )
+
+    assert result.network.network_id == "SUP-1"
+    assert result.p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "CURRENT"
+    assert p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "CURRENT"
+
+
 def test_main_geometry_invalidation_updates_p4_network_snapshots():
     import main
 
