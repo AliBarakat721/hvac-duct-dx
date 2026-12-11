@@ -1540,9 +1540,47 @@ class App(QMainWindow):
                 phase=self.phase.currentText(),
                 calculation_context=calculation_context,
             )
+        def _design_condition(widget_name, room_key, phase2_key=None):
+            widget = getattr(self, widget_name, None)
+            raw = widget.text().strip() if widget is not None else ""
+            if raw:
+                try:
+                    value = float(raw.replace(",", ""))
+                except (TypeError, ValueError):
+                    raise ValueError(f"Enter a numeric value for {room_key}.") from None
+                if not math.isfinite(value):
+                    raise ValueError(f"{room_key} must be finite.")
+                return value
+            value = room.get(room_key) if isinstance(room, dict) else None
+            if value is None and phase2_room is not None and phase2_key:
+                conditions = getattr(phase2_room, "design_conditions", None)
+                source_value = getattr(conditions, phase2_key, None)
+                value = getattr(source_value, "value", None)
+            if value is None:
+                return None
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                raise ValueError(f"Invalid design condition: {room_key}.") from None
+            if not math.isfinite(number):
+                raise ValueError(f"{room_key} must be finite.")
+            return number
+
+        design_indoor_db = _design_condition(
+            "p3_indoor_db", "design_indoor_db_c", "indoor_db_c")
+        design_indoor_wb = _design_condition(
+            "p3_indoor_wb", "design_indoor_wb_c", "indoor_wb_c")
+        design_outdoor_db = _design_condition(
+            "p3_outdoor_db", "design_outdoor_db_c", "outdoor_db_c")
         provenance = dict(requirement.provenance)
         provenance["required_esp"] = esp_provenance
-        return replace(requirement, provenance=provenance)
+        return replace(
+            requirement,
+            design_indoor_db_c=design_indoor_db,
+            design_indoor_wb_c=design_indoor_wb,
+            design_outdoor_db_c=design_outdoor_db,
+            provenance=provenance,
+        )
 
     def _p3_build_requirement(self):
         room = self._p3_selected_room()
@@ -1602,6 +1640,9 @@ class App(QMainWindow):
             f" · Sensible {fmt(requirement.required_sensible_capacity_btuh, ' Btu/h')}"
             f" · Heating {fmt(requirement.required_heating_capacity_btuh, ' Btu/h')}"
             f" · Airflow {fmt(requirement.required_airflow_cfm, ' CFM')}",
+            f"Design: {fmt(requirement.design_indoor_db_c, ' °C DB')} / "
+            f"{fmt(requirement.design_indoor_wb_c, ' °C WB')} indoor · "
+            f"{fmt(requirement.design_outdoor_db_c, ' °C DB')} outdoor",
             f"ESP {fmt(requirement.required_esp_inwg, ' in.wg')}"
             f" · Max sound {fmt(requirement.max_sound_dba, ' dB(A)')}"
             f" · Phase {requirement.phase}",
