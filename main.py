@@ -282,10 +282,17 @@ def calculate_esp(data: ESPInput) -> ESPResult:
         "custom_additions": data.custom_additions,
     }
     for name, value in lengths.items():
-        if not isinstance(value, (int, float)) or not math.isfinite(value):
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
             raise ValueError(f"{name} must be a finite number.")
         if value < 0:
             raise ValueError(f"{name} cannot be negative.")
+
+    if not isinstance(data.accessories, (list, tuple)):
+        raise ValueError("accessories must be a list or tuple of catalog keys.")
 
     fitting_counts = {
         "elbow_90_count": data.elbow_90_count,
