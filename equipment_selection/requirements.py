@@ -681,11 +681,25 @@ def aggregate_system_requirement(
                 item.room_id: dict(item.provenance.get("required_esp") or {})
                 for item in requirements
             },
+            "input_states": {
+                field_name: (
+                    "invalid" if any(item.provenance.get("input_states", {}).get(field_name) == "invalid" for item in requirements)
+                    else "missing" if any(item.provenance.get("input_states", {}).get(field_name) == "missing" for item in requirements)
+                    else "extracted"
+                )
+                for field_name in ("total", "sensible", "heating", "airflow")
+            },
+            "input_states_by_room": {
+                item.room_id: dict(item.provenance.get("input_states") or {})
+                for item in requirements
+            },
         },
         status=(
-            RequirementStatus.VALID
-            if all(item.is_valid for item in requirements)
-            else RequirementStatus.INVALID
+            RequirementStatus.INVALID
+            if any(item.status is RequirementStatus.INVALID for item in requirements)
+            else RequirementStatus.INCOMPLETE
+            if any(item.status is RequirementStatus.INCOMPLETE for item in requirements)
+            else RequirementStatus.VALID
         ),
         issues=tuple(issue for item in requirements for issue in item.issues),
         policy_version=policy.version,
