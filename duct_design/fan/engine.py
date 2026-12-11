@@ -224,6 +224,12 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
             "missing: " + ", ".join(missing_velocities) + ".",
         ))
 
+    if not fan_input.known_components_complete:
+        diagnostics.append(_component_diagnostic(
+            "unknown_fan_components",
+            "Known fan/system pressure components have not been confirmed complete.",
+        ))
+
     try:
         selected_paths = _selected_paths(fan_input)
     except (KeyError, ValueError):
