@@ -1040,3 +1040,166 @@ def test_main_fitting_editor_handler_persists_inputs_transactionally():
     assert app.rendered_p4_state is app._p4_state
     assert app.project_dirty is True
     assert "Saved 1 typed fitting input" in app.status_text
+
+
+def test_gate31_indoor_unit_move_invalidates_both_circuits_without_rewriting_identity():
+    """A physical placement edit invalidates dependent results, not equipment ownership."""
+    service, ctx, p4_state, (r1, r2, r3), _, _ = _build_full_project()
+    relationships_before = ctx.project_relationships.to_dict()
+    room_ownership_before = tuple(
+        (rel.room_id, rel.indoor_unit_id, rel.system_id)
+        for rel in ctx.project_relationships.for_room(r1.room_id)
+        if rel.relationship_type.value == "room_indoor_unit"
+    )
+    assert room_ownership_before
+
+    from integration.p4_dependency_coordinator import (
+        invalidate_for_indoor_unit_placement_change,
+    )
+
+    affected = invalidate_for_indoor_unit_placement_change(
+        ctx,
+        p4_state,
+        room_id=r1.room_id,
+        reason="Room Designer Indoor Unit position changed.",
+        source_value={
+            "canonical_room_id": r1.room_id,
+            "indoor_unit_id": room_ownership_before[0][1],
+            "x_m": 4.25,
+            "y_m": 2.5,
+            "rotation_deg": 90.0,
+        },
+    )
+
+    assert affected == {"SUP-1", "RET-1"}
+    assert p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert p4_state["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
+    assert ctx.project_relationships.to_dict() == relationships_before
+    assert tuple(
+        (rel.room_id, rel.indoor_unit_id, rel.system_id)
+        for rel in ctx.project_relationships.for_room(r1.room_id)
+        if rel.relationship_type.value == "room_indoor_unit"
+    ) == room_ownership_before
+    assert service.dependency_state(r2.room_id)["duct"]["status"] == "CURRENT"
+    assert service.dependency_state(r3.room_id)["duct"]["status"] == "CURRENT"
+
+
+def test_gate32_equipment_identity_replacement_updates_room_indoor_unit_links():
+    """Changing the confirmed Indoor Unit identity replaces, rather than duplicates, its link."""
+    service, ctx, _p4_state, (r1, r2, _r3), _, _ = _build_full_project()
+
+    from integration.equipment_cart_integration import replace_equipment_selection
+
+    replace_equipment_selection(
+        ctx,
+        _sel(r1.room_id, "SYS-1", sel_id="SEL-G32", eq_id="EQ-G32", cfm=1005.0),
+        indoor_unit_id="IDU-G32",
+        outdoor_component_id="ODU-1",
+        served_room_ids=(r1.room_id, r2.room_id),
+    )
+
+    old_links = [
+        rel for rel in ctx.project_relationships.for_indoor_unit("IDU-1")
+        if rel.relationship_type.value == "room_indoor_unit"
+    ]
+    new_links = [
+        rel for rel in ctx.project_relationships.for_indoor_unit("IDU-G32")
+        if rel.relationship_type.value == "room_indoor_unit"
+    ]
+    assert old_links == []
+    assert len(new_links) == 1
+    assert new_links[0].room_id == r1.room_id
+    assert new_links[0].system_id == "SYS-1"
+    assert service.dependency_state(r1.room_id)["diffuser"]["status"] == "STALE"
+
+
+def test_gate3_persistence_roundtrip_keeps_room_equipment_relationship_and_p4_consistent(tmp_path):
+    service, ctx, p4_state, (r1, _r2, _r3), _, (out_s1, _, _out_r1) = _build_full_project()
+    doc = create_project_document(
+        ctx.cart,
+        _settings(),
+        systems=[
+            {"system_id": "SYS-1", "name": "SYS-1"},
+            {"system_id": "SYS-2", "name": "SYS-2"},
+        ],
+        project_name="Gate 3 cross-object roundtrip",
+        selections=list(ctx.confirmed_selections.values()),
+        engineering_data={
+            "unified_dependencies": ctx.unified_dependencies,
+            "unified_room_registry": service.to_dict(),
+            "project_components": ctx.project_components,
+            "project_relationships": ctx.project_relationships.to_dict(),
+            "p4_state": p4_state,
+        },
+    )
+    path = tmp_path / "gate3-cross-object.ductdx"
+    save_project(path, doc)
+    loaded = load_project(path)
+
+    restored_cart, _, _, _ = restore_project_state(loaded)
+    restored_rooms = ProjectRoomService()
+    restored_rooms.restore_dict(
+        restore_room_registry(loaded), project_key="PROJ-1"
+    )
+    restored_relationships = restore_project_relationships(loaded)
+    restored_components = restore_project_components(loaded)
+    restored_p4 = restore_p4_state(loaded)
+
+    indoor_id = restored_cart["SYS-1"]["indoor_unit_id"]
+    assert indoor_id == "IDU-1"
+    assert restored_rooms.find_room(r1.room_id) is not None
+    assert restored_rooms.is_ready_for_calculation(r1.room_id)
+    ownership = [
+        rel for rel in restored_relationships.for_indoor_unit(indoor_id)
+        if rel.relationship_type.value == "room_indoor_unit"
+    ]
+    assert len(ownership) == 1
+    assert ownership[0].room_id == r1.room_id
+    assert restored_components["outdoor_units"][0]["connected_indoor_unit_ids"] == ["IDU-1"]
+    assert restored_p4["networks"]["SUP-1"]["result_snapshot"]["input_fingerprint"] == out_s1.input_fingerprint
+    assert restored_p4["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "CURRENT"
+
+
+def test_stale_network_snapshot_remains_blocked_after_save_reopen(tmp_path):
+    service, ctx, p4_state, (r1, _r2, _r3), _, _ = _build_full_project()
+    invalidate_for_equipment_change(
+        ctx,
+        p4_state,
+        affected_room_ids=(r1.room_id,),
+        reason="Confirmed equipment input changed.",
+    )
+    assert p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+
+    doc = create_project_document(
+        ctx.cart,
+        _settings(),
+        systems=[
+            {"system_id": "SYS-1", "name": "SYS-1"},
+            {"system_id": "SYS-2", "name": "SYS-2"},
+        ],
+        project_name="Stale P4 reload",
+        engineering_data={
+            "unified_dependencies": ctx.unified_dependencies,
+            "unified_room_registry": service.to_dict(),
+            "project_components": ctx.project_components,
+            "project_relationships": ctx.project_relationships.to_dict(),
+            "p4_state": p4_state,
+        },
+    )
+    path = tmp_path / "stale-p4-reload.ductdx"
+    save_project(path, doc)
+    restored = load_project(path)
+    restored_p4 = restore_p4_state(restored)
+
+    assert restored_p4["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    _, rows, _ = project_report_table(restored)
+    assert any(
+        row[0] == "Blocked / Stale Results" and "Network:SUP-1" in row[1]
+        for row in rows
+    )
+    assert not any(
+        row[0] == "P4 Duct Network" and row[1] == "SUP-1"
+        for row in rows
+    )
+
