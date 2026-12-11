@@ -57,12 +57,18 @@ class _ExpressionEvaluator:
         if name in {"ABS", "SQR", "SQRT", "ATN", "TAN", "MAX", "MIN"}:
             if name in {"ABS", "SQR", "SQRT", "ATN", "TAN"} and len(args) != 1:
                 raise AshraeEvaluationError(f"{name}() requires one argument")
-            if name == "ABS": return abs(args[0])
-            if name in {"SQR", "SQRT"}: return math.sqrt(args[0])
-            if name == "ATN": return math.atan(args[0])
-            if name == "TAN": return math.tan(args[0])
-            if name == "MAX": return max(args)
-            if name == "MIN": return min(args)
+            if name == "ABS":
+                return abs(args[0])
+            if name in {"SQR", "SQRT"}:
+                return math.sqrt(args[0])
+            if name == "ATN":
+                return math.atan(args[0])
+            if name == "TAN":
+                return math.tan(args[0])
+            if name == "MAX":
+                return max(args)
+            if name == "MIN":
+                return min(args)
         if name == "FRICTION":
             if len(args) != 3:
                 raise AshraeEvaluationError("FRICTION() requires roughness, diameter, Reynolds number")
