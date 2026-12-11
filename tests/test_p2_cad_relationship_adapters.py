@@ -84,10 +84,10 @@ def request(
     )
 
 
-def test_valid_import_creates_room_terminal_and_segment_relationships():
+def test_valid_import_creates_room_terminal_network_and_segment_relationships():
     result = import_cad_relationships(request(), project_key="PROJECT-1")
 
-    assert len(result.registry.relationships) == 3
+    assert len(result.registry.relationships) == 4
     room_terminal = next(
         item
         for item in result.registry.relationships
@@ -97,6 +97,13 @@ def test_valid_import_creates_room_terminal_and_segment_relationships():
     assert room_terminal.air_terminal_id == "PLACEMENT-1"
     assert room_terminal.air_terminal_kind is AirTerminalKind.DIFFUSER
     assert room_terminal.metadata["cad_drawing_id"] == "DRAWING-1"
+    room_network = next(
+        item
+        for item in result.registry.relationships
+        if item.relationship_type is RelationshipType.ROOM_NETWORK
+    )
+    assert room_network.room_id == "ROOM-1"
+    assert room_network.network_id == "NET-1"
     assert result.network.network_id == "NET-1"
 
 
@@ -117,7 +124,7 @@ def test_repeated_import_is_idempotent_and_serialization_is_deterministic():
     second = import_cad_relationships(request(), existing=first.registry, project_key="PROJECT-1")
 
     assert second.registry.to_dict() == first.registry.to_dict()
-    assert len(second.registry.relationships) == 3
+    assert len(second.registry.relationships) == 4
 
 
 def test_changed_revision_stales_removed_relationship_and_preserves_history():
@@ -159,4 +166,4 @@ def test_failure_does_not_mutate_existing_registry():
     bad = replace(request(), mapping=replace(request().mapping, segment_handles=("MISSING",)))
     with pytest.raises(CadRelationshipAdapterError):
         import_cad_relationships(bad, existing=first.registry, project_key="PROJECT-1")
-    assert len(first.registry.relationships) == 3
+    assert len(first.registry.relationships) == 4
