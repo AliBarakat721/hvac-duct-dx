@@ -628,6 +628,22 @@ def update_p4_system_fan_boundary(
                 f"Network {network_id!r} has no reproducible calculation-input snapshot; "
                 "re-import/recalculate it before changing the system fan boundary."
             )
+        saved_boundary = calculation_inputs.get("fan_boundary")
+        if not isinstance(saved_boundary, Mapping):
+            raise ValueError(
+                f"Network {network_id!r} has no saved fan-boundary input; "
+                "repair or re-import its calculation snapshot before changing the fan boundary."
+            )
+        saved_density = saved_boundary.get("air_density_kg_m3")
+        if (
+            isinstance(saved_density, bool)
+            or not isinstance(saved_density, (int, float))
+            or not math.isfinite(float(saved_density))
+            or float(saved_density) <= 0
+        ):
+            raise ValueError(
+                f"Network {network_id!r} has an invalid saved fan-boundary air density."
+            )
         saved_fittings = calculation_inputs.get("fittings")
         if not isinstance(saved_fittings, (list, tuple)):
             raise ValueError(
@@ -639,6 +655,16 @@ def update_p4_system_fan_boundary(
             if not isinstance(fitting, Mapping):
                 raise ValueError(
                     f"Network {network_id!r} fitting input {index + 1} is not an object."
+                )
+            saved_fitting_density = fitting.get("air_density_kg_m3")
+            if (
+                isinstance(saved_fitting_density, bool)
+                or not isinstance(saved_fitting_density, (int, float))
+                or not math.isfinite(float(saved_fitting_density))
+                or float(saved_fitting_density) <= 0
+            ):
+                raise ValueError(
+                    f"Network {network_id!r} fitting input {index + 1} has invalid air density."
                 )
             fitting_payload = deepcopy(dict(fitting))
             fitting_payload["air_density_kg_m3"] = float(boundary_density)
