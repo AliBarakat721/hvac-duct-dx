@@ -151,6 +151,8 @@ class FittingCoefficient:
     evaluation_input_units: tuple[tuple[str, str | None], ...] = ()
     evaluation_outputs: tuple[tuple[str, float], ...] = ()
     evaluation_output_units: tuple[tuple[str, str | None], ...] = ()
+    manufacturer: str | None = None
+    model_number: str | None = None
 
 
 @dataclass(frozen=True)
