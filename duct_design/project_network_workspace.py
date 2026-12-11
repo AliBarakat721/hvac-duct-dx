@@ -162,9 +162,9 @@ class ProjectNetworkWorkspace(QWidget):
                 room_id = terminal.get("room_id") or "Room not assigned"
                 label = f"{terminal_id} · {room_id}"
                 detail = (
-                    f"Terminal: {terminal_id}\\nNode: {terminal.get('node_id')}\\n"
-                    f"Canonical room: {room_id}\\n"
-                    f"Required airflow: {terminal.get('required_airflow_cfm')} CFM\\n"
+                    f"Terminal: {terminal_id}\nNode: {terminal.get('node_id')}\n"
+                    f"Canonical room: {room_id}\n"
+                    f"Required airflow: {terminal.get('required_airflow_cfm')} CFM\n"
                     f"Terminal pressure loss: {terminal.get('pressure_loss_inwg')} in.w.g."
                 )
                 self._item(terminal_group, label, "", detail)
@@ -191,15 +191,15 @@ class ProjectNetworkWorkspace(QWidget):
                     validity = str(fitting.get("applicability_status") or "UNVERIFIED").upper()
                     label = f"{fitting_id} · K={fitting.get('k')} · {validity}"
                     detail = (
-                        f"Fitting: {fitting_id}\\nType: {fitting.get('fitting_type')}\\n"
-                        f"K: {fitting.get('k')}\\nReference velocity basis: {fitting.get('reference_velocity')}\\n"
-                        f"Reference velocity: {fitting.get('reference_velocity_fpm')} FPM\\n"
-                        f"Source: {fitting.get('coefficient_source')}\\n"
-                        f"Source reference: {fitting.get('source_reference')}\\n"
-                        f"Document: {fitting.get('source_document') or 'Not recorded'}\\n"
-                        f"Page: {fitting.get('source_page') or 'Not recorded'}\\n"
-                        f"Applicability: {validity}\\n"
-                        f"Applicability reasons: {fitting.get('applicability_reasons') or 'None recorded'}\\n"
+                        f"Fitting: {fitting_id}\nType: {fitting.get('fitting_type')}\n"
+                        f"K: {fitting.get('k')}\nReference velocity basis: {fitting.get('reference_velocity')}\n"
+                        f"Reference velocity: {fitting.get('reference_velocity_fpm')} FPM\n"
+                        f"Source: {fitting.get('coefficient_source')}\n"
+                        f"Source reference: {fitting.get('source_reference')}\n"
+                        f"Document: {fitting.get('source_document') or 'Not recorded'}\n"
+                        f"Page: {fitting.get('source_page') or 'Not recorded'}\n"
+                        f"Applicability: {validity}\n"
+                        f"Applicability reasons: {fitting.get('applicability_reasons') or 'None recorded'}\n"
                         f"Close-coupling status: {fitting.get('close_coupling_status') or 'NOT_EVALUATED'}"
                     )
                     self._item(fitting_group, label, validity, detail)
