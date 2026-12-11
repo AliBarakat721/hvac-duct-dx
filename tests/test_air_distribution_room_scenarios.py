@@ -87,3 +87,36 @@ def test_four_way_ceiling_orientation_has_four_distinct_horizontal_jets():
     )
     assert result.total_voxels == 24 * 18 * 9
     assert 0.0 < result.coverage_fraction <= 1.0
+
+
+def test_polygon_room_and_interior_hole_clip_geometric_coverage():
+    room = Room3D(
+        4.0, 4.0, 3.0,
+        footprint_polygon_xy=(
+            (0.0, 0.0), (4.0, 0.0), (4.0, 2.0),
+            (2.0, 2.0), (2.0, 4.0), (0.0, 4.0),
+        ),
+    )
+    jet = JetCone3D(0.5, 0.5, 1.5, 1.0, 0.0, 0.0, 35.0, 4.0)
+    result = calculate_3d_geometric_coverage(
+        room, (jet,), cells_per_axis=(4, 4, 2),
+        interior_holes_xy=(((0.4, 0.4), (1.6, 0.4), (1.6, 1.6), (0.4, 1.6)),),
+    )
+    assert result.total_voxels < 4 * 4 * 2
+    assert result.covered_voxels <= result.total_voxels
+
+
+def test_obstacle_blocks_geometric_jet_line_of_sight():
+    from air_distribution.geometry import Obstacle3D
+
+    room = Room3D(4.0, 4.0, 3.0)
+    jet = JetCone3D(0.1, 2.0, 1.5, 1.0, 0.0, 0.0, 10.0, 3.8)
+    clear = calculate_3d_geometric_coverage(
+        room, (jet,), cells_per_axis=(40, 40, 30),
+    )
+    blocked = calculate_3d_geometric_coverage(
+        room, (jet,), cells_per_axis=(40, 40, 30),
+        obstacles=(Obstacle3D(1.5, 1.7, 1.2, 1.8, 2.3, 1.8, "cabinet"),),
+    )
+    assert blocked.covered_voxels < clear.covered_voxels
+    assert blocked.total_voxels < clear.total_voxels
