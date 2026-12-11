@@ -10,8 +10,6 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
-from .catalog import DuctCatalogRepository
-
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QGroupBox,
@@ -25,6 +23,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from .catalog import DuctCatalogRepository
 
 
 class ProjectNetworkWorkspace(QWidget):
