@@ -2172,7 +2172,9 @@ class App(QMainWindow):
                 if segment_ids.intersection(active_segments):
                     referenced = True
                     break
-                if relationship_type == "room_network" and network_id == str(current_network_id):
+                if network_id == str(current_network_id) and relationship_type not in {
+                    "cad_segment_network", "terminal_network", "room_terminal"
+                }:
                     referenced = True
                     break
             if referenced:
