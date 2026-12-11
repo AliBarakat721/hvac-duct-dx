@@ -209,6 +209,37 @@ def test_changed_cad_relationships_are_staged_for_review_after_atomic_failure(mo
     assert ctx.project_relationships.relationships == ()
 
 
+def test_unexpected_p4_failure_rolls_back_context_and_preserves_exception_type(monkeypatch):
+    cad, mapping, layers = _inputs()
+    ctx = _context()
+    before_relationships = ctx.project_relationships.to_dict()
+    before_dependencies = dict(ctx.unified_dependencies)
+
+    def fail_unexpectedly(working_ctx, *_args, **_kwargs):
+        working_ctx.cart["partial"] = {"equipment_id": "EQ-PARTIAL"}
+        working_ctx.unified_dependencies["partial"] = {"status": "STALE"}
+        raise RuntimeError("unexpected integration defect")
+
+    monkeypatch.setattr(
+        cad_p4_application, "run_integrated_duct_network", fail_unexpectedly
+    )
+    with pytest.raises(RuntimeError, match="unexpected integration defect"):
+        integrate_cad_network_into_p4(
+            ctx,
+            empty_p4_state(),
+            cad_import=cad,
+            mapping=mapping,
+            layer_mapping=layers,
+            identity=CadDrawingIdentity("DRAWING-1", "SESSION-1", "rev-3", "fp-3"),
+            system_id="SYSTEM-1",
+            options=DuctDesignOptions(),
+        )
+
+    assert ctx.cart == {}
+    assert ctx.unified_dependencies == before_dependencies
+    assert ctx.project_relationships.to_dict() == before_relationships
+
+
 def test_repository_real_dxf_fixture_is_not_promoted_without_explicit_hvac_mapping():
     from pathlib import Path
 
