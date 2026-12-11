@@ -549,6 +549,63 @@ def test_duplicate_semantic_assignments_are_reported_for_raw_relationship_iterab
     assert report.diagnostics == reversed_report.diagnostics
 
 
+def test_one_indoor_unit_may_serve_multiple_rooms_in_the_same_system():
+    first = _relationship(
+        RelationshipType.ROOM_INDOOR_UNIT,
+        "RIU-ROOM-1",
+        room_id="ROOM-1",
+        indoor_unit_id="IU-SHARED",
+        system_id="SYS-1",
+    )
+    second = _relationship(
+        RelationshipType.ROOM_INDOOR_UNIT,
+        "RIU-ROOM-2",
+        room_id="ROOM-2",
+        indoor_unit_id="IU-SHARED",
+        system_id="SYS-1",
+    )
+    layouts = {
+        "SYS-1": [
+            {"canonical_room_id": "ROOM-1", "indoor_units": [{"indoor_unit_id": "IU-SHARED"}]},
+            {"canonical_room_id": "ROOM-2", "indoor_units": [{"indoor_unit_id": "IU-SHARED"}]},
+        ]
+    }
+
+    registry = ProjectRelationshipRegistry((first, second))
+    registry_report = validate_project_relationships(registry, room_layouts_by_system=layouts)
+    iterable_report = validate_project_relationships((first, second), room_layouts_by_system=layouts)
+
+    for report in (registry_report, iterable_report):
+        assert "duplicate_semantic_relationship" not in {item.code for item in report.errors}
+        assert "duplicate_indoor_unit_id" not in {item.code for item in report.errors}
+
+
+def test_indoor_unit_reuse_across_systems_remains_an_integrity_error():
+    first = _relationship(
+        RelationshipType.ROOM_INDOOR_UNIT,
+        "RIU-SYS-1",
+        room_id="ROOM-1",
+        indoor_unit_id="IU-CROSS-SYSTEM",
+        system_id="SYS-1",
+    )
+    second = _relationship(
+        RelationshipType.ROOM_INDOOR_UNIT,
+        "RIU-SYS-2",
+        room_id="ROOM-2",
+        indoor_unit_id="IU-CROSS-SYSTEM",
+        system_id="SYS-2",
+    )
+    layouts = {
+        "SYS-1": [{"canonical_room_id": "ROOM-1", "indoor_units": [{"indoor_unit_id": "IU-CROSS-SYSTEM"}]}],
+        "SYS-2": [{"canonical_room_id": "ROOM-2", "indoor_units": [{"indoor_unit_id": "IU-CROSS-SYSTEM"}]}],
+    }
+
+    report = validate_project_relationships((first, second), room_layouts_by_system=layouts)
+
+    assert "duplicate_semantic_relationship" not in {item.code for item in report.errors}
+    assert "duplicate_indoor_unit_id" in {item.code for item in report.errors}
+
+
 def test_duplicate_air_terminal_ids_and_drawing_handles_are_diagnosed_by_scope():
     _, inputs, room, layout, cad = _complete_context()
     duplicate_layout = {
@@ -620,3 +677,24 @@ def test_validation_is_repeatable_and_does_not_mutate_authoritative_inputs():
     )
     assert first == second
     assert before == after
+
+def test_raw_relationship_validation_rejects_indoor_unit_cross_system_reuse_without_layouts():
+    first = _relationship(
+        RelationshipType.ROOM_INDOOR_UNIT,
+        "IU-REL-SYS-1",
+        room_id="ROOM-1",
+        indoor_unit_id="IU-CROSS",
+        system_id="SYS-1",
+    )
+    second = _relationship(
+        RelationshipType.ROOM_INDOOR_UNIT,
+        "IU-REL-SYS-2",
+        room_id="ROOM-2",
+        indoor_unit_id="IU-CROSS",
+        system_id="SYS-2",
+    )
+
+    report = validate_project_relationships((first, second))
+
+    assert "indoor_unit_system_conflict" in {item.code for item in report.errors}
+
