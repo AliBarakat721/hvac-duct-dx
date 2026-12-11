@@ -33,6 +33,8 @@ def _legacy_app():
     app._speed_cache = {}
     app.selection_engine = EquipmentSelectionEngine(EquipmentRepository(app.conn))
     app.capm = SimpleNamespace(value=lambda: 0)
+    app.indoor_db_temp = _Widget(27)
+    app.indoor_wb_temp = _Widget(19)
     app.ceiling_void = _Widget(0)
     app.ceiling_clear = _Widget(0)
     app.drain_run = _Widget(0)
