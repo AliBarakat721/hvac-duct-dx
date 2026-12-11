@@ -549,6 +549,39 @@ def test_duplicate_semantic_assignments_are_reported_for_raw_relationship_iterab
     assert report.diagnostics == reversed_report.diagnostics
 
 
+
+def test_room_indoor_unit_semantics_allow_shared_unit_across_distinct_rooms():
+    first = _relationship(
+        RelationshipType.ROOM_INDOOR_UNIT,
+        "RIU-1",
+        room_id="ROOM-1",
+        indoor_unit_id="IDU-1",
+        system_id="SYS-1",
+    )
+    second = _relationship(
+        RelationshipType.ROOM_INDOOR_UNIT,
+        "RIU-2",
+        room_id="ROOM-2",
+        indoor_unit_id="IDU-1",
+        system_id="SYS-1",
+    )
+
+    report = validate_project_relationships((first, second))
+    duplicate_findings = [
+        item for item in report.errors if item.code == "duplicate_semantic_relationship"
+    ]
+
+    assert duplicate_findings == []
+    assert ProjectRelationshipRegistry((first, second)).relationships == (first, second)
+
+    exact_room_duplicate = replace(second, relationship_id="RIU-3", room_id="ROOM-1")
+    duplicate_report = validate_project_relationships((first, exact_room_duplicate))
+    assert any(
+        item.code == "duplicate_semantic_relationship"
+        for item in duplicate_report.errors
+    )
+
+
 def test_duplicate_air_terminal_ids_and_drawing_handles_are_diagnosed_by_scope():
     _, inputs, room, layout, cad = _complete_context()
     duplicate_layout = {
