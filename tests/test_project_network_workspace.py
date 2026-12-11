@@ -173,6 +173,78 @@ def test_mapped_return_terminal_edit_emits_explicit_grille_update(monkeypatch, q
         widget.close()
 
 
+
+def test_fitting_evidence_displays_catalog_validity_and_source(monkeypatch, qapp):
+    from duct_design.catalog import DuctCatalogRepository
+    from duct_design.project_network_workspace import ProjectNetworkWorkspace
+
+    monkeypatch.setattr(
+        DuctCatalogRepository,
+        "list_fitting_coefficients",
+        lambda _self: ({
+            "fitting_id": "COEF-1",
+            "validity": "PROVISIONAL",
+            "k_raw": "0.5",
+            "k_value": 0.5,
+            "notes": "Catalog-only screening value",
+            "source_workbook": "fittings.xlsx",
+            "source_sheet": "Elbows",
+            "source_row": 12,
+            "source_sha256": "catalog-sha",
+        },),
+    )
+    widget = ProjectNetworkWorkspace()
+    try:
+        widget.set_project_state({
+            "networks": {
+                "SUP-1": {
+                    "network": {
+                        "network_id": "SUP-1",
+                        "network_type": "SUPPLY",
+                        "nodes": [],
+                        "segments": [],
+                        "terminals": [],
+                    },
+                    "result_snapshot": {
+                        "dependency_status": "CURRENT",
+                        "fitting_results": [{
+                            "segment_id": "S1",
+                            "fitting_results": [{
+                                "fitting_id": "F1",
+                                "coefficient_id": "COEF-1",
+                                "fitting_type": "ELBOW",
+                                "k": 0.5,
+                                "status": "COMPLETE",
+                                "reference_velocity": "UPSTREAM",
+                                "reference_velocity_fpm": 900.0,
+                                "pressure_loss_inwg": 0.03,
+                                "coefficient_source": "CATALOG_REFERENCE",
+                                "source_reference": "fittings.xlsx:Elbows row 12",
+                                "source_document": "fittings.xlsx",
+                                "source_page": "12",
+                                "applicability_status": "UNVERIFIED",
+                                "applicability_reasons": ["Provisional coefficient"],
+                                "uncertainty_status": "UNAVAILABLE",
+                                "close_coupling_status": "NOT_EVALUATED",
+                            }],
+                        }],
+                    },
+                },
+            },
+        })
+        network = widget.network_tree.topLevelItem(0)
+        fitting_group = network.child(5)
+        fitting_item = fitting_group.child(0)
+        widget.network_tree.setCurrentItem(fitting_item)
+        details = widget.details.toPlainText()
+        assert "Catalog validity: PROVISIONAL" in details
+        assert "Catalog workbook: fittings.xlsx" in details
+        assert "Catalog SHA-256: catalog-sha" in details
+        assert "Applicability: UNVERIFIED" in details
+    finally:
+        widget.close()
+
+
 def test_failed_network_validation_is_blocked_even_when_dependencies_are_current(qapp):
     from duct_design.project_network_workspace import ProjectNetworkWorkspace
 
