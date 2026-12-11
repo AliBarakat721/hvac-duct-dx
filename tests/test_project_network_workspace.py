@@ -174,6 +174,40 @@ def test_mapped_return_terminal_edit_emits_explicit_grille_update(monkeypatch, q
 
 
 
+
+def test_stale_network_exposes_recalculation_action(qapp):
+    from duct_design.project_network_workspace import ProjectNetworkWorkspace
+
+    widget = ProjectNetworkWorkspace()
+    requests = []
+    widget.network_recalculation_requested.connect(requests.append)
+    try:
+        widget.set_project_state({
+            "networks": {
+                "SUP-STALE": {
+                    "network": {
+                        "network_id": "SUP-STALE",
+                        "network_type": "SUPPLY",
+                        "nodes": [],
+                        "segments": [],
+                        "terminals": [],
+                    },
+                    "result_snapshot": {
+                        "dependency_status": "STALE",
+                        "stale_reason": "Room geometry changed.",
+                    },
+                },
+            },
+        })
+        network = widget.network_tree.topLevelItem(0)
+        widget.network_tree.setCurrentItem(network)
+        assert widget.recalculate_network_button.isEnabled()
+        widget.recalculate_network_button.click()
+        assert requests == ["SUP-STALE"]
+    finally:
+        widget.close()
+
+
 def test_fitting_evidence_displays_catalog_validity_and_source(monkeypatch, qapp):
     from duct_design.catalog import DuctCatalogRepository
     from duct_design.project_network_workspace import ProjectNetworkWorkspace
