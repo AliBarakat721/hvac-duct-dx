@@ -22,13 +22,18 @@ class AshraeAreaResolution:
     model_id: str
     effective_outlet_area_m2: float
     equivalence_source: str
-    verification_status: str = "explicitly_verified_by_caller"
+    verification_status: str = "caller_attested_not_independently_verified"
 
 def _ft2_to_m2(value: float) -> float:
     return value * 0.09290304
 
 def catalog_area_evidence(model_id: str) -> CatalogAreaEvidence:
-    """Return catalog evidence without asserting equivalence to ASHRAE Ao."""
+    """Return catalog evidence without asserting equivalence to ASHRAE Ao.
+
+ASHRAE Table 1 assigns free/core/neck area by outlet configuration. A
+Standard 70 effective area may replace Ao only with a compatible Kc3 and a
+traceable test basis; a catalog label alone is not sufficient.
+"""
     normalized = model_id.strip().upper().replace("_", "-")
     for row in circular_selection_guide():
         if normalized in {row.model_id.upper(), f"CCD-{row.size_in}", f"CCD-{row.size_in}-SI-GUIDE"}:
@@ -60,7 +65,11 @@ def resolve_ashrae_ao(
     evidence: CatalogAreaEvidence, *, effective_outlet_area_m2: float,
     equivalence_verified: bool, equivalence_source: str | None = None,
 ) -> AshraeAreaResolution:
-    """Require explicit engineering verification before using a catalog area as Ao."""
+    """Require a traceable caller attestation before using a catalog area as Ao.
+
+This API records an engineering decision; it cannot independently verify the
+referenced manufacturer document or Standard 70 test report.
+"""
     if not equivalence_verified or not equivalence_source or not equivalence_source.strip():
         raise ValueError("ASHRAE Ao equivalence requires explicit verification and a traceable source")
     try:
