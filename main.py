@@ -1895,23 +1895,31 @@ class App(QMainWindow):
         return True
 
     def _on_p4_network_recalculation_requested(self, network_id: str) -> bool:
-        """Recalculate a persisted canonical network using the P4 orchestrator."""
+        """Recalculate the complete Supply + Return system containing this network."""
         from integration.cad_p4_application import (
             CadP4ApplicationError,
-            recalculate_p4_network,
+            recalculate_p4_system,
         )
+
+        entry = (self._p4_state.get("networks") or {}).get(str(network_id))
+        system_id = str(entry.get("system_id") or "").strip() if isinstance(entry, dict) else ""
+        if not system_id:
+            message = f"Network {network_id!r} has no confirmed P4 system identity."
+            self.status.setText(message)
+            QMessageBox.warning(self, "System Recalculation Blocked", message)
+            return False
 
         ctx = self._equipment_context()
         try:
-            result = recalculate_p4_network(
+            result = recalculate_p4_system(
                 ctx,
                 self._p4_state,
-                network_id=network_id,
+                system_id=system_id,
                 cad_drawings=self._current_cad_drawing_contexts(),
             )
         except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
-            self.status.setText(f"P4 network recalculation blocked: {exc}")
-            QMessageBox.warning(self, "Network Recalculation Blocked", str(exc))
+            self.status.setText(f"P4 system recalculation blocked: {exc}")
+            QMessageBox.warning(self, "System Recalculation Blocked", str(exc))
             return False
 
         self.project_relationships = result.relationships
@@ -1921,9 +1929,11 @@ class App(QMainWindow):
         self._mark_project_dirty()
         self._refresh_relationship_diagnostics()
         self.status.setText(
-            f"Canonical network {network_id} recalculated. "
-            f"Dependency status: {result.outcome.dependency_status}. "
-            "Review critical-path, fan-boundary, and ESP evidence before design release."
+            f"Complete Supply + Return system {system_id} recalculated across "
+            f"{len(result.network_outcomes)} network(s). Fan calculation status: "
+            f"{result.outcome.fan_result.status.value}; ESP verification: "
+            f"{self._p4_state['system_results'][system_id]['esp_verification']['status']}. "
+            "Review any incomplete or preliminary pressure evidence before design release."
         )
         return True
 
@@ -1932,11 +1942,11 @@ class App(QMainWindow):
     def _on_p4_fitting_inputs_edit_requested(
         self, network_id: str, fittings: tuple
     ) -> bool:
-        """Persist typed fitting inputs by recalculating the canonical P4 network."""
+        """Persist typed fitting inputs and recalculate the complete P4 fan system."""
         from duct_design.fitting.models import FittingInput
         from integration.cad_p4_application import (
             CadP4ApplicationError,
-            recalculate_p4_network,
+            recalculate_p4_system,
         )
 
         selected = tuple(fittings or ())
@@ -1963,11 +1973,17 @@ class App(QMainWindow):
 
         ctx = self._equipment_context()
         try:
-            result = recalculate_p4_network(
+            entry = (self._p4_state.get("networks") or {}).get(str(network_id))
+            system_id = str(entry.get("system_id") or "").strip() if isinstance(entry, dict) else ""
+            if not system_id:
+                raise CadP4ApplicationError(
+                    f"Network {network_id!r} has no confirmed P4 system identity."
+                )
+            result = recalculate_p4_system(
                 ctx,
                 self._p4_state,
-                network_id=str(network_id),
-                fittings=selected,
+                system_id=system_id,
+                fittings_by_network={str(network_id): selected},
                 # An empty live-editor list does not mean the project has no
                 # persisted CAD drawing context. Fall back to ctx.cad_drawings.
                 cad_drawings=self._current_cad_drawing_contexts() or None,
@@ -1987,8 +2003,8 @@ class App(QMainWindow):
         self._refresh_relationship_diagnostics()
         self.status.setText(
             f"Saved {len(selected)} typed fitting input(s) and recalculated "
-            f"network {network_id}. Review coefficient applicability and fan-pressure "
-            "evidence before design release."
+            f"network {network_id} and recalculated its complete Supply + Return system. "
+            "Review coefficient applicability and fan-pressure evidence before design release."
         )
         return True
 
