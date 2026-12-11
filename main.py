@@ -1796,7 +1796,9 @@ class App(QMainWindow):
                     "in Project Networks, then recalculate the affected network."
                 )
                 return False
-            self.status.setText(f"CAD → P4 integration blocked: {exc}")
+            message = f"CAD → P4 integration blocked: {exc}"
+            self.cad_page.set_p4_integration_status(False, message)
+            self.status.setText(message)
             return False
 
         self.project_relationships = result.relationships
