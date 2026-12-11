@@ -261,8 +261,8 @@ class ProjectNetworkWorkspace(QWidget):
                     if not isinstance(fitting, Mapping):
                         continue
                     fitting_id = fitting.get("fitting_id") or "Fitting"
-                    validity = str(fitting.get("applicability_status") or "UNVERIFIED").upper()
-                    label = f"{fitting_id} · K={fitting.get('k')} · {validity}"
+                    applicability_status = str(fitting.get("applicability_status") or "UNVERIFIED").upper()
+                    label = f"{fitting_id} · K={fitting.get('k')} · {applicability_status}"
                     detail = (
                         f"Fitting: {fitting_id}\nType: {fitting.get('fitting_type')}\n"
                         f"Coefficient ID: {fitting.get('coefficient_id')}\n"
@@ -274,14 +274,14 @@ class ProjectNetworkWorkspace(QWidget):
                         f"Source reference: {fitting.get('source_reference')}\n"
                         f"Document: {fitting.get('source_document') or 'Not recorded'}\n"
                         f"Page: {fitting.get('source_page') or 'Not recorded'}\n"
-                        f"Applicability: {validity}\n"
+                        f"Applicability: {applicability_status}\n"
                         f"Applicability reasons: {fitting.get('applicability_reasons') or 'None recorded'}\n"
                         f"Uncertainty status: {fitting.get('uncertainty_status') or 'UNAVAILABLE'}\n"
                         f"Uncertainty reasons: {fitting.get('uncertainty_reasons') or 'None recorded'}\n"
                         f"Close-coupling status: {fitting.get('close_coupling_status') or 'NOT_EVALUATED'}\n"
                         f"Close-coupling reasons: {fitting.get('close_coupling_reasons') or 'None recorded'}"
                     )
-                    self._item(fitting_group, label, validity, detail)
+                    self._item(fitting_group, label, applicability_status, detail)
 
             top.setExpanded(True)
             node_group.setExpanded(False)
