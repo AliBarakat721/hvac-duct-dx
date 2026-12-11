@@ -1851,7 +1851,11 @@ class App(QMainWindow):
             )
             self.project_relationships = candidate_registry
             diagnostics = self._refresh_relationship_diagnostics(validate=True)
-            if diagnostics is not None and not diagnostics.is_valid:
+            if diagnostics is None:
+                raise RelationshipContractError(
+                    "Project relationship validation did not return a report; confirmation was not committed."
+                )
+            if not diagnostics.is_valid:
                 raise RelationshipContractError(
                     "Relationship confirmation did not pass project integrity validation: "
                     + "; ".join(item.message for item in diagnostics.errors)
