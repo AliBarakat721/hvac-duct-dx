@@ -168,3 +168,84 @@ def test_incomplete_interpolation_grid_is_rejected(fitting_db):
     connection.close()
     with pytest.raises(AshraeEvaluationError, match="grid is incomplete"):
         fitting_db.evaluate("TST-1", {"X": 5, "Y": 5})
+
+
+def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_segments(
+    monkeypatch, qapp
+):
+    from duct_design.fitting.ashrae_database.models import AshraeEvaluation, AshraeFitting
+    import duct_design.fitting.qt_dialog as qt_dialog
+
+    fitting = AshraeFitting(
+        key="TST-1",
+        label="Test elbow",
+        title="Test elbow",
+        description=None,
+        path=("Duct fittings", "Elbows", "Test elbow"),
+    )
+    evaluation = AshraeEvaluation(
+        fitting=fitting,
+        inputs={},
+        outputs={"Co": 0.5, "Po": 0.08},
+        units={"Co": "(Co)", "Po": "(in.w.g.)"},
+        coefficient_variable=None,
+        coefficient_value=None,
+        pressure_loss_variable="Po",
+        pressure_loss_value=0.08,
+        source_version="test-1",
+    )
+
+    class FakeDatabase:
+        def __init__(self):
+            self.closed = False
+
+        def search(self, _query, limit=100):
+            return [fitting]
+
+        def get_fitting(self, _key):
+            return fitting
+
+        def fitting_inputs(self, _key):
+            return []
+
+        def evaluate(self, _key, _values, imperial=True):
+            return evaluation
+
+        def close(self):
+            self.closed = True
+
+    fake_database = FakeDatabase()
+    monkeypatch.setattr(qt_dialog, "AshraeFittingDatabase", lambda: fake_database)
+    dialog = qt_dialog.AddFittingInputDialog({
+        "segments": [
+            {"segment_id": "S1", "airflow_cfm": 500.0, "fitting_k": 0.0},
+            {"segment_id": "S2", "airflow_cfm": 600.0, "fitting_k": 0.25},
+        ],
+    })
+    try:
+        assert dialog.segment_combo.findData("S1") >= 0
+        assert dialog.segment_combo.findData("S2") == -1
+        dialog._evaluate()
+        assert dialog.output_combo.currentData() == ""
+
+        dialog.output_combo.setCurrentIndex(dialog.output_combo.findData("Co"))
+        dialog.fitting_id_edit.setText("FIT-01")
+        dialog.segment_combo.setCurrentIndex(dialog.segment_combo.findData("S1"))
+        dialog.fitting_type_combo.setCurrentIndex(
+            dialog.fitting_type_combo.findData("ELBOW_90_RECTANGULAR")
+        )
+        dialog.reference_combo.setCurrentIndex(dialog.reference_combo.findData("INLET"))
+        dialog.density_edit.setText("1.204")
+        dialog._geometry_edits["inlet_width_in"].setText("12")
+        dialog._geometry_edits["inlet_height_in"].setText("10")
+        dialog._accept_input()
+
+        assert dialog.result_input is not None
+        assert dialog.result_input.segment_id == "S1"
+        assert dialog.result_input.airflow_cfm == 500.0
+        assert dialog.result_input.coefficient.k == 0.5
+        assert dialog.result_input.coefficient.validity.value == "PROVISIONAL"
+        assert dialog.result_input.geometry.inlet_width_in == 12.0
+    finally:
+        dialog.reject()
+    assert fake_database.closed
