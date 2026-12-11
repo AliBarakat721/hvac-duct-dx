@@ -227,6 +227,13 @@ class DiffuserSelectionService:
         expected_system_id: str | None = None,
     ) -> DiffuserSelectionResult:
         """Select a diffuser only after canonical-room readiness validation."""
+        invalid = self._validate_request(request)
+        if invalid:
+            status = (DiffuserSelectionStatus.AIRFLOW_MISMATCH
+                      if any("airflow" in item for item in invalid)
+                      else DiffuserSelectionStatus.INVALID_REQUEST)
+            return self._rejected(request, status, invalid)
+
         request_system_id = request.metadata.get("system_id")
         if expected_system_id is not None and (
                 str(request_system_id or "").strip() != str(expected_system_id).strip()):
@@ -248,12 +255,6 @@ class DiffuserSelectionService:
                 expected_system_id=str(request_system_id) if request_system_id else None,
                 expected_project_key=project_key,
             )
-        invalid = self._validate_request(request)
-        if invalid:
-            status = (DiffuserSelectionStatus.AIRFLOW_MISMATCH
-                      if any("airflow" in item for item in invalid)
-                      else DiffuserSelectionStatus.INVALID_REQUEST)
-            return self._rejected(request, status, invalid)
         catalogs = self.registry.list()
         if request.catalog_id:
             catalogs = tuple(catalog for catalog in catalogs if catalog.catalog_id == request.catalog_id)
