@@ -7,9 +7,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
+from dataclasses import replace
+import math
 from typing import Any
 
-from duct_design.network import DuctNetwork, NetworkType
+from duct_design.network import DuctNetwork, NetworkType, validate_network
 from duct_design.orchestrator import to_primitive
 from integration.airflow_allocation import AirflowAllocationRecord
 from integration.dependency_invalidation import (
@@ -205,6 +207,131 @@ def set_p4_allocations(
     allocations: Sequence[AirflowAllocationRecord],
 ) -> None:
     p4_state["airflow_allocations"] = [rec.to_dict() for rec in allocations]
+
+
+def update_p4_return_terminal_airflow(
+    p4_state: dict[str, Any],
+    *,
+    system_id: str,
+    return_grille_id: str,
+    airflow_cfm: float,
+) -> str:
+    """Update one explicitly mapped return terminal and its typed network input.
+
+    The operation is intentionally single-terminal only. A system-level airflow
+    cannot be divided among multiple room terminals without explicit allocations.
+    The stored result snapshot is marked STALE; this function never recalculates it.
+    """
+    if isinstance(airflow_cfm, bool):
+        raise ValueError("Return airflow must be a positive finite CFM value.")
+    try:
+        flow = float(airflow_cfm)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Return airflow must be a positive finite CFM value.") from exc
+    if not math.isfinite(flow) or flow <= 0:
+        raise ValueError("Return airflow must be a positive finite CFM value.")
+    system = str(system_id or "").strip()
+    grille = str(return_grille_id or "").strip()
+    if not system or not grille:
+        raise ValueError("System ID and return grille ID are required.")
+
+    records = p4_state.get("return_terminals")
+    if not isinstance(records, list):
+        raise ValueError("P4 return terminal records are unavailable.")
+    matches = [
+        (index, raw)
+        for index, raw in enumerate(records)
+        if isinstance(raw, Mapping)
+        and str(raw.get("system_id") or "") == system
+        and str(raw.get("return_grille_id") or "") == grille
+    ]
+    if len(matches) != 1:
+        raise ValueError(
+            f"Expected exactly one P4 return record for {system!r}/{grille!r}; "
+            f"found {len(matches)}."
+        )
+
+    index, raw_record = matches[0]
+    from integration.duct_network_integration import ReturnAirTerminalRecord
+    from duct_design.orchestrator import network_from_mapping
+
+    record = ReturnAirTerminalRecord.from_dict(raw_record)
+    if not record.network_id or not record.terminal_id:
+        raise ValueError(
+            "Return airflow cannot be edited until the grille has explicit network "
+            "and DuctTerminal mappings."
+        )
+    networks = p4_state.get("networks")
+    if not isinstance(networks, dict):
+        raise ValueError("Canonical P4 network records are unavailable.")
+    entry = networks.get(record.network_id)
+    if not isinstance(entry, dict) or not isinstance(entry.get("network"), Mapping):
+        raise ValueError(f"Canonical return network {record.network_id!r} is unavailable.")
+
+    network = network_from_mapping(entry["network"])
+    if network.network_type is not NetworkType.RETURN:
+        raise ValueError(f"Network {record.network_id!r} is not a RETURN network.")
+    terminals = list(network.terminals)
+    terminal_index = next(
+        (i for i, terminal in enumerate(terminals)
+         if terminal.terminal_id == record.terminal_id),
+        None,
+    )
+    if terminal_index is None:
+        raise ValueError(
+            f"Return terminal {record.terminal_id!r} is not present in "
+            f"network {record.network_id!r}."
+        )
+    terminal = terminals[terminal_index]
+    if terminal.room_id is not None and terminal.room_id != record.project_room_id:
+        raise ValueError(
+            f"Return terminal room {terminal.room_id!r} does not match "
+            f"return record room {record.project_room_id!r}."
+        )
+
+    previous_flow = float(terminal.required_airflow_cfm)
+    terminals[terminal_index] = replace(terminal, required_airflow_cfm=flow)
+    updated_network = replace(network, terminals=tuple(terminals))
+    if network.source_airflow_cfm is not None:
+        expected_total = math.fsum(item.required_airflow_cfm for item in terminals)
+        if not math.isclose(
+            float(network.source_airflow_cfm), expected_total, rel_tol=0.01, abs_tol=1.0
+        ):
+            raise ValueError(
+                "The return network has an explicit source airflow that no longer "
+                "matches its terminal total. Update that source airflow explicitly "
+                "before changing the return terminal."
+            )
+    validation = validate_network(updated_network)
+    if not validation.is_valid:
+        raise ValueError(
+            "Updated return network is invalid: "
+            + "; ".join(item.message for item in validation.diagnostics)
+        )
+
+    updated_record = replace(
+        record,
+        return_airflow=flow,
+        return_airflow_unit="CFM",
+        revision=record.revision + 1,
+        source="user_explicit_return_airflow",
+        provenance={
+            **dict(record.provenance),
+            "source_field": "Diffusers.return_cfm",
+            "previous_return_airflow_cfm": previous_flow,
+            "updated_by": "user",
+        },
+    )
+    records[index] = updated_record.to_dict()
+    entry["network"] = to_primitive(updated_network)
+    snapshot = entry.get("result_snapshot")
+    if isinstance(snapshot, dict):
+        snapshot["dependency_status"] = "STALE"
+        snapshot["stale_reason"] = (
+            f"Return airflow for grille {grille!r} changed from "
+            f"{previous_flow:g} to {flow:g} CFM; recalculate the network."
+        )
+    return record.network_id
 
 
 def set_p4_return_terminals(
@@ -408,4 +535,5 @@ __all__ = [
     "record_p4_network_outcome",
     "set_p4_allocations",
     "set_p4_return_terminals",
+    "update_p4_return_terminal_airflow",
 ]
