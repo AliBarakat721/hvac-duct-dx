@@ -165,8 +165,8 @@ def test_generic_import_does_not_invent_performance_conditions(tmp_path):
     bootstrap_registry(connection, registry, replace_existing=True)
     source = tmp_path / "minimal.csv"
     source.write_text(
-        "Model,Category,Nominal Class kBTU,Rated Cooling BTUH,Sensible Capacity BTUH,Rated Heating BTUH,Airflow CFM,ESP inwg\\n"
-        "MIN-24,duct_split,24,24000,16800,26000,800,0.30\\n",
+        "Model,Category,Nominal Class kBTU,Rated Cooling BTUH,Sensible Capacity BTUH,Rated Heating BTUH,Airflow CFM,ESP inwg\n"
+        "MIN-24,duct_split,24,24000,16800,26000,800,0.30\n",
         encoding="utf-8",
     )
     importer = ImportEngine(connection, registry, adapters=default_adapter_registry())
