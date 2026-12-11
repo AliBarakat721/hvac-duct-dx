@@ -3,6 +3,7 @@ import pytest
 
 from diffuser_calculator import (
     ANDALOSIA_SUPPLY_4SCD,
+    DiffuserModel,
     adjust_option_key,
     option_key,
     rank_options,
@@ -166,3 +167,31 @@ def test_rank_options_rejects_negative_candidate_limit():
 
 def test_rank_options_allows_zero_candidate_limit():
     assert rank_options(CFM, catalog=ANDALOSIA_SUPPLY_4SCD, top=0) == []
+
+
+def test_pressure_compliant_candidate_ranks_ahead_of_lower_quantity_failure():
+    pressure_failing_one = DiffuserModel(
+        model="PRESSURE-FAIL", kind="round", size_label='12"',
+        neck_dia_inch=12, neck_area_ft2=1.0,
+        v=(100.0, 1000.0), cfm=(100.0, 1000.0),
+        pt=(0.40, 0.40), t100=(15.0, 15.0),
+        t50=(10.0, 10.0), t50_back=(10.0, 10.0),
+        nc=(25.0, 25.0),
+    )
+    pressure_compliant_two = DiffuserModel(
+        model="PRESSURE-PASS", kind="round", size_label='8"',
+        neck_dia_inch=8, neck_area_ft2=0.545,
+        v=(100.0, 1000.0), cfm=(50.0, 500.0),
+        pt=(0.10, 0.10), t100=(15.0, 15.0),
+        t50=(10.0, 10.0), t50_back=(10.0, 10.0),
+        nc=(25.0, 25.0),
+    )
+
+    ranked = rank_options(
+        600.0, catalog=[pressure_failing_one, pressure_compliant_two],
+        max_nc=35.0, max_dp_inwg=0.20, max_qty=2, top=10,
+    )
+
+    assert ranked[0].model == "PRESSURE-PASS"
+    assert ranked[0].qty == 2
+    assert ranked[0].pressure_ok
