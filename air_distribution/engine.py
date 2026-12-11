@@ -71,15 +71,19 @@ def _coefficient(family: JetFamily | str, kc3: float | None) -> tuple[float, str
     except ValueError as exc:
         raise AirDistributionError(f"unsupported jet family: {family!r}") from exc
 
+    # An explicit coefficient is valid for any recognized family, including
+    # UNKNOWN and THREE_WAY_CEILING. In that case it is caller-supplied evidence,
+    # not a generic family default; callers remain responsible for its source.
+    if kc3 is not None:
+        value = _positive_finite("kc3", kc3)
+        return value, "user_supplied_coefficient"
+
     if resolved in (JetFamily.THREE_WAY_CEILING, JetFamily.UNKNOWN):
         raise AirDistributionError(
             f"no generic Kc3 is configured for {resolved.value}; "
             "manufacturer data or a validated model is required"
         )
-    if kc3 is None:
-        return GENERIC_KC3[resolved], "generic_ashrae_reference"
-    value = _positive_finite("kc3", kc3)
-    return value, "user_supplied_coefficient"
+    return GENERIC_KC3[resolved], "generic_ashrae_reference"
 
 
 def calculate_centerline_velocity(
