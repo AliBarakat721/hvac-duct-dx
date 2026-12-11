@@ -100,7 +100,7 @@ def test_ashrae_table1_generic_coefficients_and_area_bases():
         JetFamily.HIGH_SIDEWALL_ZERO_DEFLECTION: (5.7, "free"),
         JetFamily.HIGH_SIDEWALL_WIDE_DEFLECTION: (4.2, "free"),
         JetFamily.HIGH_SIDEWALL_LINEAR_CORE_LT_100MM: (4.4, "free"),
-        JetFamily.HIGH_SIDEWALL_LINEAR_CORE_GE_100MM: (5.0, "free"),
+        JetFamily.HIGH_SIDEWALL_LINEAR_CORE_GT_100MM: (5.0, "free"),
         JetFamily.LOW_SIDEWALL_UP_WALL_NO_DEFLECTION: (4.5, "free"),
         JetFamily.LOW_SIDEWALL_WIDE_DEFLECTION: (3.0, "free"),
         JetFamily.BASEBOARD_UP_WALL_NO_SPREAD: (4.0, "core"),
