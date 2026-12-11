@@ -45,6 +45,7 @@ from .physics import (
     coanda_separation_distance,
     direction_from_yaw_pitch,
     slot_jet_entrainment_ratio,
+    zone3_jet_decay,
     zone4_50fpm_throw_estimate,
 )
 
@@ -60,5 +61,5 @@ __all__ = [
     "archimedes_number", "ashrae_zone3_velocity_profile",
     "circular_jet_entrainment_ratio", "coanda_separation_distance",
     "direction_from_yaw_pitch", "slot_jet_entrainment_ratio",
-    "zone4_50fpm_throw_estimate",
+    "zone3_jet_decay", "zone4_50fpm_throw_estimate",
 ]
