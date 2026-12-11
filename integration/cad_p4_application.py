@@ -315,13 +315,13 @@ def recalculate_p4_network(
             all_networks=networks,
             network_system_ids=network_system_ids,
         )
+        record_p4_network_outcome(next_state, network, outcome)
     except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError) as exc:
         ctx.unified_dependencies.clear()
         ctx.unified_dependencies.update(previous_dependencies)
         ctx.project_relationships = previous_relationships
         raise CadP4ApplicationError(str(exc)) from exc
 
-    record_p4_network_outcome(next_state, network, outcome)
     return CadP4ApplicationResult(
         network=network,
         outcome=outcome,
