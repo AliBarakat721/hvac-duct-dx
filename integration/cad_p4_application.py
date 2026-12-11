@@ -123,6 +123,7 @@ def integrate_cad_network_into_p4(
     layer_mapping: LayerMapping,
     identity: CadDrawingIdentity,
     system_id: str,
+    network: DuctNetwork | None = None,
     options: DuctDesignOptions | None = None,
     fan_boundary: FanBoundaryInput | None = None,
 ) -> CadP4ApplicationResult:
@@ -141,10 +142,15 @@ def integrate_cad_network_into_p4(
     if not isinstance(p4_state, Mapping):
         raise TypeError("p4_state must be a mapping.")
 
-    network, diagnostics = build_network_from_cad(cad_import, mapping, layer_mapping)
     if network is None:
-        details = "; ".join(item.message for item in diagnostics)
-        raise CadP4ApplicationError(f"CAD mapping did not produce a valid DuctNetwork: {details}")
+        network, diagnostics = build_network_from_cad(cad_import, mapping, layer_mapping)
+        if network is None:
+            details = "; ".join(item.message for item in diagnostics)
+            raise CadP4ApplicationError(f"CAD mapping did not produce a valid DuctNetwork: {details}")
+    elif not isinstance(network, DuctNetwork):
+        raise CadP4ApplicationError("The accepted CAD result must contain a typed DuctNetwork.")
+    elif network.network_id != mapping.network_id:
+        raise CadP4ApplicationError("The accepted CAD network identity differs from its mapping.")
 
     terminal_by_id = {item.terminal_id: item for item in network.terminals}
     placements: list[CadTerminalPlacement] = []
