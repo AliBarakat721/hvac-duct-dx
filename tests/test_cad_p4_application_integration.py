@@ -173,7 +173,8 @@ def test_changed_cad_relationships_are_staged_for_review_after_atomic_failure(mo
             relationship.relationship_id,
             RelationshipStatus.STALE,
             actor="cad-sync",
-            reason="source_entity_geometry_changed",
+            reason="Source CAD geometry changed and requires review.",
+            stale_reasons=("source_entity_geometry_changed",),
         )
         staged["registry"] = registry
         return SimpleNamespace(registry=registry)
