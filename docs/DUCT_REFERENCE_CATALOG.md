@@ -60,3 +60,13 @@ remain provisional.
 The two tables are seeded and validated inside the existing staged SQLite
 build. The existing atomic replacement behavior remains in place: a failed
 build must not replace the production database. Runtime access is read-only.
+
+## Rebuilding the runtime database
+
+The repository's checked-in SQLite files are generated outputs. After updating
+the source checkout, run `python build_db.py` with the required equipment
+workbooks available, then run `python build_db.py --validate-only`. The build
+updates the source-tree database and synchronizes the packaged resource using
+the existing atomic replacement path. If an older database is used without
+rebuilding, the roughness selector safely remains on the custom numeric
+roughness option because the new tables are not yet present.
