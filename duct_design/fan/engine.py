@@ -532,9 +532,9 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         "invalid_component_airflow",
         "invalid_component_metadata",
         "invalid_reference_velocity",
-            "path_pressure_overflow",
-            "missing_pressure_contribution",
-            "unselected_path",
+        "path_pressure_overflow",
+        "missing_pressure_contribution",
+        "unselected_path",
         "unselected_boundary_component",
         "invalid_boundary_component_system",
         "invalid_boundary_component",
@@ -545,7 +545,7 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         "invalid_boundary_component_velocity",
         "invalid_boundary_component_metadata",
         "boundary_component_airflow_mismatch",
-        }
+    }
     has_blocking_diagnostics = any(item.code in blocking_codes for item in diagnostics)
     inlet_vp = outlet_vp = total_pressure = external_static = None
     velocities_available = (
