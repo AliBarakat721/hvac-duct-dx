@@ -243,6 +243,7 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
 
         def evaluate(self, _key, values, imperial=True):
             self.last_values = dict(values)
+            self.last_imperial = imperial
             return AshraeEvaluation(
                 fitting=fitting,
                 inputs=dict(values),
@@ -320,6 +321,19 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
         assert dialog.result_input.air_density_standard_uncertainty_kg_m3 == 0.01
         assert dialog.result_input.reference_velocity_standard_uncertainty_fpm == 5.0
         assert dialog.result_input.uncertainties_independent is True
+
+        # SI mode reloads SI defaults and passes imperial=False to the database.
+        monkeypatch.setattr(
+            qt_dialog.QMessageBox,
+            "question",
+            lambda *args, **kwargs: qt_dialog.QMessageBox.Yes,
+        )
+        dialog.unit_system_combo.setCurrentIndex(
+            dialog.unit_system_combo.findData("SI")
+        )
+        dialog._evaluate()
+        assert fake_database.last_imperial is False
+        assert fake_database.last_values == {"W": 304.8, "H": 254.0}
     finally:
         dialog.reject()
     assert fake_database.closed
