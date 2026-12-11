@@ -8,6 +8,7 @@ from air_distribution.physics import (
     coanda_separation_distance,
     direction_from_yaw_pitch,
     slot_jet_entrainment_ratio,
+    zone3_jet_decay,
     zone4_50fpm_throw_estimate,
 )
 
@@ -122,3 +123,16 @@ def test_zone4_correction_is_conditional_documented_estimate():
     result = zone4_50fpm_throw_estimate(10.0)
     assert result.value == pytest.approx(7.0)
     assert result.verification_status == "conditional_engineering_approximation"
+
+
+def test_zone3_jet_decay_matches_zone3_centerline_relation():
+    first = zone3_jet_decay(
+        airflow_m3_s=0.25, centerline_constant=3.8,
+        outlet_area_m2=0.09, distance_m=4.0,
+    )
+    second = zone3_jet_decay(
+        airflow_m3_s=0.25, centerline_constant=3.8,
+        outlet_area_m2=0.09, distance_m=8.0,
+    )
+    assert first.value == pytest.approx(3.8 * 0.25 / (4.0 * 0.3))
+    assert second.value == pytest.approx(first.value / 2.0)
