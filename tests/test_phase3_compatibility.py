@@ -345,3 +345,20 @@ def test_margins_are_applied_once_per_unit():
     # 20,000 * 1.10 / 2 = 11,000 per unit; 12,000 covers it.
     assert evaluation.required_total_capacity_btuh == pytest.approx(11_000)
     assert evaluation.status is CompatibilityStatus.COMPATIBLE
+
+
+def test_missing_catalog_sensible_capacity_is_rejected_when_required():
+    evaluation = evaluate_candidate(
+        _requirement(), _result(sensible=None), catalog_entry=_entry()
+    )
+    assert evaluation.status is CompatibilityStatus.MISSING_CATALOG_DATA
+    assert "sensible_capacity_btuh" in evaluation.missing_fields
+    assert not evaluation.is_acceptable
+
+
+def test_missing_required_sensible_input_blocks_candidate_acceptance():
+    requirement = _requirement(sensible_btu=None)
+    evaluation = evaluate_candidate(requirement, _result(), catalog_entry=_entry())
+    assert evaluation.status is CompatibilityStatus.INVALID_REQUIREMENT
+    assert not evaluation.is_acceptable
+    assert requirement.provenance["input_states"]["sensible"] == "missing"
