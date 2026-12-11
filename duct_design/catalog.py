@@ -244,6 +244,49 @@ class DuctCatalogRepository:
             connection.close()
 
     @lru_cache(maxsize=64)
+    def get_air_viscosity(
+        self,
+        temperature_c: float,
+        relative_humidity_pct: float | None = None,
+    ) -> float | None:
+        """Return tabulated dynamic viscosity for an exact temperature/RH state.
+
+        Dynamic viscosity is treated as pressure-independent. Density remains
+        gated by the workbook's undocumented pressure basis.
+        """
+        if not math.isfinite(temperature_c):
+            return None
+        connection = self._connect()
+        if connection is None:
+            return None
+        try:
+            if relative_humidity_pct is None:
+                row = connection.execute(
+                    """
+                    SELECT viscosity_pa_s FROM duct_air_property
+                    WHERE ABS(temperature_c - ?) < 0.011
+                      AND relative_humidity_pct IS NULL
+                    ORDER BY id LIMIT 1
+                    """,
+                    (temperature_c,),
+                ).fetchone()
+            else:
+                row = connection.execute(
+                    """
+                    SELECT viscosity_pa_s FROM duct_air_property
+                    WHERE ABS(temperature_c - ?) < 0.011
+                      AND ABS(relative_humidity_pct - ?) < 0.011
+                    ORDER BY id LIMIT 1
+                    """,
+                    (temperature_c, relative_humidity_pct),
+                ).fetchone()
+            return float(row[0]) if row is not None else None
+        except sqlite3.Error:
+            return None
+        finally:
+            connection.close()
+
+    @lru_cache(maxsize=64)
     def get_conversion_factor(self, conversion: str) -> float | None:
         """Return a named conversion factor, or None when it is not in the DB."""
         connection = self._connect()
