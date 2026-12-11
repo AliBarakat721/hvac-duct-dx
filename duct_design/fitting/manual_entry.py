@@ -1,6 +1,6 @@
 """Validated manual/manufacturer fitting-coefficient authoring helpers.
 
-Manual coefficients are always PROVISIONAL.  Values entered in SI are normalized
+Manual coefficients are always PROVISIONAL. SI applicability ranges are normalized
 to the fitting engine's canonical IP geometry/airflow/velocity units while the
 original source unit system is retained as provenance.
 """
