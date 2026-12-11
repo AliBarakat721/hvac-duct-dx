@@ -212,6 +212,7 @@ class EquipmentSelectionService:
             "indoor_db_c": requirement.design_indoor_db_c,
             "indoor_wb_c": requirement.design_indoor_wb_c,
             "outdoor_db_c": requirement.design_outdoor_db_c,
+            "heating_outdoor_condition": requirement.provenance.get("heating_outdoor_condition"),
             "max_sound_dba": requirement.max_sound_dba or 0.0,
             "capacity_margin_percent": 0.0,
             "enforce_ceiling": False,
@@ -255,6 +256,16 @@ class EquipmentSelectionService:
                 policy=self.policy,
                 notes=("design conditions required for catalog performance lookup: "
                        + ", ".join(missing_conditions),),
+            )
+
+        if (
+            (requirement.required_heating_capacity_btuh or 0) > 0
+            and not str(requirement.provenance.get("heating_outdoor_condition") or "").strip()
+        ):
+            return SelectionOutcome(
+                requirement=requirement,
+                policy=self.policy,
+                notes=("heating outdoor design condition is required when a heating load is specified",),
             )
 
         entries = self.eligible_catalogs(requirement.application)
