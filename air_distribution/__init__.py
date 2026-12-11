@@ -38,6 +38,7 @@ from .jet_models import (
     estimate_jet_spread,
     gaussian_velocity_profile,
 )
+from .selection import evaluate_selected_diffuser_screening
 from .physics import (
     JetDirection,
     ScalarEstimate,
@@ -65,4 +66,5 @@ __all__ = [
     "circular_jet_entrainment_ratio", "coanda_separation_distance",
     "direction_from_yaw_pitch", "slot_jet_entrainment_ratio",
     "zone3_jet_decay", "zone4_50fpm_throw_estimate",
+    "evaluate_selected_diffuser_screening",
 ]
