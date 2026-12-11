@@ -41,6 +41,7 @@ def empty_p4_state() -> dict[str, Any]:
         "return_terminals": [],
         "diffuser_results": {},
         "networks": {},
+        "system_results": {},
     }
 
 
@@ -117,6 +118,17 @@ def _stale_p4_results(
             if isinstance(entry, dict) and isinstance(entry.get("result_snapshot"), dict):
                 entry["result_snapshot"]["dependency_status"] = "STALE"
                 entry["result_snapshot"]["stale_reason"] = reason
+        affected_systems = {
+            str((networks.get(net_id) or {}).get("system_id") or "")
+            for net_id in network_ids
+            if isinstance(networks.get(net_id), Mapping)
+        }
+        system_results = p4_state.setdefault("system_results", {})
+        for system_id in affected_systems:
+            snapshot = system_results.get(system_id)
+            if isinstance(snapshot, dict):
+                snapshot["dependency_status"] = "STALE"
+                snapshot["stale_reason"] = reason
 
 
 def _invalidate_room_nodes(
@@ -609,6 +621,11 @@ def update_p4_system_fan_boundary(
                 boundary_payload, sort_keys=True, separators=(",", ":"), allow_nan=False
             ).encode("utf-8")
         ).hexdigest()
+    system_snapshot = p4_state.setdefault("system_results", {}).get(system)
+    if isinstance(system_snapshot, dict):
+        system_snapshot["dependency_status"] = "STALE"
+        system_snapshot["stale_reason"] = reason
+        system_snapshot["fan_boundary"] = deepcopy(boundary_payload)
     return tuple(sorted(network_id for network_id, _ in affected))
 
 
