@@ -70,8 +70,10 @@ def resolve_ashrae_ao(
 This API records an engineering decision; it cannot independently verify the
 referenced manufacturer document or Standard 70 test report.
 """
-    if not equivalence_verified or not equivalence_source or not equivalence_source.strip():
-        raise ValueError("ASHRAE Ao equivalence requires explicit verification and a traceable source")
+    if equivalence_verified is not True:
+        raise ValueError("ASHRAE Ao equivalence requires an explicit boolean verification attestation")
+    if not isinstance(equivalence_source, str) or not equivalence_source.strip():
+        raise ValueError("ASHRAE Ao equivalence requires a traceable source string")
     try:
         area = float(effective_outlet_area_m2)
     except (TypeError, ValueError) as exc:
