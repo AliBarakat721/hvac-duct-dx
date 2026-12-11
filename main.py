@@ -6740,13 +6740,13 @@ class App(QMainWindow):
                 if isinstance(record, dict)
                 and str(record.get("system_id") or "") == str(sys_name)
             ]
+            return_update_error = None
             if return_records:
                 from integration.p4_dependency_coordinator import (
                     invalidate_for_return_change,
                     update_p4_return_terminal_airflow,
                 )
 
-                return_update_error = None
                 if len(return_records) == 1:
                     target_grille_id = str(return_records[0].get("return_grille_id") or "")
                     try:
