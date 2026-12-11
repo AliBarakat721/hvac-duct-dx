@@ -1805,6 +1805,7 @@ class App(QMainWindow):
                 ctx,
                 self._p4_state,
                 network_id=network_id,
+                cad_drawings=self._current_cad_drawing_contexts(),
             )
         except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
             self.status.setText(f"P4 network recalculation blocked: {exc}")
