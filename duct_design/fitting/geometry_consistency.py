@@ -43,6 +43,21 @@ _UNIT_FACTORS: dict[tuple[str, str], float] = {
 }
 
 
+def _normalize_unit(value: str) -> str:
+    normalized = str(value).strip().lower().replace(" ", "")
+    while normalized.startswith("(") and normalized.endswith(")") and len(normalized) > 2:
+        normalized = normalized[1:-1]
+    aliases = {
+        "inch": "in", "inches": "in", "in.": "in",
+        "millimeter": "mm", "millimeters": "mm", "mm.": "mm",
+        "centimeter": "cm", "centimeters": "cm",
+        "meter": "m", "meters": "m",
+        "foot": "ft", "feet": "ft",
+        "degree": "deg", "degrees": "deg", "°": "deg",
+    }
+    return aliases.get(normalized, normalized)
+
+
 _GEOMETRY_UNITS = {
     "inlet_width_in": "in", "inlet_height_in": "in",
     "outlet_width_in": "in", "outlet_height_in": "in",
@@ -104,11 +119,11 @@ def validate_geometry_consistency(
         binding = by_variable[variable]
         expected_unit = _GEOMETRY_UNITS[binding.geometry_field]
         source_unit = (evaluation_input_units or {}).get(variable)
-        if source_unit is None or str(source_unit).strip().lower() != binding.source_unit.strip().lower():
+        if source_unit is None or _normalize_unit(str(source_unit)) != _normalize_unit(binding.source_unit):
             raise GeometryConsistencyError(
                 f"Source unit for {variable!r} is missing or differs from its declared binding."
             )
-        factor = _UNIT_FACTORS.get((binding.source_unit.strip().lower(), expected_unit))
+        factor = _UNIT_FACTORS.get((_normalize_unit(binding.source_unit), expected_unit))
         if factor is None:
             raise GeometryConsistencyError(
                 f"Unsupported unit conversion for {variable!r}: "
