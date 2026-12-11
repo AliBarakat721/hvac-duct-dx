@@ -565,11 +565,17 @@ class FittingInputEditorDialog(QDialog):
     def _refresh(self) -> None:
         self.fitting_list.clear()
         for fitting in self._fittings:
-            self.fitting_list.addItem(
+            item = QListWidgetItem(
                 f"{fitting.fitting_id} · {fitting.segment_id} · "
                 f"{fitting.fitting_type.value} · K={fitting.coefficient.k:g} · "
-                f"{fitting.coefficient.validity.value}"
+                f"{fitting.coefficient.source.value}/{fitting.coefficient.validity.value}"
             )
+            item.setToolTip(
+                f"Source: {fitting.coefficient.source_reference}\n"
+                f"Source version: {fitting.coefficient.source_version or 'Not recorded'}\n"
+                f"Reference velocity: {fitting.coefficient.reference_velocity.value}"
+            )
+            self.fitting_list.addItem(item)
         self.remove_button.setEnabled(bool(self._fittings))
 
     def _add_fitting(self) -> None:
