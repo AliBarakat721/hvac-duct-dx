@@ -123,12 +123,12 @@ def test_three_axis_table_uses_ashrae_fcn_argument_order(fitting_db):
             for x in (0, 10):
                 connection.execute(
                     "INSERT INTO TblDataPoint VALUES (1,?,?,?,?)",
-                    (str(y), str(z), str(x), float(x + y + z)),
+                    (str(y), str(z), str(x), float(x + 10 * y + 100 * z)),
                 )
     connection.commit()
     connection.close()
-    result = fitting_db.evaluate("TST-1", {"X": 5, "Y": 5, "Z": 5})
-    assert result.coefficient_value == pytest.approx(15)
+    result = fitting_db.evaluate("TST-1", {"X": 5, "Y": 2, "Z": 8})
+    assert result.coefficient_value == pytest.approx(825)
 
 
 def test_audit_summary_reports_catalog_completeness(fitting_db):
