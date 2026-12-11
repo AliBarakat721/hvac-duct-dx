@@ -2146,6 +2146,12 @@ class App(QMainWindow):
                         item.relationship_type is RelationshipType.ROOM_TERMINAL
                         and item.room_id == rel.room_id
                         and item.system_id == rel.system_id
+                        and any(
+                            terminal_link.relationship_type is RelationshipType.TERMINAL_NETWORK
+                            and terminal_link.terminal_id == item.terminal_id
+                            and terminal_link.network_id == rel.network_id
+                            for terminal_link in candidate.relationships
+                        )
                         for item in candidate.relationships
                     )
                     if not still_used:
