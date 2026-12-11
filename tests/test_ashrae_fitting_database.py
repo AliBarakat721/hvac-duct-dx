@@ -2,12 +2,11 @@ import sqlite3
 
 import pytest
 
-pytest.importorskip("PySide6")
-from PySide6.QtWidgets import QApplication
-
-
 @pytest.fixture(scope="module")
 def qapp():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
     return QApplication.instance() or QApplication([])
 
 
