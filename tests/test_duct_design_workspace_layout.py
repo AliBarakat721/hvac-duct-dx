@@ -31,3 +31,21 @@ def test_duct_design_workspaces_are_separated_and_scope_is_explicit(qapp):
         assert "Independent sizing only" in page.sizing_workspace.findChildren(QLabel)[0].text()
     finally:
         page.close()
+
+
+def test_roughness_catalog_selection_displays_exact_source_provenance(qapp):
+    from duct_design.qt_page import DuctDesignTab
+
+    page = DuctDesignTab()
+    try:
+        if not page._roughness_records:
+            pytest.skip("The test database has no imported roughness records.")
+        record = page._roughness_records[0]
+        page.roughness_material_combo.setCurrentText(record["material"])
+        page.roughness_condition_combo.setCurrentText(record["condition"])
+        text = page.roughness_provenance_label.text()
+        assert str(record["roughness_mm"]) in text
+        assert str(record["source_workbook"]) in text
+        assert str(record["source_sha256"]) in text
+    finally:
+        page.close()
