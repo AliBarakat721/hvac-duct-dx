@@ -80,6 +80,27 @@ GENERIC_KC3_AO_BASIS: dict[JetFamily, str] = {
 }
 
 
+def high_sidewall_linear_family(core_height_mm: float) -> JetFamily | None:
+    """Resolve Table 1's strict less-than/more-than 100 mm linear grille bands.
+
+    ASHRAE Table 1 does not state a generic coefficient for a core exactly
+    100 mm high, so that boundary deliberately returns None.
+    """
+    if isinstance(core_height_mm, bool):
+        raise AirDistributionError("core_height_mm must be finite and positive")
+    try:
+        height = float(core_height_mm)
+    except (TypeError, ValueError) as exc:
+        raise AirDistributionError("core_height_mm must be numeric") from exc
+    if not math.isfinite(height) or height <= 0:
+        raise AirDistributionError("core_height_mm must be finite and positive")
+    if height < 100.0:
+        return JetFamily.HIGH_SIDEWALL_LINEAR_CORE_LT_100MM
+    if height > 100.0:
+        return JetFamily.HIGH_SIDEWALL_LINEAR_CORE_GT_100MM
+    return None
+
+
 def ao_basis_for_family(family: JetFamily | str) -> str | None:
     """Return the Table 1 Ao basis; None for user-defined/unsupported families."""
     try:
