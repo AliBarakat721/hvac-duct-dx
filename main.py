@@ -1744,6 +1744,10 @@ class App(QMainWindow):
         )
 
         next_state = deepcopy(self._p4_state)
+        ctx = self._equipment_context()
+        previous_dependencies = deepcopy(ctx.unified_dependencies)
+        previous_room_snapshot = ctx.project_room_service.create_snapshot()
+        previous_relationships = ctx.project_relationships
         try:
             network_id = update_p4_return_terminal_airflow(
                 next_state,
@@ -1762,7 +1766,6 @@ class App(QMainWindow):
                 raise ValueError(
                     "The selected return grille has no canonical room mapping."
                 )
-            ctx = self._equipment_context()
             reason = (
                 f"Return airflow for grille {return_grille_id!r} changed to "
                 f"{float(airflow_cfm):g} CFM; recalculate its RETURN network."
@@ -1780,6 +1783,10 @@ class App(QMainWindow):
                 },
             )
         except (StopIteration, KeyError, TypeError, ValueError, RuntimeError) as exc:
+            ctx.unified_dependencies.clear()
+            ctx.unified_dependencies.update(previous_dependencies)
+            ctx.project_relationships = previous_relationships
+            ctx.project_room_service.restore_snapshot(previous_room_snapshot)
             self.status.setText(f"Return airflow update blocked: {exc}")
             QMessageBox.warning(self, "Return Airflow Update Blocked", str(exc))
             return False
