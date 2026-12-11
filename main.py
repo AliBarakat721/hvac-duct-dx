@@ -6860,7 +6860,10 @@ class App(QMainWindow):
             return
         if generation != getattr(self, "_diffuser_generation", 0):
             return
-        if sys_name not in self.cart or self.diff_sys_combo.currentText() != sys_name:
+        if sys_name not in self.cart:
+            return
+        system_combo = getattr(self, "diff_sys_combo", None)
+        if system_combo is not None and system_combo.currentText() != sys_name:
             return
         self._diffuser_calculation_pending = False
         self._diffuser_request_signature = None
