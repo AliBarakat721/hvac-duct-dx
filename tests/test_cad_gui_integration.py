@@ -5,7 +5,7 @@ import pytest
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QScrollArea
 
 
 @pytest.fixture(scope="module")
@@ -22,7 +22,10 @@ def test_cad_page_is_registered_in_real_navigation(qapp):
     assert hasattr(window, "cad_page")
     assert window.stack.count() == len(ui_shell.PAGES)
     ui_shell.go_page(window, ui_shell.P_CAD)
-    assert window.stack.currentWidget() is window.cad_page
+    cad_container = window.stack.currentWidget()
+    assert isinstance(cad_container, QScrollArea)
+    assert cad_container.widget() is window.cad_page
+    assert cad_container.widgetResizable()
     assert window.cad_page.layers.count() == 0
     assert not window.cad_page.export_button.isEnabled()
     assert "import a dxf" in window.cad_page.export_button.toolTip().lower()
