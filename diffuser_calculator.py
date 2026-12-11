@@ -1520,8 +1520,11 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
     if p.warning:
         viol.append(p.warning)
     if pressure_assessment.rejection_reason:
-        limit = pressure_assessment.limit_inwg
-        viol.append(f"ΔP {p.pt:.3f} > limit {limit:.2f} in.w.g.")
+        if pressure_assessment.value_inwg is None:
+            viol.append(f"ΔP unavailable: {pressure_assessment.rejection_reason}")
+        else:
+            limit = pressure_assessment.limit_inwg
+            viol.append(f"ΔP {p.pt:.3f} > limit {limit:.2f} in.w.g.")
     elif pressure_assessment.warning:
         viol.append(pressure_assessment.warning)
     if evaluated_nc > max_nc:
@@ -1990,7 +1993,12 @@ def _selection_rationale(sel: DiffuserSelection) -> dict[str, object]:
             sel.pressure_assessment.comparable
             if sel.pressure_assessment is not None else False),
         "pressure_decision": (
-            "PASS" if sel.pressure_assessment is not None
+            "PREFERENCE_EXCEEDED" if sel.pressure_assessment is not None
+            and sel.pressure_assessment.mode is PressureLimitMode.PREFERENCE
+            and sel.pressure_assessment.warning
+            else "PREFERENCE_MET" if sel.pressure_assessment is not None
+            and sel.pressure_assessment.mode is PressureLimitMode.PREFERENCE
+            else "PASS" if sel.pressure_assessment is not None
             and sel.pressure_assessment.compliant is True
             else "FAIL" if sel.pressure_assessment is not None
             and sel.pressure_assessment.compliant is False
