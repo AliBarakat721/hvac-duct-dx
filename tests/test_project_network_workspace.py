@@ -1,0 +1,86 @@
+import os
+
+import pytest
+
+pytest.importorskip("PySide6")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+def test_project_network_workspace_shows_canonical_topology_and_missing_pressure(qapp):
+    from duct_design.project_network_workspace import ProjectNetworkWorkspace
+
+    widget = ProjectNetworkWorkspace()
+    try:
+        widget.set_project_state({
+            "networks": {
+                "SUP-1": {
+                    "system_id": "SYS-1",
+                    "network": {
+                        "network_id": "SUP-1",
+                        "network_type": "SUPPLY",
+                        "nodes": [
+                            {"node_id": "N0", "node_type": "SOURCE"},
+                            {"node_id": "N1", "node_type": "TERMINAL"},
+                        ],
+                        "segments": [{
+                            "segment_id": "S1",
+                            "start_node_id": "N0",
+                            "end_node_id": "N1",
+                            "length_ft": 20.0,
+                            "airflow_cfm": None,
+                            "width_in": None,
+                            "height_in": None,
+                            "fitting_k": 0.0,
+                        }],
+                        "terminals": [{
+                            "terminal_id": "T1",
+                            "node_id": "N1",
+                            "room_id": "ROOM-1",
+                            "required_airflow_cfm": 500.0,
+                            "pressure_loss_inwg": None,
+                        }],
+                    },
+                    "result_snapshot": {
+                        "dependency_status": "CURRENT",
+                        "input_fingerprint": "input-123",
+                        "result_fingerprint": "result-123",
+                        "mapped_room_ids": ["ROOM-1"],
+                        "network_result": {
+                            "calculation_status": "COMPLETE",
+                            "network_pressure_status": "NOT_CALCULATED",
+                            "validation": {"is_valid": True},
+                        },
+                    },
+                },
+            },
+        })
+        assert widget.network_tree.topLevelItemCount() == 1
+        network = widget.network_tree.topLevelItem(0)
+        assert "SUPPLY" in network.text(0)
+        assert network.text(1) == "CURRENT"
+        assert network.childCount() == 3
+        assert "NOT CALCULATED" in widget.details.toPlainText()
+        assert "not be interpreted as zero loss" in widget.details.toPlainText()
+        assert "CURRENT: 1" in widget.summary_label.text()
+    finally:
+        widget.close()
+
+
+def test_project_network_workspace_empty_state_is_explicit(qapp):
+    from duct_design.project_network_workspace import ProjectNetworkWorkspace
+
+    widget = ProjectNetworkWorkspace()
+    try:
+        widget.set_project_state({"networks": {}})
+        assert widget.network_tree.topLevelItemCount() == 0
+        assert "No canonical P4 networks" in widget.summary_label.text()
+        assert "not promoted to canonical project networks" in widget.details.toPlainText()
+    finally:
+        widget.close()
