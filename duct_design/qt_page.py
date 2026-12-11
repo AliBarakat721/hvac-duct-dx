@@ -505,7 +505,8 @@ class DuctDesignTab(QWidget):
         verification = result.esp_verification
         self.engineering_status.setText(
             f"Integrated {name}: {result.allocated_airflow_cfm:g} CFM allocated; "
-            f"{result.airflow_reconciliation}; ESP {verification.status.value}."
+            f"{result.airflow_reconciliation}; ESP {verification.status.value} "
+            "(duct-path screening only; not complete fan/system approval)."
         )
         self._set_export_available(
             False, "The Cart snapshot is not an authoritative network calculation. Run Calculate connected network before exporting."
