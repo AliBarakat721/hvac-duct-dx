@@ -98,7 +98,8 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
     )
     recalculated_snapshot = recalculated.p4_state["networks"]["SUP-1"]["result_snapshot"]
     recalculated_input = recalculated_snapshot["provenance"]["calculation_inputs"]["fittings"][0]
-    assert recalculated_input["air_density_kg_m3"] == 1.204
+    assert recalculated_input["air_density_kg_m3"] == (1.204 / 16.01846)
+    assert recalculated_input["air_density_unit"] == "lb/ft³"
     assert recalculated_input["coefficient"]["source_version"] == "test-1"
     assert recalculated_input["coefficient"]["evaluation_unit_system"] == "IP"
     assert recalculated_input["coefficient"]["evaluation_inputs"] == [["X", 5.0], ["Y", 5.0]]
