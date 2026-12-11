@@ -282,12 +282,21 @@ class DuctDesignTab(QWidget):
         criteria.addWidget(self.roughness_material_combo, 8, 1)
         criteria.addWidget(QLabel("Material condition"), 8, 2)
         criteria.addWidget(self.roughness_condition_combo, 8, 3)
+        self.roughness_provenance_label = QLabel(
+            "Custom roughness: user-supplied value; no catalog source is asserted."
+        )
+        self.roughness_provenance_label.setObjectName("ductRoughnessProvenance")
+        self.roughness_provenance_label.setWordWrap(True)
+        self.roughness_provenance_label.setObjectName("hint")
+        criteria.addWidget(self.roughness_provenance_label, 9, 0, 1, 4)
         left.addWidget(criteria_group)
 
         self.roughness_material_combo.currentTextChanged.connect(
             self._roughness_material_changed
         )
-        self.roughness_condition_combo.currentTextChanged.connect(self._mark_stale)
+        self.roughness_condition_combo.currentTextChanged.connect(
+            self._roughness_provenance_changed
+        )
         actions = QHBoxLayout()
         self.calculate_button = QPushButton("Calculate duct sizes")
         self.calculate_button.setObjectName("success")
@@ -385,6 +394,41 @@ class DuctDesignTab(QWidget):
             self.roughness.setEnabled(False)
         self.roughness_condition_combo.setCurrentIndex(0)
         self.roughness_condition_combo.blockSignals(False)
+        self._roughness_provenance_changed()
+
+    def _roughness_provenance_changed(self, *_args) -> None:
+        """Show the exact catalog source or identify a user-entered roughness."""
+        material = self.roughness_material_combo.currentText()
+        condition = self.roughness_condition_combo.currentText()
+        if self.roughness_material_combo.currentIndex() == 0:
+            self.roughness_provenance_label.setText(
+                "Custom roughness: user-supplied value; no catalog source is asserted."
+            )
+        elif condition == "Select condition":
+            self.roughness_provenance_label.setText(
+                "Select a material condition to inspect its source provenance."
+            )
+        else:
+            record = next(
+                (
+                    row for row in self._roughness_records
+                    if row["material"] == material and row["condition"] == condition
+                ),
+                None,
+            )
+            if record is None:
+                self.roughness_provenance_label.setText(
+                    "Catalog record unavailable; roughness provenance is unverified."
+                )
+            else:
+                self.roughness_provenance_label.setText(
+                    f"Catalog value: {record['roughness_mm']} mm · "
+                    f"Source: {record.get('source') or 'Not recorded'} · "
+                    f"Workbook: {record.get('source_workbook') or 'Not recorded'} · "
+                    f"Sheet/row: {record.get('source_sheet') or 'Not recorded'} / "
+                    f"{record.get('source_row') or 'Not recorded'} · "
+                    f"SHA-256: {record.get('source_sha256') or 'Not recorded'}"
+                )
         self._mark_stale()
 
     def _sizing_mode_changed(self, *_args) -> None:
