@@ -368,3 +368,13 @@ def test_provisional_catalog_coefficient_never_becomes_verified_by_calculation()
     result = calculate_fitting_loss(fitting(coefficient=catalog))
     assert result.applicability_status is FittingApplicabilityStatus.PROVISIONAL
     assert result.status is FittingCalculationStatus.COMPLETE
+
+
+def test_explicit_velocity_cannot_override_a_named_reference_basis():
+    item = fitting(
+        coefficient=coefficient(reference=ReferenceVelocity.INLET),
+        reference_velocity_fpm=900,
+        geometry=FittingGeometry(inlet_width_in=12, inlet_height_in=12),
+    )
+    with pytest.raises(FittingCalculationError, match="only valid when.*USER_DEFINED"):
+        calculate_fitting_loss(item)
