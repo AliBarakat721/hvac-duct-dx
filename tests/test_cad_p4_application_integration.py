@@ -145,6 +145,7 @@ def test_p4_failure_rolls_back_all_mutable_project_context(monkeypatch):
             layer_mapping=layers,
             identity=CadDrawingIdentity("DRAWING-1", "SESSION-1", "rev-1", "fp-1"),
             system_id="SYSTEM-1",
+            options=_options(),
         )
 
     assert ctx.cart == before["cart"]
@@ -195,6 +196,7 @@ def test_changed_cad_relationships_are_staged_for_review_after_atomic_failure(mo
             layer_mapping=layers,
             identity=CadDrawingIdentity("DRAWING-1", "SESSION-1", "rev-2", "fp-2"),
             system_id="SYSTEM-1",
+            options=_options(),
         )
 
     error = caught.value
