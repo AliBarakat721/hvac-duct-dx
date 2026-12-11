@@ -2128,6 +2128,95 @@ class App(QMainWindow):
         )
         return True
 
+    def _on_p4_relationship_removal_requested(self, relationship_id: str) -> bool:
+        """Remove a stale CAD link only when no current P4 network uses it."""
+        from integration.project_relationships import (
+            RelationshipContractError,
+            RelationshipStatus,
+        )
+
+        previous_registry = self.project_relationships
+        try:
+            relationship = previous_registry.get(str(relationship_id))
+            if relationship is None:
+                raise RelationshipContractError(
+                    f"Relationship {relationship_id!r} is no longer present."
+                )
+            if relationship.status is not RelationshipStatus.STALE:
+                raise RelationshipContractError("Only stale CAD relationships can be removed.")
+            if "source_entity_missing_from_revision" not in relationship.stale_reasons:
+                raise RelationshipContractError(
+                    "This relationship still has source evidence; review it instead of removing it."
+                )
+
+            network_id = str(relationship.network_id or "")
+            terminal_id = str(relationship.terminal_id or "")
+            segment_ids = set(relationship.segment_ids or ())
+            relationship_type = str(relationship.relationship_type.value)
+            referenced = False
+            for current_network_id, entry in (self._p4_state.get("networks") or {}).items():
+                network = (entry or {}).get("network") or {}
+                active_terminals = {
+                    str(row.get("terminal_id") or "")
+                    for row in network.get("terminals", ())
+                    if isinstance(row, dict)
+                }
+                active_segments = {
+                    str(row.get("segment_id") or "")
+                    for row in network.get("segments", ())
+                    if isinstance(row, dict)
+                }
+                if terminal_id and terminal_id in active_terminals:
+                    referenced = True
+                    break
+                if segment_ids.intersection(active_segments):
+                    referenced = True
+                    break
+                if relationship_type == "room_network" and network_id == str(current_network_id):
+                    referenced = True
+                    break
+            if referenced:
+                raise RelationshipContractError(
+                    "This stale CAD relationship is still referenced by an active P4 network. "
+                    "Update the network mapping/topology before removing it."
+                )
+
+            answer = QMessageBox.question(
+                self,
+                "Remove Missing CAD Mapping",
+                "The source CAD entity is missing and this relationship is not referenced by "
+                "the current P4 network inputs. Remove this stale mapping record?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return False
+
+            self.project_relationships = previous_registry.without(str(relationship_id))
+            diagnostics = self._refresh_relationship_diagnostics(validate=True)
+            if diagnostics is None or not diagnostics.is_valid:
+                raise RelationshipContractError(
+                    "Removing this mapping did not pass project relationship validation."
+                )
+        except (RelationshipContractError, KeyError, TypeError, ValueError, RuntimeError) as exc:
+            self.project_relationships = previous_registry
+            self.duct_design_page.set_project_network_state(
+                self._p4_state, self.project_relationships
+            )
+            self._refresh_relationship_diagnostics()
+            self.status.setText(f"CAD mapping removal blocked: {exc}")
+            QMessageBox.warning(self, "CAD Mapping Removal Blocked", str(exc))
+            return False
+
+        self.duct_design_page.set_project_network_state(
+            self._p4_state, self.project_relationships
+        )
+        self._mark_project_dirty()
+        self.status.setText(
+            f"Stale CAD relationship {relationship_id} removed. Recalculate dependent networks."
+        )
+        return True
+
     def _p3_confirm(self):
         row = self.p3_table.currentRow() if hasattr(self, "p3_table") else -1
         rows = self._p3_rows
