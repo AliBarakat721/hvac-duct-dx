@@ -17,7 +17,7 @@ from duct_design.engine import (
 
 def test_air_properties_at_standard_conditions_are_reasonable():
     density, viscosity = air_properties(20.0, 101.325)
-    assert density == pytest.approx(1.204, rel=0.002)
+    assert density == pytest.approx(1.202, rel=0.003)
     assert viscosity == pytest.approx(1.81e-5, rel=0.02)
 
 

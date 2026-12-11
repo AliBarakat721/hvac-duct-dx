@@ -1357,6 +1357,11 @@ def build_database(
 
         load_qdmt_tables(connection, qdmt_xlsx)
         load_manual_unit_overrides(connection)
+        # Duct reference data is a built-in part of the application database.
+        # The McQuay workbook was transcribed into a versioned source module;
+        # no end-user workbook upload is involved.
+        from duct_design.catalog import seed_duct_reference_tables
+        seed_duct_reference_tables(connection)
 
         if load_miraco:
             miraco_loaded = load_miraco_tables(
@@ -1419,6 +1424,8 @@ def build_database(
             expect_miraco=miraco_loaded,
             expected_models=expected_models,
         )
+        from duct_design.catalog import validate_duct_reference_tables
+        validate_duct_reference_tables(connection)
         validation = {"validation_status": "passed"}
         _record_catalog_success(
             connection, definitions["qdmt"], source_root=DEFAULT_BASE_DIR,
@@ -1543,6 +1550,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     expect_miraco=table_exists(connection, "miraco_equipment_model"),
                     expected_models=args.expected_models,
                 )
+                if table_exists(connection, "duct_air_property"):
+                    from duct_design.catalog import validate_duct_reference_tables
+                    validate_duct_reference_tables(connection)
             LOGGER.info("Validation-only succeeded: %s", args.db)
             return 0
         except (BuildError, OSError, sqlite3.Error, ValueError) as exc:
