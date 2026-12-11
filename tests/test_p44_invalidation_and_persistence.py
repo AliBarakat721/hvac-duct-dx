@@ -677,6 +677,41 @@ def test_real_equipment_replacement_and_outdoor_replacement_invalidation():
     assert service.dependency_state(r3.room_id)["equipment"]["status"] == "CURRENT"
 
 
+def test_indoor_unit_placement_change_invalidates_room_and_both_air_circuits():
+    from integration.p4_dependency_coordinator import (
+        invalidate_for_indoor_unit_placement_change,
+    )
+
+    service, ctx, p4_state, (r1, r2, r3), _, _ = _build_full_project()
+    affected = invalidate_for_indoor_unit_placement_change(
+        ctx,
+        p4_state,
+        room_id=r1.room_id,
+        reason="Indoor Unit position or orientation changed.",
+        source_value={
+            "room_id": r1.room_id,
+            "indoor_unit_id": "IDU-1",
+            "x_m": 3.0,
+            "y_m": 2.0,
+            "rotation_deg": 90.0,
+        },
+    )
+
+    assert affected == {"SUP-1", "RET-1"}
+    assert p4_state["diffuser_results"][r1.room_id]["dependency_status"] == "STALE"
+    assert p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert p4_state["diffuser_results"][r2.room_id]["dependency_status"] == "CURRENT"
+    assert p4_state["diffuser_results"][r3.room_id]["dependency_status"] == "CURRENT"
+    assert p4_state["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
+
+    room_dependencies = service.dependency_state(r1.room_id)
+    assert room_dependencies["equipment"]["status"] == "CURRENT"
+    assert room_dependencies["diffuser"]["status"] == "STALE"
+    assert room_dependencies["duct"]["status"] == "STALE"
+    assert service.dependency_state(r2.room_id)["duct"]["status"] == "CURRENT"
+
+
 def test_stale_results_blocked_from_export_and_quarantined_in_report(tmp_path):
     service, ctx, p4_state, (r1, _, _), _, (out_s1, _, _) = _build_full_project()
 
