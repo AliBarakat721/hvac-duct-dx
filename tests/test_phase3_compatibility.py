@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import pytest
+from dataclasses import replace
 
 from catalog.registry import CatalogEntry
 from equipment_selection import (
@@ -362,3 +363,12 @@ def test_missing_required_sensible_input_blocks_candidate_acceptance():
     assert evaluation.status is CompatibilityStatus.INVALID_REQUIREMENT
     assert not evaluation.is_acceptable
     assert requirement.provenance["input_states"]["sensible"] == "missing"
+
+
+def test_compatibility_rejects_manually_constructed_requirement_missing_mandatory_sensible():
+    requirement = replace(_requirement(), required_sensible_capacity_btuh=None)
+    # Simulate a stale/deserialized object whose status was not recomputed.
+    evaluation = evaluate_candidate(requirement, _result(), catalog_entry=_entry())
+    assert evaluation.status is CompatibilityStatus.INVALID_REQUIREMENT
+    assert not evaluation.is_acceptable
+    assert any("sensible cooling capacity" in reason for reason in evaluation.rejection_reasons)
