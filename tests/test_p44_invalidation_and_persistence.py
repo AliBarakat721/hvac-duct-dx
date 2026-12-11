@@ -309,6 +309,25 @@ def test_p4_snapshot_preserves_exact_enriched_calculation_network():
 
 
 
+
+def test_individual_network_result_invalidates_combined_system_snapshot():
+    _, _, p4_state, _, networks, outcomes = _build_full_project()
+    p4_state["system_results"]["SYS-1"] = {
+        "system_id": "SYS-1",
+        "network_ids": ["RET-1", "SUP-1"],
+        "dependency_status": "CURRENT",
+        "stale_reason": None,
+        "input_fingerprint": "system-input",
+        "result_fingerprint": "system-result",
+        "fan_boundary": {"fan_id": "FAN-1"},
+    }
+
+    record_p4_network_outcome(p4_state, networks[0], outcomes[0])
+
+    assert p4_state["system_results"]["SYS-1"]["dependency_status"] == "STALE"
+    assert "recalculated independently" in p4_state["system_results"]["SYS-1"]["stale_reason"]
+
+
 def test_recalculate_p4_system_publishes_supply_return_and_survives_save_reopen(tmp_path):
     service, ctx, p4_state, _, _, _ = _build_full_project()
 
