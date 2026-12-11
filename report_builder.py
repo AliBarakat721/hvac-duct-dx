@@ -104,6 +104,18 @@ def _get_model_details(conn, system_model, prefix=''):
     return dict(zip(cols, row, strict=True))
 
 
+
+def _finite_number(value, *, positive=False):
+    """Return a finite float, or None for missing/invalid design inputs."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(number) or (positive and number <= 0):
+        return None
+    return number
+
+
 def _resolve_fan(conn, table, mid, requested):
     """Return a fan_speed that actually exists for this model.
 
@@ -357,23 +369,26 @@ def load_model_data(db_path, system_model, design_conditions, table_prefix=''):
         if not model:
             return None
 
-        esp = design_conditions.get('required_esp_inwg', design_conditions.get('esp'))
+        esp = _finite_number(
+            design_conditions.get('required_esp_inwg', design_conditions.get('esp')),
+            positive=True,
+        )
         fan = design_conditions.get('fan_speed')
-        outdoor = design_conditions.get('outdoor_db')
-        indoor_db = design_conditions.get('indoor_db')
-        indoor_wb = design_conditions.get('indoor_wb')
+        outdoor = _finite_number(design_conditions.get('outdoor_db'))
+        indoor_db = _finite_number(design_conditions.get('indoor_db'))
+        indoor_wb = _finite_number(design_conditions.get('indoor_wb'))
 
-        if esp is not None and float(esp) > 0 and fan:
-            sound = _get_sound(conn, model['id'], fan, float(esp), prefix=table_prefix)
-            heat = _get_heating(conn, model['id'], fan, float(esp), prefix=table_prefix)
+        if esp is not None and fan:
+            sound = _get_sound(conn, model['id'], fan, esp, prefix=table_prefix)
+            heat = _get_heating(conn, model['id'], fan, esp, prefix=table_prefix)
         else:
             sound = heat = None
 
-        if (esp is not None and float(esp) > 0 and fan and outdoor is not None
+        if (esp is not None and fan and outdoor is not None
                 and indoor_db is not None and indoor_wb is not None):
             perf = _get_performance(
-                conn, model['id'], float(esp), fan, float(outdoor),
-                indoor_db=float(indoor_db), indoor_wb=float(indoor_wb),
+                conn, model['id'], esp, fan, outdoor,
+                indoor_db=indoor_db, indoor_wb=indoor_wb,
                 prefix=table_prefix)
         else:
             perf = None
@@ -669,23 +684,26 @@ def generate_detailed_report(db_path, system_model, design_conditions,
         if not model:
             return False, f"Model {system_model} not found in database"
 
-        esp = design_conditions.get('required_esp_inwg', design_conditions.get('esp'))
+        esp = _finite_number(
+            design_conditions.get('required_esp_inwg', design_conditions.get('esp')),
+            positive=True,
+        )
         fan = design_conditions.get('fan_speed')
-        outdoor = design_conditions.get('outdoor_db')
-        indoor_db = design_conditions.get('indoor_db')
-        indoor_wb = design_conditions.get('indoor_wb')
+        outdoor = _finite_number(design_conditions.get('outdoor_db'))
+        indoor_db = _finite_number(design_conditions.get('indoor_db'))
+        indoor_wb = _finite_number(design_conditions.get('indoor_wb'))
 
-        if esp is not None and float(esp) > 0 and fan:
-            sound = _get_sound(conn, model['id'], fan, float(esp), prefix=table_prefix)
-            heat = _get_heating(conn, model['id'], fan, float(esp), prefix=table_prefix)
+        if esp is not None and fan:
+            sound = _get_sound(conn, model['id'], fan, esp, prefix=table_prefix)
+            heat = _get_heating(conn, model['id'], fan, esp, prefix=table_prefix)
         else:
             sound = heat = None
 
-        if (esp is not None and float(esp) > 0 and fan and outdoor is not None
+        if (esp is not None and fan and outdoor is not None
                 and indoor_db is not None and indoor_wb is not None):
             perf = _get_performance(
-                conn, model['id'], float(esp), fan, float(outdoor),
-                indoor_db=float(indoor_db), indoor_wb=float(indoor_wb),
+                conn, model['id'], esp, fan, outdoor,
+                indoor_db=indoor_db, indoor_wb=indoor_wb,
                 prefix=table_prefix)
         else:
             perf = None
