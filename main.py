@@ -1053,6 +1053,9 @@ class App(QMainWindow):
         self.duct_design_page.relationship_resolution_requested.connect(
             self._on_p4_relationship_resolution_requested
         )
+        self.duct_design_page.return_mapping_requested.connect(
+            self._on_p4_return_mapping_requested
+        )
         self.esp.textChanged.connect(self._on_esp_input_changed)
         self.esp_source.textChanged.connect(self._on_esp_source_changed)
         self._refresh_relationship_diagnostics()
@@ -1866,6 +1869,169 @@ class App(QMainWindow):
         )
         return True
 
+
+
+    def _on_p4_return_mapping_requested(
+        self,
+        system_id: str,
+        return_grille_id: str,
+        network_id: str,
+        terminal_id: str,
+    ) -> bool:
+        """Create an explicit RETURN terminal mapping and invalidate prior results atomically."""
+        from copy import deepcopy
+        from dataclasses import replace
+        from duct_design.network import NetworkType
+        from duct_design.orchestrator import network_from_mapping
+        from integration.duct_network_integration import (
+            DuctNetworkIntegrationError,
+            ReturnAirTerminalRecord,
+            map_terminal_to_network,
+        )
+        from integration.p4_dependency_coordinator import invalidate_for_return_change
+        from integration.project_relationships import AirTerminalKind
+        from integration.referential_integrity import validate_project_relationships
+
+        next_state = deepcopy(self._p4_state)
+        ctx = self._equipment_context()
+        previous_dependencies = deepcopy(ctx.unified_dependencies)
+        previous_room_snapshot = ctx.project_room_service.create_snapshot()
+        previous_relationships = ctx.project_relationships
+        try:
+            records = next_state.get("return_terminals")
+            if not isinstance(records, list):
+                raise ValueError("P4 return terminal records are unavailable.")
+            matches = [
+                (index, row) for index, row in enumerate(records)
+                if isinstance(row, dict)
+                and str(row.get("system_id") or "") == str(system_id)
+                and str(row.get("return_grille_id") or "") == str(return_grille_id)
+            ]
+            if len(matches) != 1:
+                raise ValueError(
+                    f"Expected one return record for {system_id!r}/{return_grille_id!r}; "
+                    f"found {len(matches)}."
+                )
+            index, raw_record = matches[0]
+            record = ReturnAirTerminalRecord.from_dict(raw_record)
+            if record.network_id or record.terminal_id:
+                raise ValueError(
+                    "This return grille already has a network or terminal mapping. "
+                    "Resolve or replace that mapping explicitly before continuing."
+                )
+
+            networks = next_state.get("networks")
+            entry = networks.get(str(network_id)) if isinstance(networks, dict) else None
+            if not isinstance(entry, dict) or not isinstance(entry.get("network"), dict):
+                raise ValueError(f"Canonical network {network_id!r} is unavailable.")
+            if str(entry.get("system_id") or "") != str(system_id):
+                raise ValueError("The selected RETURN network belongs to a different system.")
+            network = network_from_mapping(entry["network"])
+            if network.network_type is not NetworkType.RETURN:
+                raise ValueError("Return grilles can only be mapped to a RETURN network.")
+            terminal = next(
+                (item for item in network.terminals if item.terminal_id == str(terminal_id)),
+                None,
+            )
+            if terminal is None:
+                raise ValueError(f"Return terminal {terminal_id!r} is not in the selected network.")
+            if terminal.room_id != record.project_room_id:
+                raise ValueError(
+                    "The selected network terminal does not have the same canonical room ID "
+                    "as this return grille."
+                )
+            if abs(float(terminal.required_airflow_cfm) - record.return_airflow_cfm) > 1.0:
+                raise ValueError(
+                    "The selected terminal airflow does not match the explicit return-grille "
+                    "airflow. Update the design inputs; no automatic balancing is applied."
+                )
+            for other in records:
+                if (
+                    isinstance(other, dict)
+                    and other is not raw_record
+                    and str(other.get("network_id") or "") == str(network_id)
+                    and str(other.get("terminal_id") or "") == str(terminal_id)
+                ):
+                    raise ValueError("The selected network terminal is already mapped to another grille.")
+
+            map_terminal_to_network(
+                ctx,
+                air_terminal_id=str(return_grille_id),
+                air_terminal_kind=AirTerminalKind.RETURN_GRILLE,
+                project_room_id=record.project_room_id,
+                system_id=str(system_id),
+                terminal_id=str(terminal_id),
+                network=network,
+                actor="user",
+                reason="User explicitly mapped a return grille to a canonical RETURN terminal.",
+            )
+            updated = replace(
+                record,
+                network_id=str(network_id),
+                terminal_id=str(terminal_id),
+                provenance={
+                    **dict(record.provenance),
+                    "mapping_source": "user_explicit",
+                    "mapping_reason": "User selected the canonical RETURN network and terminal.",
+                },
+            )
+            records[index] = updated.to_dict()
+            reason = (
+                f"Return grille {return_grille_id!r} was explicitly mapped to "
+                f"{network_id}/{terminal_id}; recalculate the RETURN network."
+            )
+            invalidate_for_return_change(
+                ctx,
+                next_state,
+                room_id=record.project_room_id,
+                reason=reason,
+                network_ids=(str(network_id),),
+                source_value={
+                    "system_id": str(system_id),
+                    "return_grille_id": str(return_grille_id),
+                    "network_id": str(network_id),
+                    "terminal_id": str(terminal_id),
+                },
+            )
+            validation_context = self._relationship_validation_context()
+            validation_context["relationships"] = ctx.project_relationships
+            new_ids = tuple(
+                rel.relationship_id
+                for rel in ctx.project_relationships.relationships
+                if previous_relationships.get(rel.relationship_id) is None
+            )
+            validation_context["relationship_ids"] = new_ids
+            report = validate_project_relationships(**validation_context)
+            if not report.is_valid:
+                raise DuctNetworkIntegrationError(
+                    "Return mapping failed project relationship validation: "
+                    + "; ".join(item.message for item in report.errors)
+                )
+        except (
+            DuctNetworkIntegrationError, StopIteration, KeyError, TypeError,
+            ValueError, RuntimeError,
+        ) as exc:
+            ctx.unified_dependencies.clear()
+            ctx.unified_dependencies.update(previous_dependencies)
+            ctx.project_relationships = previous_relationships
+            ctx.project_room_service.restore_snapshot(previous_room_snapshot)
+            self.status.setText(f"Return mapping blocked: {exc}")
+            QMessageBox.warning(self, "Return Mapping Blocked", str(exc))
+            return False
+
+        self.project_relationships = ctx.project_relationships
+        self._p4_state = next_state
+        self._unified_dependencies = ctx.unified_dependencies
+        self.duct_design_page.set_project_network_state(
+            self._p4_state, self.project_relationships
+        )
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        self.status.setText(
+            f"Return grille {return_grille_id} mapped to {network_id}/{terminal_id}. "
+            "The RETURN network is STALE and must be recalculated."
+        )
+        return True
 
     def _on_p4_relationship_resolution_requested(self, relationship_id: str) -> bool:
         """Confirm a stale CAD relationship only through the registry transition contract."""
