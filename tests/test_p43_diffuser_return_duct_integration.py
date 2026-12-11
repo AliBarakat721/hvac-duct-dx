@@ -425,6 +425,55 @@ def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeyp
     )
 
 
+
+def test_main_return_airflow_updates_single_explicit_p4_return_record(monkeypatch):
+    import main
+    import integration.p4_dependency_coordinator as p4_coordinator
+    from integration.duct_network_integration import ReturnAirTerminalRecord
+    from integration.p4_dependency_coordinator import (
+        empty_p4_state,
+        set_p4_allocations,
+        set_p4_return_terminals,
+    )
+
+    _, ctx, room_a, _, allocations = _setup()
+    invalidations = []
+    monkeypatch.setattr(
+        p4_coordinator,
+        "invalidate_for_return_change",
+        lambda _ctx, _state, **kwargs: invalidations.append(kwargs),
+    )
+    app = main.App.__new__(main.App)
+    app.diff_sys_combo = SimpleNamespace(currentText=lambda: "SYS-1")
+    app.cart = {"SYS-1": {}}
+    app._p4_state = empty_p4_state()
+    set_p4_allocations(app._p4_state, allocations)
+    set_p4_return_terminals(
+        app._p4_state,
+        (ReturnAirTerminalRecord(
+            "RG-A", room_a.room_id, "SYS-1", 350.0,
+            terminal_id="TR-A", network_id="RET-1",
+        ),),
+    )
+    app._equipment_context = lambda: ctx
+    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda _state: None)
+    app._mark_project_dirty = lambda: None
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app._calculate_current_diffuser = lambda: pytest.fail(
+        "Return-only changes must not recalculate supply diffuser selection"
+    )
+
+    app._on_return_cfm_changed(400.0)
+
+    updated = app._p4_state["return_terminals"][0]
+    assert updated["return_airflow"] == 400.0
+    assert updated["return_airflow_unit"] == "CFM"
+    assert updated["revision"] == 2
+    assert invalidations[0]["room_id"] == room_a.room_id
+    assert invalidations[0]["network_ids"] == ("RET-1",)
+    assert "network is now STALE" in app.status_text
+
+
 def test_p4_report_handles_missing_pressure_and_nc_without_legacy_layout(monkeypatch):
     import diffuser_report
     from openpyxl import Workbook
