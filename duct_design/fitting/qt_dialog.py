@@ -34,6 +34,7 @@ from .ashrae_database import (
 from .ashrae_database.bridge import is_dimensionless_coefficient_output
 from .manual_entry import ManualFittingEntryError, build_manual_fitting_input
 from .engine import evaluate_fitting_applicability
+from .geometry_consistency import GeometryBinding
 from .models import FittingGeometry, FittingInput, FittingType, ReferenceVelocity
 
 
@@ -82,6 +83,7 @@ class AddFittingInputDialog(QDialog):
         self._evaluation: AshraeEvaluation | None = None
         self._selected_key: str | None = None
         self._input_edits: dict[str, QLineEdit] = {}
+        self._input_binding_combos: dict[str, QComboBox] = {}
         self._geometry_edits: dict[str, QLineEdit] = {}
         self._database: AshraeFittingDatabase | None = None
 
@@ -316,6 +318,7 @@ class AddFittingInputDialog(QDialog):
         while self.input_form.rowCount():
             self.input_form.removeRow(0)
         self._input_edits.clear()
+        self._input_binding_combos.clear()
         self.input_form.addRow(
             "Source",
             QLabel(f"ASHRAE Duct Fitting Database v{self._database.version}"),
@@ -338,6 +341,12 @@ class AddFittingInputDialog(QDialog):
             self.input_form.addRow(f"{spec.prompt or spec.variable} [{spec.variable}] ({unit})", edit)
             edit.textChanged.connect(self._invalidate_evaluation)
             self._input_edits[spec.variable] = edit
+            binding = QComboBox()
+            binding.addItem("Unmapped — cannot accept", "")
+            for field_name, field_label in self._GEOMETRY_FIELDS:
+                binding.addItem(f"{field_label} [{field_name}]", field_name)
+            self.input_form.addRow(f"Network geometry binding for {spec.variable}", binding)
+            self._input_binding_combos[spec.variable] = binding
 
     def _on_unit_system_changed(self, index: int) -> None:
         current = self.fitting_list.currentItem()
@@ -530,6 +539,21 @@ class AddFittingInputDialog(QDialog):
                 raise ValueError("Calculated segment airflow cannot be negative.")
             if segment_flow is None:
                 segment_flow = 0.0
+            geometry_bindings = []
+            for variable, combo in self._input_binding_combos.items():
+                geometry_field = combo.currentData()
+                if not geometry_field:
+                    raise ValueError(
+                        f"Equation input {variable!r} has no explicit network geometry binding."
+                    )
+                source_unit = (self._evaluation.input_units or {}).get(variable)
+                if not source_unit:
+                    raise ValueError(
+                        f"Equation input {variable!r} has no recorded source unit; geometry equivalence cannot be proven."
+                    )
+                geometry_bindings.append(
+                    GeometryBinding(str(variable), str(geometry_field), str(source_unit))
+                )
             self.result_input = fitting_input_from_evaluation(
                 self._evaluation,
                 fitting_id=fitting_id,
@@ -540,6 +564,7 @@ class AddFittingInputDialog(QDialog):
                 reference_velocity=reference,
                 geometry=geometry,
                 coefficient_variable=str(coefficient_variable),
+                geometry_bindings=tuple(geometry_bindings),
             )
             coefficient = replace(
                 self.result_input.coefficient,
