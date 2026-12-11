@@ -6608,6 +6608,26 @@ class App(QMainWindow):
                 )
             else:
                 line += f"; ASHRAE screening: {screening.get('status', 'unavailable')}"
+            alternatives = selected.candidate.get(
+                "air_distribution_screening_alternatives", [])
+            alternative_labels = []
+            for alternative in alternatives[:3]:
+                alternative_screen = alternative.get("screening", {})
+                if alternative_screen.get("status") == "screened":
+                    t100 = alternative_screen.get(
+                        "throw_zone3_ft_by_terminal_velocity_fpm", {}).get("100.0")
+                    if t100 is not None:
+                        alternative_labels.append(
+                            f"{alternative.get('model_id')} "
+                            f"({alternative.get('quantity')} ×, T100 {t100:.1f} ft)"
+                        )
+                else:
+                    alternative_labels.append(
+                        f"{alternative.get('model_id')} "
+                        f"({alternative_screen.get('status', 'unavailable')})"
+                    )
+            if alternative_labels:
+                line += "; evaluated options: " + ", ".join(alternative_labels)
             room_lines.append(line)
         item = self.cart[sys_name]
         item["diffuser_selection"] = {
@@ -6628,7 +6648,11 @@ class App(QMainWindow):
                 "P4 catalog selection does not calculate spatial placement, throw, "
                 "or ADPI; complete and verify diffuser placement separately."
             ] + [warning for result in results
-                 for warning in result.diffuser_result.warnings],
+                 for warning in (
+                     result.diffuser_result.warnings
+                     + tuple(result.diffuser_result.candidate.get(
+                         "air_distribution_screening", {}).get("warnings", ()))
+                 )],
             "errors": [],
             "p4_room_results": [result.to_dict() for result in results],
             "room_w_ft": float(self.diff_width.value()),
