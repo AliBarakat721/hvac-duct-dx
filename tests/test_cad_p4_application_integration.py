@@ -1,5 +1,3 @@
-from dataclasses import replace
-
 import pytest
 
 from duct_design.cad.models import (
