@@ -23,7 +23,7 @@ from duct_design.fitting.models import (
     FittingType,
     ReferenceVelocity,
 )
-from duct_design.network import DuctNetwork, NetworkType
+from duct_design.network import DuctNetwork
 from duct_design.orchestrator import (
     EngineeringOrchestrator,
     EngineeringSystemCalculationResult,
