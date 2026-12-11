@@ -189,6 +189,8 @@ def import_cad_relationships(
         raise CadRelationshipAdapterError("Generated network contains duplicate terminal IDs.")
 
     metadata = _metadata(request.identity)
+    if project_key is not None:
+        metadata["project_key"] = project_key
     relationship_rows: list[ProjectRelationship] = []
     for placement in sorted(request.placements, key=lambda item: item.placement_id):
         entity = entities.get(placement.entity_handle)
