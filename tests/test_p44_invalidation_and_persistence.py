@@ -334,7 +334,6 @@ def test_system_fan_boundary_update_stales_every_network_in_that_system():
 
 def test_system_fan_boundary_update_fails_without_mutating_incomplete_system():
     _, _, p4_state, _, _, _ = _build_full_project()
-    before = copy.deepcopy(p4_state)
     del p4_state["networks"]["RET-1"]["result_snapshot"]["provenance"]["calculation_inputs"]
 
     expected = copy.deepcopy(p4_state)
