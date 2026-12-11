@@ -1,4 +1,5 @@
 import pytest
+from types import SimpleNamespace
 
 from duct_design.cad.models import (
     CadEntity,
@@ -18,7 +19,7 @@ from integration.cad_p4_application import (
 from integration.cad_relationship_adapters import CadDrawingIdentity
 from integration.equipment_cart_integration import ProjectEquipmentContext
 from integration.p4_dependency_coordinator import empty_p4_state
-from integration.project_relationships import ProjectRelationshipRegistry
+from integration.project_relationships import ProjectRelationshipRegistry, RelationshipStatus
 from integration.project_room_service import ProjectRoomService
 
 
@@ -151,6 +152,57 @@ def test_p4_failure_rolls_back_all_mutable_project_context(monkeypatch):
     assert "partial" not in ctx.project_components
     assert ctx.project_relationships.to_dict() == before["relationships"]
     assert ctx.unified_dependencies == before["dependencies"]
+
+
+
+def test_changed_cad_relationships_are_staged_for_review_after_atomic_failure(monkeypatch):
+    cad, mapping, layers = _inputs()
+    ctx = _context()
+    original_import = cad_p4_application.import_cad_relationships
+    staged = {}
+
+    def import_with_stale_geometry(*args, **kwargs):
+        imported = original_import(*args, **kwargs)
+        relationship = next(
+            item for item in imported.registry.relationships if item.cad_handle
+        )
+        registry = imported.registry.with_status(
+            relationship.relationship_id,
+            RelationshipStatus.STALE,
+            actor="cad-sync",
+            reason="source_entity_geometry_changed",
+        )
+        staged["registry"] = registry
+        return SimpleNamespace(registry=registry)
+
+    def fail_calculation(*_args, **_kwargs):
+        raise DuctNetworkIntegrationError("stale CAD relationship requires review")
+
+    monkeypatch.setattr(
+        cad_p4_application, "import_cad_relationships", import_with_stale_geometry
+    )
+    monkeypatch.setattr(
+        cad_p4_application, "run_integrated_duct_network", fail_calculation
+    )
+
+    with pytest.raises(CadP4ApplicationError, match="stale CAD relationship") as caught:
+        integrate_cad_network_into_p4(
+            ctx,
+            empty_p4_state(),
+            cad_import=cad,
+            mapping=mapping,
+            layer_mapping=layers,
+            identity=CadDrawingIdentity("DRAWING-1", "SESSION-1", "rev-2", "fp-2"),
+            system_id="SYSTEM-1",
+        )
+
+    error = caught.value
+    assert error.review_registry is staged["registry"]
+    assert error.staged_p4_state["networks"]["NET-1"]["network"]["network_id"] == "NET-1"
+    assert error.staged_p4_state["networks"]["NET-1"]["result_snapshot"]["dependency_status"] == "BLOCKED"
+    assert error.affected_room_ids == ("ROOM-1",)
+    assert error.affected_cad_handles
+    assert ctx.project_relationships.relationships == ()
 
 
 def test_repository_real_dxf_fixture_is_not_promoted_without_explicit_hvac_mapping():
