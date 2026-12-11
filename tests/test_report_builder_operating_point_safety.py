@@ -2,6 +2,8 @@ import sqlite3
 
 from report_builder import (
     _finite_number,
+    _format_indoor_conditions,
+    _format_outdoor_condition,
     _get_heating,
     _get_performance,
     _get_sound,
@@ -103,3 +105,10 @@ def test_report_design_inputs_reject_missing_non_finite_and_non_positive_esp():
     assert _finite_number(0.0, positive=True) is None
     assert _finite_number(-0.1, positive=True) is None
     assert _finite_number("0.25", positive=True) == 0.25
+
+
+def test_report_condition_labels_do_not_invent_default_temperatures():
+    assert _format_indoor_conditions({}) == "Not provided"
+    assert _format_outdoor_condition({}) == "Not provided"
+    assert _format_indoor_conditions({"indoor_db": 27, "indoor_wb": 19}) == "27 °C DB / 19 °C WB"
+    assert _format_outdoor_condition({"outdoor_db": 43}) == "43 °C DB"
