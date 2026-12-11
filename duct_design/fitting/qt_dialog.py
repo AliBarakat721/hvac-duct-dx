@@ -7,6 +7,7 @@ from typing import Mapping
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -165,7 +166,35 @@ class AddFittingInputDialog(QDialog):
             edit.setPlaceholderText("Required when selected reference basis uses it")
             self._geometry_edits[key] = edit
             geometry_form.addRow(label, edit)
+        self.turning_vane_count_edit = QLineEdit()
+        self.turning_vane_count_edit.setPlaceholderText("Optional integer")
+        geometry_form.addRow("Turning vane count", self.turning_vane_count_edit)
+        self.flow_direction_combo = QComboBox()
+        self.flow_direction_combo.addItem("Not specified", "")
+        for direction in ("CONVERGING", "DIVERGING", "STRAIGHT", "BRANCH"):
+            self.flow_direction_combo.addItem(direction.title(), direction)
+        geometry_form.addRow("Flow direction", self.flow_direction_combo)
         content.addWidget(geometry_group)
+
+        advanced_group = QGroupBox("Advanced engineering inputs (optional)")
+        advanced_form = QFormLayout(advanced_group)
+        self.viscosity_edit = QLineEdit()
+        self.viscosity_edit.setPlaceholderText("Pa·s")
+        advanced_form.addRow("Dynamic viscosity (Pa·s)", self.viscosity_edit)
+        self.distance_edit = QLineEdit()
+        self.distance_edit.setPlaceholderText("Distance from segment start (in)")
+        advanced_form.addRow("Distance along segment (in)", self.distance_edit)
+        self.k_uncertainty_edit = QLineEdit()
+        advanced_form.addRow("Standard uncertainty of K", self.k_uncertainty_edit)
+        self.density_uncertainty_edit = QLineEdit()
+        advanced_form.addRow("Air-density standard uncertainty (kg/m³)", self.density_uncertainty_edit)
+        self.velocity_uncertainty_edit = QLineEdit()
+        advanced_form.addRow("Reference-velocity standard uncertainty (FPM)", self.velocity_uncertainty_edit)
+        self.uncertainties_independent_checkbox = QCheckBox(
+            "Declare supplied uncertainties statistically independent"
+        )
+        advanced_form.addRow(self.uncertainties_independent_checkbox)
+        content.addWidget(advanced_group)
 
         self.flow_note = QLabel(
             "Fitting airflow is taken from the calculated network segment during P4 "
@@ -257,6 +286,17 @@ class AddFittingInputDialog(QDialog):
         self.reference_combo.setCurrentIndex(0)
         for edit in self._geometry_edits.values():
             edit.clear()
+        self.turning_vane_count_edit.clear()
+        self.flow_direction_combo.setCurrentIndex(0)
+        for edit in (
+            self.viscosity_edit,
+            self.distance_edit,
+            self.k_uncertainty_edit,
+            self.density_uncertainty_edit,
+            self.velocity_uncertainty_edit,
+        ):
+            edit.clear()
+        self.uncertainties_independent_checkbox.setChecked(False)
         while self.input_form.rowCount():
             self.input_form.removeRow(0)
         self._input_edits.clear()
@@ -372,10 +412,45 @@ class AddFittingInputDialog(QDialog):
                 key: _optional_float(edit, label)
                 for (key, label), edit in zip(self._GEOMETRY_FIELDS, self._geometry_edits.values())
             }
+            turning_vane_raw = self.turning_vane_count_edit.text().strip()
+            turning_vane_count = int(turning_vane_raw) if turning_vane_raw else None
+            if turning_vane_count is not None and turning_vane_count < 0:
+                raise ValueError("Turning vane count must be a non-negative integer.")
+            geometry_values["turning_vane_count"] = turning_vane_count
+            geometry_values["flow_direction"] = self.flow_direction_combo.currentData() or None
             geometry = FittingGeometry(**geometry_values)
             fitting_type = FittingType(str(fitting_type_value))
             reference = ReferenceVelocity(str(reference_value))
             velocity = _optional_float(self.velocity_edit, "Reference velocity")
+            viscosity = _optional_float(self.viscosity_edit, "Dynamic viscosity")
+            distance = _optional_float(self.distance_edit, "Distance along segment")
+            k_uncertainty = _optional_float(self.k_uncertainty_edit, "K standard uncertainty")
+            density_uncertainty = _optional_float(
+                self.density_uncertainty_edit, "Air-density standard uncertainty"
+            )
+            velocity_uncertainty = _optional_float(
+                self.velocity_uncertainty_edit, "Reference-velocity standard uncertainty"
+            )
+            if viscosity is not None and viscosity <= 0:
+                raise ValueError("Dynamic viscosity must be positive.")
+            if distance is not None and distance < 0:
+                raise ValueError("Distance along the segment cannot be negative.")
+            for label, value in (
+                ("K standard uncertainty", k_uncertainty),
+                ("Air-density standard uncertainty", density_uncertainty),
+                ("Reference-velocity standard uncertainty", velocity_uncertainty),
+            ):
+                if value is not None and value < 0:
+                    raise ValueError(f"{label} cannot be negative.")
+            independent = self.uncertainties_independent_checkbox.isChecked()
+            if independent and any(
+                value is None
+                for value in (k_uncertainty, density_uncertainty, velocity_uncertainty)
+            ):
+                raise ValueError(
+                    "To declare uncertainties independent, enter K, air-density, "
+                    "and reference-velocity standard uncertainties."
+                )
             if reference is ReferenceVelocity.USER_DEFINED:
                 if velocity is None or velocity <= 0:
                     raise ValueError("USER_DEFINED requires a positive explicit reference velocity (FPM).")
@@ -421,11 +496,22 @@ class AddFittingInputDialog(QDialog):
                 geometry=geometry,
                 coefficient_variable=str(coefficient_variable),
             )
-            if reference is ReferenceVelocity.USER_DEFINED:
-                self.result_input = replace(
-                    self.result_input,
-                    reference_velocity_fpm=velocity,
-                )
+            coefficient = replace(
+                self.result_input.coefficient,
+                standard_uncertainty_k=k_uncertainty,
+            )
+            self.result_input = replace(
+                self.result_input,
+                coefficient=coefficient,
+                air_dynamic_viscosity_pa_s=viscosity,
+                air_density_standard_uncertainty_kg_m3=density_uncertainty,
+                reference_velocity_standard_uncertainty_fpm=velocity_uncertainty,
+                uncertainties_independent=True if independent else None,
+                distance_along_segment_in=distance,
+                reference_velocity_fpm=(
+                    velocity if reference is ReferenceVelocity.USER_DEFINED else None
+                ),
+            )
         except (ValueError, TypeError, AshraeDatabaseError) as exc:
             QMessageBox.warning(self, "Fitting Input Invalid", str(exc))
             return
