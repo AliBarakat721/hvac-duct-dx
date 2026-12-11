@@ -101,7 +101,18 @@ class ProjectNetworkWorkspace(QWidget):
         self.network_tree.clear()
         self._item_details.clear()
 
-        if not networks:
+        all_return_records = state.get("return_terminals", [])
+        if not isinstance(all_return_records, list):
+            all_return_records = []
+        unmapped_return_records = [
+            record for record in all_return_records
+            if isinstance(record, Mapping)
+            and (
+                not str(record.get("network_id") or "").strip()
+                or str(record.get("network_id") or "") not in networks
+            )
+        ]
+        if not networks and not unmapped_return_records:
             self.summary_label.setText(
                 "No canonical P4 networks are saved. Import/accept a CAD network "
                 "and complete its validated P4 integration before duct results can appear here."
@@ -236,9 +247,32 @@ class ProjectNetworkWorkspace(QWidget):
             segment_group.setExpanded(True)
             terminal_group.setExpanded(True)
 
+        if unmapped_return_records:
+            unmapped_group = QTreeWidgetItem(
+                self.network_tree,
+                [f"Unmapped return records ({len(unmapped_return_records)})", "BLOCKED"],
+            )
+            for record in unmapped_return_records:
+                grille_id = str(record.get("return_grille_id") or "Unknown grille")
+                label = f"{grille_id} · {record.get('project_room_id') or 'Room unresolved'}"
+                detail = (
+                    f"Return grille: {grille_id}\\n"
+                    f"Canonical room: {record.get('project_room_id') or 'Not assigned'}\\n"
+                    f"System: {record.get('system_id') or 'Not assigned'}\\n"
+                    f"Airflow: {record.get('return_airflow')} "
+                    f"{record.get('return_airflow_unit') or 'CFM'}\\n"
+                    f"Network: {record.get('network_id') or 'Not mapped'}\\n"
+                    f"Terminal: {record.get('terminal_id') or 'Not mapped'}\\n"
+                    "A return airflow record without an explicit network and terminal mapping "
+                    "cannot participate in a verified return pressure calculation."
+                )
+                self._item(unmapped_group, label, "BLOCKED", detail)
+            unmapped_group.setExpanded(True)
+
         self.summary_label.setText(
             f"Canonical networks: {len(networks)} · CURRENT: {current} · "
-            f"STALE: {stale} · BLOCKED: {blocked}. "
+            f"STALE: {stale} · BLOCKED: {blocked} · "
+            f"Unmapped return records: {len(unmapped_return_records)}. "
             "A CURRENT dependency snapshot does not by itself mean total network pressure is calculated."
         )
         self.network_tree.resizeColumnToContents(0)
