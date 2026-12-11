@@ -155,6 +155,7 @@ def room_engineering_to_input(
 
 def provenance_for_room(room: RoomEngineering) -> dict[str, Any]:
     """Full traceability record for one room, independent of conversion."""
+    design = getattr(room, "design_conditions", None)
     return {
         "contract": PHASE2_CONTRACT,
         "room_id": room.room_id,
@@ -189,19 +190,19 @@ def provenance_for_room(room: RoomEngineering) -> dict[str, Any]:
             ),
             "design_conditions": {
                 "indoor_db": _value_provenance(
-                    _engineering_value(room, "design_conditions.indoor_db_c"), 1.0, "°C"
+                    getattr(design, "indoor_db_c", None), 1.0, "°C"
                 ),
                 "indoor_wb": _value_provenance(
-                    _engineering_value(room, "design_conditions.indoor_wb_c"), 1.0, "°C"
+                    getattr(design, "indoor_wb_c", None), 1.0, "°C"
                 ),
                 "outdoor_db": _value_provenance(
-                    _engineering_value(room, "design_conditions.outdoor_db_c"), 1.0, "°C"
+                    getattr(design, "outdoor_db_c", None), 1.0, "°C"
                 ),
                 "outdoor_wb": _value_provenance(
-                    _engineering_value(room, "design_conditions.outdoor_wb_c"), 1.0, "°C"
+                    getattr(design, "outdoor_wb_c", None), 1.0, "°C"
                 ),
                 "indoor_rh": _value_provenance(
-                    _engineering_value(room, "design_conditions.indoor_rh_percent"), 1.0, "%"
+                    getattr(design, "indoor_rh_percent", None), 1.0, "%"
                 ),
             },
         },
