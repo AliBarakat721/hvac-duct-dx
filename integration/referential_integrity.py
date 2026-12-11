@@ -1253,7 +1253,9 @@ def _semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
     """Mirror the registry's semantic uniqueness contract for raw iterables."""
     kind = rel.relationship_type
     if kind is RelationshipType.ROOM_INDOOR_UNIT:
-        return ((kind, "indoor_unit_id", rel.indoor_unit_id),)
+        # One physical indoor unit may serve multiple rooms. Uniqueness applies
+        # to the room/unit/system assignment, not to the unit ID globally.
+        return ((kind, "room_indoor_unit", rel.room_id, rel.indoor_unit_id, rel.system_id),)
     if kind is RelationshipType.OUTDOOR_INDOOR_UNIT:
         return ((kind, "indoor_unit_id", rel.indoor_unit_id),)
     if kind is RelationshipType.ROOM_TERMINAL:
