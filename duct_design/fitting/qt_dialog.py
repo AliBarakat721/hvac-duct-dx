@@ -153,7 +153,7 @@ class AddFittingInputDialog(QDialog):
         identity_form.addRow("Reference velocity basis", self.reference_combo)
         self.density_edit = QLineEdit()
         self.density_edit.setPlaceholderText("Required; kg/m³")
-        identity_form.addRow("Air density (kg/m³)", self.density_edit)
+        identity_form.addRow("Air density (kg/m³; match fan boundary)", self.density_edit)
         self.velocity_edit = QLineEdit()
         self.velocity_edit.setPlaceholderText("Required only for USER_DEFINED (FPM)")
         identity_form.addRow("Explicit reference velocity (FPM)", self.velocity_edit)
@@ -174,6 +174,10 @@ class AddFittingInputDialog(QDialog):
         for direction in ("CONVERGING", "DIVERGING", "STRAIGHT", "BRANCH"):
             self.flow_direction_combo.addItem(direction.title(), direction)
         geometry_form.addRow("Flow direction", self.flow_direction_combo)
+        self.geometry_consistency_checkbox = QCheckBox(
+            "I confirm the ASHRAE equation inputs and network geometry describe the same fitting configuration."
+        )
+        geometry_form.addRow(self.geometry_consistency_checkbox)
         content.addWidget(geometry_group)
 
         advanced_group = QGroupBox("Advanced engineering inputs (optional)")
@@ -288,6 +292,7 @@ class AddFittingInputDialog(QDialog):
             edit.clear()
         self.turning_vane_count_edit.clear()
         self.flow_direction_combo.setCurrentIndex(0)
+        self.geometry_consistency_checkbox.setChecked(False)
         for edit in (
             self.viscosity_edit,
             self.distance_edit,
@@ -402,6 +407,13 @@ class AddFittingInputDialog(QDialog):
             QMessageBox.warning(
                 self, "Fitting Input Incomplete",
                 "Fitting ID, network segment, fitting type, and reference-velocity basis are required.",
+            )
+            return
+        if not self.geometry_consistency_checkbox.isChecked():
+            QMessageBox.warning(
+                self,
+                "Fitting Geometry Confirmation Required",
+                "Confirm that the ASHRAE equation inputs and network geometry describe the same fitting configuration.",
             )
             return
         try:
