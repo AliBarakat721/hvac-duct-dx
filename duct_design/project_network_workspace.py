@@ -438,7 +438,13 @@ class ProjectNetworkWorkspace(QWidget):
                     and not missing_source
                     and bool(relationship_id)
                 )
-                can_remove = relationship_status == "STALE" and missing_source and bool(relationship_id)
+                can_remove = (
+                    relationship_status == "STALE"
+                    and missing_source
+                    and bool(relationship_id)
+                    and relationship_type == "ROOM_TERMINAL"
+                    and bool(relationship.get("terminal_id"))
+                )
                 detail = (
                     f"Relationship ID: {relationship_id}\n"
                     f"Type: {relationship_type}\nStatus: {relationship_status}\n"
