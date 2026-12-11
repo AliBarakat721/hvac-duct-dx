@@ -321,6 +321,18 @@ def _esp_report_items(design_conditions):
     ]
 
 
+def _format_indoor_conditions(conditions):
+    indoor_db = _finite_number(conditions.get("indoor_db"))
+    indoor_wb = _finite_number(conditions.get("indoor_wb"))
+    if indoor_db is None or indoor_wb is None:
+        return "Not provided"
+    return f"{indoor_db:g} °C DB / {indoor_wb:g} °C WB"
+
+
+def _format_outdoor_condition(conditions):
+    outdoor_db = _finite_number(conditions.get("outdoor_db"))
+    return f"{outdoor_db:g} °C DB" if outdoor_db is not None else "Not provided"
+
 def _airflow_reconciliation_label(conditions):
     from airflow_utils import reconcile_airflow
 
@@ -450,8 +462,8 @@ def render_system_block(doc, system_name, data, design_conditions,
     _h.paragraph_format.keep_with_next = True
 
     items = [
-        ("Indoor Conditions", "27 °C DB / 19 °C WB"),
-        ("Outdoor Ambient", f"{dc.get('outdoor_db', 43)} °C DB"),
+        ("Indoor Conditions", _format_indoor_conditions(dc)),
+        ("Outdoor Ambient", _format_outdoor_condition(dc)),
         ("Required Total Cooling Load", f"{dc.get('total_btu', 0):,.0f} Btu/hr"),
         ("Required Sensible Cooling Load",
          f"{dc.get('sensible_btu', 0):,.0f} Btu/hr"),
@@ -768,8 +780,8 @@ def generate_detailed_report(db_path, system_model, design_conditions,
     heading.paragraph_format.keep_with_next = True
 
     items = [
-        ("Indoor Conditions", "27 °C DB / 19 °C WB"),
-        ("Outdoor Ambient", f"{dc.get('outdoor_db', 43)} °C DB"),
+        ("Indoor Conditions", _format_indoor_conditions(dc)),
+        ("Outdoor Ambient", _format_outdoor_condition(dc)),
         ("Required Total Cooling Load", f"{dc.get('total_btu', 0):,.0f} Btu/hr"),
         ("Required Sensible Cooling Load", f"{dc.get('sensible_btu', 0):,.0f} Btu/hr"),
     ]
