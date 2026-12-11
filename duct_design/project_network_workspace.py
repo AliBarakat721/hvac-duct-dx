@@ -179,6 +179,33 @@ class ProjectNetworkWorkspace(QWidget):
                     )
                     self._item(mapping_group, label, "", str(dict(mapping)))
 
+            return_records = [
+                record for record in state.get("return_terminals", [])
+                if isinstance(record, Mapping)
+                and str(record.get("network_id") or "") == str(network_id)
+            ]
+            return_group = QTreeWidgetItem(
+                top, [f"Explicit return records ({len(return_records)})", "RETURN INPUT"]
+            )
+            for record in return_records:
+                grille_id = str(record.get("return_grille_id") or "Unknown grille")
+                room_id = str(record.get("project_room_id") or "Room unresolved")
+                airflow = record.get("return_airflow_cfm")
+                label = f"{grille_id} · {room_id} · {airflow} CFM"
+                detail = (
+                    f"Return grille: {grille_id}\\nCanonical room: {room_id}\\n"
+                    f"System: {record.get('system_id')}\\n"
+                    f"Return airflow: {record.get('return_airflow')} "
+                    f"{record.get('return_airflow_unit') or 'CFM'}\\n"
+                    f"Normalized airflow: {airflow} CFM\\n"
+                    f"Terminal: {record.get('terminal_id') or 'Not mapped'}\\n"
+                    f"Placement: {record.get('placement_id') or 'Not recorded'}\\n"
+                    f"Revision: {record.get('revision') or 'Unknown'}\\n"
+                    f"Source: {record.get('source') or 'Not recorded'}\\n"
+                    f"Provenance: {record.get('provenance') or 'Not recorded'}"
+                )
+                self._item(return_group, label, "EXPLICIT", detail)
+
             fitting_records = snapshot.get("fitting_results") or []
             fitting_group = QTreeWidgetItem(top, [f"Fitting evidence ({len(fitting_records)})", "PROVENANCE"])
             for record in fitting_records:
