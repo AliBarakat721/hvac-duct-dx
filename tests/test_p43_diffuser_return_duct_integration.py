@@ -429,6 +429,7 @@ def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeyp
 def test_main_return_airflow_updates_single_explicit_p4_return_record(monkeypatch):
     import main
     import integration.p4_dependency_coordinator as p4_coordinator
+    from duct_design.orchestrator import to_primitive
     from integration.duct_network_integration import ReturnAirTerminalRecord
     from integration.p4_dependency_coordinator import (
         empty_p4_state,
@@ -455,6 +456,20 @@ def test_main_return_airflow_updates_single_explicit_p4_return_record(monkeypatc
             terminal_id="TR-A", network_id="RET-1",
         ),),
     )
+    return_network = DuctNetwork(
+        "RET-1",
+        NetworkType.RETURN,
+        (DuctNode("RGA", NodeType.TERMINAL), DuctNode("AHU", NodeType.END)),
+        (DuctNetworkSegment("RET-SEG", "RGA", "AHU", 10.0),),
+        (DuctTerminal("TR-A", "RGA", 350.0, room_a.room_id),),
+        "AHU",
+        sink_node_id="AHU",
+    )
+    app._p4_state["networks"]["RET-1"] = {
+        "system_id": "SYS-1",
+        "network": to_primitive(return_network),
+        "result_snapshot": {"dependency_status": "CURRENT"},
+    }
     app._equipment_context = lambda: ctx
     app.duct_design_page = SimpleNamespace(set_project_network_state=lambda _state: None)
     app._mark_project_dirty = lambda: None
