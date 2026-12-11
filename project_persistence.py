@@ -410,6 +410,11 @@ def validate_project_document(document: Any) -> dict:
         if (not isinstance(value, expected)
                 or isinstance(value, bool) and expected != str):
             raise ProjectFileError(f"settings.{key} has an invalid or missing value.")
+    pressure_mode = settings.get("diffuser_pressure_mode")
+    if pressure_mode is not None and pressure_mode not in {
+            "unspecified", "hard_limit", "preference"}:
+        raise ProjectFileError(
+            "settings.diffuser_pressure_mode must be unspecified, hard_limit, or preference.")
     for key in ("diffuser_max_nc", "diffuser_max_dp_inwg",
                 "diffuser_room_width_ft", "diffuser_room_length_ft",
                 "diffuser_ceiling_height_ft"):
