@@ -18,6 +18,7 @@ IN_TO_M = 0.0254
 PA_PER_IN_WG = 249.08891
 PA_PER_100FT_TO_IN_WG = 30.48 / PA_PER_IN_WG
 AIR_GAS_CONSTANT = 287.05  # J/(kg K), dry air
+_DUCT_CATALOG = DuctCatalogRepository()
 
 
 class DuctDesignCalculationError(ValueError):
@@ -129,6 +130,11 @@ def validate_design_options(options: DuctDesignOptions) -> None:
     if not math.isfinite(options.air_temperature_c) or options.air_temperature_c <= -273.15:
         raise DuctDesignCalculationError("Air temperature must be above absolute zero.")
     _finite_positive("absolute roughness", options.roughness_mm, allow_zero=True)
+    if options.air_relative_humidity_pct is not None and (
+        not math.isfinite(options.air_relative_humidity_pct)
+        or not 0.0 <= options.air_relative_humidity_pct <= 100.0
+    ):
+        raise DuctDesignCalculationError("Relative humidity must be between 0 and 100%.")
     if options.max_height_in < options.min_height_in:
         raise DuctDesignCalculationError("Maximum height is below minimum height.")
     if options.max_width_in < options.min_width_in:
@@ -144,7 +150,7 @@ def air_properties(temperature_c: float, absolute_pressure_kpa: float, relative_
         raise DuctDesignCalculationError("Air temperature must be above absolute zero.")
     if relative_humidity_pct is not None and (not math.isfinite(relative_humidity_pct) or not 0.0 <= relative_humidity_pct <= 100.0):
         raise DuctDesignCalculationError("Relative humidity must be between 0 and 100%.")
-    catalog_values = DuctCatalogRepository().get_air_properties(temperature_c, absolute_pressure_kpa=absolute_pressure_kpa, relative_humidity_pct=relative_humidity_pct)
+    catalog_values = _DUCT_CATALOG.get_air_properties(temperature_c, absolute_pressure_kpa=absolute_pressure_kpa, relative_humidity_pct=relative_humidity_pct)
     if catalog_values is not None:
         return catalog_values
     temp_k = temperature_c + 273.15
@@ -229,7 +235,7 @@ def evaluate_rectangular_duct(
 
     width_m, height_m = width_in * IN_TO_M, height_in * IN_TO_M
     area_m2 = width_m * height_m
-    lps_per_cfm = DuctCatalogRepository().get_conversion_factor("L/s per cfm")
+    lps_per_cfm = _DUCT_CATALOG.get_conversion_factor("L/s per cfm")
     cfm_to_m3_s = (lps_per_cfm / 1000.0) if lps_per_cfm is not None else CFM_TO_M3_S
     flow_m3_s = segment.airflow_cfm * cfm_to_m3_s
     velocity_m_s = flow_m3_s / area_m2
