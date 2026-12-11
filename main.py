@@ -6704,6 +6704,24 @@ class App(QMainWindow):
                     )
                 self.duct_design_page.set_project_network_state(self._p4_state)
             self._mark_project_dirty()
+            p4_allocations = [
+                record for record in (self._p4_state or {}).get("airflow_allocations", [])
+                if isinstance(record, dict)
+                and str(record.get("system_id") or "") == str(sys_name)
+            ]
+            if p4_allocations:
+                if return_records:
+                    self.status.setText(
+                        "Return airflow changed. The explicit P4 return network is stale "
+                        "and requires a new validated network calculation. Supply diffuser "
+                        "selection was not recalculated because its airflow inputs did not change."
+                    )
+                else:
+                    self.status.setText(
+                        "Return airflow changed, but this P4 system has no explicit return "
+                        "terminal records. No return network or pressure result can be verified."
+                    )
+                return
         self._calculate_current_diffuser()
 
     def _apply_diffuser_fallback(self):
