@@ -59,6 +59,11 @@ https://handbook.ashrae.org/Handbooks/F25/SI/F25_Ch20/F25_Ch20_si.aspx
   An independently reconciled SI implementation is required before adding one.
 - Manufacturer performance points in the current catalog are transcribed
   records with verification limitations. They are not newly certified data.
+- A compact Price Industries SCD performance point (tested per ASHRAE
+  Standard 70-2023) is documented in
+  `docs/MANUFACTURER_REFERENCE_DATA_AUDIT.md` as an external comparison only.
+  It is not loaded into the production registry because the neck mapping and
+  redistribution license are not independently established.
 
 ## Remaining work before merge
 
@@ -71,9 +76,12 @@ https://handbook.ashrae.org/Handbooks/F25/SI/F25_Ch20/F25_Ch20_si.aspx
   curved nonisothermal trajectories remain unimplemented; velocity coverage
   stays disabled until a spatial velocity model is validated.
 - Phase 5 now attaches Zone 3 throw screening to selected P4 catalog results
-  and up to eight catalog alternatives, displaying the top three. The
-  screening does not change catalog ranking or make a compliance decision.
-  It uses only known neck geometry for CCD/4SCD; 3SCD remains unsupported.
+  and up to eight catalog alternatives, displaying the top three. It uses
+  each candidate's airflow per diffuser, quantity, known neck geometry,
+  room bounding dimensions, and mounting height when available. The existing
+  page-5 ceiling-height airflow table is shown as an unverified advisory only;
+  it does not change catalog ranking or make a compliance decision. It uses
+  only known neck geometry for CCD/4SCD; 3SCD remains unsupported.
 - Final review still requires the full CI run on the latest PR head, visual UI
   review, and an integration diff review before merge.
 
