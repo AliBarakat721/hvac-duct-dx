@@ -6830,6 +6830,44 @@ class App(QMainWindow):
             + ("; engineering review required." if layout.warnings else "."))
         self._mark_project_dirty()
 
+    def _resolve_p4_relationship(self, relationship_id: str) -> bool:
+        """Record explicit user review of a stale CAD relationship."""
+        from integration.project_relationships import (
+            RelationshipContractError,
+            RelationshipStatus,
+        )
+
+        relationship = self.project_relationships.get(str(relationship_id))
+        if relationship is None or relationship.status is not RelationshipStatus.STALE:
+            self.status.setText("The selected CAD relationship is not awaiting stale-mapping review.")
+            return False
+        if "source_entity_missing_from_revision" in relationship.stale_reasons:
+            self.status.setText(
+                "This CAD entity is missing from the current drawing revision. "
+                "It cannot be confirmed; restore/remap the source entity first."
+            )
+            return False
+        try:
+            self.project_relationships = self.project_relationships.with_status(
+                relationship.relationship_id,
+                RelationshipStatus.RESOLVED,
+                actor="user",
+                reason="User reviewed and explicitly accepted the current CAD-to-project mapping.",
+            )
+        except RelationshipContractError as exc:
+            self.status.setText(f"CAD mapping review blocked: {exc}")
+            return False
+
+        self.duct_design_page.set_project_network_state(
+            self._p4_state, self.project_relationships
+        )
+        self._mark_project_dirty()
+        self.status.setText(
+            f"CAD relationship {relationship_id} marked RESOLVED by user review. "
+            "Recalculate the affected project network to refresh its engineering result."
+        )
+        return True
+
     def _recalculate_p4_network(self, network_id: str) -> bool:
         """Recalculate one saved P4 network through the canonical application service."""
         from integration.cad_p4_application import (
