@@ -293,6 +293,9 @@ def update_p4_return_terminal_airflow(
     networks = p4_state.get("networks")
     if not isinstance(networks, dict):
         raise ValueError("Canonical P4 network records are unavailable.")
+    system_results = p4_state.get("system_results")
+    if system_results is not None and not isinstance(system_results, dict):
+        raise ValueError("Canonical P4 system result records are invalid.")
     entry = networks.get(record.network_id)
     if not isinstance(entry, dict) or not isinstance(entry.get("network"), Mapping):
         raise ValueError(f"Canonical return network {record.network_id!r} is unavailable.")
@@ -671,7 +674,7 @@ def update_p4_system_fan_boundary(
             synchronized_fittings.append(fitting_payload)
         updates.append((snapshot, calculation_inputs, synchronized_fittings))
 
-    system_snapshot = (p4_state.get("system_results") or {}).get(system)
+    system_snapshot = (system_results or {}).get(system)
     synchronized_system_fittings = None
     if isinstance(system_snapshot, dict):
         system_inputs = system_snapshot.get("calculation_inputs")
@@ -694,7 +697,10 @@ def update_p4_system_fan_boundary(
                 boundary_payload, sort_keys=True, separators=(",", ":"), allow_nan=False
             ).encode("utf-8")
         ).hexdigest()
-    system_snapshot = p4_state.setdefault("system_results", {}).get(system)
+    if system_results is None:
+        p4_state["system_results"] = {}
+        system_results = p4_state["system_results"]
+    system_snapshot = system_results.get(system)
     if isinstance(system_snapshot, dict):
         system_snapshot["dependency_status"] = "STALE"
         system_snapshot["stale_reason"] = reason
