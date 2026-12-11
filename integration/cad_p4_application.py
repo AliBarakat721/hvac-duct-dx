@@ -359,7 +359,7 @@ def integrate_cad_network_into_p4(
             return_terminals=return_terminals,
             all_networks=all_networks,
             network_system_ids=network_system_ids,
-            cad_drawings=(CadDrawingContext(identity.drawing_id, cad_import),),
+            cad_drawings=(CadDrawingContext(identity.drawing_id, cad_import, identity.session_id),),
         )
         record_p4_network_outcome(next_state, network, outcome)
     except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError, RuntimeError) as exc:
