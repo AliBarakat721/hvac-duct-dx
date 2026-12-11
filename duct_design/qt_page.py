@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import json
+import math
 from dataclasses import asdict
 
 from PySide6.QtCore import Qt, Signal
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .catalog import DuctCatalogRepository
 from .engine import (
     DuctDesignCalculationError,
     DuctDesignOptions,
@@ -225,6 +227,16 @@ class DuctDesignTab(QWidget):
         self.temperature = self._number(10, 60, 1, 20, " °C")
         self.pressure = self._number(50, 120, 3, 101.325, " kPa abs")
         self.roughness = self._number(0, 5, 3, 0.09, " mm")
+        self.roughness_material_combo = QComboBox()
+        self.roughness_material_combo.setObjectName("ductRoughnessMaterial")
+        self.roughness_material_combo.addItem("Custom roughness (mm)")
+        self.roughness_condition_combo = QComboBox()
+        self.roughness_condition_combo.setObjectName("ductRoughnessCondition")
+        self.roughness_condition_combo.addItem("Select condition")
+        self._roughness_catalog = DuctCatalogRepository()
+        self._roughness_records = self._roughness_catalog.list_duct_roughness()
+        for material in sorted({row["material"] for row in self._roughness_records}):
+            self.roughness_material_combo.addItem(material)
         fields = [
             ("Maximum velocity", self.max_velocity),
             ("Maximum friction rate", self.max_friction),
@@ -247,8 +259,16 @@ class DuctDesignTab(QWidget):
         self.max_friction.setToolTip("Straight-duct friction criterion; fitting losses are reported separately.")
         self.max_aspect.setToolTip("Project screening cap; not a universal code limit.")
         self.roughness.setToolTip("SMACNA clean galvanized reference is 0.09 mm; override only with a documented basis.")
+        criteria.addWidget(QLabel("Roughness material"), 8, 0)
+        criteria.addWidget(self.roughness_material_combo, 8, 1)
+        criteria.addWidget(QLabel("Material condition"), 8, 2)
+        criteria.addWidget(self.roughness_condition_combo, 8, 3)
         left.addWidget(criteria_group)
 
+        self.roughness_material_combo.currentTextChanged.connect(
+            self._roughness_material_changed
+        )
+        self.roughness_condition_combo.currentTextChanged.connect(self._mark_stale)
         actions = QHBoxLayout()
         self.calculate_button = QPushButton("Calculate duct sizes")
         self.calculate_button.setObjectName("success")
@@ -287,6 +307,7 @@ class DuctDesignTab(QWidget):
         self.sizing_mode.currentIndexChanged.connect(self._sizing_mode_changed)
         self.target_friction_rate.valueChanged.connect(self._mark_stale)
         self._sizing_mode_changed()
+        self._roughness_material_changed(self.roughness_material_combo.currentText())
 
     @staticmethod
     def _number(minimum: float, maximum: float, decimals: int, value: float, suffix: str) -> QDoubleSpinBox:
@@ -324,6 +345,28 @@ class DuctDesignTab(QWidget):
             self.segment_table.removeRow(row)
         if rows:
             self._mark_stale()
+
+    def _roughness_material_changed(self, material: str) -> None:
+        """Populate exact condition choices without silently choosing one."""
+        self.roughness_condition_combo.blockSignals(True)
+        self.roughness_condition_combo.clear()
+        if self.roughness_material_combo.currentIndex() == 0:
+            self.roughness_condition_combo.addItem("Select condition")
+            self.roughness_condition_combo.setEnabled(False)
+            self.roughness.setEnabled(True)
+        else:
+            self.roughness_condition_combo.addItem("Select condition")
+            conditions = sorted(
+                row["condition"]
+                for row in self._roughness_records
+                if row["material"] == material
+            )
+            self.roughness_condition_combo.addItems(conditions)
+            self.roughness_condition_combo.setEnabled(True)
+            self.roughness.setEnabled(False)
+        self.roughness_condition_combo.setCurrentIndex(0)
+        self.roughness_condition_combo.blockSignals(False)
+        self._mark_stale()
 
     def _sizing_mode_changed(self, *_args) -> None:
         target_mode = self.sizing_mode.currentText() == self.TARGET_FRICTION
@@ -513,6 +556,18 @@ class DuctDesignTab(QWidget):
             air_temperature_c=self.temperature.value(),
             absolute_pressure_kpa=self.pressure.value(),
             roughness_mm=self.roughness.value(),
+            roughness_material=(
+                None if self.roughness_material_combo.currentIndex() == 0
+                else self.roughness_material_combo.currentText()
+            ),
+            roughness_condition=(
+                None if self.roughness_material_combo.currentIndex() == 0
+                else (
+                    self.roughness_condition_combo.currentText()
+                    if self.roughness_condition_combo.currentIndex() > 0
+                    else ""
+                )
+            ),
         )
 
     def calculate(self) -> bool:
@@ -699,6 +754,17 @@ class DuctDesignTab(QWidget):
             "input_json": self.engineering_input.toPlainText(),
             "result_snapshot": to_primitive(self._engineering_result) if self._engineering_result else None,
             "cart_result_snapshot": self._cart_result_snapshot,
+            "roughness_selection": {
+                "material": (
+                    None if self.roughness_material_combo.currentIndex() == 0
+                    else self.roughness_material_combo.currentText()
+                ),
+                "condition": (
+                    None if self.roughness_condition_combo.currentIndex() == 0
+                    else self.roughness_condition_combo.currentText()
+                ),
+                "roughness_mm": self.roughness.value(),
+            },
         }
 
     def restore_project_data(self, payload: dict | None) -> bool:
@@ -710,6 +776,38 @@ class DuctDesignTab(QWidget):
         if not isinstance(source, str):
             raise ValueError("Saved engineering input_json must be a string.")
         self.engineering_input.setPlainText(source)
+        roughness_selection = payload.get("roughness_selection")
+        if isinstance(roughness_selection, dict):
+            roughness_mm = roughness_selection.get("roughness_mm", 0.09)
+            if (
+                not isinstance(roughness_mm, (int, float))
+                or isinstance(roughness_mm, bool)
+                or not math.isfinite(roughness_mm)
+            ):
+                raise ValueError("Saved roughness_mm must be a finite number.")
+            self.roughness.setValue(float(roughness_mm))
+            material = roughness_selection.get("material")
+            condition = roughness_selection.get("condition")
+            if material is None:
+                self.roughness_material_combo.setCurrentIndex(0)
+            else:
+                if not isinstance(material, str) or not material.strip():
+                    raise ValueError("Saved roughness material must be a non-empty string.")
+                material_index = self.roughness_material_combo.findText(material)
+                if material_index <= 0:
+                    raise ValueError(
+                        f"Saved roughness material {material!r} is not in the current catalog."
+                    )
+                self.roughness_material_combo.setCurrentIndex(material_index)
+                if condition is not None:
+                    if not isinstance(condition, str) or not condition.strip():
+                        raise ValueError("Saved roughness condition must be a non-empty string.")
+                    condition_index = self.roughness_condition_combo.findText(condition)
+                    if condition_index <= 0:
+                        raise ValueError(
+                            f"Saved roughness condition {condition!r} is not in the current catalog."
+                        )
+                    self.roughness_condition_combo.setCurrentIndex(condition_index)
         cart_snapshot = payload.get("cart_result_snapshot")
         if isinstance(cart_snapshot, dict):
             self._cart_result_snapshot = dict(cart_snapshot)

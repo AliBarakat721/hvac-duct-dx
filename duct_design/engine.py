@@ -50,6 +50,8 @@ class DuctDesignOptions:
     air_temperature_c: float = 20.0
     absolute_pressure_kpa: float = 101.325
     roughness_mm: float = 0.09
+    roughness_material: str | None = None
+    roughness_condition: str | None = None
 
 
 @dataclass(frozen=True)
@@ -111,6 +113,23 @@ def validate_design_inputs(
     return normalized_rows
 
 
+def _validate_roughness_selection(options: DuctDesignOptions) -> None:
+    """Require an exact material/condition pair whenever catalog roughness is selected."""
+    if (options.roughness_material is None) != (options.roughness_condition is None):
+        raise DuctDesignCalculationError(
+            "Select both a duct roughness material and condition, or leave both unset."
+        )
+    if options.roughness_material is not None and (
+        not isinstance(options.roughness_material, str)
+        or not isinstance(options.roughness_condition, str)
+        or not options.roughness_material.strip()
+        or not options.roughness_condition.strip()
+    ):
+        raise DuctDesignCalculationError(
+            "Duct roughness material and condition cannot be blank."
+        )
+
+
 def validate_design_options(options: DuctDesignOptions) -> None:
     """Validate shared design criteria independently of any segment airflow."""
     positive_fields = (
@@ -129,6 +148,7 @@ def validate_design_options(options: DuctDesignOptions) -> None:
     if not math.isfinite(options.air_temperature_c) or options.air_temperature_c <= -273.15:
         raise DuctDesignCalculationError("Air temperature must be above absolute zero.")
     _finite_positive("absolute roughness", options.roughness_mm, allow_zero=True)
+    _validate_roughness_selection(options)
     if options.max_height_in < options.min_height_in:
         raise DuctDesignCalculationError("Maximum height is below minimum height.")
     if options.max_width_in < options.min_width_in:
@@ -226,6 +246,7 @@ def evaluate_rectangular_duct(
     options: DuctDesignOptions,
 ) -> DuctSizingResult:
     """Evaluate one specified rectangular section using equivalent-round friction."""
+    _validate_roughness_selection(options)
     _finite_positive("duct width", width_in)
     _finite_positive("duct height", height_in)
     _finite_positive("airflow", segment.airflow_cfm)
@@ -244,8 +265,18 @@ def evaluate_rectangular_duct(
     eq_velocity_m_s = flow_m3_s / eq_area_m2
     density, viscosity = air_properties(options.air_temperature_c, options.absolute_pressure_kpa)
     reynolds = density * eq_velocity_m_s * eq_d_m / viscosity
+    selected_roughness_mm = options.roughness_mm
+    if options.roughness_material is not None and options.roughness_condition is not None:
+        selected_roughness = _DUCT_CATALOG.get_duct_roughness(
+            options.roughness_material, options.roughness_condition
+        )
+        if selected_roughness is None:
+            raise DuctDesignCalculationError(
+                "The selected duct roughness material/condition is not present in the reference database."
+            )
+        selected_roughness_mm = float(selected_roughness["roughness_mm"])
     friction_factor, transitional = _friction_factor(
-        reynolds, eq_d_m, options.roughness_mm / 1000.0
+        reynolds, eq_d_m, selected_roughness_mm / 1000.0
     )
 
     dynamic_rect_pa = 0.5 * density * velocity_m_s**2
