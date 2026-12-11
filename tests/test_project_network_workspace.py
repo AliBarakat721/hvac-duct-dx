@@ -140,9 +140,14 @@ def test_mapped_return_terminal_edit_emits_explicit_grille_update(monkeypatch, q
                     "network": {
                         "network_id": "RET-1",
                         "network_type": "RETURN",
-                        "nodes": [],
+                        "nodes": [{"node_id": "N1", "node_type": "TERMINAL"}],
                         "segments": [],
-                        "terminals": [],
+                        "terminals": [{
+                            "terminal_id": "TR-1",
+                            "node_id": "N1",
+                            "room_id": "ROOM-1",
+                            "required_airflow_cfm": 350.0,
+                        }],
                     },
                     "result_snapshot": {"dependency_status": "CURRENT"},
                 },
