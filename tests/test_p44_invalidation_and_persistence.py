@@ -27,7 +27,7 @@ from duct_design.network import (
     NodeType,
 )
 from duct_design.reporting import export_engineering_report
-from duct_design.orchestrator import to_primitive
+from duct_design.orchestrator import FanBoundaryInput, to_primitive
 from equipment_selection.persistence import ConfirmedSelection
 from integration.airflow_allocation import (
     AirflowAllocationRecord,
@@ -60,6 +60,7 @@ from integration.p4_dependency_coordinator import (
     set_p4_allocations,
     set_p4_return_terminals,
     update_p4_return_terminal_airflow,
+    update_p4_system_fan_boundary,
 )
 from integration.project_relationships import (
     AirTerminalKind,
@@ -304,6 +305,46 @@ def test_p4_snapshot_preserves_exact_enriched_calculation_network():
             outcome.engineering_result.network
         )
         assert snapshot["calculation_network"]["network_id"] == source_network.network_id
+
+
+def test_system_fan_boundary_update_stales_every_network_in_that_system():
+    _, _, p4_state, _, _, _ = _build_full_project()
+    boundary = FanBoundaryInput(
+        fan_id="AHU-SYS-1",
+        inlet_reference="return inlet plane",
+        outlet_reference="supply outlet plane",
+        inlet_velocity_fpm=650.0,
+        outlet_velocity_fpm=900.0,
+        boundaries_defined=True,
+        known_components_complete=True,
+    )
+
+    affected = update_p4_system_fan_boundary(
+        p4_state, system_id="SYS-1", fan_boundary=boundary
+    )
+
+    assert affected == ("RET-1", "SUP-1")
+    for network_id in affected:
+        snapshot = p4_state["networks"][network_id]["result_snapshot"]
+        assert snapshot["dependency_status"] == "STALE"
+        assert snapshot["provenance"]["calculation_inputs"]["fan_boundary"] == to_primitive(boundary)
+        assert snapshot["system_fan_boundary_fingerprint"]
+    assert p4_state["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
+
+
+def test_system_fan_boundary_update_fails_without_mutating_incomplete_system():
+    _, _, p4_state, _, _, _ = _build_full_project()
+    before = copy.deepcopy(p4_state)
+    del p4_state["networks"]["RET-1"]["result_snapshot"]["provenance"]["calculation_inputs"]
+
+    expected = copy.deepcopy(p4_state)
+    with pytest.raises(ValueError, match="no reproducible calculation-input snapshot"):
+        update_p4_system_fan_boundary(
+            p4_state,
+            system_id="SYS-1",
+            fan_boundary=FanBoundaryInput(fan_id="AHU-SYS-1"),
+        )
+    assert p4_state == expected
 
 
 def test_return_airflow_update_changes_typed_network_and_stales_snapshot():
