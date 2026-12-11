@@ -1360,27 +1360,145 @@ class App(QMainWindow):
                 "source": "hap_room_engineering",
                 "phase2_room": None,
                 "esp_source_reference": (
-                    (getattr(self, "_hap_import_lifecycle", {}).get("current") or {})
+                    system.get("esp_source_reference")
+                    or (getattr(self, "_hap_import_lifecycle", {}).get("current") or {})
                     .get("source_filename")
                 ),
             })
         return records
 
+    def _p3_reset_active_selection(self, message=None):
+        """Invalidate candidates whenever the selected room/system changes."""
+        self._p3_requirement = None
+        self._p3_outcome = None
+        self._p3_rows = []
+        if hasattr(self, "p3_table"):
+            self.p3_table.setRowCount(0)
+            self.p3_table.setColumnCount(0)
+        if hasattr(self, "p3_detail"):
+            self.p3_detail.clear()
+        if hasattr(self, "p3_confirm_btn"):
+            self.p3_confirm_btn.setEnabled(False)
+        if hasattr(self, "p3_search_btn"):
+            self.p3_search_btn.setEnabled(False)
+        if message and hasattr(self, "p3_requirement"):
+            self.p3_requirement.setText(message)
+
+    def _p3_sync_system_combo(self, system_id=None):
+        """Keep the Phase 3 room picker aligned with the active HAP system."""
+        combo = getattr(self, "p3_system_combo", None)
+        if combo is None:
+            return False
+        records = self._p3_room_records()
+        previous_room_id = combo.currentData()
+        previous_record = next(
+            (item for item in records if item["room_id"] == previous_room_id),
+            None,
+        )
+        if system_id is None and 0 <= self._current_system_idx < len(self.systems):
+            system_id = str(self.systems[self._current_system_idx].get("name") or "")
+        system_id = str(system_id or "").strip()
+
+        target_index = -1
+        if previous_record and (
+            not system_id or str(previous_record.get("system_id") or "") == system_id
+        ):
+            target_index = next(
+                (
+                    index for index, record in enumerate(records)
+                    if record["room_id"] == previous_room_id
+                ),
+                -1,
+            )
+        if target_index < 0 and system_id:
+            target_index = next(
+                (
+                    index for index, record in enumerate(records)
+                    if str(record.get("system_id") or "").strip() == system_id
+                ),
+                -1,
+            )
+
+        previous_data = combo.currentData()
+        self._p3_syncing_system = True
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            for record in records:
+                label = record.get("room_name") or record.get("room_id")
+                combo.addItem(str(label), record["room_id"])
+            # QComboBox selects row zero automatically when items are added.
+            # Clear that implicit selection if no room belongs to the active system.
+            combo.setCurrentIndex(
+                target_index if 0 <= target_index < combo.count() else -1
+            )
+        finally:
+            combo.blockSignals(False)
+            self._p3_syncing_system = False
+        return previous_data != combo.currentData()
+
+    def _p3_on_system_combo_changed(self, *_):
+        """Selecting a Phase 3 room also selects its owning HAP system."""
+        if getattr(self, "_p3_syncing_system", False):
+            return
+        room = self._p3_selected_room()
+        if room is None:
+            self._p3_reset_active_selection(
+                "Select a valid room/system before loading requirements.")
+            return
+        system_id = str(room.get("system_id") or "").strip()
+        system_index = next(
+            (
+                index for index, system in enumerate(self.systems)
+                if str(system.get("name") or "").strip() == system_id
+            ),
+            -1,
+        )
+        if system_index < 0:
+            self._p3_reset_active_selection(
+                f"Selected room belongs to {system_id or 'an unknown system'}, "
+                "which is not present in the HAP systems list.")
+            return
+        if system_index != self._current_system_idx:
+            self._p3_reset_active_selection(
+                f"Active system changed to {system_id}. Loading its engineering "
+                "requirement; previous candidates have been discarded.")
+            self._load_system_into_fields(system_index, run_legacy_search=False)
+        else:
+            self._p3_reset_active_selection(
+                "Room/system changed. Loading the selected room requirement.")
+
+        # The room picker is the Phase 3 source of truth. Once its owning
+        # system has been synchronized into the legacy input fields, rebuild
+        # the requirement for this exact room. This also ensures that a
+        # previous room's candidate set can never remain actionable.
+        self._p3_load_requirement()
+
     def _p3_refresh_systems(self):
         if not hasattr(self, "p3_system_combo"):
             return
-        previous = self.p3_system_combo.currentData()
-        self.p3_system_combo.blockSignals(True)
-        try:
-            self.p3_system_combo.clear()
-            for record in self._p3_room_records():
-                self.p3_system_combo.addItem(record["room_name"], record["room_id"])
-            if previous is not None:
-                index = self.p3_system_combo.findData(previous)
-                if index >= 0:
-                    self.p3_system_combo.setCurrentIndex(index)
-        finally:
-            self.p3_system_combo.blockSignals(False)
+        system_id = None
+        if 0 <= self._current_system_idx < len(self.systems):
+            system_id = str(self.systems[self._current_system_idx].get("name") or "")
+
+        # A single legacy system and a single Phase 2 system are an
+        # unambiguous one-to-one context even when their display identifiers
+        # differ (for example, a legacy HAP label versus a canonical system ID).
+        # Do not apply this fallback when multiple legacy systems exist: in
+        # that case selecting a different Phase 2 system would be ambiguous.
+        records = self._p3_room_records()
+        phase2_system_ids = {
+            str(record.get("system_id") or "").strip()
+            for record in records
+            if str(record.get("system_id") or "").strip()
+        }
+        if (
+            len(self.systems) == 1
+            and len(phase2_system_ids) == 1
+            and system_id not in phase2_system_ids
+        ):
+            system_id = next(iter(phase2_system_ids))
+        self._p3_sync_system_combo(system_id=system_id)
 
     def _p3_after_project_load(self):
         self._p3_refresh_systems()
@@ -2474,6 +2592,20 @@ class App(QMainWindow):
                 self, "Not Compatible",
                 "Only a compatible candidate can be confirmed.")
             return
+        selected_room = self._p3_selected_room()
+        if (
+            selected_room is None
+            or str(requirement.room_id) != str(selected_room.get("room_id") or "")
+            or str(requirement.system_id) != str(selected_room.get("system_id") or "")
+        ):
+            self._p3_reset_active_selection(
+                "The selected room/system changed after candidate evaluation. "
+                "Reload Requirements and request candidates again.")
+            QMessageBox.warning(
+                self, "Selection Context Changed",
+                "The candidate list belongs to a different room/system. "
+                "Reload requirements before confirming.")
+            return
         from integration.equipment_cart_integration import (
             EquipmentCartError,
             confirm_equipment_selection,
@@ -2482,7 +2614,11 @@ class App(QMainWindow):
         ctx = self._equipment_context()
         try:
             selection = self.selection_service.confirm(
-                requirement, evaluation, confirmed_by="user")
+                requirement,
+                evaluation,
+                confirmed_by="user",
+                expected_system_id=str(selected_room.get("system_id") or ""),
+            )
             confirm_equipment_selection(
                 ctx,
                 selection,
@@ -5857,12 +5993,20 @@ class App(QMainWindow):
             self._updating_systems = False
         self._load_system_into_fields(idx)
 
-    def _load_system_into_fields(self, idx):
-        """Fill the input fields from system idx and run a search."""
+    def _load_system_into_fields(self, idx, *, run_legacy_search=True):
+        """Load one system; optionally run the separate legacy catalog search."""
         if not (0 <= idx < len(self.systems)):
             return
         s = self.systems[idx]
+        previous_system_idx = self._current_system_idx
         self._current_system_idx = idx
+        combo_changed = self._p3_sync_system_combo(
+            system_id=str(s.get("name") or "").strip()
+        )
+        if combo_changed and previous_system_idx != idx:
+            self._p3_reset_active_selection(
+                f"Active system changed to {s.get('name')}. Load Requirements "
+                "before requesting or confirming equipment.")
         self._hap_validation_status = str(s.get("validation_status") or "VALID")
         self._hap_validation_issues = tuple(
             str(issue) for issue in (
@@ -5892,15 +6036,21 @@ class App(QMainWindow):
 
         has_esp = self._apply_imported_esp(s.get("esp"))
 
-        # Mark as Searched (if not already Added)
-        if s["status"] == "Pending":
-            s["status"] = "Searched"
-            self._render_systems_table()
-
-        self.search()
+        if run_legacy_search:
+            # The legacy Catalog Search owns its own status transition and search.
+            if s["status"] == "Pending":
+                s["status"] = "Searched"
+                self._render_systems_table()
+            self.search()
         self._update_systems_nav()
 
-        if has_esp:
+        if not run_legacy_search:
+            self.status.setText(
+                f"{s['name']}: active for Engineering Selection (Phase 3). "
+                "Load Requirements before evaluating equipment."
+            )
+            self.status.setStyleSheet("color: #93c5fd;")
+        elif has_esp:
             self.status.setText(
                 f"📚 {s['name']}: {s['total_btu']:,.0f} Btu/hr  •  "
                 f"{s['cfm']:,.0f} CFM  —  click ⭐ Add Best Match"
