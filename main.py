@@ -6730,6 +6730,57 @@ class App(QMainWindow):
             + ("; engineering review required." if layout.warnings else "."))
         self._mark_project_dirty()
 
+    def _update_p4_return_terminal_airflow(
+        self, system_id: str, return_grille_id: str, airflow_cfm: float
+    ) -> bool:
+        """Update one explicitly mapped return grille through the P4 coordinator."""
+        from integration.p4_dependency_coordinator import (
+            invalidate_for_return_change,
+            update_p4_return_terminal_airflow,
+        )
+
+        try:
+            network_id = update_p4_return_terminal_airflow(
+                self._p4_state,
+                system_id=system_id,
+                return_grille_id=return_grille_id,
+                airflow_cfm=airflow_cfm,
+            )
+            record = next(
+                item for item in self._p4_state["return_terminals"]
+                if str(item.get("system_id") or "") == str(system_id)
+                and str(item.get("return_grille_id") or "") == str(return_grille_id)
+            )
+            context = self._equipment_context()
+            invalidate_for_return_change(
+                context,
+                self._p4_state,
+                room_id=str(record["project_room_id"]),
+                network_ids=(network_id,),
+                reason=(
+                    f"Return airflow for grille {return_grille_id} changed; "
+                    "the saved return network requires recalculation."
+                ),
+                source_value={
+                    "system_id": str(system_id),
+                    "return_grille_id": str(return_grille_id),
+                    "return_airflow_cfm": float(airflow_cfm),
+                },
+            )
+        except (StopIteration, TypeError, ValueError) as exc:
+            self.duct_design_page.set_project_network_state(self._p4_state)
+            self._mark_project_dirty()
+            self.status.setText(f"Return airflow update blocked: {exc}")
+            return False
+
+        self.duct_design_page.set_project_network_state(self._p4_state)
+        self._mark_project_dirty()
+        self.status.setText(
+            f"Return grille {return_grille_id} updated to {float(airflow_cfm):g} CFM. "
+            f"Network {network_id} is STALE and requires recalculation."
+        )
+        return True
+
     def _on_return_cfm_changed(self, value):
         """Persist return airflow and invalidate any explicit P4 return network."""
         sys_name = self.diff_sys_combo.currentText()
