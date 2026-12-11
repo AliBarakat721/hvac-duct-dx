@@ -338,7 +338,6 @@ class DiffuserSelectionService:
                             f"{per_diffuser:g} CFM: {pressure_assessment.rejection_reason}"
                         )
                         continue
-                    pressure = _number(record.get("total_pressure_inwg"))
                     nc = _number(record.get("nc_numeric"))
                     throw_max = _number(record.get("throw_max_ft"))
                     if request.max_nc is not None and (nc is None or nc > request.max_nc):
@@ -457,6 +456,10 @@ class DiffuserSelectionService:
                 "source_sha256": catalog.source_sha256,
                 "printed_page": record.get("printed_page"),
                 "verification_status": record.get("verification_status"),
+                "pressure_value_basis": "total",
+                "pressure_source_field": "total_pressure_inwg",
+                "pressure_constraint_basis": request.pressure_basis,
+                "pressure_limit_mode": pressure_mode,
             },
             candidate=dict(record),
             input_fingerprint=in_fp,
