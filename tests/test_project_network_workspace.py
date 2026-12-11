@@ -249,6 +249,7 @@ def test_stale_network_exposes_recalculation_action(qapp):
         widget.set_project_state({
             "networks": {
                 "SUP-STALE": {
+                    "system_id": "SYS-1",
                     "network": {
                         "network_id": "SUP-STALE",
                         "network_type": "SUPPLY",
@@ -262,10 +263,30 @@ def test_stale_network_exposes_recalculation_action(qapp):
                     },
                 },
             },
+            "system_results": {
+                "SYS-1": {
+                    "system_id": "SYS-1",
+                    "dependency_status": "STALE",
+                    "calculation_status": "INCOMPLETE",
+                    "supply_airflow_cfm": 500.0,
+                    "return_airflow_cfm": 450.0,
+                    "calculation_result": {
+                        "fan_result": {
+                            "fan_total_pressure_inwg": None,
+                            "fan_external_static_pressure_inwg": 0.75,
+                        },
+                    },
+                    "esp_verification": {"status": "unverified"},
+                    "stale_reason": "Return airflow changed.",
+                },
+            },
         })
         network = widget.network_tree.topLevelItem(0)
         widget.network_tree.setCurrentItem(network)
         assert widget.recalculate_network_button.isEnabled()
+        assert "SYSTEM PRESSURE SUMMARY" in widget.details.toPlainText()
+        assert "Return airflow: 450.0 CFM" in widget.details.toPlainText()
+        assert "ESP verification: unverified" in widget.details.toPlainText()
         widget.recalculate_network_button.click()
         assert requests == ["SUP-STALE"]
     finally:
@@ -398,7 +419,14 @@ def test_project_network_workspace_opens_fitting_editor_and_emits_saved_inputs(m
     class FakeFittingEditor:
         Accepted = 1
 
-        def __init__(self, _network, _fittings, *, parent=None):
+        def __init__(
+            self,
+            _network,
+            _fittings,
+            *,
+            fan_boundary_density=None,
+            parent=None,
+        ):
             self.fittings = ()
 
         def exec(self):
@@ -439,7 +467,10 @@ def test_project_network_workspace_opens_fitting_editor_and_emits_saved_inputs(m
                             "segments": [],
                         },
                         "provenance": {
-                            "calculation_inputs": {"fittings": []},
+                            "calculation_inputs": {
+                                "fittings": [],
+                                "fan_boundary": {"air_density_kg_m3": 1.204},
+                            },
                         },
                     },
                 },

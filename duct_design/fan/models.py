@@ -78,6 +78,14 @@ class FanPressurePath:
 
 
 @dataclass(frozen=True)
+class FanBoundaryComponent:
+    """One explicit filter/coil/damper/equipment loss assigned to a fan side."""
+
+    system_type: FanSystemType
+    contribution: PressureContribution
+
+
+@dataclass(frozen=True)
 class FanPressureInput:
     """Fan boundary and pressure paths selected for one calculation."""
 
@@ -92,6 +100,7 @@ class FanPressureInput:
     outlet_velocity_fpm: float | None = None
     boundaries_defined: bool = False
     known_components_complete: bool = False
+    boundary_components: tuple[FanBoundaryComponent, ...] = ()
 
 
 @dataclass(frozen=True)

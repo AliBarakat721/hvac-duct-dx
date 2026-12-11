@@ -27,6 +27,7 @@ from duct_design.network import (
     NodeType,
 )
 from duct_design.reporting import export_engineering_report
+from duct_design.orchestrator import FanBoundaryInput, to_primitive
 from equipment_selection.persistence import ConfirmedSelection
 from integration.airflow_allocation import (
     AirflowAllocationRecord,
@@ -46,6 +47,7 @@ from integration.equipment_cart_integration import (
     replace_equipment_selection,
     replace_outdoor_unit,
 )
+from integration.cad_p4_application import CadP4ApplicationError, recalculate_p4_system
 from integration.p4_dependency_coordinator import (
     empty_p4_state,
     invalidate_for_cad_change,
@@ -59,6 +61,7 @@ from integration.p4_dependency_coordinator import (
     set_p4_allocations,
     set_p4_return_terminals,
     update_p4_return_terminal_airflow,
+    update_p4_system_fan_boundary,
 )
 from integration.project_relationships import (
     AirTerminalKind,
@@ -293,6 +296,303 @@ def _build_full_project():
     record_p4_network_outcome(p4_state, ret_net_1, out_r1)
     return service, ctx, p4_state, (r1, r2, r3), (sup_net_1, sup_net_2, ret_net_1), (out_s1, out_s2, out_r1)
 
+
+
+
+def test_p4_snapshot_preserves_exact_enriched_calculation_network():
+    _, _, p4_state, _, source_networks, outcomes = _build_full_project()
+
+    for source_network, outcome in zip(source_networks, outcomes):
+        snapshot = p4_state["networks"][source_network.network_id]["result_snapshot"]
+        assert snapshot["calculation_network"] == to_primitive(
+            outcome.engineering_result.network
+        )
+        assert snapshot["calculation_network"]["network_id"] == source_network.network_id
+
+
+
+
+def test_individual_network_result_invalidates_combined_system_snapshot():
+    _, _, p4_state, _, networks, outcomes = _build_full_project()
+    p4_state["system_results"]["SYS-1"] = {
+        "system_id": "SYS-1",
+        "network_ids": ["RET-1", "SUP-1"],
+        "dependency_status": "CURRENT",
+        "stale_reason": None,
+        "input_fingerprint": "system-input",
+        "result_fingerprint": "system-result",
+        "fan_boundary": {"fan_id": "FAN-1"},
+    }
+
+    record_p4_network_outcome(p4_state, networks[0], outcomes[0])
+
+    assert p4_state["system_results"]["SYS-1"]["dependency_status"] == "STALE"
+    assert "recalculated independently" in p4_state["system_results"]["SYS-1"]["stale_reason"]
+
+
+def test_recalculate_p4_system_publishes_supply_return_and_survives_save_reopen(tmp_path):
+    service, ctx, p4_state, _, _, _ = _build_full_project()
+
+    result = recalculate_p4_system(ctx, p4_state, system_id="SYS-1")
+
+    assert result.system_id == "SYS-1"
+    assert {item.network_id for item in result.network_outcomes} == {"SUP-1", "RET-1"}
+    system_snapshot = result.p4_state["system_results"]["SYS-1"]
+    assert system_snapshot["dependency_status"] == "CURRENT"
+    assert system_snapshot["network_ids"] == ["RET-1", "SUP-1"]
+    assert set(system_snapshot["network_input_fingerprints"]) == {"RET-1", "SUP-1"}
+    assert set(system_snapshot["network_result_fingerprints"]) == {"RET-1", "SUP-1"}
+    assert system_snapshot["fan_boundary"]["fan_id"] == "FAN-1"
+    for network_id in ("SUP-1", "RET-1"):
+        saved_inputs = (
+            result.p4_state["networks"][network_id]["result_snapshot"]
+            ["provenance"]["calculation_inputs"]
+        )
+        assert saved_inputs["fan_boundary"]["air_density_kg_m3"] == pytest.approx(
+            system_snapshot["fan_boundary"]["air_density_kg_m3"]
+        )
+        assert all(
+            fitting["air_density_kg_m3"]
+            == pytest.approx(system_snapshot["fan_boundary"]["air_density_kg_m3"])
+            for fitting in saved_inputs["fittings"]
+        )
+    assert system_snapshot["calculation_result"]["fan_result"]["system_type"] == "COMPLETE"
+    assert system_snapshot["calculation_status"] == result.outcome.fan_result.status.value
+    assert all(
+        result.p4_state["networks"][network_id]["result_snapshot"]["dependency_status"] == "CURRENT"
+        for network_id in ("SUP-1", "RET-1")
+    )
+
+    doc = create_project_document(
+        ctx.cart,
+        _settings(),
+        systems=[
+            {"system_id": "SYS-1", "name": "SYS-1"},
+            {"system_id": "SYS-2", "name": "SYS-2"},
+        ],
+        project_name="System P4 Round Trip",
+        selections=list(ctx.confirmed_selections.values()),
+        engineering_data={
+            "unified_dependencies": ctx.unified_dependencies,
+            "unified_room_registry": service.to_dict(),
+            "project_components": ctx.project_components,
+            "project_relationships": ctx.project_relationships.to_dict(),
+            "p4_state": result.p4_state,
+        },
+    )
+    from project_persistence import validate_project_document
+
+    missing_network_doc = copy.deepcopy(doc)
+    missing_network_doc["engineering_data"]["p4_state"]["system_results"]["SYS-1"][
+        "network_ids"
+    ] = ["SUP-1"]
+    with pytest.raises(ProjectFileError, match="include every network"):
+        validate_project_document(missing_network_doc)
+
+    mismatched_density_doc = copy.deepcopy(doc)
+    mismatched_density_doc["engineering_data"]["p4_state"]["networks"]["SUP-1"][
+        "result_snapshot"
+    ]["provenance"]["calculation_inputs"]["fan_boundary"]["air_density_kg_m3"] = 1.18
+    with pytest.raises(ProjectFileError, match="fan-boundary density"):
+        validate_project_document(mismatched_density_doc)
+
+    path = tmp_path / "system-p4.ductdx"
+    save_project(path, doc)
+    restored = restore_p4_state(load_project(path))
+    restored_system = restored["system_results"]["SYS-1"]
+    assert restored_system["input_fingerprint"] == system_snapshot["input_fingerprint"]
+    assert restored_system["result_fingerprint"] == system_snapshot["result_fingerprint"]
+    assert restored_system["fan_boundary"] == system_snapshot["fan_boundary"]
+    for network_id in ("SUP-1", "RET-1"):
+        restored_inputs = (
+            restored["networks"][network_id]["result_snapshot"]
+            ["provenance"]["calculation_inputs"]
+        )
+        assert restored_inputs["fan_boundary"]["air_density_kg_m3"] == pytest.approx(
+            restored_system["fan_boundary"]["air_density_kg_m3"]
+        )
+    assert restored_system["calculation_result"] == system_snapshot["calculation_result"]
+
+
+def test_p4_recalculation_rejects_missing_saved_fan_density():
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    del p4_state["networks"]["SUP-1"]["result_snapshot"]["provenance"][
+        "calculation_inputs"
+    ]["fan_boundary"]["air_density_kg_m3"]
+
+    with pytest.raises(CadP4ApplicationError, match="no explicit air density") as error:
+        recalculate_p4_system(ctx, p4_state, system_id="SYS-1")
+
+    assert error.value.staged_p4_state is not None
+    assert all(
+        error.value.staged_p4_state["networks"][network_id]["result_snapshot"][
+            "dependency_status"
+        ] == "STALE"
+        for network_id in ("SUP-1", "RET-1")
+    )
+
+
+def test_p4_system_recalculation_rejects_saved_fitting_density_mismatch():
+    from duct_design.fitting.models import (
+        CoefficientSource,
+        CoefficientValidity,
+        FittingCoefficient,
+        FittingInput,
+        FittingType,
+        ReferenceVelocity,
+    )
+    from duct_design.orchestrator import to_primitive
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
+    fitting_type = FittingType.OTHER
+    fitting = FittingInput(
+        fitting_id="FIT-DENSITY-MISMATCH",
+        segment_id=segment_id,
+        fitting_type=fitting_type,
+        airflow_cfm=500.0,
+        air_density_kg_m3=1.18,
+        coefficient=FittingCoefficient(
+            coefficient_id="COEF-DENSITY-MISMATCH",
+            fitting_type=fitting_type,
+            k=0.25,
+            reference_velocity=ReferenceVelocity.USER_DEFINED,
+            source=CoefficientSource.USER_SUPPLIED,
+            source_reference="P4 density mismatch regression",
+            validity=CoefficientValidity.PROVISIONAL,
+        ),
+        reference_velocity_fpm=900.0,
+    )
+    p4_state["networks"]["SUP-1"]["result_snapshot"]["provenance"][
+        "calculation_inputs"
+    ]["fittings"] = [to_primitive(fitting)]
+
+    with pytest.raises(CadP4ApplicationError, match="does not match fan-boundary") as error:
+        recalculate_p4_system(ctx, p4_state, system_id="SYS-1")
+
+    assert error.value.staged_p4_state is not None
+    assert all(
+        error.value.staged_p4_state["networks"][network_id]["result_snapshot"][
+            "dependency_status"
+        ] == "STALE"
+        for network_id in ("SUP-1", "RET-1")
+    )
+
+
+def test_recalculate_p4_system_rolls_back_every_network_when_a_later_network_fails(monkeypatch):
+    import integration.cad_p4_application as application
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    p4_state["system_results"]["SYS-1"] = {
+        "system_id": "SYS-1",
+        "network_ids": ["RET-1", "SUP-1"],
+        "dependency_status": "CURRENT",
+        "stale_reason": None,
+        "input_fingerprint": "system-input",
+        "result_fingerprint": "system-result",
+        "fan_boundary": {"fan_id": "FAN-1"},
+    }
+    original_state = copy.deepcopy(p4_state)
+    original_dependencies = copy.deepcopy(ctx.unified_dependencies)
+    original_relationships = ctx.project_relationships.to_dict()
+    original_rooms = ctx.project_room_service.create_snapshot()
+    original_run = application.run_integrated_duct_network
+    calls = 0
+
+    def fail_on_second_network(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise ValueError("injected second-network failure")
+        return original_run(*args, **kwargs)
+
+    monkeypatch.setattr(application, "run_integrated_duct_network", fail_on_second_network)
+    with pytest.raises(CadP4ApplicationError, match="injected second-network failure") as error:
+        recalculate_p4_system(ctx, p4_state, system_id="SYS-1")
+
+    assert calls == 2
+    assert p4_state == original_state
+    staged_state = error.value.staged_p4_state
+    assert staged_state is not None
+    assert all(
+        staged_state["networks"][network_id]["result_snapshot"]["dependency_status"] == "STALE"
+        for network_id in ("SUP-1", "RET-1")
+    )
+    assert staged_state["system_results"]["SYS-1"]["dependency_status"] == "STALE"
+    assert ctx.unified_dependencies == original_dependencies
+    assert ctx.project_relationships.to_dict() == original_relationships
+    assert ctx.project_room_service.create_snapshot() == original_rooms
+
+def test_system_fan_boundary_update_stales_every_network_in_that_system():
+    _, _, p4_state, _, _, _ = _build_full_project()
+    p4_state["system_results"]["SYS-1"] = {
+        "system_id": "SYS-1",
+        "network_ids": ["RET-1", "SUP-1"],
+        "dependency_status": "CURRENT",
+        "stale_reason": None,
+        "input_fingerprint": "system-input",
+        "result_fingerprint": "system-result",
+        "fan_boundary": {"fan_id": "OLD-FAN"},
+        "calculation_inputs": {
+            "fittings_by_network": {
+                "SUP-1": [{"fitting_id": "FIT-SUP-1", "air_density_kg_m3": 1.204}],
+                "RET-1": [{"fitting_id": "FIT-RET-1", "air_density_kg_m3": 1.204}],
+            }
+        },
+    }
+    boundary = FanBoundaryInput(
+        fan_id="AHU-SYS-1",
+        inlet_reference="return inlet plane",
+        outlet_reference="supply outlet plane",
+        inlet_velocity_fpm=650.0,
+        outlet_velocity_fpm=900.0,
+        boundaries_defined=True,
+        known_components_complete=True,
+        air_density_kg_m3=1.18,
+    )
+    p4_state["networks"]["SUP-1"]["result_snapshot"]["provenance"]["calculation_inputs"]["fittings"] = [
+        {"fitting_id": "FIT-SUP-1", "air_density_kg_m3": 1.204}
+    ]
+    p4_state["networks"]["RET-1"]["result_snapshot"]["provenance"]["calculation_inputs"]["fittings"] = [
+        {"fitting_id": "FIT-RET-1", "air_density_kg_m3": 1.204}
+    ]
+
+    affected = update_p4_system_fan_boundary(
+        p4_state, system_id="SYS-1", fan_boundary=boundary
+    )
+
+    assert affected == ("RET-1", "SUP-1")
+    for network_id in affected:
+        snapshot = p4_state["networks"][network_id]["result_snapshot"]
+        assert snapshot["dependency_status"] == "STALE"
+        assert snapshot["provenance"]["calculation_inputs"]["fan_boundary"] == to_primitive(boundary)
+        assert all(
+            fitting["air_density_kg_m3"] == pytest.approx(1.18)
+            for fitting in snapshot["provenance"]["calculation_inputs"]["fittings"]
+        )
+        assert snapshot["system_fan_boundary_fingerprint"]
+    assert p4_state["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
+    assert p4_state["system_results"]["SYS-1"]["dependency_status"] == "STALE"
+    assert p4_state["system_results"]["SYS-1"]["fan_boundary"] == to_primitive(boundary)
+    assert all(
+        fitting["air_density_kg_m3"] == pytest.approx(1.18)
+        for rows in p4_state["system_results"]["SYS-1"]["calculation_inputs"]["fittings_by_network"].values()
+        for fitting in rows
+    )
+
+
+def test_system_fan_boundary_update_fails_without_mutating_incomplete_system():
+    _, _, p4_state, _, _, _ = _build_full_project()
+    del p4_state["networks"]["RET-1"]["result_snapshot"]["provenance"]["calculation_inputs"]
+
+    expected = copy.deepcopy(p4_state)
+    with pytest.raises(ValueError, match="no reproducible calculation-input snapshot"):
+        update_p4_system_fan_boundary(
+            p4_state,
+            system_id="SYS-1",
+            fan_boundary=FanBoundaryInput(fan_id="AHU-SYS-1"),
+        )
+    assert p4_state == expected
 
 
 def test_return_airflow_update_changes_typed_network_and_stales_snapshot():
@@ -920,7 +1220,7 @@ def test_main_removes_missing_cad_terminal_mapping_and_stales_network(monkeypatc
 
 
 
-def test_recalculation_persists_typed_fitting_inputs():
+def test_recalculation_persists_typed_fitting_inputs(tmp_path):
     from duct_design.fitting.models import (
         CoefficientSource,
         CoefficientValidity,
@@ -932,7 +1232,7 @@ def test_recalculation_persists_typed_fitting_inputs():
     )
     from integration.cad_p4_application import recalculate_p4_network
 
-    _, ctx, p4_state, _, _, _ = _build_full_project()
+    service, ctx, p4_state, _, _, _ = _build_full_project()
     segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
     fitting_type = FittingType.ELBOW_90_RECTANGULAR
     fitting = FittingInput(
@@ -982,6 +1282,32 @@ def test_recalculation_persists_typed_fitting_inputs():
         ["W", "in"], ["H", "in"]
     ]
     assert snapshot["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-01"
+
+    document = create_project_document(
+        ctx.cart,
+        _settings(),
+        systems=[
+            {"system_id": "SYS-1", "name": "SYS-1"},
+            {"system_id": "SYS-2", "name": "SYS-2"},
+        ],
+        project_name="P4 Fitting Density Round Trip",
+        selections=list(ctx.confirmed_selections.values()),
+        engineering_data={
+            "unified_dependencies": ctx.unified_dependencies,
+            "unified_room_registry": service.to_dict(),
+            "project_components": ctx.project_components,
+            "project_relationships": ctx.project_relationships.to_dict(),
+            "p4_state": result.p4_state,
+        },
+    )
+    path = tmp_path / "p4-fitting-density.ductdx"
+    save_project(path, document)
+    restored = restore_p4_state(load_project(path))
+    restored_inputs = restored["networks"]["SUP-1"]["result_snapshot"][
+        "provenance"
+    ]["calculation_inputs"]
+    assert restored_inputs["fan_boundary"]["air_density_kg_m3"] == pytest.approx(1.204)
+    assert restored_inputs["fittings"][0]["air_density_kg_m3"] == pytest.approx(1.204)
 
 
 def test_main_fitting_editor_handler_persists_inputs_transactionally():

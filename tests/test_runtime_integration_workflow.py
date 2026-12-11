@@ -109,7 +109,11 @@ def test_qt_network_button_runs_controller_engine_and_renders_branch_results(qt_
     assert '\"critical_terminal_id\": \"B\"' in page.engineering_output.toPlainText()
     assert result.fan_result is not None
     assert result.fan_result.fan_total_pressure_inwg is None
-    assert result.fan_result.status.value == "INCOMPLETE"
+    assert result.fan_result.status.value == "PRELIMINARY"
+    assert any(
+        diagnostic.code == "missing_boundary_velocity"
+        for diagnostic in result.fan_result.diagnostics
+    )
     page.close()
 
 
@@ -523,7 +527,7 @@ def test_orchestrator_rejects_fitting_density_mismatch_with_fan_boundary():
         fan_id="FAN-DENSITY", air_density_kg_m3=1.204,
     )
 
-    with pytest.raises(ValueError, match="does not match Fan Boundary air density"):
+    with pytest.raises(ValueError, match="does not match fan-boundary air density"):
         EngineeringOrchestrator().calculate(
             network, options(), fittings=(fitting,), fan_boundary=boundary,
         )

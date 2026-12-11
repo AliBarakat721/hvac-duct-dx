@@ -77,6 +77,38 @@ def test_simple_supply_budget_separates_external_and_internal_losses():
     assert result.status is FanCalculationStatus.COMPLETE_MODELLED
 
 
+def test_missing_boundary_velocity_is_incomplete_evidence_not_invalid_input():
+    result = calculate_fan_pressure(fan_input(
+        FanSystemType.SUPPLY,
+        [path("S", FanSystemType.SUPPLY, component("DUCT", 0.5))],
+        inlet_velocity_fpm=None,
+        outlet_velocity_fpm=800.0,
+    ))
+
+    assert result.status is FanCalculationStatus.PRELIMINARY
+    assert result.component_pressure_loss_inwg == pytest.approx(0.5)
+    assert result.fan_total_pressure_inwg is None
+    # External static is independent of the velocity-pressure correction when
+    # both external fan reference planes and the pressure path are defined.
+    assert result.fan_external_static_pressure_inwg == pytest.approx(0.5)
+    assert any(item.code == "missing_boundary_velocity" for item in result.diagnostics)
+    assert not any(item.code == "invalid_boundary_velocity" for item in result.diagnostics)
+
+
+@pytest.mark.parametrize("value", [-1.0, math.nan, math.inf, -math.inf])
+def test_invalid_boundary_velocity_remains_a_blocking_input_error(value):
+    result = calculate_fan_pressure(fan_input(
+        FanSystemType.SUPPLY,
+        [path("S", FanSystemType.SUPPLY, component("DUCT", 0.5))],
+        inlet_velocity_fpm=value,
+        outlet_velocity_fpm=800.0,
+    ))
+
+    assert result.status is FanCalculationStatus.INCOMPLETE
+    assert result.fan_total_pressure_inwg is None
+    assert any(item.code == "invalid_boundary_velocity" for item in result.diagnostics)
+
+
 def test_missing_boundaries_produces_preliminary_budget_not_false_fesp():
     result = calculate_fan_pressure(fan_input(
         FanSystemType.SUPPLY,
