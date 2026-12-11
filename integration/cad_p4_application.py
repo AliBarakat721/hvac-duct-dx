@@ -619,12 +619,40 @@ def recalculate_p4_system(
             f"No canonical P4 networks are registered for system {system!r}."
         )
 
+    def failed_state(reason: str) -> dict[str, Any]:
+        staged = deepcopy(dict(p4_state))
+        staged_networks = staged.setdefault("networks", {})
+        for system_network in system_networks:
+            entry = staged_networks.get(system_network.network_id)
+            if not isinstance(entry, dict):
+                continue
+            snapshot = entry.get("result_snapshot")
+            if isinstance(snapshot, dict):
+                snapshot["dependency_status"] = "STALE"
+                snapshot["stale_reason"] = (
+                    "Atomic system recalculation failed; all network results in this "
+                    f"system require recalculation. Cause: {reason}"
+                )
+        system_snapshot = staged.setdefault("system_results", {}).get(system)
+        if isinstance(system_snapshot, dict):
+            system_snapshot["dependency_status"] = "STALE"
+            system_snapshot["stale_reason"] = (
+                "Atomic system recalculation failed; no combined system result is current. "
+                f"Cause: {reason}"
+            )
+        return staged
+
     entries = next_state.get("networks") or {}
     saved_by_network: dict[str, tuple[DuctDesignOptions, tuple[FittingInput, ...], FanBoundaryInput]] = {}
-    for network in system_networks:
-        saved_by_network[network.network_id] = _saved_calculation_inputs(
-            entries[network.network_id]
-        )
+    try:
+        for network in system_networks:
+            saved_by_network[network.network_id] = _saved_calculation_inputs(
+                entries[network.network_id]
+            )
+    except (CadP4ApplicationError, KeyError, TypeError, ValueError) as exc:
+        raise CadP4ApplicationError(
+            str(exc), staged_p4_state=failed_state(str(exc))
+        ) from exc
 
     option_payloads = {
         repr(to_primitive(saved[0]))
@@ -633,7 +661,8 @@ def recalculate_p4_system(
     if options is None and len(option_payloads) != 1:
         raise CadP4ApplicationError(
             "Networks in one fan system have conflicting saved DuctDesignOptions; "
-            "provide one explicit system-wide options value before recalculation."
+            "provide one explicit system-wide options value before recalculation.",
+            staged_p4_state=failed_state("conflicting saved DuctDesignOptions"),
         )
     effective_options = options if options is not None else next(iter(saved_by_network.values()))[0]
 
@@ -644,7 +673,8 @@ def recalculate_p4_system(
     if fan_boundary is None and len(boundary_payloads) != 1:
         raise CadP4ApplicationError(
             "Networks in one fan system have conflicting saved FanBoundaryInput values; "
-            "provide one explicit system-wide fan boundary before recalculation."
+            "provide one explicit system-wide fan boundary before recalculation.",
+            staged_p4_state=failed_state("conflicting saved FanBoundaryInput values"),
         )
     effective_fan_boundary = (
         fan_boundary if fan_boundary is not None else next(iter(saved_by_network.values()))[2]
@@ -660,7 +690,8 @@ def recalculate_p4_system(
             raise CadP4ApplicationError(
                 "Fitting inputs reference network(s) outside this system: "
                 + ", ".join(sorted(unknown))
-                + "."
+                + ".",
+                staged_p4_state=failed_state("fitting input references a network outside the system"),
             )
         for network_id, values in fittings_by_network.items():
             fittings_map[network_id] = tuple(values)
@@ -788,18 +819,14 @@ def recalculate_p4_system(
             "esp_verification": to_primitive(esp_verification),
         }
         next_state.setdefault("system_results", {})[system] = system_snapshot
-    except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError) as exc:
+    except Exception as exc:
         ctx.unified_dependencies.clear()
         ctx.unified_dependencies.update(previous_dependencies)
         ctx.project_relationships = previous_relationships
         ctx.project_room_service.restore_snapshot(previous_room_snapshot)
-        raise CadP4ApplicationError(str(exc)) from exc
-    except Exception:
-        ctx.unified_dependencies.clear()
-        ctx.unified_dependencies.update(previous_dependencies)
-        ctx.project_relationships = previous_relationships
-        ctx.project_room_service.restore_snapshot(previous_room_snapshot)
-        raise
+        raise CadP4ApplicationError(
+            str(exc), staged_p4_state=failed_state(str(exc))
+        ) from exc
 
     return P4SystemApplicationResult(
         system_id=system,
