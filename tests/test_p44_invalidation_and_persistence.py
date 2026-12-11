@@ -403,6 +403,7 @@ def test_main_geometry_invalidation_updates_p4_network_snapshots():
     app._p4_state = p4_state
     app._unified_dependencies = ctx.unified_dependencies
     app._equipment_context = lambda: ctx
+    app.project_relationships = ctx.project_relationships
     app.duct_design_page = SimpleNamespace(set_project_network_state=lambda state, _relationships=None: setattr(
         app, "rendered_p4_state", state))
 
