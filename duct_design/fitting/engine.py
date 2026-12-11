@@ -612,9 +612,10 @@ def calculate_fitting_loss(fitting: FittingInput) -> FittingLossResult:
     if not _nonnegative(fitting.airflow_cfm):
         raise FittingCalculationError("Fitting airflow must be finite and non-negative.")
     try:
-        validate_air_density(fitting.air_density_kg_m3, fitting.air_density_unit)
+        canonical_density = validate_air_density(fitting.air_density_kg_m3, fitting.air_density_unit)
     except ValueError as exc:
         raise FittingCalculationError(f"Invalid air density: {exc}") from exc
+    fitting = replace(fitting, air_density_kg_m3=canonical_density, air_density_unit="kg/m3")
     expected_units = {
         "airflow_unit": "CFM",
         "geometry_unit": "in",
