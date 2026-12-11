@@ -248,7 +248,9 @@ class ProjectNetworkWorkspace(QWidget):
                     f"Length: {segment.get('length_ft')} ft\n"
                     f"Airflow: {segment.get('airflow_cfm')} CFM\n"
                     f"Width × height: {segment.get('width_in')} × {segment.get('height_in')} in\n"
-                    f"Aggregate fitting K: {segment.get('fitting_k')}"
+                    f"Aggregate fitting K: {segment.get('fitting_k')}\\n"
+                    "Aggregate K provenance: not recorded as fitting-specific catalog evidence; "
+                    "verify the source before design release."
                 )
                 self._item(segment_group, label, "", detail)
 
@@ -316,53 +318,67 @@ class ProjectNetworkWorkspace(QWidget):
                 self._item(return_group, label, mapping_state, detail, payload=record)
 
             fitting_records = snapshot.get("fitting_results") or []
-            fitting_group = QTreeWidgetItem(top, [f"Fitting evidence ({len(fitting_records)})", "PROVENANCE"])
-            for record in fitting_records:
-                if not isinstance(record, Mapping):
-                    continue
-                for fitting in record.get("fitting_results") or []:
-                    if not isinstance(fitting, Mapping):
-                        continue
-                    fitting_id = fitting.get("fitting_id") or "Fitting"
-                    applicability_status = str(fitting.get("applicability_status") or "UNVERIFIED").upper()
-                    coefficient_id = str(fitting.get("coefficient_id") or "")
-                    catalog_record = self._fitting_catalog.get(coefficient_id)
-                    catalog_validity = (
-                        str(catalog_record.get("validity") or "UNVERIFIED").upper()
-                        if catalog_record else "CATALOG_RECORD_MISSING"
-                    )
-                    label = (
-                        f"{fitting_id} · K={fitting.get('k')} · "
-                        f"{applicability_status}/{catalog_validity}"
-                    )
-                    detail = (
-                        f"Fitting: {fitting_id}\nType: {fitting.get('fitting_type')}\n"
-                        f"Coefficient ID: {coefficient_id}\n"
-                        f"K: {fitting.get('k')}\nCalculation status: {fitting.get('status')}\n"
-                        f"Catalog validity: {catalog_validity}\n"
-                        f"Catalog raw K: {catalog_record.get('k_raw') if catalog_record else 'Unavailable'}\n"
-                        f"Catalog parsed K: {catalog_record.get('k_value') if catalog_record else 'Unavailable'}\n"
-                        f"Catalog notes: {catalog_record.get('notes') if catalog_record else 'Unavailable'}\n"
-                        f"Catalog workbook: {catalog_record.get('source_workbook') if catalog_record else 'Unavailable'}\n"
-                        f"Catalog sheet/row: {catalog_record.get('source_sheet') if catalog_record else 'Unavailable'} / "
-                        f"{catalog_record.get('source_row') if catalog_record else 'Unavailable'}\n"
-                        f"Catalog SHA-256: {catalog_record.get('source_sha256') if catalog_record else 'Unavailable'}\n"
-                        f"Reference velocity basis: {fitting.get('reference_velocity')}\n"
-                        f"Reference velocity: {fitting.get('reference_velocity_fpm')} FPM\n"
-                        f"Pressure loss: {fitting.get('pressure_loss_inwg')} in.w.g.\n"
-                        f"Source: {fitting.get('coefficient_source')}\n"
-                        f"Source reference: {fitting.get('source_reference')}\n"
-                        f"Document: {fitting.get('source_document') or 'Not recorded'}\n"
-                        f"Page: {fitting.get('source_page') or 'Not recorded'}\n"
-                        f"Applicability: {applicability_status}\n"
-                        f"Applicability reasons: {fitting.get('applicability_reasons') or 'None recorded'}\n"
-                        f"Uncertainty status: {fitting.get('uncertainty_status') or 'UNAVAILABLE'}\n"
-                        f"Uncertainty reasons: {fitting.get('uncertainty_reasons') or 'None recorded'}\n"
-                        f"Close-coupling status: {fitting.get('close_coupling_status') or 'NOT_EVALUATED'}\n"
-                        f"Close-coupling reasons: {fitting.get('close_coupling_reasons') or 'None recorded'}"
-                    )
-                    self._item(fitting_group, label, applicability_status, detail)
-
+            fitting_items = [
+                fitting
+                for record in fitting_records
+                if isinstance(record, Mapping)
+                for fitting in (record.get("fitting_results") or [])
+                if isinstance(fitting, Mapping)
+            ]
+            fitting_group = QTreeWidgetItem(
+                top,
+                [
+                    f"Fitting evidence ({len(fitting_items)})",
+                    "PROVENANCE" if fitting_items else "UNVERIFIED",
+                ],
+            )
+            for fitting in fitting_items:
+                fitting_id = fitting.get("fitting_id") or "Fitting"
+                applicability_status = str(fitting.get("applicability_status") or "UNVERIFIED").upper()
+                coefficient_id = str(fitting.get("coefficient_id") or "")
+                catalog_record = self._fitting_catalog.get(coefficient_id)
+                catalog_validity = (
+                    str(catalog_record.get("validity") or "UNVERIFIED").upper()
+                    if catalog_record else "CATALOG_RECORD_MISSING"
+                )
+                label = (
+                    f"{fitting_id} · K={fitting.get('k')} · "
+                    f"{applicability_status}/{catalog_validity}"
+                )
+                detail = (
+                    f"Fitting: {fitting_id}\\nType: {fitting.get('fitting_type')}\\n"
+                    f"Coefficient ID: {coefficient_id}\\n"
+                    f"K: {fitting.get('k')}\\nCalculation status: {fitting.get('status')}\\n"
+                    f"Catalog validity: {catalog_validity}\\n"
+                    f"Catalog raw K: {catalog_record.get('k_raw') if catalog_record else 'Unavailable'}\\n"
+                    f"Catalog parsed K: {catalog_record.get('k_value') if catalog_record else 'Unavailable'}\\n"
+                    f"Catalog notes: {catalog_record.get('notes') if catalog_record else 'Unavailable'}\\n"
+                    f"Catalog workbook: {catalog_record.get('source_workbook') if catalog_record else 'Unavailable'}\\n"
+                    f"Catalog sheet/row: {catalog_record.get('source_sheet') if catalog_record else 'Unavailable'} / "
+                    f"{catalog_record.get('source_row') if catalog_record else 'Unavailable'}\\n"
+                    f"Catalog SHA-256: {catalog_record.get('source_sha256') if catalog_record else 'Unavailable'}\\n"
+                    f"Reference velocity: {fitting.get('reference_velocity')} "
+                    f"({fitting.get('reference_velocity_fpm')} FPM)\\n"
+                    f"Coefficient source: {fitting.get('coefficient_source')}\\n"
+                    f"Source reference: {fitting.get('source_reference')}\\n"
+                    f"Source document/page: {fitting.get('source_document')} / {fitting.get('source_page')}\\n"
+                    f"Applicability: {applicability_status}\\n"
+                    f"Applicability reasons: {fitting.get('applicability_reasons')}\\n"
+                    f"Uncertainty: {fitting.get('uncertainty_status')} "
+                    f"({fitting.get('pressure_loss_standard_uncertainty_inwg')} in.w.g.)\\n"
+                    f"Close coupling: {fitting.get('close_coupling_status')} "
+                    f"{fitting.get('close_coupling_reasons')}"
+                )
+                self._item(fitting_group, label, applicability_status, detail)
+            if not fitting_items:
+                self._item(
+                    fitting_group,
+                    "No fitting-specific coefficient records",
+                    "UNVERIFIED",
+                    "The network may contain aggregate segment K values, but this snapshot has no "
+                    "fitting-specific coefficient, source document/page, or applicability evidence. "
+                    "Do not interpret missing fitting records as zero fitting loss.",
+                )
             top.setExpanded(True)
             node_group.setExpanded(False)
             segment_group.setExpanded(True)
