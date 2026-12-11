@@ -30,7 +30,7 @@ from .catalog import DuctCatalogRepository
 
 
 class ProjectNetworkWorkspace(QWidget):
-    """Browse canonical P4 networks and apply guarded mapping/airflow changes."""
+    """Browse canonical P4 networks and apply guarded mapping, airflow, and fitting-input changes."""
 
     return_airflow_edit_requested = Signal(str, str, float)
     network_recalculation_requested = Signal(str)
@@ -48,8 +48,9 @@ class ProjectNetworkWorkspace(QWidget):
 
         self.scope_label = QLabel(
             "Canonical project networks from P4. Topology is read-only here. "
-            "Only explicit return-grille mappings and airflow inputs can be changed; all edits "
-            "pass through the validated P4 service and mark prior results stale."
+            "Only explicit return-grille mappings, return airflow inputs, and typed fitting "
+            "inputs can be changed. Edits use the validated P4 services; prior results remain "
+            "stale or blocked until a successful recalculation."
         )
         self.scope_label.setObjectName("projectNetworkScope")
         self.scope_label.setWordWrap(True)
