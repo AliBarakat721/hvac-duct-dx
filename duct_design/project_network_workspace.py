@@ -79,12 +79,16 @@ class ProjectNetworkWorkspace(QWidget):
             status = "BLOCKED"
         reason = str(snapshot.get("stale_reason") or "")
         network_result = ProjectNetworkWorkspace._mapping(snapshot.get("network_result"))
-        calc_status = str(network_result.get("calculation_status") or "")
+        validation = ProjectNetworkWorkspace._mapping(network_result.get("validation"))
+        calc_status = str(network_result.get("calculation_status") or "").upper()
         if not snapshot:
             reason = reason or "No authoritative P4 calculation snapshot is saved."
-        elif calc_status == "VALIDATION_FAILED":
+        elif (
+            calc_status in {"VALIDATION_FAILED", "INVALID", "FAILED"}
+            or validation.get("is_valid") is False
+        ):
             status = "BLOCKED"
-            reason = reason or "The saved network calculation failed validation."
+            reason = reason or "The saved network calculation failed engineering validation."
         return status, reason
 
     @staticmethod
