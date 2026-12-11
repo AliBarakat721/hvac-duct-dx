@@ -110,6 +110,7 @@ class DuctDesignTab(QWidget):
         self.project_network_workspace.fitting_inputs_edit_requested.connect(
             self.fitting_inputs_edit_requested
         )
+
         def _scroll_workspace(workspace: QWidget) -> QScrollArea:
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
