@@ -1,0 +1,87 @@
+"""End-to-end P4 persistence coverage for evaluated ASHRAE fitting inputs."""
+
+from duct_design.fitting.database import (
+    AshraeFittingDatabase,
+    fitting_input_from_evaluation,
+)
+from duct_design.fitting.models import (
+    FittingGeometry,
+    FittingType,
+    ReferenceVelocity,
+)
+from integration.cad_p4_application import recalculate_p4_network
+from project_persistence import create_project_document, load_project, restore_p4_state, save_project
+from test_ashrae_fitting_database import make_database
+from test_p44_invalidation_and_persistence import _build_full_project, _settings
+
+
+def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(tmp_path):
+    database_path = tmp_path / "ashrae_duct.sqlite"
+    make_database(database_path)
+    with AshraeFittingDatabase(database_path) as database:
+        evaluation = database.evaluate("TST-1", {"X": 5.0, "Y": 5.0})
+        fitting = fitting_input_from_evaluation(
+            evaluation,
+            fitting_id="FIT-ASHRAE-ROUNDTRIP",
+            segment_id="SUP-MAIN",
+            airflow_cfm=0.0,
+            air_density_kg_m3=1.204,
+            fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+            reference_velocity=ReferenceVelocity.INLET,
+            geometry=FittingGeometry(inlet_width_in=12.0, inlet_height_in=12.0),
+        )
+
+    service, ctx, p4_state, _, _, _ = _build_full_project()
+    segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
+    fitting = __import__("dataclasses").replace(fitting, segment_id=segment_id)
+    calculated = recalculate_p4_network(
+        ctx,
+        p4_state,
+        network_id="SUP-1",
+        fittings=(fitting,),
+    )
+    snapshot = calculated.p4_state["networks"]["SUP-1"]["result_snapshot"]
+    saved_inputs = snapshot["provenance"]["calculation_inputs"]["fittings"]
+    assert len(saved_inputs) == 1
+    assert saved_inputs[0]["coefficient"]["source"] == "CATALOG_REFERENCE"
+    assert saved_inputs[0]["coefficient"]["validity"] == "PROVISIONAL"
+    assert saved_inputs[0]["coefficient"]["source_version"] == "test-1"
+
+    document = create_project_document(
+        ctx.cart,
+        _settings(),
+        systems=[
+            {"system_id": "SYS-1", "name": "SYS-1"},
+            {"system_id": "SYS-2", "name": "SYS-2"},
+        ],
+        project_name="P4 ASHRAE round trip",
+        selections=list(ctx.confirmed_selections.values()),
+        engineering_data={
+            "unified_dependencies": ctx.unified_dependencies,
+            "unified_room_registry": service.to_dict(),
+            "project_components": ctx.project_components,
+            "project_relationships": ctx.project_relationships.to_dict(),
+            "p4_state": calculated.p4_state,
+        },
+    )
+    project_path = tmp_path / "p4-ashrae-roundtrip.ductdx"
+    save_project(project_path, document)
+
+    reopened = load_project(project_path)
+    restored = restore_p4_state(reopened)
+    restored_snapshot = restored["networks"]["SUP-1"]["result_snapshot"]
+    restored_inputs = restored_snapshot["provenance"]["calculation_inputs"]["fittings"]
+    assert restored_inputs == saved_inputs
+
+    recalculated = recalculate_p4_network(
+        ctx,
+        restored,
+        network_id="SUP-1",
+    )
+    recalculated_snapshot = recalculated.p4_state["networks"]["SUP-1"]["result_snapshot"]
+    recalculated_input = recalculated_snapshot["provenance"]["calculation_inputs"]["fittings"][0]
+    assert recalculated_input["coefficient"]["source_version"] == "test-1"
+    assert recalculated_input["coefficient"]["evaluation_inputs"] == [["X", 5.0], ["Y", 5.0]]
+    assert recalculated_input["coefficient"]["evaluation_input_units"] == [["X", "(X)"], ["Y", "(Y)"]]
+    assert recalculated_input["coefficient"]["evaluation_outputs"] == [["Co", 7.5]]
+    assert recalculated_snapshot["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-ROUNDTRIP"
