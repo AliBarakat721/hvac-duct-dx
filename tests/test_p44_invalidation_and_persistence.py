@@ -390,6 +390,15 @@ def test_recalculate_p4_system_rolls_back_every_network_when_a_later_network_fai
 
 def test_system_fan_boundary_update_stales_every_network_in_that_system():
     _, _, p4_state, _, _, _ = _build_full_project()
+    p4_state["system_results"]["SYS-1"] = {
+        "system_id": "SYS-1",
+        "network_ids": ["RET-1", "SUP-1"],
+        "dependency_status": "CURRENT",
+        "stale_reason": None,
+        "input_fingerprint": "system-input",
+        "result_fingerprint": "system-result",
+        "fan_boundary": {"fan_id": "OLD-FAN"},
+    }
     boundary = FanBoundaryInput(
         fan_id="AHU-SYS-1",
         inlet_reference="return inlet plane",
@@ -411,6 +420,8 @@ def test_system_fan_boundary_update_stales_every_network_in_that_system():
         assert snapshot["provenance"]["calculation_inputs"]["fan_boundary"] == to_primitive(boundary)
         assert snapshot["system_fan_boundary_fingerprint"]
     assert p4_state["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
+    assert p4_state["system_results"]["SYS-1"]["dependency_status"] == "STALE"
+    assert p4_state["system_results"]["SYS-1"]["fan_boundary"] == to_primitive(boundary)
 
 
 def test_system_fan_boundary_update_fails_without_mutating_incomplete_system():
