@@ -267,8 +267,6 @@ class DuctDesignTab(QWidget):
             self._roughness_material_changed
         )
         self.roughness_condition_combo.currentTextChanged.connect(self._mark_stale)
-        self._roughness_material_changed(self.roughness_material_combo.currentText())
-
         actions = QHBoxLayout()
         self.calculate_button = QPushButton("Calculate duct sizes")
         self.calculate_button.setObjectName("success")
@@ -307,6 +305,7 @@ class DuctDesignTab(QWidget):
         self.sizing_mode.currentIndexChanged.connect(self._sizing_mode_changed)
         self.target_friction_rate.valueChanged.connect(self._mark_stale)
         self._sizing_mode_changed()
+        self._roughness_material_changed(self.roughness_material_combo.currentText())
 
     @staticmethod
     def _number(minimum: float, maximum: float, decimals: int, value: float, suffix: str) -> QDoubleSpinBox:
