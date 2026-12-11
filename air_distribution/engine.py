@@ -26,6 +26,19 @@ class JetFamily(str, Enum):
     CCD_RADIAL = "ccd_radial"
     FOUR_WAY_CEILING = "four_way_ceiling"
     THREE_WAY_CEILING = "three_way_ceiling"
+    HIGH_SIDEWALL_ZERO_DEFLECTION = "high_sidewall_zero_deflection"
+    HIGH_SIDEWALL_WIDE_DEFLECTION = "high_sidewall_wide_deflection"
+    HIGH_SIDEWALL_LINEAR_CORE_LT_100MM = "high_sidewall_linear_core_lt_100mm"
+    HIGH_SIDEWALL_LINEAR_CORE_GE_100MM = "high_sidewall_linear_core_ge_100mm"
+    LOW_SIDEWALL_UP_WALL_NO_DEFLECTION = "low_sidewall_up_wall_no_deflection"
+    LOW_SIDEWALL_WIDE_DEFLECTION = "low_sidewall_wide_deflection"
+    BASEBOARD_UP_WALL_NO_SPREAD = "baseboard_up_wall_no_spread"
+    BASEBOARD_WIDE_SPREAD = "baseboard_wide_spread"
+    FLOOR_GRILLE_NO_DEFLECTION = "floor_grille_no_deflection"
+    FLOOR_GRILLE_WIDE_DEFLECTION = "floor_grille_wide_deflection"
+    CEILING_LINEAR_SLOT_SURFACE = "ceiling_linear_slot_surface"
+    CEILING_LINEAR_SLOT_FREE_JET = "ceiling_linear_slot_free_jet"
+    AIR_CURTAIN_FREE_JET = "air_curtain_free_jet"
     UNKNOWN = "unknown"
 
 
@@ -33,7 +46,47 @@ class JetFamily(str, Enum):
 GENERIC_KC3: dict[JetFamily, float] = {
     JetFamily.CCD_RADIAL: 1.1,
     JetFamily.FOUR_WAY_CEILING: 3.8,
+    JetFamily.HIGH_SIDEWALL_ZERO_DEFLECTION: 5.7,
+    JetFamily.HIGH_SIDEWALL_WIDE_DEFLECTION: 4.2,
+    JetFamily.HIGH_SIDEWALL_LINEAR_CORE_LT_100MM: 4.4,
+    JetFamily.HIGH_SIDEWALL_LINEAR_CORE_GE_100MM: 5.0,
+    JetFamily.LOW_SIDEWALL_UP_WALL_NO_DEFLECTION: 4.5,
+    JetFamily.LOW_SIDEWALL_WIDE_DEFLECTION: 3.0,
+    JetFamily.BASEBOARD_UP_WALL_NO_SPREAD: 4.0,
+    JetFamily.BASEBOARD_WIDE_SPREAD: 2.0,
+    JetFamily.FLOOR_GRILLE_NO_DEFLECTION: 4.7,
+    JetFamily.FLOOR_GRILLE_WIDE_DEFLECTION: 1.6,
+    JetFamily.CEILING_LINEAR_SLOT_SURFACE: 5.5,
+    JetFamily.CEILING_LINEAR_SLOT_FREE_JET: 3.9,
+    JetFamily.AIR_CURTAIN_FREE_JET: 6.0,
 }
+
+GENERIC_KC3_AO_BASIS: dict[JetFamily, str] = {
+    JetFamily.CCD_RADIAL: "neck",
+    JetFamily.FOUR_WAY_CEILING: "neck",
+    JetFamily.HIGH_SIDEWALL_ZERO_DEFLECTION: "free",
+    JetFamily.HIGH_SIDEWALL_WIDE_DEFLECTION: "free",
+    JetFamily.HIGH_SIDEWALL_LINEAR_CORE_LT_100MM: "free",
+    JetFamily.HIGH_SIDEWALL_LINEAR_CORE_GE_100MM: "free",
+    JetFamily.LOW_SIDEWALL_UP_WALL_NO_DEFLECTION: "free",
+    JetFamily.LOW_SIDEWALL_WIDE_DEFLECTION: "free",
+    JetFamily.BASEBOARD_UP_WALL_NO_SPREAD: "core",
+    JetFamily.BASEBOARD_WIDE_SPREAD: "core",
+    JetFamily.FLOOR_GRILLE_NO_DEFLECTION: "free",
+    JetFamily.FLOOR_GRILLE_WIDE_DEFLECTION: "free",
+    JetFamily.CEILING_LINEAR_SLOT_SURFACE: "free",
+    JetFamily.CEILING_LINEAR_SLOT_FREE_JET: "free",
+    JetFamily.AIR_CURTAIN_FREE_JET: "free",
+}
+
+
+def ao_basis_for_family(family: JetFamily | str) -> str | None:
+    """Return the Table 1 Ao basis; None for user-defined/unsupported families."""
+    try:
+        resolved = family if isinstance(family, JetFamily) else JetFamily(family)
+    except ValueError as exc:
+        raise AirDistributionError(f"unsupported jet family: {family!r}") from exc
+    return GENERIC_KC3_AO_BASIS.get(resolved)
 
 
 @dataclass(frozen=True)
@@ -129,6 +182,12 @@ def calculate_throw(
         "Generic Kc3 is a screening reference, not a manufacturer performance coefficient.",
         "No jet interaction, buoyancy, Coanda attachment, room geometry, or occupied-zone comfort is solved.",
     ]
+    expected_basis = ao_basis_for_family(family)
+    if expected_basis is not None:
+        warnings.append(
+            f"ASHRAE Table 1 Ao basis for this generic outlet family is {expected_basis!r}; "
+            "verify the supplied area uses this basis or a compatible Standard 70 effective area."
+        )
     if coefficient_source == "user_supplied_coefficient":
         warnings.append("Kc3 was supplied by the caller and was not independently verified.")
 
