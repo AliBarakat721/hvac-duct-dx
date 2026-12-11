@@ -6716,6 +6716,14 @@ class App(QMainWindow):
                 replace_invalid_saved_layout=replace_invalid_saved_layout)
         self._invalidate_diffuser_fallback()
         self._clear_diffuser_candidate_choices()
+        if hasattr(self, "diff_model_name"):
+            self.diff_model_name.setText(
+                f"Calculating diffusers for {self.diff_sys_combo.currentText()}…")
+        if hasattr(self, "diff_metrics_lbl"):
+            self.diff_metrics_lbl.setText(
+                "Candidate metrics are being recalculated for the active system.")
+        if hasattr(self, "diff_rationale_lbl"):
+            self.diff_rationale_lbl.setText("")
         for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
             button = getattr(self, name, None)
             if button is not None:
