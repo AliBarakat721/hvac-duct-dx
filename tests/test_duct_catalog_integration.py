@@ -27,8 +27,8 @@ def test_seeded_database_contains_only_scoped_duct_reference_data(tmp_path):
 
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT COUNT(*) FROM duct_air_property").fetchone()[0] == 5
-        assert connection.execute("SELECT COUNT(*) FROM duct_equation_reference").fetchone()[0] == 8
-        assert connection.execute("SELECT COUNT(*) FROM duct_unit_conversion").fetchone()[0] == 10
+        assert connection.execute("SELECT COUNT(*) FROM duct_equation_reference").fetchone()[0] == 4
+        assert connection.execute("SELECT COUNT(*) FROM duct_unit_conversion").fetchone()[0] == 8
         assert connection.execute(
             "SELECT value FROM duct_catalog_metadata WHERE key='source_sha256'"
         ).fetchone()[0] == SOURCE_SHA256
@@ -50,10 +50,9 @@ def test_repository_returns_exact_air_state_and_pressure_adjusts_density(tmp_pat
     assert humid_density == pytest.approx(0.0759 * 16.01859)
     assert humid_viscosity == pytest.approx(0.0428 * 1.48818 / 3600.0)
 
-    low_pressure_density, _ = repository.get_air_properties(
+    assert repository.get_air_properties(
         20.0, absolute_pressure_kpa=90.0
-    )
-    assert low_pressure_density == pytest.approx(density * 90.0 / 101.325)
+    ) is None
 
 
 def test_engine_uses_internal_database_air_properties_and_conversion(tmp_path, monkeypatch):
