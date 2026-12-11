@@ -408,7 +408,7 @@ def test_boundary_component_ids_must_not_collide_with_network_component_ids():
     # The segment ID is intentionally reused as a boundary component ID.
     boundary = _boundary(
         boundary_components=(
-            _boundary_component("S-MAIN:straight", FanSystemType.SUPPLY, 0.20),
+            _boundary_component("SUPPLY-1:S-MAIN:straight", FanSystemType.SUPPLY, 0.20),
         )
     )
     result = EngineeringOrchestrator().calculate_system(
