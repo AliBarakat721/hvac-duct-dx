@@ -645,6 +645,31 @@ def update_p4_system_fan_boundary(
             synchronized_fittings.append(fitting_payload)
         updates.append((snapshot, calculation_inputs, synchronized_fittings))
 
+    system_snapshot = (p4_state.get("system_results") or {}).get(system)
+    synchronized_system_fittings = None
+    if isinstance(system_snapshot, dict):
+        system_inputs = system_snapshot.get("calculation_inputs")
+        if isinstance(system_inputs, dict) and "fittings_by_network" in system_inputs:
+            raw_system_fittings = system_inputs.get("fittings_by_network")
+            if not isinstance(raw_system_fittings, Mapping):
+                raise ValueError("System calculation snapshot has invalid fittings_by_network data.")
+            synchronized_system_fittings = {}
+            for network_id, rows in raw_system_fittings.items():
+                if not isinstance(rows, (list, tuple)):
+                    raise ValueError(
+                        f"System fitting snapshot for network {network_id!r} must be an array."
+                    )
+                normalized_rows = []
+                for index, fitting in enumerate(rows):
+                    if not isinstance(fitting, Mapping):
+                        raise ValueError(
+                            f"System fitting input {index + 1} for {network_id!r} is not an object."
+                        )
+                    fitting_payload = deepcopy(dict(fitting))
+                    fitting_payload["air_density_kg_m3"] = float(boundary_density)
+                    normalized_rows.append(fitting_payload)
+                synchronized_system_fittings[str(network_id)] = normalized_rows
+
     boundary_payload = to_primitive(fan_boundary)
     reason = "System fan boundary changed; recalculate every network in this system."
     for snapshot, calculation_inputs, synchronized_fittings in updates:
@@ -662,6 +687,10 @@ def update_p4_system_fan_boundary(
         system_snapshot["dependency_status"] = "STALE"
         system_snapshot["stale_reason"] = reason
         system_snapshot["fan_boundary"] = deepcopy(boundary_payload)
+        if synchronized_system_fittings is not None:
+            system_snapshot["calculation_inputs"]["fittings_by_network"] = (
+                synchronized_system_fittings
+            )
     return tuple(sorted(network_id for network_id, _ in affected))
 
 
