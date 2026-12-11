@@ -185,6 +185,18 @@ def test_application_is_preserved_for_rooftop():
     assert requirement.application != APPLICATION_DUCT_SPLIT
 
 
+def test_requirement_mapping_uses_shared_number_normalization_for_locale_formats():
+    room = _room(
+        total_btu="1,234,567",
+        sensible_btu="1.234,5",
+        cfm="1\u00a0234,5",
+    )
+    requirement = requirement_from_room(room)
+    assert requirement.required_total_capacity_btuh == pytest.approx(1_234_567)
+    assert requirement.required_sensible_capacity_btuh == pytest.approx(1_234.5)
+    assert requirement.required_airflow_cfm == pytest.approx(1_234.5)
+
+
 def test_missing_required_sensible_or_airflow_is_incomplete_not_a_zero_requirement():
     sensible_missing = requirement_from_room(_room(sensible_btu=None))
     airflow_missing = requirement_from_room(_room(cfm=None))
