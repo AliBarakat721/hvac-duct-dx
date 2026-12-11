@@ -4,9 +4,10 @@ Equation used for the Zone 3 centerline velocity:
     Vx = Kc3 * Q / (X * sqrt(Ao))
 
 Q: m³/s, X: m, Ao: m², Vx: m/s.
-The coefficient is diffuser-configuration-specific. Ao is the effective
-outlet area required by the equation; catalog face/neck area and AK are not
-silently substituted for it.
+The coefficient is diffuser-configuration-specific. Ao must use the basis
+specified by ASHRAE Table 1 for that outlet pattern (free, core, or neck area),
+or a Standard 70 effective area with a compatible Kc3. Catalog face area,
+uncertified 'effective area' labels, and AK are not silently substituted.
 """
 from __future__ import annotations
 
@@ -124,7 +125,7 @@ def calculate_throw(
 
     warnings = [
         "Zone 3 correlation only; confirm that the calculated point is in Zone 3.",
-        "Effective outlet area must come from validated product data; geometric face area is not interchangeable.",
+        "Ao must follow ASHRAE Table 1 (free/core/neck by outlet pattern) or a verified Standard 70 effective-area basis; face area and AK are not interchangeable.",
         "Generic Kc3 is a screening reference, not a manufacturer performance coefficient.",
         "No jet interaction, buoyancy, Coanda attachment, room geometry, or occupied-zone comfort is solved.",
     ]
