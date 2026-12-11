@@ -110,18 +110,13 @@ def _resolve_fan(conn, table, mid, requested):
     Falls back to 'High' when the requested speed isn't published (this is
     common for the Carrier Miraco catalog, which only tabulates High).
     """
-    requested = requested or 'High'
+    if not isinstance(requested, str) or not requested.strip():
+        return None
     row = conn.execute(
         f'SELECT 1 FROM {table} '
         f'WHERE equipment_model_id=? AND fan_speed=? LIMIT 1',
         (mid, requested)).fetchone()
-    if row:
-        return requested
-    row = conn.execute(
-        f"SELECT 1 FROM {table} "
-        f"WHERE equipment_model_id=? AND fan_speed='High' LIMIT 1",
-        (mid,)).fetchone()
-    return 'High' if row else requested
+    return requested if row else None
 
 
 def _get_performance(conn, mid, esp, fan, outdoor_db,
@@ -129,12 +124,11 @@ def _get_performance(conn, mid, esp, fan, outdoor_db,
     """Return the cooling-performance row closest to the design point."""
     table = f'{prefix}cooling_performance'
     fan = _resolve_fan(conn, table, mid, fan)
+    if fan is None:
+        return None
 
-    # Same conservative policy as the selection search (main.py):
-    # prefer the first catalog point AT OR ABOVE the design outdoor
-    # temperature / ESP, falling back to the nearest point below only when
-    # nothing is above. (The old exact-match on outdoor_db fell through to
-    # an arbitrary row whenever the design temperature was off-grid.)
+    # Select only a published point at or above both requested conditions.
+    # No lower-pressure or lower-ambient row is substituted.
     EPS = 1e-9
     cols_sql = ("esp_inwg, fan_speed, airflow_cfm, indoor_db_c, indoor_wb_c, "
                 "outdoor_db_c, total_capacity_btuh, sensible_capacity_btuh, "
@@ -145,10 +139,10 @@ def _get_performance(conn, mid, esp, fan, outdoor_db,
         FROM {table}
         WHERE equipment_model_id=? AND fan_speed=?
               AND indoor_db_c=? AND indoor_wb_c=?
-        ORDER BY (outdoor_db_c < ?), ABS(outdoor_db_c - ?),
-                 (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
+              AND outdoor_db_c>=? AND esp_inwg>=?
+        ORDER BY ABS(outdoor_db_c - ?), ABS(esp_inwg - ?) LIMIT 1
     """, (mid, fan, indoor_db, indoor_wb,
-          outdoor_db - EPS, outdoor_db, esp - EPS, esp)).fetchone()
+          outdoor_db - EPS, esp - EPS, outdoor_db, esp)).fetchone()
 
     # Widen: keep WB fixed, allow indoor DB to drift (some catalogs only
     # tabulate one DB per WB for Total capacity).
@@ -157,21 +151,11 @@ def _get_performance(conn, mid, esp, fan, outdoor_db,
             SELECT {cols_sql}
             FROM {table}
             WHERE equipment_model_id=? AND fan_speed=?
-                  AND indoor_wb_c=?
-            ORDER BY (outdoor_db_c < ?), ABS(outdoor_db_c - ?),
-                     ABS(indoor_db_c - ?),
-                     (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
-        """, (mid, fan, indoor_wb, outdoor_db - EPS, outdoor_db,
-              indoor_db, esp - EPS, esp)).fetchone()
-
-    # Last resort: whatever row exists for this (model, fan).
-    if not row:
-        row = conn.execute(f"""
-            SELECT {cols_sql}
-            FROM {table}
-            WHERE equipment_model_id=? AND fan_speed=?
-            ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
-        """, (mid, fan, esp - EPS, esp)).fetchone()
+                  AND indoor_wb_c=? AND outdoor_db_c>=? AND esp_inwg>=?
+            ORDER BY ABS(outdoor_db_c - ?), ABS(indoor_db_c - ?),
+                     ABS(esp_inwg - ?) LIMIT 1
+        """, (mid, fan, indoor_wb, outdoor_db - EPS, esp - EPS,
+              outdoor_db, indoor_db, esp)).fetchone()
 
     if not row:
         return None
@@ -185,11 +169,13 @@ def _get_sound(conn, mid, fan, esp, prefix=''):
     """Return the closest sound-level row."""
     table = f'{prefix}sound_level'
     fan = _resolve_fan(conn, table, mid, fan)
+    if fan is None:
+        return None
     row = conn.execute(f"""
         SELECT fan_speed, esp_inwg, sound_dba
         FROM {table}
-        WHERE equipment_model_id=? AND fan_speed=?
-        ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
+        WHERE equipment_model_id=? AND fan_speed=? AND esp_inwg>=?
+        ORDER BY ABS(esp_inwg - ?) LIMIT 1
     """, (mid, fan, esp - 1e-9, esp)).fetchone()
     if not row:
         return None
@@ -215,6 +201,8 @@ def _get_heating(conn, mid, fan, esp, prefix=''):
         return None
 
     fan = _resolve_fan(conn, table, mid, fan)
+    if fan is None:
+        return None
 
     # Preferred: worst-case outdoor_condition (2/1 °C).
     row = conn.execute(f"""
@@ -222,8 +210,8 @@ def _get_heating(conn, mid, fan, esp, prefix=''):
                total_capacity_btuh, input_w
         FROM {table}
         WHERE equipment_model_id=? AND fan_speed=?
-              AND outdoor_condition='2/1°C'
-        ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
+              AND outdoor_condition='2/1°C' AND esp_inwg>=?
+        ORDER BY ABS(esp_inwg - ?) LIMIT 1
     """, (mid, fan, esp - 1e-9, esp)).fetchone()
 
     # Fallback: any condition row (some future catalog may not use 2/1°C).
@@ -232,8 +220,8 @@ def _get_heating(conn, mid, fan, esp, prefix=''):
             SELECT esp_inwg, fan_speed, airflow_cfm, outdoor_condition,
                    total_capacity_btuh, input_w
             FROM {table}
-            WHERE equipment_model_id=? AND fan_speed=?
-            ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
+            WHERE equipment_model_id=? AND fan_speed=? AND esp_inwg>=?
+            ORDER BY ABS(esp_inwg - ?) LIMIT 1
         """, (mid, fan, esp - 1e-9, esp)).fetchone()
 
     if not row:
