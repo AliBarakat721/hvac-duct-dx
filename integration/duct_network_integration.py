@@ -357,6 +357,20 @@ def run_room_diffuser_selection(
         }
         confirmed_selection_id = allocation.confirmed_selection_id
 
+    room_dimensions_m = None
+    mounting_height_m = None
+    if canonical_room is not None:
+        room_points = tuple(canonical_room.exterior_polygon_m)
+        if room_points:
+            room_x = [point[0] for point in room_points]
+            room_y = [point[1] for point in room_points]
+            mounting_height_m = canonical_room.ceiling_height_m
+            room_dimensions_m = (
+                max(room_x) - min(room_x),
+                max(room_y) - min(room_y),
+                mounting_height_m,
+            )
+
     effective_qty = max(quantity, len(placement_ids)) if placement_ids else quantity
     request = request_from_equipment(
         room_id=room_id,
@@ -381,6 +395,11 @@ def run_room_diffuser_selection(
             "allocated_room_airflow_cfm": allocated_cfm,
             "airflow_source": allocation.allocation_source,
             "placement_ids": list(placement_ids),
+            "room_dimensions_m": list(room_dimensions_m) if room_dimensions_m else None,
+            "mounting_height_m": mounting_height_m,
+            "room_geometry_revision": (
+                canonical_room.geometry_revision if canonical_room is not None else None
+            ),
         },
     )
     service = diffuser_service or DiffuserSelectionService()
@@ -391,26 +410,13 @@ def run_room_diffuser_selection(
         expected_system_id=system_id,
     )
     if result.selected:
-        room_dimensions = None
-        mounting_height = None
-        if canonical_room is not None:
-            points = tuple(canonical_room.exterior_polygon_m)
-            if points:
-                xs = [point[0] for point in points]
-                ys = [point[1] for point in points]
-                mounting_height = canonical_room.ceiling_height_m
-                room_dimensions = (
-                    max(xs) - min(xs),
-                    max(ys) - min(ys),
-                    mounting_height,
-                )
         from air_distribution.selection import evaluate_selected_diffuser_screening
 
         screening = evaluate_selected_diffuser_screening(
             result.candidate,
             airflow_per_diffuser_cfm=float(result.airflow_per_diffuser_cfm or 0.0),
-            room_dimensions_m=room_dimensions,
-            mounting_height_m=mounting_height,
+            room_dimensions_m=room_dimensions_m,
+            mounting_height_m=mounting_height_m,
         )
         candidate = dict(result.candidate)
         candidate["air_distribution_screening"] = screening
