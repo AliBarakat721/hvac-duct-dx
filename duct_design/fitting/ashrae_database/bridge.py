@@ -1,0 +1,59 @@
+"""Adapters from evaluated ASHRAE coefficients to the existing typed engine."""
+from __future__ import annotations
+from typing import Any
+from .models import AshraeEvaluation, AshraeEvaluationError
+
+def coefficient_from_evaluation(
+    evaluation: AshraeEvaluation, *, fitting_type: Any, reference_velocity: Any,
+    coefficient_variable: str | None = None,
+):
+    """Create the existing typed-engine coefficient without overstating provenance.
+
+    The caller must explicitly choose the fitting category and reference-velocity
+    convention; the source database's output label alone is not enough to infer it.
+    """
+    from ..models import CoefficientSource, CoefficientValidity, FittingCoefficient
+    variable = coefficient_variable or evaluation.coefficient_variable
+    if not variable or variable not in evaluation.outputs:
+        raise AshraeEvaluationError(
+            f"No coefficient output found for {evaluation.fitting.key}; specify a valid output variable"
+        )
+    value = evaluation.outputs[variable]
+    if value < 0:
+        raise AshraeEvaluationError(
+            "Negative ASHRAE coefficient is not supported by the current dynamic-loss engine"
+        )
+    return FittingCoefficient(
+        coefficient_id=f"ASHRAE-{evaluation.fitting.key}-{variable}",
+        fitting_type=fitting_type, k=value, reference_velocity=reference_velocity,
+        source=CoefficientSource.CATALOG_REFERENCE,
+        source_reference=f"ASHRAE Duct Fitting Database v{evaluation.source_version}, {evaluation.fitting.key}, output {variable}",
+        validity=CoefficientValidity.PROVISIONAL,
+        source_document="ASHRAE Duct Fitting Database",
+        coefficient_definition=variable,
+    )
+
+
+def fitting_input_from_evaluation(
+    evaluation: AshraeEvaluation, *, fitting_id: str, segment_id: str,
+    airflow_cfm: float, air_density_kg_m3: float, fitting_type: Any,
+    reference_velocity: Any, geometry: Any,
+    coefficient_variable: str | None = None,
+):
+    """Bridge an evaluated ASHRAE result into the existing network/fan engine.
+
+    Category, reference velocity and actual duct geometry are explicit caller
+    decisions; the adapter never guesses them from an output label.
+    """
+    from ..models import FittingInput
+    coefficient = coefficient_from_evaluation(
+        evaluation, fitting_type=fitting_type,
+        reference_velocity=reference_velocity,
+        coefficient_variable=coefficient_variable,
+    )
+    return FittingInput(
+        fitting_id=fitting_id, segment_id=segment_id,
+        fitting_type=fitting_type, airflow_cfm=airflow_cfm,
+        air_density_kg_m3=air_density_kg_m3,
+        coefficient=coefficient, geometry=geometry,
+    )
