@@ -89,12 +89,15 @@ or merged-jet decay.
 ## Three-dimensional room geometry
 
 `calculate_3d_geometric_coverage()` samples room voxel centers and checks
-whether they lie inside ideal conical jet envelopes. It reports geometric
-envelope coverage only—not velocity coverage, occupied-zone comfort, EDT,
-ADPI, or Standard 55 compliance. Walls, furniture, obstacles, buoyancy,
-Coanda attachment, entrainment, recirculation and temperature are not modeled.
-Room origins and grid dimensions are validated; the geometry remains a
-screening envelope rather than a room-flow solver.
+whether they lie inside ideal conical jet envelopes. Optional polygon
+footprints and interior holes clip the room domain; axis-aligned obstacles are
+removed from the room-air volume and block straight geometric line-of-sight.
+This is obstacle occlusion only, not airflow deflection around furniture.
+Room boundaries clip the jet envelope but do not model wall attachment,
+reflection, or separation. It reports geometric envelope coverage only—not
+velocity coverage, occupied-zone comfort, EDT, ADPI, or Standard 55 compliance.
+Buoyancy, Coanda attachment, entrainment, recirculation and temperature are
+not modeled. Room origins and grid dimensions are validated.
 
 ## Verification boundaries
 
@@ -134,3 +137,13 @@ This integration does not yet compute aerodynamic vane deflection, actual
 wall/obstacle interaction, occupied-zone velocity coverage, or ADPI. Those
 remain Phase 4/5 limitations until validated spatial models and source data
 are available.
+
+
+## Geometry status
+
+The room sampler supports rectangular bounds, optional XY polygon footprints,
+interior holes, and axis-aligned 3D obstacle boxes. Obstacle boxes block a
+straight segment from the diffuser origin to a sampled point. This is a
+geometric occlusion model and must not be interpreted as a fluid solver.
+Actual jet trajectories around walls/obstacles remain unavailable until a
+validated physical or manufacturer-backed spatial model is integrated.
