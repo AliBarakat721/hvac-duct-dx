@@ -266,6 +266,8 @@ class StructuredHAPParser:
                 return value * 1000.0, "Btu/hr"
             if "kw" in unit_lower:
                 return value * 3412.142, "Btu/hr"
+            if unit_lower == "w":
+                return value * 3.412142, "Btu/hr"
             if "ton" in unit_lower:
                 return value * 12000.0, "Btu/hr"
             return value, "Btu/hr"
