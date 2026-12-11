@@ -92,6 +92,17 @@ jobs:
             tests/fixtures/dxf/SchoolProjectEngineersHouse.dxf \
             --mode async --units m --timeout 300 --max-gui-gap 2.0
 
+      - name: Run CADViewer performance acceptance suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          for run in 1 2; do
+            echo "CADViewer acceptance run ${run}/2"
+            python tests/benchmarks/cadviewer_performance_acceptance.py \\
+              --profile ci --timeout 300 --max-gui-gap 2.0 \\
+              --max-rss-delta-mib 900 --max-live-rss-growth-mib 256
+          done
+
       - name: Ruff lint
         run: python -m ruff check .
 
