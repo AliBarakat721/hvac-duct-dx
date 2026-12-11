@@ -66,6 +66,9 @@ def test_duct_design_calculates_from_selection_cart_not_demo_json():
     assert page.calculate_cart_network(show_dialog=False) is True
     assert '"equipment_id": "AHU-REAL"' in page.engineering_output.toPlainText()
     assert "Integrated Zone A" in page.engineering_status.text()
+    assert "duct-path screening only" in page.engineering_status.text().lower()
+    assert "complete fan/system approval" in page.engineering_status.text().lower()
+    assert "DUCT-PATH SCREENING ONLY" in page._cart_result_snapshot["result"]["esp_verification"]["scope_note"]
 
 
 def test_duct_design_rejects_missing_branch_length_instead_of_inventing_one():
