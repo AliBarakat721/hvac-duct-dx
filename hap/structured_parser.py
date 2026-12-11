@@ -104,6 +104,7 @@ class StructuredHAPParser:
             return []
         matches = list(re.finditer(r"^\s*Zone\s+([0-9][A-Za-z0-9_-]*)\s*$", section.text, re.I | re.M))
         zones: list[Zone] = []
+        sensible_column = bool(re.search(r"\\bSensible\\b", section.text, re.I))
         for index, match in enumerate(matches):
             end = matches[index + 1].start() if index + 1 < len(matches) else len(section.text)
             block = section.text[match.end():end]
@@ -118,7 +119,8 @@ class StructuredHAPParser:
                 zone_name=zone_name,
                 area=cls._source(values[4], "ft²", "ft²", section.name, line + 8),
                 cooling_load=LoadData(
-                    sensible=cls._source(values[0], "MBH", "Btu/hr", section.name, line + 2, factor=1000),
+                    total=None if sensible_column else cls._source(values[0], "MBH", "Btu/hr", section.name, line + 2, factor=1000),
+                    sensible=cls._source(values[0], "MBH", "Btu/hr", section.name, line + 2, factor=1000) if sensible_column else None,
                     airflow=cls._source(values[1], "CFM", "CFM", section.name, line + 3),
                 ),
                 heating_load=LoadData(
@@ -134,6 +136,7 @@ class StructuredHAPParser:
         table_text = section.text.split("1. Summary", 1)[0]
         zone_matches = list(re.finditer(r"^\s*Zone\s+([0-9][A-Za-z0-9_-]*)\s*$", table_text, re.I | re.M))
         spaces: list[Space] = []
+        sensible_column = bool(re.search(r"\\bSensible\\b", table_text, re.I))
         for zone_index, zone_match in enumerate(zone_matches):
             zone_number = zone_match.group(1)
             zone_id = f"{system_name}:zone-{zone_number}"
@@ -172,7 +175,8 @@ class StructuredHAPParser:
                     multiplier=cls._source(values[0], "multiplier", "ratio", section.name, line + 1),
                     area=cls._source(values[4], "ft²", "ft²", section.name, line + 6),
                     cooling_load=LoadData(
-                        sensible=cls._source(values[1], "MBH", "Btu/hr", section.name, line + 3, factor=1000),
+                        total=None if sensible_column else cls._source(values[1], "MBH", "Btu/hr", section.name, line + 3, factor=1000),
+                        sensible=cls._source(values[1], "MBH", "Btu/hr", section.name, line + 3, factor=1000) if sensible_column else None,
                         airflow=cls._source(values[2], "CFM", "CFM", section.name, line + 5),
                     ),
                     heating_load=LoadData(
