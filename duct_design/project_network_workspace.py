@@ -724,9 +724,11 @@ class ProjectNetworkWorkspace(QWidget):
             calculation = self._mapping(system_snapshot.get("calculation_result"))
             fan_result = self._mapping(calculation.get("fan_result"))
             esp = self._mapping(system_snapshot.get("esp_verification"))
+            fan_boundary = self._mapping(system_snapshot.get("fan_boundary"))
             detail_text += (
                 "\n\nSYSTEM PRESSURE SUMMARY"
                 f"\nSystem: {system_id}"
+                f"\nAir density: {fan_boundary.get('air_density_kg_m3', '—')} kg/m³"
                 f"\nDependency: {system_snapshot.get('dependency_status', 'UNKNOWN')}"
                 f"\nCalculation: {system_snapshot.get('calculation_status', 'UNKNOWN')}"
                 f"\nSupply airflow: {system_snapshot.get('supply_airflow_cfm', '—')} CFM"
