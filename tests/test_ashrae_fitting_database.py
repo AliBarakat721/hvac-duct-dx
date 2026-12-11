@@ -238,6 +238,16 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
         dialog.density_edit.setText("1.204")
         dialog._geometry_edits["inlet_width_in"].setText("12")
         dialog._geometry_edits["inlet_height_in"].setText("10")
+        dialog.turning_vane_count_edit.setText("2")
+        dialog.flow_direction_combo.setCurrentIndex(
+            dialog.flow_direction_combo.findData("STRAIGHT")
+        )
+        dialog.viscosity_edit.setText("1.81e-5")
+        dialog.distance_edit.setText("10")
+        dialog.k_uncertainty_edit.setText("0.02")
+        dialog.density_uncertainty_edit.setText("0.01")
+        dialog.velocity_uncertainty_edit.setText("5")
+        dialog.uncertainties_independent_checkbox.setChecked(True)
         dialog._accept_input()
 
         assert dialog.result_input is not None
@@ -246,6 +256,14 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
         assert dialog.result_input.coefficient.k == 0.5
         assert dialog.result_input.coefficient.validity.value == "PROVISIONAL"
         assert dialog.result_input.geometry.inlet_width_in == 12.0
+        assert dialog.result_input.geometry.turning_vane_count == 2
+        assert dialog.result_input.geometry.flow_direction == "STRAIGHT"
+        assert dialog.result_input.air_dynamic_viscosity_pa_s == 1.81e-5
+        assert dialog.result_input.distance_along_segment_in == 10.0
+        assert dialog.result_input.coefficient.standard_uncertainty_k == 0.02
+        assert dialog.result_input.air_density_standard_uncertainty_kg_m3 == 0.01
+        assert dialog.result_input.reference_velocity_standard_uncertainty_fpm == 5.0
+        assert dialog.result_input.uncertainties_independent is True
     finally:
         dialog.reject()
     assert fake_database.closed
