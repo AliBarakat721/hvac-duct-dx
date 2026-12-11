@@ -38,6 +38,7 @@ def evaluate_selected_diffuser_screening(
     candidate: Mapping[str, Any],
     *,
     airflow_per_diffuser_cfm: float,
+    quantity: int | None = None,
     room_dimensions_m: Sequence[float | None] | None = None,
     mounting_height_m: float | None = None,
     target_velocities_fpm: Sequence[float] = (50.0, 100.0, 150.0),
@@ -61,7 +62,8 @@ def evaluate_selected_diffuser_screening(
         "model_id": model_id,
         "family": family,
         "discharge_pattern": candidate.get("throw_direction"),
-        "quantity": candidate.get("quantity"),
+        "quantity": quantity if quantity is not None else candidate.get("quantity"),
+        "orientation": candidate.get("orientation"),
         "airflow_per_diffuser_cfm": airflow_value,
         "mounting_height_m": mounting_height_m,
         "room_dimensions_m": list(room_dimensions_m) if room_dimensions_m else None,
@@ -102,6 +104,14 @@ def evaluate_selected_diffuser_screening(
             family=jet_family,
         )
         throws[str(float(target_fpm))] = calculation.throw_m
+    room_span = (
+        max(float(value) for value in room_dimensions_m[:2])
+        if room_dimensions_m and len(room_dimensions_m) >= 2
+        and all(value is not None and math.isfinite(float(value)) and float(value) > 0
+                for value in room_dimensions_m[:2])
+        else None
+    )
+    throw_ft = {key: value / 0.3048 for key, value in throws.items()}
     result.update({
         "status": "screened",
         "kc3": {
@@ -111,15 +121,11 @@ def evaluate_selected_diffuser_screening(
         "ao_m2": area_m2,
         "ao_basis": "neck",
         "throw_zone3_m_by_terminal_velocity_fpm": throws,
-        "throw_zone3_ft_by_terminal_velocity_fpm": {
-            key: value / 0.3048 for key, value in throws.items()
-        },
-        "room_span_m": (
-            max(float(value) for value in room_dimensions_m[:2])
-            if room_dimensions_m and len(room_dimensions_m) >= 2
-            and all(value is not None and math.isfinite(float(value)) and float(value) > 0
-                    for value in room_dimensions_m[:2])
-            else None
+        "throw_zone3_ft_by_terminal_velocity_fpm": throw_ft,
+        "room_span_m": room_span,
+        "throw_to_room_span_ratio_by_terminal_velocity_fpm": (
+            {key: (value * 0.3048) / room_span for key, value in throw_ft.items()}
+            if room_span else None
         ),
         "manufacturer_throw_max_ft": candidate.get("throw_max_ft"),
         "manufacturer_data_verification_status": candidate.get("verification_status"),
