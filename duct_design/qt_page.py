@@ -138,7 +138,7 @@ class DuctDesignTab(QWidget):
         icons.set_button(self.export_engineering_button, "export", role="default")
         self.export_engineering_button.setObjectName("secondary")
         self._set_export_available(
-            False, "Calculate a current connected network before exporting an authoritative report."
+            False, "Calculate a current manual-network result before exporting its report."
         )
         # ``clicked`` emits ``checked: bool``; discard it so it can never be
         # mistaken for the optional ``path`` argument.
@@ -574,7 +574,7 @@ class DuctDesignTab(QWidget):
             f"{result.airflow_reconciliation}; ESP {verification.status.value}."
         )
         self._set_export_available(
-            False, "The Cart snapshot is not an authoritative network calculation. Run Calculate connected network before exporting."
+            False, "The Cart snapshot is review-only. Run Calculate Manual Network before exporting."
         )
         self.project_changed.emit()
         return True
@@ -584,9 +584,9 @@ class DuctDesignTab(QWidget):
         self._cart_result_snapshot = None
         if hasattr(self, "engineering_output"):
             self.engineering_output.clear()
-            self.engineering_status.setText("Inputs changed; connected-network result is stale. Recalculate.")
+            self.engineering_status.setText("Inputs changed; manual-network result is stale. Recalculate.")
             self._set_export_available(
-                False, "Inputs changed or calculation failed; recalculate a current connected network before exporting."
+                False, "Inputs changed or calculation failed; recalculate a current manual-network result before exporting."
             )
 
     def _segments_from_table(self) -> tuple[DuctSegmentInput, ...]:
@@ -796,7 +796,7 @@ class DuctDesignTab(QWidget):
 
     def export_engineering_report(self, path: str | None = None) -> bool:
         if self._engineering_result is None:
-            self.engineering_status.setText("Calculate a connected network before exporting a report.")
+            self.engineering_status.setText("Calculate a manual network before exporting a report.")
             return False
         if path is None:
             path, _ = QFileDialog.getSaveFileName(
@@ -811,7 +811,7 @@ class DuctDesignTab(QWidget):
             logger.exception("Engineering report export failed")
             self.engineering_status.setText(f"Report export failed: {exc}")
             return False
-        self.engineering_status.setText(f"Authoritative report exported: {destination}")
+        self.engineering_status.setText(f"Manual network report exported: {destination}")
         return True
 
     def to_project_data(self) -> dict:
