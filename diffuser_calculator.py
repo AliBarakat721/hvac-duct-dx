@@ -1883,8 +1883,8 @@ def _selection_rank_key(sel: DiffuserSelection) -> tuple:
         table4_airflow_warning,
         0 if sel.adpi_ok else 1,
         acoustic_warning,
-        sel.qty,
         not sel.pressure_ok,
+        sel.qty,
         outside_preferred_neck_band,
         -sel.neck_area_ft2,
         _hard_warning_count(sel.warnings),
@@ -2211,6 +2211,10 @@ def rank_options(total_cfm: float, application: str = "office_priv",
     """
     if not math.isfinite(total_cfm) or total_cfm <= 0:
         raise ValueError("total_cfm must be finite and > 0")
+    if isinstance(max_qty, bool) or not isinstance(max_qty, int) or max_qty < 1:
+        raise ValueError("max_qty must be a positive integer")
+    if isinstance(top, bool) or not isinstance(top, int) or top < 0:
+        raise ValueError("top must be a non-negative integer")
     _validate_area_limits(max_area_per_diffuser_ft2, min_area_per_diffuser_ft2)
     _reject_total_load(total_load_btuh)
     sensible_load = sensible_load_btuh
@@ -2235,14 +2239,16 @@ def rank_options(total_cfm: float, application: str = "office_priv",
     min_qty_wings = _geometry_min_qty(room)
     qty_lo = max(1, min_qty_capacity, min_qty_area, min_qty_wings)
 
+    # Do not silently exceed the caller's quantity cap when the minimum
+    # airflow/area/geometry requirement is already above max_qty.
+    if qty_lo > max_qty:
+        return []
+
     qty_hi = max_qty
     if room is not None and room.floor_area_ft2 > 0:
-        density_ceiling = max(
-            qty_lo,
-            math.floor(room.floor_area_ft2 / min_area_per_diffuser_ft2),
-        )
-        qty_hi = min(max_qty, density_ceiling)
-    qty_hi = max(qty_lo, qty_hi)
+        density_ceiling = math.floor(
+            room.floor_area_ft2 / min_area_per_diffuser_ft2)
+        qty_hi = min(max_qty, max(qty_lo, density_ceiling))
 
     models = sorted(catalog, key=lambda model: -model.neck_dia_inch)
     cands: list[DiffuserSelection] = []

@@ -3,6 +3,7 @@ import pytest
 
 from diffuser_calculator import (
     ANDALOSIA_SUPPLY_4SCD,
+    DiffuserModel,
     adjust_option_key,
     option_key,
     rank_options,
@@ -143,3 +144,54 @@ def test_explicit_candidate_outside_default_top_24_is_honoured(geometry):
 )
 def test_adjust_option_key_changes_only_quantity(key, delta, expected):
     assert adjust_option_key(key, delta) == expected
+
+
+@pytest.mark.parametrize("max_qty", [0, -1, True, 1.5])
+def test_rank_options_rejects_invalid_max_quantity(max_qty):
+    with pytest.raises(ValueError, match="max_qty"):
+        rank_options(100.0, max_qty=max_qty)
+
+
+def test_rank_options_returns_no_candidates_when_required_quantity_exceeds_cap():
+    # The Table 4 ceiling-height CFM limit requires more than two outlets.
+    assert rank_options(
+        10_000.0, catalog=ANDALOSIA_SUPPLY_4SCD,
+        max_qty=2, top=24,
+    ) == []
+
+
+def test_rank_options_rejects_negative_candidate_limit():
+    with pytest.raises(ValueError, match="top"):
+        rank_options(CFM, catalog=ANDALOSIA_SUPPLY_4SCD, top=-1)
+
+
+def test_rank_options_allows_zero_candidate_limit():
+    assert rank_options(CFM, catalog=ANDALOSIA_SUPPLY_4SCD, top=0) == []
+
+
+def test_pressure_compliant_candidate_ranks_ahead_of_lower_quantity_failure():
+    pressure_failing_one = DiffuserModel(
+        model="PRESSURE-FAIL", kind="round", size_label='12"',
+        neck_dia_inch=12, neck_area_ft2=1.0,
+        v=(100.0, 1000.0), cfm=(100.0, 1000.0),
+        pt=(0.40, 0.40), t100=(15.0, 15.0),
+        t50=(10.0, 10.0), t50_back=(10.0, 10.0),
+        nc=(25.0, 25.0),
+    )
+    pressure_compliant_two = DiffuserModel(
+        model="PRESSURE-PASS", kind="round", size_label='8"',
+        neck_dia_inch=8, neck_area_ft2=0.545,
+        v=(100.0, 1000.0), cfm=(50.0, 500.0),
+        pt=(0.10, 0.10), t100=(15.0, 15.0),
+        t50=(10.0, 10.0), t50_back=(10.0, 10.0),
+        nc=(25.0, 25.0),
+    )
+
+    ranked = rank_options(
+        600.0, catalog=[pressure_failing_one, pressure_compliant_two],
+        max_nc=35.0, max_dp_inwg=0.20, max_qty=2, top=10,
+    )
+
+    assert ranked[0].model == "PRESSURE-PASS"
+    assert ranked[0].qty == 2
+    assert ranked[0].pressure_ok

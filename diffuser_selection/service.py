@@ -227,6 +227,16 @@ class DiffuserSelectionService:
         expected_system_id: str | None = None,
     ) -> DiffuserSelectionResult:
         """Select a diffuser only after canonical-room readiness validation."""
+        invalid = self._validate_request(request)
+        if invalid:
+            status = (
+                DiffuserSelectionStatus.AIRFLOW_MISMATCH
+                if any("room airflow allocation exceeds equipment airflow" in item
+                       for item in invalid)
+                else DiffuserSelectionStatus.INVALID_REQUEST
+            )
+            return self._rejected(request, status, invalid)
+
         request_system_id = request.metadata.get("system_id")
         if expected_system_id is not None and (
                 str(request_system_id or "").strip() != str(expected_system_id).strip()):
@@ -248,12 +258,6 @@ class DiffuserSelectionService:
                 expected_system_id=str(request_system_id) if request_system_id else None,
                 expected_project_key=project_key,
             )
-        invalid = self._validate_request(request)
-        if invalid:
-            status = (DiffuserSelectionStatus.AIRFLOW_MISMATCH
-                      if any("airflow" in item for item in invalid)
-                      else DiffuserSelectionStatus.INVALID_REQUEST)
-            return self._rejected(request, status, invalid)
         catalogs = self.registry.list()
         if request.catalog_id:
             catalogs = tuple(catalog for catalog in catalogs if catalog.catalog_id == request.catalog_id)
@@ -420,17 +424,62 @@ class DiffuserSelectionService:
     @staticmethod
     def _validate_request(request: DiffuserSelectionRequest) -> list[str]:
         errors: list[str] = []
-        if not request.room_id.strip() or not request.equipment_id.strip():
-            errors.append("room_id and equipment_id are required")
-        if not math.isfinite(request.room_airflow_cfm) or request.room_airflow_cfm <= 0:
-            errors.append("room airflow must be positive")
-        if not math.isfinite(request.equipment_airflow_cfm) or request.equipment_airflow_cfm <= 0:
-            errors.append("equipment airflow must be positive")
-        tolerance = request.tolerance_cfm
-        if request.room_airflow_cfm > request.equipment_airflow_cfm + tolerance:
+
+        if not isinstance(request.room_id, str) or not request.room_id.strip():
+            errors.append("room_id is required")
+        if not isinstance(request.equipment_id, str) or not request.equipment_id.strip():
+            errors.append("equipment_id is required")
+
+        numeric_fields = (
+            ("room airflow", request.room_airflow_cfm, True),
+            ("equipment airflow", request.equipment_airflow_cfm, True),
+            ("airflow tolerance", request.tolerance_cfm, False),
+            ("maximum NC", request.max_nc, False),
+            ("maximum pressure drop", request.max_pressure_drop_inwg, False),
+            ("required throw", request.required_throw_ft, False),
+        )
+        normalized: dict[str, float] = {}
+        for label, value, strictly_positive in numeric_fields:
+            if value is None and label in {
+                    "maximum NC", "maximum pressure drop", "required throw"}:
+                continue
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                errors.append(f"{label} must be a finite number")
+                continue
+            number = float(value)
+            if not math.isfinite(number) or number < 0 or (
+                    strictly_positive and number <= 0):
+                qualifier = "positive" if strictly_positive else "finite and non-negative"
+                errors.append(f"{label} must be {qualifier}")
+                continue
+            normalized[label] = number
+
+        if ("room airflow" in normalized and "equipment airflow" in normalized
+                and "airflow tolerance" in normalized
+                and normalized["room airflow"] >
+                normalized["equipment airflow"] + normalized["airflow tolerance"]):
             errors.append("room airflow allocation exceeds equipment airflow")
-        if request.quantity < 1 or request.max_quantity < request.quantity:
+
+        if (isinstance(request.quantity, bool)
+                or not isinstance(request.quantity, int)
+                or isinstance(request.max_quantity, bool)
+                or not isinstance(request.max_quantity, int)
+                or request.quantity < 1
+                or request.max_quantity < request.quantity):
             errors.append("quantity bounds are invalid")
+        if not isinstance(request.allow_additional_diffusers, bool):
+            errors.append("allow_additional_diffusers must be boolean")
+        if (not isinstance(request.diffuser_type, str)
+                or request.diffuser_type not in {"supply", "return"}):
+            errors.append("diffuser_type must be 'supply' or 'return'")
+        if not isinstance(request.metadata, Mapping):
+            errors.append("metadata must be a mapping")
+        for label, value in (
+                ("catalog_id", request.catalog_id),
+                ("family", request.family),
+                ("neck_size", request.neck_size)):
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                errors.append(f"{label} must be a non-empty string when supplied")
         return errors
 
     @staticmethod

@@ -1332,9 +1332,26 @@ class DetectPreviewDialog(QDialog):
         bb = QDialogButtonBox()
         self.accept_btn = bb.addButton("Accept selected", QDialogButtonBox.AcceptRole)
         bb.addButton("Cancel", QDialogButtonBox.RejectRole)
-        bb.accepted.connect(self.accept)
+        # Connect the actual button click directly. Relying only on the
+        # QDialogButtonBox.accepted signal has proved fragile for this
+        # dynamically-created AcceptRole button in the embedded CAD workflow.
+        # Keep the dialog open when every candidate has been unchecked.
+        self.table.itemChanged.connect(self._update_accept_state)
+        self.accept_btn.clicked.connect(self._accept_selected)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+        self._update_accept_state()
+
+    def _update_accept_state(self, *_args):
+        """Enable acceptance only while at least one room is checked."""
+        self.accept_btn.setEnabled(bool(self.accepted_rooms()))
+
+    def _accept_selected(self):
+        """Accept the checked candidates through an explicit button handler."""
+        if not self.accepted_rooms():
+            self._update_accept_state()
+            return
+        self.done(QDialog.Accepted)
 
     def accepted_rooms(self):
         out = []
