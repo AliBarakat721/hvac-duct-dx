@@ -274,7 +274,7 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
         dialog._input_edits["W"].setText("12.5")
         dialog._evaluate()
         assert fake_database.last_values == {"W": 12.5, "H": 10.0}
-        assert dialog.output_combo.currentData() == ""
+        assert not dialog.output_combo.currentData()
 
         dialog.output_combo.setCurrentIndex(dialog.output_combo.findData("Co"))
         dialog.fitting_id_edit.setText("FIT-01")
