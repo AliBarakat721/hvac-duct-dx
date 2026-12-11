@@ -1459,6 +1459,24 @@ class App(QMainWindow):
         system_id = None
         if 0 <= self._current_system_idx < len(self.systems):
             system_id = str(self.systems[self._current_system_idx].get("name") or "")
+
+        # A single legacy system and a single Phase 2 system are an
+        # unambiguous one-to-one context even when their display identifiers
+        # differ (for example, a legacy HAP label versus a canonical system ID).
+        # Do not apply this fallback when multiple legacy systems exist: in
+        # that case selecting a different Phase 2 system would be ambiguous.
+        records = self._p3_room_records()
+        phase2_system_ids = {
+            str(record.get("system_id") or "").strip()
+            for record in records
+            if str(record.get("system_id") or "").strip()
+        }
+        if (
+            len(self.systems) == 1
+            and len(phase2_system_ids) == 1
+            and system_id not in phase2_system_ids
+        ):
+            system_id = next(iter(phase2_system_ids))
         self._p3_sync_system_combo(system_id=system_id)
 
     def _p3_after_project_load(self):
