@@ -400,7 +400,7 @@ class CadIntegrationPage(QWidget):
     """CAD assignment UI; all network mappings require explicit user review."""
 
     project_changed = Signal()
-    network_calculated = Signal(object, object)
+    network_calculated = Signal(object, object, object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1122,7 +1122,7 @@ class CadIntegrationPage(QWidget):
         self._set_export_available(True)
         # Hand the typed, accepted mapping to the application composition
         # layer. The CAD page does not own project relationships or P4 state.
-        self.network_calculated.emit(mapping, layer_mapping)
+        self.network_calculated.emit(network, mapping, layer_mapping)
         self.project_changed.emit()
         return True
 
