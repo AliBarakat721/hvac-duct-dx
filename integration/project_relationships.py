@@ -849,7 +849,7 @@ def _semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
     t = rel.relationship_type
     keys: list[tuple[Any, ...]] = []
     if t is RelationshipType.ROOM_INDOOR_UNIT:
-        keys.append((t, "room_indoor_unit", rel.room_id, rel.indoor_unit_id, rel.system_id))
+        keys.append((t, "indoor_unit_id", rel.indoor_unit_id))
     elif t is RelationshipType.OUTDOOR_INDOOR_UNIT:
         keys.append((t, "indoor_unit_id", rel.indoor_unit_id))
     elif t is RelationshipType.ROOM_TERMINAL:
