@@ -535,7 +535,18 @@ class ProjectRelationshipRegistry:
     def _validate_unique(relationships: tuple[ProjectRelationship, ...]) -> None:
         seen_ids: dict[str, ProjectRelationship] = {}
         identities: dict[tuple[Any, ...], ProjectRelationship] = {}
+        indoor_unit_systems: dict[str, str] = {}
         for rel in relationships:
+            if rel.relationship_type is RelationshipType.ROOM_INDOOR_UNIT:
+                unit_id = rel.indoor_unit_id
+                system_id = rel.system_id
+                previous_system = indoor_unit_systems.get(unit_id)
+                if previous_system is not None and previous_system != system_id:
+                    raise RelationshipContractError(
+                        f"Indoor Unit {unit_id!r} cannot be assigned to systems "
+                        f"{previous_system!r} and {system_id!r}."
+                    )
+                indoor_unit_systems[unit_id] = system_id
             previous = seen_ids.get(rel.relationship_id)
             if previous:
                 raise RelationshipContractError(
@@ -849,7 +860,7 @@ def _semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
     t = rel.relationship_type
     keys: list[tuple[Any, ...]] = []
     if t is RelationshipType.ROOM_INDOOR_UNIT:
-        keys.append((t, "indoor_unit_id", rel.indoor_unit_id))
+        keys.append((t, "room_indoor_unit", rel.room_id, rel.indoor_unit_id, rel.system_id))
     elif t is RelationshipType.OUTDOOR_INDOOR_UNIT:
         keys.append((t, "indoor_unit_id", rel.indoor_unit_id))
     elif t is RelationshipType.ROOM_TERMINAL:
