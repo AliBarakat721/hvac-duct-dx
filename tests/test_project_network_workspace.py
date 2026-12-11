@@ -216,7 +216,7 @@ def test_missing_cad_source_relationship_cannot_be_confirmed(qapp):
             {"networks": {}},
             {"relationships": [{
                 "relationship_id": "REL-MISSING",
-                "relationship_type": "ROOM_TERMINAL",
+                "relationship_type": "room_terminal",
                 "status": "STALE",
                 "room_id": "ROOM-1",
                 "cad_handle": "H-MISSING",
