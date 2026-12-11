@@ -341,3 +341,30 @@ def test_typed_categories_are_metadata_only_without_fabricated_coefficients():
     result = calculate_fitting_loss(tee)
     assert result.fitting_type is FittingType.TEE_BRANCH
     assert result.coefficient_source is CoefficientSource.USER_SUPPLIED
+
+
+def test_calculation_rejects_insufficient_applicability_evidence():
+    limited = coefficient(
+        reference=ReferenceVelocity.INLET,
+        reynolds_min=10_000,
+        reynolds_max=100_000,
+    )
+    item = fitting(
+        coefficient=limited,
+        reference_velocity_fpm=None,
+        geometry=FittingGeometry(inlet_width_in=12, inlet_height_in=12),
+        air_dynamic_viscosity_pa_s=None,
+    )
+    with pytest.raises(FittingCalculationError, match="applicability cannot be established"):
+        calculate_fitting_loss(item)
+
+
+def test_provisional_catalog_coefficient_never_becomes_verified_by_calculation():
+    catalog = coefficient(
+        source=CoefficientSource.CATALOG_REFERENCE,
+        validity=CoefficientValidity.PROVISIONAL,
+        reference=ReferenceVelocity.USER_DEFINED,
+    )
+    result = calculate_fitting_loss(fitting(coefficient=catalog))
+    assert result.applicability_status is FittingApplicabilityStatus.PROVISIONAL
+    assert result.status is FittingCalculationStatus.COMPLETE
