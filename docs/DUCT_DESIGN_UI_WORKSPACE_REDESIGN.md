@@ -26,7 +26,7 @@ The topology view is read-only, but the workspace includes **Confirm Selected CA
 
 ### Canonical topology replacement
 
-A changed CAD network that reuses an existing canonical network ID is no longer silently overwritten. The application asks for explicit replacement approval, preserves the existing network when declined, and rejects replacement across system ownership or between SUPPLY and RETURN types. Approved replacement is still subject to the full relationship and P4 engineering validation; if any terminal mapping no longer matches, the new topology is not published and the existing project state is retained.
+A changed CAD network that reuses an existing canonical network ID is no longer silently overwritten. The application asks for explicit replacement approval, preserves the existing network when declined, and rejects replacement across system ownership or between SUPPLY and RETURN types. Approved replacement is still subject to the full relationship and P4 engineering validation. If any terminal mapping no longer matches, no calculation result is accepted: the changed topology is staged with STALE/BLOCKED status and stale relationships for explicit review, while the previous calculation is never represented as current for the changed topology.
 
 ### Explicit return-grille mapping
 
