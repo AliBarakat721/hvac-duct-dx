@@ -482,7 +482,13 @@ def requirement_from_room(
         ("heating", "heating_btuh"), ("airflow", "airflow_cfm"),
     ):
         states.setdefault(field_name, "missing" if getattr(source, attribute) is None else "extracted")
-        if states[field_name] == "invalid":
+        required_field = (
+            field_name == "total"
+            or (field_name == "sensible" and policy.require_sensible)
+            or (field_name == "airflow" and policy.require_airflow)
+            or (field_name == "heating" and policy.require_heating)
+        )
+        if states[field_name] == "invalid" and required_field:
             issues.append(RequirementIssue(field_name, f"{field_name} engineering value is invalid"))
 
     if total <= 0 or states["total"] == "missing":
