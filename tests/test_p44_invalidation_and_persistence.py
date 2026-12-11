@@ -914,6 +914,12 @@ def test_recalculation_persists_typed_fitting_inputs():
             validity=CoefficientValidity.PROVISIONAL,
             source_document="ASHRAE Duct Fitting Database",
             coefficient_definition="Co",
+            source_version="test-1",
+            evaluation_unit_system="IP",
+            evaluation_inputs=(("W", 12.0), ("H", 12.0)),
+            evaluation_input_units=(("W", "in"), ("H", "in")),
+            evaluation_outputs=(("Co", 0.42),),
+            evaluation_output_units=(("Co", "(Co)"),),
         ),
         geometry=FittingGeometry(inlet_width_in=12.0, inlet_height_in=12.0),
         reference_velocity_fpm=900.0,
@@ -932,6 +938,13 @@ def test_recalculation_persists_typed_fitting_inputs():
     assert saved[0]["fitting_id"] == "FIT-ASHRAE-01"
     assert saved[0]["coefficient"]["validity"] == "PROVISIONAL"
     assert saved[0]["coefficient"]["source"] == "CATALOG_REFERENCE"
+    assert saved[0]["coefficient"]["source_version"] == "test-1"
+    assert saved[0]["coefficient"]["evaluation_inputs"] == [
+        ["W", 12.0], ["H", 12.0]
+    ]
+    assert saved[0]["coefficient"]["evaluation_input_units"] == [
+        ["W", "in"], ["H", "in"]
+    ]
     assert snapshot["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-01"
 
 
