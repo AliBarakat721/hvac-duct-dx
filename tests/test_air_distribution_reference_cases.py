@@ -1,5 +1,3 @@
-import math
-
 import pytest
 
 from air_distribution.engine import calculate_throw
@@ -22,7 +20,7 @@ def test_ashrae_fundamentals_2025_ch20_example_1_50fpm_throw():
         airflow_cfm=600.0,
         effective_outlet_area_m2=core_area_m2,
         target_velocity_m_s=50.0 * 0.00508,
-        family="unknown",
+        family="four_way_ceiling",
         kc3=5.0,
     )
     # Independent hand result from the published IP-unit example equation.
