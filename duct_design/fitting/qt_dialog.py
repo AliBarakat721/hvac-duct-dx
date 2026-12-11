@@ -1,0 +1,411 @@
+"""Qt authoring workflow for typed ASHRAE fitting inputs."""
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+from typing import Any, Mapping
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .ashrae_database import (
+    AshraeDatabaseError,
+    AshraeEvaluation,
+    AshraeFittingDatabase,
+    fitting_input_from_evaluation,
+)
+from .models import FittingGeometry, FittingInput, FittingType, ReferenceVelocity
+
+
+def _optional_float(edit: QLineEdit, label: str) -> float | None:
+    raw = edit.text().strip()
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"{label} must be numeric.") from exc
+    if not math.isfinite(value):
+        raise ValueError(f"{label} must be finite.")
+    return value
+
+
+class AddFittingInputDialog(QDialog):
+    """Evaluate one source fitting and create one explicit typed FittingInput."""
+
+    _GEOMETRY_FIELDS = (
+        ("inlet_width_in", "Inlet width (in)"),
+        ("inlet_height_in", "Inlet height (in)"),
+        ("inlet_diameter_in", "Inlet diameter (in)"),
+        ("outlet_width_in", "Outlet width (in)"),
+        ("outlet_height_in", "Outlet height (in)"),
+        ("outlet_diameter_in", "Outlet diameter (in)"),
+        ("branch_width_in", "Branch width (in)"),
+        ("branch_height_in", "Branch height (in)"),
+        ("branch_diameter_in", "Branch diameter (in)"),
+        ("angle_deg", "Fitting angle (deg)"),
+        ("radius_in", "Centerline radius (in)"),
+        ("transition_length_in", "Transition length (in)"),
+    )
+
+    def __init__(
+        self,
+        network: Mapping[str, Any],
+        *,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Add Fitting Input")
+        self.resize(760, 760)
+        self.network = network
+        self.result_input: FittingInput | None = None
+        self._evaluation: AshraeEvaluation | None = None
+        self._selected_key: str | None = None
+        self._input_edits: dict[str, QLineEdit] = {}
+        self._geometry_edits: dict[str, QLineEdit] = {}
+        self._database: AshraeFittingDatabase | None = None
+
+        root = QVBoxLayout(self)
+        root.addWidget(QLabel(
+            "Select an ASHRAE fitting, enter its required source inputs, evaluate the "
+            "coefficient, then explicitly classify the fitting and reference-velocity basis. "
+            "Catalog coefficients remain PROVISIONAL."
+        ))
+
+        search_row = QHBoxLayout()
+        search_row.addWidget(QLabel("Search fitting"))
+        self.search_edit = QLineEdit()
+        self.search_edit.setPlaceholderText("Fitting key, label, or description")
+        search_row.addWidget(self.search_edit, 1)
+        root.addLayout(search_row)
+        self.fitting_list = QListWidget()
+        self.fitting_list.setMaximumHeight(150)
+        root.addWidget(self.fitting_list)
+
+        self.input_group = QGroupBox("ASHRAE source inputs")
+        self.input_form = QFormLayout(self.input_group)
+        root.addWidget(self.input_group)
+
+        self.evaluate_button = QPushButton("Evaluate coefficient")
+        self.evaluate_button.setEnabled(False)
+        root.addWidget(self.evaluate_button)
+        self.output_combo = QComboBox()
+        self.output_combo.setPlaceholderText("Select coefficient output")
+        output_form = QFormLayout()
+        output_form.addRow("Coefficient output", self.output_combo)
+        root.addLayout(output_form)
+
+        identity_group = QGroupBox("Project network assignment")
+        identity_form = QFormLayout(identity_group)
+        self.fitting_id_edit = QLineEdit()
+        self.fitting_id_edit.setPlaceholderText("Unique fitting ID, e.g. ELBOW-SUP-01")
+        identity_form.addRow("Fitting ID", self.fitting_id_edit)
+        self.segment_combo = QComboBox()
+        segments = network.get("segments") or ()
+        for segment in segments:
+            if isinstance(segment, Mapping) and segment.get("segment_id"):
+                self.segment_combo.addItem(str(segment["segment_id"]))
+        identity_form.addRow("Network segment", self.segment_combo)
+        self.fitting_type_combo = QComboBox()
+        self.fitting_type_combo.addItem("Select fitting type", "")
+        for item in FittingType:
+            self.fitting_type_combo.addItem(item.value.replace("_", " ").title(), item.value)
+        identity_form.addRow("Engineering fitting type", self.fitting_type_combo)
+        self.reference_combo = QComboBox()
+        self.reference_combo.addItem("Select reference velocity", "")
+        for item in ReferenceVelocity:
+            self.reference_combo.addItem(item.value.replace("_", " ").title(), item.value)
+        identity_form.addRow("Reference velocity basis", self.reference_combo)
+        self.density_edit = QLineEdit()
+        self.density_edit.setPlaceholderText("Required; kg/m³")
+        identity_form.addRow("Air density (kg/m³)", self.density_edit)
+        self.velocity_edit = QLineEdit()
+        self.velocity_edit.setPlaceholderText("Required only for USER_DEFINED (FPM)")
+        identity_form.addRow("Explicit reference velocity (FPM)", self.velocity_edit)
+        root.addWidget(identity_group)
+
+        geometry_group = QGroupBox("Actual fitting geometry (inches)")
+        geometry_form = QFormLayout(geometry_group)
+        for key, label in self._GEOMETRY_FIELDS:
+            edit = QLineEdit()
+            edit.setPlaceholderText("Required when selected reference basis uses it")
+            self._geometry_edits[key] = edit
+            geometry_form.addRow(label, edit)
+        root.addWidget(geometry_group)
+
+        self.flow_note = QLabel(
+            "Fitting airflow is taken from the calculated network segment during P4 "
+            "recalculation; it is not manually split or assumed here."
+        )
+        self.flow_note.setWordWrap(True)
+        root.addWidget(self.flow_note)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self._accept_input)
+        buttons.rejected.connect(self.reject)
+        root.addWidget(buttons)
+
+        try:
+            self._database = AshraeFittingDatabase()
+        except AshraeDatabaseError as exc:
+            QMessageBox.warning(self, "ASHRAE Database Unavailable", str(exc))
+            self.reject()
+            return
+
+        self.search_edit.textChanged.connect(self._refresh_search)
+        self.fitting_list.currentItemChanged.connect(self._select_fitting)
+        self.evaluate_button.clicked.connect(self._evaluate)
+        self.reference_combo.currentIndexChanged.connect(self._update_velocity_hint)
+        self._refresh_search()
+
+    def closeEvent(self, event) -> None:
+        if self._database is not None:
+            self._database.close()
+            self._database = None
+        super().closeEvent(event)
+
+    def _refresh_search(self) -> None:
+        if self._database is None:
+            return
+        try:
+            matches = self._database.search(self.search_edit.text(), limit=100)
+        except (AshraeDatabaseError, ValueError) as exc:
+            self.fitting_list.clear()
+            self.fitting_list.addItem(f"Search failed: {exc}")
+            return
+        self.fitting_list.clear()
+        for fitting in matches:
+            item = QListWidgetItem(f"{fitting.key} — {fitting.label}")
+            item.setData(Qt.UserRole, fitting.key)
+            item.setToolTip(" / ".join(fitting.path))
+            self.fitting_list.addItem(item)
+        if matches:
+            self.fitting_list.setCurrentRow(0)
+
+    def _select_fitting(self, current: QListWidgetItem | None, _previous: QListWidgetItem | None) -> None:
+        if current is None or self._database is None:
+            return
+        key = str(current.data(Qt.UserRole) or "")
+        if not key:
+            return
+        try:
+            fitting = self._database.get_fitting(key)
+            specs = self._database.fitting_inputs(key)
+        except (AshraeDatabaseError, KeyError, ValueError) as exc:
+            QMessageBox.warning(self, "Fitting Selection Failed", str(exc))
+            return
+        self._selected_key = key
+        self._evaluation = None
+        self.evaluate_button.setEnabled(True)
+        self.output_combo.clear()
+        while self.input_form.rowCount():
+            self.input_form.removeRow(0)
+        self._input_edits.clear()
+        self.input_form.addRow("Source", QLabel("ASHRAE Duct Fitting Database"))
+        self.input_form.addRow("Source path", QLabel(" / ".join(fitting.path)))
+        for spec in specs:
+            edit = QLineEdit()
+            default = spec.ip_default
+            edit.setText("" if default is None else str(default))
+            edit.setPlaceholderText("Required input" if default is None else "ASHRAE database default")
+            unit = spec.ip_unit or "source units"
+            self.input_form.addRow(f"{spec.prompt or spec.variable} [{spec.variable}] ({unit})", edit)
+            self._input_edits[spec.variable] = edit
+
+    def _evaluate(self) -> None:
+        if self._database is None or not self._selected_key:
+            return
+        values: dict[str, float] = {}
+        try:
+            for name, edit in self._input_edits.items():
+                value = _optional_float(edit, f"ASHRAE input {name}")
+                if value is not None:
+                    values[name] = value
+            evaluation = self._database.evaluate(self._selected_key, values, imperial=True)
+        except (AshraeDatabaseError, ValueError, TypeError) as exc:
+            self._evaluation = None
+            self.output_combo.clear()
+            QMessageBox.warning(self, "Coefficient Evaluation Failed", str(exc))
+            return
+        self._evaluation = evaluation
+        self.output_combo.clear()
+        for name, value in evaluation.outputs.items():
+            unit = evaluation.units.get(name) or "source units"
+            self.output_combo.addItem(f"{name} = {value:g} ({unit})", name)
+        if evaluation.coefficient_variable:
+            index = self.output_combo.findData(evaluation.coefficient_variable)
+            if index >= 0:
+                self.output_combo.setCurrentIndex(index)
+        if not self.output_combo.count():
+            QMessageBox.warning(
+                self, "No Coefficient Output",
+                "This fitting has no evaluable output. It cannot be added to the dynamic-loss engine.",
+            )
+
+    def _update_velocity_hint(self) -> None:
+        reference = self.reference_combo.currentData()
+        hints = {
+            "INLET": "Provide inlet width + height, or inlet diameter.",
+            "STRAIGHT_THROUGH": "Provide inlet width + height, or inlet diameter.",
+            "OUTLET": "Provide outlet width + height, or outlet diameter.",
+            "BRANCH": "Provide branch width + height, or branch diameter.",
+            "USER_DEFINED": "Enter an explicit reference velocity in FPM.",
+        }
+        self.velocity_edit.setPlaceholderText(hints.get(
+            str(reference or ""), "Required only for USER_DEFINED (FPM)"
+        ))
+
+    def _accept_input(self) -> None:
+        if self._database is None or self._evaluation is None:
+            QMessageBox.warning(self, "Fitting Input Incomplete", "Evaluate a fitting coefficient first.")
+            return
+        fitting_id = self.fitting_id_edit.text().strip()
+        segment_id = str(self.segment_combo.currentText() or "").strip()
+        fitting_type_value = self.fitting_type_combo.currentData()
+        reference_value = self.reference_combo.currentData()
+        if not fitting_id or not segment_id or not fitting_type_value or not reference_value:
+            QMessageBox.warning(
+                self, "Fitting Input Incomplete",
+                "Fitting ID, network segment, fitting type, and reference-velocity basis are required.",
+            )
+            return
+        try:
+            density = _optional_float(self.density_edit, "Air density")
+            if density is None or density <= 0:
+                raise ValueError("Air density must be entered as a positive kg/m³ value.")
+            geometry_values = {
+                key: _optional_float(edit, label)
+                for (key, label), edit in zip(self._GEOMETRY_FIELDS, self._geometry_edits.values())
+            }
+            geometry = FittingGeometry(**geometry_values)
+            fitting_type = FittingType(str(fitting_type_value))
+            reference = ReferenceVelocity(str(reference_value))
+            velocity = _optional_float(self.velocity_edit, "Reference velocity")
+            if reference is ReferenceVelocity.USER_DEFINED:
+                if velocity is None or velocity <= 0:
+                    raise ValueError("USER_DEFINED requires a positive explicit reference velocity (FPM).")
+            else:
+                basis = {
+                    ReferenceVelocity.INLET: ("inlet_width_in", "inlet_height_in", "inlet_diameter_in"),
+                    ReferenceVelocity.STRAIGHT_THROUGH: ("inlet_width_in", "inlet_height_in", "inlet_diameter_in"),
+                    ReferenceVelocity.OUTLET: ("outlet_width_in", "outlet_height_in", "outlet_diameter_in"),
+                    ReferenceVelocity.BRANCH: ("branch_width_in", "branch_height_in", "branch_diameter_in"),
+                }[reference]
+                width, height, diameter = (geometry_values[name] for name in basis)
+                if diameter is None and (width is None or height is None):
+                    raise ValueError(
+                        f"{reference.value} reference velocity requires a diameter or both rectangular dimensions."
+                    )
+                if any(value is not None and value <= 0 for value in (width, height, diameter)):
+                    raise ValueError("Reference geometry dimensions must be positive.")
+            coefficient_variable = self.output_combo.currentData()
+            if not coefficient_variable:
+                raise ValueError("Select a valid coefficient output variable.")
+            self.result_input = fitting_input_from_evaluation(
+                self._evaluation,
+                fitting_id=fitting_id,
+                segment_id=segment_id,
+                airflow_cfm=0.0,
+                air_density_kg_m3=density,
+                fitting_type=fitting_type,
+                reference_velocity=reference,
+                geometry=geometry,
+                coefficient_variable=str(coefficient_variable),
+            )
+            if reference is ReferenceVelocity.USER_DEFINED:
+                self.result_input = replace(
+                    self.result_input,
+                    reference_velocity_fpm=velocity,
+                )
+        except (ValueError, TypeError, AshraeDatabaseError) as exc:
+            QMessageBox.warning(self, "Fitting Input Invalid", str(exc))
+            return
+        self.accept()
+
+
+class FittingInputEditorDialog(QDialog):
+    """Review, add, and remove typed fitting inputs for one canonical network."""
+
+    def __init__(
+        self,
+        network: Mapping[str, Any],
+        fittings: tuple[FittingInput, ...] = (),
+        *,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Network Fitting Inputs")
+        self.resize(700, 480)
+        self.network = network
+        self._fittings = list(fittings)
+        root = QVBoxLayout(self)
+        root.addWidget(QLabel(
+            "These typed inputs are saved with the network calculation snapshot. "
+            "Every coefficient remains subject to applicability review; provisional catalog "
+            "values are not verified design values."
+        ))
+        self.fitting_list = QListWidget()
+        root.addWidget(self.fitting_list, 1)
+        actions = QHBoxLayout()
+        self.add_button = QPushButton("Add Fitting")
+        self.remove_button = QPushButton("Remove Selected")
+        actions.addWidget(self.add_button)
+        actions.addWidget(self.remove_button)
+        actions.addStretch()
+        root.addLayout(actions)
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        root.addWidget(buttons)
+        self.add_button.clicked.connect(self._add_fitting)
+        self.remove_button.clicked.connect(self._remove_selected)
+        self._refresh()
+
+    @property
+    def fittings(self) -> tuple[FittingInput, ...]:
+        return tuple(self._fittings)
+
+    def _refresh(self) -> None:
+        self.fitting_list.clear()
+        for fitting in self._fittings:
+            self.fitting_list.addItem(
+                f"{fitting.fitting_id} · {fitting.segment_id} · "
+                f"{fitting.fitting_type.value} · K={fitting.coefficient.k:g} · "
+                f"{fitting.coefficient.validity.value}"
+            )
+        self.remove_button.setEnabled(bool(self._fittings))
+
+    def _add_fitting(self) -> None:
+        dialog = AddFittingInputDialog(self.network, parent=self)
+        if dialog.exec() != QDialog.Accepted or dialog.result_input is None:
+            return
+        fitting = dialog.result_input
+        if any(item.fitting_id == fitting.fitting_id for item in self._fittings):
+            QMessageBox.warning(
+                self, "Duplicate Fitting ID",
+                f"Fitting ID {fitting.fitting_id!r} is already used in this network.",
+            )
+            return
+        self._fittings.append(fitting)
+        self._refresh()
+
+    def _remove_selected(self) -> None:
+        row = self.fitting_list.currentRow()
+        if 0 <= row < len(self._fittings):
+            self._fittings.pop(row)
+            self._refresh()
