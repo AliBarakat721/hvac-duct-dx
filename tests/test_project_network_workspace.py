@@ -115,6 +115,59 @@ def test_unmapped_return_terminal_is_visible_and_blocked(qapp):
         widget.close()
 
 
+
+def test_mapped_return_terminal_edit_emits_explicit_grille_update(monkeypatch, qapp):
+    from PySide6.QtWidgets import QInputDialog
+    from duct_design.project_network_workspace import ProjectNetworkWorkspace
+
+    monkeypatch.setattr(
+        QInputDialog,
+        "getDouble",
+        staticmethod(lambda *_args, **_kwargs: (420.0, True)),
+    )
+    widget = ProjectNetworkWorkspace()
+    requests = []
+    widget.return_airflow_edit_requested.connect(
+        lambda system_id, grille_id, airflow: requests.append(
+            (system_id, grille_id, airflow)
+        )
+    )
+    try:
+        widget.set_project_state({
+            "networks": {
+                "RET-1": {
+                    "system_id": "SYS-1",
+                    "network": {
+                        "network_id": "RET-1",
+                        "network_type": "RETURN",
+                        "nodes": [],
+                        "segments": [],
+                        "terminals": [],
+                    },
+                    "result_snapshot": {"dependency_status": "CURRENT"},
+                },
+            },
+            "return_terminals": [{
+                "return_grille_id": "RG-1",
+                "project_room_id": "ROOM-1",
+                "system_id": "SYS-1",
+                "return_airflow": 350.0,
+                "return_airflow_cfm": 350.0,
+                "return_airflow_unit": "CFM",
+                "network_id": "RET-1",
+                "terminal_id": "TR-1",
+            }],
+        })
+        network = widget.network_tree.topLevelItem(0)
+        return_item = network.child(4).child(0)
+        widget.network_tree.setCurrentItem(return_item)
+        assert widget.edit_return_button.isEnabled()
+        widget.edit_return_button.click()
+        assert requests == [("SYS-1", "RG-1", 420.0)]
+    finally:
+        widget.close()
+
+
 def test_failed_network_validation_is_blocked_even_when_dependencies_are_current(qapp):
     from duct_design.project_network_workspace import ProjectNetworkWorkspace
 
