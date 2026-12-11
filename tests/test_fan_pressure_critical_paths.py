@@ -152,3 +152,26 @@ def test_parallel_path_airflows_must_sum_to_fan_design_airflow():
         diagnostic.code == "path_airflow_mismatch"
         for diagnostic in result.diagnostics
     )
+
+
+def test_invalid_fan_design_airflow_returns_incomplete_without_raising():
+    result = calculate_fan_pressure(
+        FanPressureInput(
+            fan_id="FAN-1",
+            system_type=FanSystemType.SUPPLY,
+            design_airflow_cfm=None,
+            paths=(_path("PATH-A", FanSystemType.SUPPLY, 0.8, airflow=500),),
+            fan_inlet_reference="fan inlet plane",
+            fan_outlet_reference="fan outlet plane",
+            inlet_velocity_fpm=0.0,
+            outlet_velocity_fpm=0.0,
+            boundaries_defined=True,
+            known_components_complete=True,
+        )
+    )
+
+    assert result.status.value == "INCOMPLETE"
+    assert any(
+        diagnostic.code == "invalid_design_airflow"
+        for diagnostic in result.diagnostics
+    )
