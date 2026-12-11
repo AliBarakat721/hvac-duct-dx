@@ -27,6 +27,7 @@ from duct_design.network import (
     NodeType,
 )
 from duct_design.reporting import export_engineering_report
+from duct_design.orchestrator import to_primitive
 from equipment_selection.persistence import ConfirmedSelection
 from integration.airflow_allocation import (
     AirflowAllocationRecord,
@@ -291,6 +292,18 @@ def _build_full_project():
     record_p4_network_outcome(p4_state, ret_net_1, out_r1)
     return service, ctx, p4_state, (r1, r2, r3), (sup_net_1, sup_net_2, ret_net_1), (out_s1, out_s2, out_r1)
 
+
+
+
+def test_p4_snapshot_preserves_exact_enriched_calculation_network():
+    _, _, p4_state, _, source_networks, outcomes = _build_full_project()
+
+    for source_network, outcome in zip(source_networks, outcomes):
+        snapshot = p4_state["networks"][source_network.network_id]["result_snapshot"]
+        assert snapshot["calculation_network"] == to_primitive(
+            outcome.engineering_result.network
+        )
+        assert snapshot["calculation_network"]["network_id"] == source_network.network_id
 
 
 def test_return_airflow_update_changes_typed_network_and_stales_snapshot():
