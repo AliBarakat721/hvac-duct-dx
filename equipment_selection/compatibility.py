@@ -311,6 +311,23 @@ def evaluate_candidate(
             f"{requirement.status.value}: "
             + "; ".join(issue.message for issue in requirement.issues)
         )
+    # Enforce policy at the compatibility boundary as well. A manually-built
+    # or deserialized requirement must not bypass mandatory design inputs just
+    # because its status field was incorrectly left as VALID.
+    mandatory_inputs = {
+        "total cooling capacity": requirement.required_total_capacity_btuh,
+        "sensible cooling capacity": requirement.required_sensible_capacity_btuh if policy.require_sensible else 1.0,
+        "supply airflow": requirement.required_airflow_cfm if policy.require_airflow else 1.0,
+        "heating capacity": requirement.required_heating_capacity_btuh if policy.require_heating else 1.0,
+    }
+    for label, value in mandatory_inputs.items():
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError, OverflowError):
+            numeric = math.nan
+        if isinstance(value, bool) or not math.isfinite(numeric) or numeric <= 0:
+            statuses.add(CompatibilityStatus.INVALID_REQUIREMENT)
+            failures.append(f"required {label} is missing, non-finite, or non-positive")
     esp_provenance_issue = required_esp_provenance_issue(requirement)
     if esp_provenance_issue:
         statuses.add(CompatibilityStatus.INVALID_REQUIREMENT)
