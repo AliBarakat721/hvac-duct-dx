@@ -968,9 +968,9 @@ def build_shell(app):
     app.duct_design_page = build_duct_design_page()
     app.duct_design_page.project_changed.connect(app._mark_project_dirty)
     app.duct_design_page.return_airflow_edit_requested.connect(
-        app._update_p4_return_terminal_airflow)
+        app._on_p4_return_airflow_edit_requested)
     app.duct_design_page.network_recalculation_requested.connect(
-        app._recalculate_p4_network)
+        app._on_p4_network_recalculation_requested)
     app.duct_design_page.relationship_resolution_requested.connect(
         app._on_p4_relationship_resolution_requested)
     app.duct_design_page.set_project_network_state(app._p4_state, app.project_relationships)
