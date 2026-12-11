@@ -212,3 +212,12 @@ def test_mbh_and_w_units_are_converted_explicitly():
     watts = requirement_from_room({**_room(), "total_btu": 7000.0, "units": {"thermal_load": "W", "airflow": "CFM"}})
     assert mbh.required_total_capacity_btuh == pytest.approx(24_000)
     assert watts.required_total_capacity_btuh == pytest.approx(7000 * BTUH_PER_KW / 1000)
+
+
+def test_system_aggregation_preserves_missing_input_state():
+    missing = requirement_from_room(_room(room_id="R-1", total_btu=None))
+    known = requirement_from_room(_room(room_id="R-2"))
+    combined = aggregate_system_requirement([missing, known], system_id="SYS-A")
+    assert combined.status is RequirementStatus.INCOMPLETE
+    assert combined.provenance["input_states"]["total"] == "missing"
+    assert combined.provenance["input_states_by_room"]["R-1"]["total"] == "missing"
