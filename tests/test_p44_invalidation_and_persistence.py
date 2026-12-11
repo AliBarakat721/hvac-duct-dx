@@ -438,7 +438,14 @@ def test_system_fan_boundary_update_stales_every_network_in_that_system():
         outlet_velocity_fpm=900.0,
         boundaries_defined=True,
         known_components_complete=True,
+        air_density_kg_m3=1.18,
     )
+    p4_state["networks"]["SUP-1"]["result_snapshot"]["provenance"]["calculation_inputs"]["fittings"] = [
+        {"fitting_id": "FIT-SUP-1", "air_density_kg_m3": 1.204}
+    ]
+    p4_state["networks"]["RET-1"]["result_snapshot"]["provenance"]["calculation_inputs"]["fittings"] = [
+        {"fitting_id": "FIT-RET-1", "air_density_kg_m3": 1.204}
+    ]
 
     affected = update_p4_system_fan_boundary(
         p4_state, system_id="SYS-1", fan_boundary=boundary
@@ -449,6 +456,10 @@ def test_system_fan_boundary_update_stales_every_network_in_that_system():
         snapshot = p4_state["networks"][network_id]["result_snapshot"]
         assert snapshot["dependency_status"] == "STALE"
         assert snapshot["provenance"]["calculation_inputs"]["fan_boundary"] == to_primitive(boundary)
+        assert all(
+            fitting["air_density_kg_m3"] == pytest.approx(1.18)
+            for fitting in snapshot["provenance"]["calculation_inputs"]["fittings"]
+        )
         assert snapshot["system_fan_boundary_fingerprint"]
     assert p4_state["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
     assert p4_state["system_results"]["SYS-1"]["dependency_status"] == "STALE"
