@@ -281,3 +281,41 @@ def test_app_reports_incomplete_when_phase2_room_has_no_load(qapp):
         assert window._p3_outcome.acceptable == ()
     finally:
         window.close()
+
+
+def test_switching_room_invalidates_previous_phase3_candidates(qapp):
+    window = _window_with_room(_room(name="G01", total_btu=18_000.0))
+    try:
+        window.systems.append(_room(
+            name="G03", total_btu=42_000.0, sensible_btu=31_000.0,
+            cfm=1_500.0, esp=0.18,
+        ))
+        window._p3_refresh_systems()
+        assert window.p3_system_combo.currentData() == "G01"
+
+        window._p3_load_requirement()
+        assert window._p3_requirement.room_name == "G01"
+        window._p3_search_candidates()
+        assert window._p3_outcome is not None
+
+        # Changing the visible room must also change the loaded requirement,
+        # clear old candidates, and disable confirmation before another action.
+        window.p3_system_combo.setCurrentIndex(1)
+        assert window.p3_system_combo.currentData() == "G03"
+        assert window._p3_requirement is not None
+        assert window._p3_requirement.room_name == "G03"
+        assert window._p3_requirement_room_id == "G03"
+        assert window._p3_outcome is None
+        assert window._p3_rows == []
+        assert window.p3_table.rowCount() == 0
+        assert not window.p3_confirm_btn.isEnabled()
+
+        # Changing a requirement input invalidates even the newly loaded room.
+        window.p3_application.setCurrentText("rooftop")
+        assert window._p3_requirement is None
+        assert window._p3_requirement_room_id is None
+        assert window.p3_table.rowCount() == 0
+        assert not window.p3_search_btn.isEnabled()
+        assert not window.p3_confirm_btn.isEnabled()
+    finally:
+        window.close()
