@@ -586,6 +586,7 @@ __all__ = [
     "invalidate_for_cad_change",
     "invalidate_for_diffuser_change",
     "invalidate_for_equipment_change",
+    "invalidate_for_indoor_unit_placement_change",
     "invalidate_for_network_change",
     "invalidate_for_return_change",
     "invalidate_for_room_change",
