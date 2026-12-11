@@ -187,6 +187,7 @@ class RoomEngineeringInput:
     design_indoor_db_c: float | None = None
     design_indoor_wb_c: float | None = None
     design_outdoor_db_c: float | None = None
+    heating_outdoor_condition: str | None = None
     application: str = APPLICATION_DUCT_SPLIT
     source: str = "room_engineering"
 
@@ -234,6 +235,7 @@ class RoomEngineeringInput:
             design_outdoor_db_c=_optional_number(
                 room, "design_outdoor_db_c", "outdoor_db_c", "outdoor"
             ),
+            heating_outdoor_condition=(str(room.get("heating_outdoor_condition") or "").strip() or None),
             application=str(room.get("application") or APPLICATION_DUCT_SPLIT),
             source=str(room.get("source") or "room_engineering"),
         )
@@ -401,6 +403,7 @@ def requirement_from_room(
             design_indoor_db_c=getattr(room, "design_indoor_db_c", None),
             design_indoor_wb_c=getattr(room, "design_indoor_wb_c", None),
             design_outdoor_db_c=getattr(room, "design_outdoor_db_c", None),
+            heating_outdoor_condition=getattr(room, "heating_outdoor_condition", None),
             application=str(getattr(room, "application", APPLICATION_DUCT_SPLIT)),
             source=str(getattr(room, "source", "room_engineering")),
         )
@@ -469,6 +472,8 @@ def requirement_from_room(
         status = RequirementStatus.VALID
 
     requirement_provenance = dict(provenance or {})
+    if source.heating_outdoor_condition:
+        requirement_provenance["heating_outdoor_condition"] = source.heating_outdoor_condition
     if required_esp_source_reference is not None or required_esp_source_kind is not None:
         requirement_provenance["required_esp"] = {
             "status": (
