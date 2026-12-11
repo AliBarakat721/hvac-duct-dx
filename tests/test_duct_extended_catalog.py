@@ -101,6 +101,9 @@ def test_fitting_catalog_preserves_raw_values_and_only_exposes_safe_provisional_
     assert elbow.k == pytest.approx(0.22)
     assert elbow.validity is CoefficientValidity.PROVISIONAL
     assert elbow.source is CoefficientSource.CATALOG_REFERENCE
+    round_45 = repository.get_fitting_coefficient("CD4-1")
+    assert round_45 is not None
+    assert round_45.fitting_type.value == "ELBOW_45_ROUND"
 
     # Formula-based K and ambiguous branch/combined reference velocities are
     # preserved in the catalog, but are not exposed as scalar engine records.
