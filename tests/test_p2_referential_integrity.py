@@ -623,7 +623,7 @@ def test_validation_is_repeatable_and_does_not_mutate_authoritative_inputs():
 
 
 
-def test_same_indoor_unit_can_serve_multiple_rooms_but_duplicate_assignment_is_rejected():
+def test_indoor_unit_cannot_be_assigned_to_multiple_rooms():
     first = _relationship(
         RelationshipType.ROOM_INDOOR_UNIT,
         "IU-R1",
@@ -639,19 +639,13 @@ def test_same_indoor_unit_can_serve_multiple_rooms_but_duplicate_assignment_is_r
         system_id="SYS-1",
     )
 
-    valid = validate_project_relationships((first, second_room))
-    assert "duplicate_semantic_relationship" not in {
-        item.code for item in valid.errors
-    }
-
-    duplicate_assignment = replace(second_room, relationship_id="IU-R2-DUP")
-    invalid = validate_project_relationships((first, duplicate_assignment))
+    invalid = validate_project_relationships((first, second_room))
     duplicates = [
         item for item in invalid.errors
         if item.code == "duplicate_semantic_relationship"
     ]
     assert len(duplicates) == 1
-    assert duplicates[0].entity_id == "IU-R2-DUP"
+    assert duplicates[0].entity_id == "IU-R2"
 
 
 def test_outdoor_indoor_unit_still_rejects_multiple_outdoor_assignments():
