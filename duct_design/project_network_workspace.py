@@ -311,8 +311,8 @@ class ProjectNetworkWorkspace(QWidget):
                         branch_group,
                         f"Branch to {terminal_id}",
                         state_label,
-                        f"Terminal: {terminal_id}\\nSource node: {source_node_id or 'Missing'}\\n"
-                        f"Terminal node: {terminal_node_id or 'Missing'}\\n{reason_text}",
+                        f"Terminal: {terminal_id}\nSource node: {source_node_id or 'Missing'}\n"
+                        f"Terminal node: {terminal_node_id or 'Missing'}\n{reason_text}",
                     )
                     continue
                 branch_item = QTreeWidgetItem(
@@ -326,9 +326,9 @@ class ProjectNetworkWorkspace(QWidget):
                         branch_item,
                         f"{position}. {segment_id}",
                         "CALCULATED" if result else "INPUT ONLY",
-                        f"Segment: {segment_id}\\n"
-                        f"From/to: {segment.get('start_node_id')} → {segment.get('end_node_id')}\\n"
-                        f"Airflow input: {segment.get('airflow_cfm')} CFM\\n"
+                        f"Segment: {segment_id}\n"
+                        f"From/to: {segment.get('start_node_id')} → {segment.get('end_node_id')}\n"
+                        f"Airflow input: {segment.get('airflow_cfm')} CFM\n"
                         f"Calculated result: {dict(result) if result else 'Unavailable'}",
                     )
 
