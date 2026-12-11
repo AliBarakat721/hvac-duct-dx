@@ -1749,22 +1749,42 @@ class App(QMainWindow):
                 and exc.review_registry is not None
                 and exc.staged_p4_state is not None
             ):
+                from copy import deepcopy
                 from integration.p4_dependency_coordinator import invalidate_for_cad_change
 
-                self.project_relationships = exc.review_registry
-                self._p4_state = exc.staged_p4_state
                 review_context = self._equipment_context()
-                invalidate_for_cad_change(
-                    review_context,
-                    self._p4_state,
-                    affected_cad_handles=exc.affected_cad_handles,
-                    affected_room_ids=exc.affected_room_ids,
-                    reason=(
-                        "CAD mapping or topology changed. Review the stale source relationships "
-                        "before recalculating the staged network."
-                    ),
-                )
+                previous_dependencies = deepcopy(review_context.unified_dependencies)
+                previous_registry = review_context.project_relationships
+                previous_room_snapshot = review_context.project_room_service.create_snapshot()
+                staged_state = deepcopy(exc.staged_p4_state)
+                try:
+                    review_context.project_relationships = exc.review_registry
+                    invalidate_for_cad_change(
+                        review_context,
+                        staged_state,
+                        affected_cad_handles=exc.affected_cad_handles,
+                        affected_room_ids=exc.affected_room_ids,
+                        reason=(
+                            "CAD mapping or topology changed. Review the stale source relationships "
+                            "before recalculating the staged network."
+                        ),
+                        actor="cad-sync",
+                    )
+                except (KeyError, TypeError, ValueError, RuntimeError) as stage_error:
+                    review_context.unified_dependencies.clear()
+                    review_context.unified_dependencies.update(previous_dependencies)
+                    review_context.project_relationships = previous_registry
+                    review_context.project_room_service.restore_snapshot(previous_room_snapshot)
+                    self.status.setText(
+                        f"CAD revision could not be staged for review: {stage_error}"
+                    )
+                    QMessageBox.warning(
+                        self, "CAD → P4 Review Staging Failed", self.status.text()
+                    )
+                    return False
+
                 self.project_relationships = review_context.project_relationships
+                self._p4_state = staged_state
                 self._unified_dependencies = review_context.unified_dependencies
                 self.duct_design_page.set_project_network_state(
                     self._p4_state, self.project_relationships
