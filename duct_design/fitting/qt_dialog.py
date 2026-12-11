@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from typing import Mapping
+from typing import Any, Mapping
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -212,12 +212,7 @@ class AddFittingInputDialog(QDialog):
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
 
-        try:
-            self._database = AshraeFittingDatabase()
-        except AshraeDatabaseError as exc:
-            QMessageBox.warning(self, "ASHRAE Database Unavailable", str(exc))
-            self.reject()
-            return
+        self._database = AshraeFittingDatabase()
 
         self.search_edit.textChanged.connect(self._refresh_search)
         self.fitting_list.currentItemChanged.connect(self._select_fitting)
@@ -372,12 +367,6 @@ class AddFittingInputDialog(QDialog):
                 "No Coefficient Output",
                 "This fitting exposes no supported coefficient output distinct from its pressure-loss output.",
             )
-        if not self.output_combo.count():
-            QMessageBox.warning(
-                self, "No Coefficient Output",
-                "This fitting has no evaluable output. It cannot be added to the dynamic-loss engine.",
-            )
-
     def _update_velocity_hint(self) -> None:
         reference = self.reference_combo.currentData()
         hints = {
@@ -584,7 +573,11 @@ class FittingInputEditorDialog(QDialog):
         self.remove_button.setEnabled(bool(self._fittings))
 
     def _add_fitting(self) -> None:
-        dialog = AddFittingInputDialog(self.network, parent=self)
+        try:
+            dialog = AddFittingInputDialog(self.network, parent=self)
+        except AshraeDatabaseError as exc:
+            QMessageBox.warning(self, "ASHRAE Database Unavailable", str(exc))
+            return
         if dialog.exec() != QDialog.Accepted or dialog.result_input is None:
             return
         fitting = dialog.result_input
