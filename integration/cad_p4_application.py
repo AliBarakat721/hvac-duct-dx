@@ -156,6 +156,21 @@ def _saved_calculation_inputs(
             raise CadP4ApplicationError(
                 "Saved P4 calculation options or fan-boundary inputs are incomplete."
             )
+        if "air_density_kg_m3" not in fan_data:
+            raise CadP4ApplicationError(
+                "Saved P4 Fan Boundary has no explicit air density; "
+                "re-import or repair the calculation inputs instead of using a default."
+            )
+        saved_density = fan_data.get("air_density_kg_m3")
+        if (
+            isinstance(saved_density, bool)
+            or not isinstance(saved_density, (int, float))
+            or not math.isfinite(float(saved_density))
+            or float(saved_density) <= 0
+        ):
+            raise CadP4ApplicationError(
+                "Saved P4 Fan Boundary air density must be finite and positive in kg/m3."
+            )
         if not isinstance(fittings_data, (list, tuple)):
             raise CadP4ApplicationError("Saved P4 fitting inputs must be an array.")
         options = DuctDesignOptions(**dict(options_data))
