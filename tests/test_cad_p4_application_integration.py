@@ -1,5 +1,7 @@
 import pytest
 
+import integration.cad_p4_application as cad_p4_application
+from integration.duct_network_integration import DuctNetworkIntegrationError
 from duct_design.cad.models import (
     CadEntity,
     CadEntityKind,
@@ -101,6 +103,55 @@ def test_application_handoff_requires_an_explicit_system():
             identity=CadDrawingIdentity("DRAWING-1", "SESSION-1", "rev-1", "fp-1"),
             system_id="",
         )
+
+def test_p4_failure_rolls_back_all_mutable_project_context(monkeypatch):
+    cad, mapping, layers = _inputs()
+    ctx = _context()
+    ctx.cart["existing"] = {"equipment_id": "EQ-1"}
+    ctx.confirmed_selections["existing"] = "confirmed"
+    ctx.project_components["existing"] = [{"component_id": "COMP-1"}]
+    ctx.unified_dependencies["existing"] = {"status": "CURRENT"}
+    before = {
+        "cart": dict(ctx.cart),
+        "confirmed_selections": dict(ctx.confirmed_selections),
+        "project_components": [dict(row) for row in ctx.project_components["existing"]],
+        "relationships": ctx.project_relationships.to_dict(),
+        "dependencies": dict(ctx.unified_dependencies),
+    }
+
+    def fail_after_relationship_import(working_ctx, *args, **kwargs):
+        assert any(
+            item.relationship_type.value == "room_network"
+            for item in working_ctx.project_relationships.relationships
+        )
+        working_ctx.cart["partial"] = {"equipment_id": "EQ-PARTIAL"}
+        working_ctx.confirmed_selections["partial"] = "partial"
+        working_ctx.project_components["partial"] = [{"component_id": "COMP-PARTIAL"}]
+        working_ctx.unified_dependencies["partial"] = {"status": "STALE"}
+        raise DuctNetworkIntegrationError("forced P4 failure after CAD relationship import")
+
+    monkeypatch.setattr(
+        cad_p4_application, "run_integrated_duct_network", fail_after_relationship_import
+    )
+
+    with pytest.raises(CadP4ApplicationError, match="forced P4 failure"):
+        integrate_cad_network_into_p4(
+            ctx,
+            empty_p4_state(),
+            cad_import=cad,
+            mapping=mapping,
+            layer_mapping=layers,
+            identity=CadDrawingIdentity("DRAWING-1", "SESSION-1", "rev-1", "fp-1"),
+            system_id="SYSTEM-1",
+        )
+
+    assert ctx.cart == before["cart"]
+    assert ctx.confirmed_selections == before["confirmed_selections"]
+    assert ctx.project_components["existing"] == before["project_components"]
+    assert "partial" not in ctx.project_components
+    assert ctx.project_relationships.to_dict() == before["relationships"]
+    assert ctx.unified_dependencies == before["dependencies"]
+
 
 def test_repository_real_dxf_fixture_is_not_promoted_without_explicit_hvac_mapping():
     from pathlib import Path
