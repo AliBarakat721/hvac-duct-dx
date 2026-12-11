@@ -90,6 +90,7 @@ def test_si_applicability_ranges_are_normalized_to_engine_units(network):
     coefficient = fitting.coefficient
 
     assert coefficient.evaluation_unit_system == "SI"
+    assert coefficient.k == pytest.approx(0.5)  # K is dimensionless and unit-invariant.
     assert coefficient.airflow_min_cfm == pytest.approx(0.1 * CFM_PER_M3_S)
     assert coefficient.airflow_max_cfm == pytest.approx(0.8 * CFM_PER_M3_S)
     assert coefficient.velocity_min_fpm == pytest.approx(1.0 * FPM_PER_M_S)
