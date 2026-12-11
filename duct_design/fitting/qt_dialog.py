@@ -32,6 +32,9 @@ from .ashrae_database import (
     fitting_input_from_evaluation,
 )
 from .ashrae_database.bridge import is_dimensionless_coefficient_output
+from .manual_entry import ManualFittingEntryError, build_manual_fitting_input
+from .engine import evaluate_fitting_applicability
+from .geometry_consistency import GeometryBinding
 from .models import FittingGeometry, FittingInput, FittingType, ReferenceVelocity
 
 
@@ -80,6 +83,7 @@ class AddFittingInputDialog(QDialog):
         self._evaluation: AshraeEvaluation | None = None
         self._selected_key: str | None = None
         self._input_edits: dict[str, QLineEdit] = {}
+        self._input_binding_combos: dict[str, QComboBox] = {}
         self._geometry_edits: dict[str, QLineEdit] = {}
         self._database: AshraeFittingDatabase | None = None
 
@@ -109,6 +113,14 @@ class AddFittingInputDialog(QDialog):
         self.input_group = QGroupBox("ASHRAE source inputs")
         self.input_form = QFormLayout(self.input_group)
         content.addWidget(self.input_group)
+        unit_group = QGroupBox("ASHRAE Evaluation Unit System")
+        unit_form = QFormLayout(unit_group)
+        self.unit_system_combo = QComboBox()
+        self.unit_system_combo.addItem("IP — Imperial", "IP")
+        self.unit_system_combo.addItem("SI — Metric", "SI")
+        unit_form.addRow("Evaluate source equations in", self.unit_system_combo)
+        content.addWidget(unit_group)
+        self._last_unit_system_index = self.unit_system_combo.currentIndex()
 
         self.evaluate_button = QPushButton("Evaluate coefficient")
         self.evaluate_button.setEnabled(False)
@@ -176,7 +188,11 @@ class AddFittingInputDialog(QDialog):
             self.flow_direction_combo.addItem(direction.title(), direction)
         geometry_form.addRow("Flow direction", self.flow_direction_combo)
         self.geometry_consistency_checkbox = QCheckBox(
-            "I confirm the ASHRAE equation inputs and network geometry describe the same fitting configuration."
+            "Manual review only: I checked source inputs against the actual fitting geometry."
+        )
+        self.geometry_consistency_checkbox.setToolTip(
+            "The validator independently checks every explicit variable-to-geometry binding "
+            "and unit-converted value. This checkbox is supplementary manual review only."
         )
         geometry_form.addRow(self.geometry_consistency_checkbox)
         content.addWidget(geometry_group)
@@ -217,6 +233,7 @@ class AddFittingInputDialog(QDialog):
 
         self.search_edit.textChanged.connect(self._refresh_search)
         self.fitting_list.currentItemChanged.connect(self._select_fitting)
+        self.unit_system_combo.currentIndexChanged.connect(self._on_unit_system_changed)
         self.evaluate_button.clicked.connect(self._evaluate)
         self.reference_combo.currentIndexChanged.connect(self._update_velocity_hint)
         self._update_velocity_hint()
@@ -301,24 +318,57 @@ class AddFittingInputDialog(QDialog):
         while self.input_form.rowCount():
             self.input_form.removeRow(0)
         self._input_edits.clear()
+        self._input_binding_combos.clear()
         self.input_form.addRow(
             "Source",
             QLabel(f"ASHRAE Duct Fitting Database v{self._database.version}"),
         )
         self.input_form.addRow("Source path", QLabel(" / ".join(fitting.path)))
+        imperial = self.unit_system_combo.currentData() == "IP"
+        self._last_unit_system_index = self.unit_system_combo.currentIndex()
         for spec in specs:
             edit = QLineEdit()
-            default = spec.ip_default
+            default = spec.ip_default if imperial else spec.si_default
             edit.setText("" if default is None else str(default))
             edit.setPlaceholderText("Required input" if default is None else "ASHRAE database default")
-            unit = spec.ip_unit or "source units"
+            unit = (spec.ip_unit if imperial else spec.si_unit) or "source units"
+            lower = spec.ip_minimum if imperial else spec.si_minimum
+            upper = spec.ip_maximum if imperial else spec.si_maximum
             edit.setToolTip(
-                f"Database range: {spec.ip_minimum if spec.ip_minimum is not None else '—'} "
-                f"to {spec.ip_maximum if spec.ip_maximum is not None else '—'} {unit}"
+                f"Database range: {lower if lower is not None else '—'} "
+                f"to {upper if upper is not None else '—'} {unit}"
             )
             self.input_form.addRow(f"{spec.prompt or spec.variable} [{spec.variable}] ({unit})", edit)
             edit.textChanged.connect(self._invalidate_evaluation)
             self._input_edits[spec.variable] = edit
+            binding = QComboBox()
+            binding.addItem("Unmapped — cannot accept", "")
+            for field_name, field_label in self._GEOMETRY_FIELDS:
+                binding.addItem(f"{field_label} [{field_name}]", field_name)
+            self.input_form.addRow(f"Network geometry binding for {spec.variable}", binding)
+            self._input_binding_combos[spec.variable] = binding
+
+    def _on_unit_system_changed(self, index: int) -> None:
+        current = self.fitting_list.currentItem()
+        if current is None:
+            self._last_unit_system_index = index
+            return
+        has_values = any(edit.text().strip() for edit in self._input_edits.values())
+        if has_values:
+            answer = QMessageBox.question(
+                self,
+                "Change Evaluation Units",
+                "Changing IP/SI reloads the selected fitting's defaults and clears its current source inputs. Continue?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                self.unit_system_combo.blockSignals(True)
+                self.unit_system_combo.setCurrentIndex(self._last_unit_system_index)
+                self.unit_system_combo.blockSignals(False)
+                return
+        self._last_unit_system_index = index
+        self._select_fitting(current, None)
 
     def _invalidate_evaluation(self) -> None:
         self._evaluation = None
@@ -333,7 +383,10 @@ class AddFittingInputDialog(QDialog):
                 value = _optional_float(edit, f"ASHRAE input {name}")
                 if value is not None:
                     values[name] = value
-            evaluation = self._database.evaluate(self._selected_key, values, imperial=True)
+            evaluation = self._database.evaluate(
+                self._selected_key, values,
+                imperial=self.unit_system_combo.currentData() == "IP",
+            )
         except (AshraeDatabaseError, ValueError, TypeError) as exc:
             self._evaluation = None
             self.output_combo.clear()
@@ -400,7 +453,7 @@ class AddFittingInputDialog(QDialog):
             QMessageBox.warning(
                 self,
                 "Fitting Geometry Confirmation Required",
-                "Confirm that the ASHRAE equation inputs and network geometry describe the same fitting configuration.",
+                "Confirm your manual review; acceptance also requires every explicit geometry binding to pass numerical and unit validation.",
             )
             return
         try:
@@ -486,6 +539,21 @@ class AddFittingInputDialog(QDialog):
                 raise ValueError("Calculated segment airflow cannot be negative.")
             if segment_flow is None:
                 segment_flow = 0.0
+            geometry_bindings = []
+            for variable, combo in self._input_binding_combos.items():
+                geometry_field = combo.currentData()
+                if not geometry_field:
+                    raise ValueError(
+                        f"Equation input {variable!r} has no explicit network geometry binding."
+                    )
+                source_unit = (self._evaluation.input_units or {}).get(variable)
+                if not source_unit:
+                    raise ValueError(
+                        f"Equation input {variable!r} has no recorded source unit; geometry equivalence cannot be proven."
+                    )
+                geometry_bindings.append(
+                    GeometryBinding(str(variable), str(geometry_field), str(source_unit))
+                )
             self.result_input = fitting_input_from_evaluation(
                 self._evaluation,
                 fitting_id=fitting_id,
@@ -496,6 +564,7 @@ class AddFittingInputDialog(QDialog):
                 reference_velocity=reference,
                 geometry=geometry,
                 coefficient_variable=str(coefficient_variable),
+                geometry_bindings=tuple(geometry_bindings),
             )
             coefficient = replace(
                 self.result_input.coefficient,
@@ -513,8 +582,209 @@ class AddFittingInputDialog(QDialog):
                     velocity if reference is ReferenceVelocity.USER_DEFINED else None
                 ),
             )
+            applicability = evaluate_fitting_applicability(self.result_input)
+            if applicability.status.value in {"NOT_APPLICABLE", "INSUFFICIENT_DATA"}:
+                raise ValueError(
+                    f"Fitting applicability check failed ({applicability.status.value}): "
+                    + "; ".join(applicability.reasons)
+                )
         except (ValueError, TypeError, AshraeDatabaseError) as exc:
             QMessageBox.warning(self, "Fitting Input Invalid", str(exc))
+            return
+        self.accept()
+
+
+class ManualFittingInputDialog(QDialog):
+    """Author one manufacturer/manual coefficient with traceable provisional provenance."""
+
+    _RANGE_FIELDS = (
+        ("airflow_min", "Minimum airflow", "CFM", "m³/s"),
+        ("airflow_max", "Maximum airflow", "CFM", "m³/s"),
+        ("velocity_min", "Minimum reference velocity", "FPM", "m/s"),
+        ("velocity_max", "Maximum reference velocity", "FPM", "m/s"),
+        ("aspect_ratio_min", "Minimum aspect ratio", "—", "—"),
+        ("aspect_ratio_max", "Maximum aspect ratio", "—", "—"),
+        ("angle_min_deg", "Minimum fitting angle", "deg", "deg"),
+        ("angle_max_deg", "Maximum fitting angle", "deg", "deg"),
+        ("radius_min", "Minimum radius", "in", "mm"),
+        ("radius_max", "Maximum radius", "in", "mm"),
+        ("transition_length_min", "Minimum transition length", "in", "mm"),
+        ("transition_length_max", "Maximum transition length", "in", "mm"),
+    )
+
+    def __init__(self, network: Mapping[str, Any], *, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Add Manufacturer / Manual Fitting")
+        self.resize(720, 760)
+        self.network = network
+        self.result_input: FittingInput | None = None
+        root = QVBoxLayout(self)
+        warning = QLabel(
+            "Manual and manufacturer coefficients are stored as PROVISIONAL. "
+            "A manufacturer name or document citation does not by itself verify the coefficient."
+        )
+        warning.setWordWrap(True)
+        root.addWidget(warning)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        scroll.setWidget(body)
+        root.addWidget(scroll, 1)
+
+        identity = QGroupBox("Network assignment")
+        form = QFormLayout(identity)
+        self.fitting_id_edit = QLineEdit()
+        self.segment_combo = QComboBox()
+        self.segment_combo.addItem("Select network segment", "")
+        for segment in network.get("segments") or ():
+            if not isinstance(segment, Mapping) or not segment.get("segment_id"):
+                continue
+            try:
+                legacy_k = float(segment.get("fitting_k") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(legacy_k) and legacy_k == 0.0:
+                self.segment_combo.addItem(
+                    str(segment["segment_id"]), str(segment["segment_id"])
+                )
+        self.fitting_type_combo = QComboBox()
+        self.fitting_type_combo.addItem("Select fitting type", "")
+        for item in FittingType:
+            self.fitting_type_combo.addItem(item.value.replace("_", " ").title(), item.value)
+        self.reference_combo = QComboBox()
+        self.reference_combo.addItem("Select reference-velocity basis", "")
+        for item in ReferenceVelocity:
+            self.reference_combo.addItem(item.value.replace("_", " ").title(), item.value)
+        self.density_edit = QLineEdit()
+        self.density_edit.setPlaceholderText("kg/m³")
+        self.velocity_edit = QLineEdit()
+        self.velocity_edit.setPlaceholderText("Only for USER_DEFINED; FPM")
+        form.addRow("Fitting ID", self.fitting_id_edit)
+        form.addRow("Network segment (legacy ΣK must be zero)", self.segment_combo)
+        form.addRow("Fitting type", self.fitting_type_combo)
+        form.addRow("Reference velocity basis", self.reference_combo)
+        form.addRow("Air density (kg/m³)", self.density_edit)
+        form.addRow("Explicit reference velocity (FPM)", self.velocity_edit)
+        layout.addWidget(identity)
+
+        source = QGroupBox("Manufacturer / source provenance")
+        source_form = QFormLayout(source)
+        self.manufacturer_edit = QLineEdit()
+        self.model_edit = QLineEdit()
+        self.k_edit = QLineEdit()
+        self.document_edit = QLineEdit()
+        self.page_edit = QLineEdit()
+        self.standard_edit = QLineEdit()
+        self.unit_system_combo = QComboBox()
+        self.unit_system_combo.addItem("IP — Imperial", "IP")
+        self.unit_system_combo.addItem("SI — Metric", "SI")
+        self.restrictions_edit = QLineEdit()
+        source_form.addRow("Manufacturer / publisher", self.manufacturer_edit)
+        source_form.addRow("Model / part number", self.model_edit)
+        source_form.addRow("Coefficient K (dimensionless)", self.k_edit)
+        source_form.addRow("Source document / catalog", self.document_edit)
+        source_form.addRow("Page / table / figure", self.page_edit)
+        source_form.addRow("Test standard (if stated)", self.standard_edit)
+        source_form.addRow("Source unit system", self.unit_system_combo)
+        source_form.addRow("Applicability restrictions", self.restrictions_edit)
+        layout.addWidget(source)
+
+        geometry_group = QGroupBox("Actual network fitting geometry (canonical inches / degrees)")
+        geometry_form = QFormLayout(geometry_group)
+        self.geometry_edits: dict[str, QLineEdit] = {}
+        for key, label in AddFittingInputDialog._GEOMETRY_FIELDS:
+            edit = QLineEdit()
+            self.geometry_edits[key] = edit
+            geometry_form.addRow(label, edit)
+        self.turning_vane_edit = QLineEdit()
+        self.flow_direction_combo = QComboBox()
+        self.flow_direction_combo.addItem("Not specified", "")
+        for direction in ("CONVERGING", "DIVERGING", "STRAIGHT", "BRANCH"):
+            self.flow_direction_combo.addItem(direction.title(), direction)
+        geometry_form.addRow("Turning vane count", self.turning_vane_edit)
+        geometry_form.addRow("Flow direction", self.flow_direction_combo)
+        layout.addWidget(geometry_group)
+
+        applicability = QGroupBox("Optional source applicability limits")
+        self.applicability_form = QFormLayout(applicability)
+        self.range_edits: dict[str, QLineEdit] = {}
+        for key, label, ip_unit, si_unit in self._RANGE_FIELDS:
+            edit = QLineEdit()
+            edit.setPlaceholderText("Leave blank if not specified by the source")
+            self.range_edits[key] = edit
+            self.applicability_form.addRow(f"{label} ({ip_unit} / {si_unit})", edit)
+        layout.addWidget(applicability)
+        self.unit_system_combo.currentIndexChanged.connect(self._refresh_range_labels)
+        self.reference_combo.currentIndexChanged.connect(self._update_velocity_enabled)
+        self._refresh_range_labels()
+        self._update_velocity_enabled()
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self._accept_input)
+        buttons.rejected.connect(self.reject)
+        root.addWidget(buttons)
+
+    def _refresh_range_labels(self) -> None:
+        si = self.unit_system_combo.currentData() == "SI"
+        for key, label, ip_unit, si_unit in self._RANGE_FIELDS:
+            label_widget = self.applicability_form.labelForField(self.range_edits[key])
+            if label_widget is not None:
+                label_widget.setText(f"{label} ({si_unit if si else ip_unit})")
+
+    def _update_velocity_enabled(self) -> None:
+        self.velocity_edit.setEnabled(
+            self.reference_combo.currentData() == ReferenceVelocity.USER_DEFINED.value
+        )
+
+    def _accept_input(self) -> None:
+        try:
+            geometry_values = {
+                key: _optional_float(edit, label)
+                for (key, label), edit in zip(
+                    AddFittingInputDialog._GEOMETRY_FIELDS, self.geometry_edits.values()
+                )
+            }
+            vane_text = self.turning_vane_edit.text().strip()
+            if vane_text:
+                try:
+                    vane_count = int(vane_text)
+                except ValueError as exc:
+                    raise ManualFittingEntryError("Turning-vane count must be an integer.") from exc
+                if vane_count < 0:
+                    raise ManualFittingEntryError("Turning-vane count cannot be negative.")
+            else:
+                vane_count = None
+            geometry_values["turning_vane_count"] = vane_count
+            geometry_values["flow_direction"] = self.flow_direction_combo.currentData() or None
+            geometry = FittingGeometry(**geometry_values)
+            ranges = {
+                key: _optional_float(self.range_edits[key], label)
+                for key, label, _ip, _si in self._RANGE_FIELDS
+            }
+            self.result_input = build_manual_fitting_input(
+                self.network,
+                fitting_id=self.fitting_id_edit.text().strip(),
+                segment_id=str(self.segment_combo.currentData() or ""),
+                fitting_type=FittingType(str(self.fitting_type_combo.currentData() or "")),
+                reference_velocity=ReferenceVelocity(str(self.reference_combo.currentData() or "")),
+                coefficient_k=_optional_float(self.k_edit, "Coefficient K"),
+                air_density_kg_m3=_optional_float(self.density_edit, "Air density"),
+                geometry=geometry,
+                manufacturer=self.manufacturer_edit.text().strip(),
+                model_number=self.model_edit.text().strip(),
+                source_document=self.document_edit.text().strip(),
+                source_page=self.page_edit.text().strip(),
+                unit_system=str(self.unit_system_combo.currentData()),
+                explicit_reference_velocity_fpm=_optional_float(
+                    self.velocity_edit, "Explicit reference velocity"
+                ),
+                restrictions=self.restrictions_edit.text().strip(),
+                test_standard=self.standard_edit.text().strip(),
+                **ranges,
+            )
+        except (ManualFittingEntryError, ValueError, TypeError) as exc:
+            QMessageBox.warning(self, "Manual Fitting Input Invalid", str(exc))
             return
         self.accept()
 
@@ -544,8 +814,10 @@ class FittingInputEditorDialog(QDialog):
         root.addWidget(self.fitting_list, 1)
         actions = QHBoxLayout()
         self.add_button = QPushButton("Add ASHRAE Fitting")
+        self.add_manual_button = QPushButton("Add Manufacturer / Manual")
         self.remove_button = QPushButton("Remove Selected")
         actions.addWidget(self.add_button)
+        actions.addWidget(self.add_manual_button)
         actions.addWidget(self.remove_button)
         actions.addStretch()
         root.addLayout(actions)
@@ -555,6 +827,7 @@ class FittingInputEditorDialog(QDialog):
         buttons.rejected.connect(self.reject)
         root.addWidget(buttons)
         self.add_button.clicked.connect(self._add_fitting)
+        self.add_manual_button.clicked.connect(self._add_manual_fitting)
         self.remove_button.clicked.connect(self._remove_selected)
         self._refresh()
 
@@ -584,6 +857,20 @@ class FittingInputEditorDialog(QDialog):
         except AshraeDatabaseError as exc:
             QMessageBox.warning(self, "ASHRAE Database Unavailable", str(exc))
             return
+        if dialog.exec() != QDialog.Accepted or dialog.result_input is None:
+            return
+        fitting = dialog.result_input
+        if any(item.fitting_id == fitting.fitting_id for item in self._fittings):
+            QMessageBox.warning(
+                self, "Duplicate Fitting ID",
+                f"Fitting ID {fitting.fitting_id!r} is already used in this network.",
+            )
+            return
+        self._fittings.append(fitting)
+        self._refresh()
+
+    def _add_manual_fitting(self) -> None:
+        dialog = ManualFittingInputDialog(self.network, parent=self)
         if dialog.exec() != QDialog.Accepted or dialog.result_input is None:
             return
         fitting = dialog.result_input

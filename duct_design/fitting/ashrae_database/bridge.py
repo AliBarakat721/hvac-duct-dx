@@ -25,6 +25,7 @@ def is_dimensionless_coefficient_output(variable: str, unit: str | None) -> bool
 def coefficient_from_evaluation(
     evaluation: AshraeEvaluation, *, fitting_type: Any, reference_velocity: Any,
     coefficient_variable: str | None = None,
+    geometry_bindings=(),
 ):
     """Create the existing typed-engine coefficient without overstating provenance.
 
@@ -69,6 +70,10 @@ def coefficient_from_evaluation(
         evaluation_output_units=tuple(sorted(
             (str(name), unit) for name, unit in evaluation.units.items()
         )),
+        geometry_bindings=tuple(sorted(
+            (item.variable, item.geometry_field, item.source_unit)
+            for item in geometry_bindings
+        )),
     )
 
 
@@ -77,6 +82,7 @@ def fitting_input_from_evaluation(
     airflow_cfm: float, air_density_kg_m3: float, fitting_type: Any,
     reference_velocity: Any, geometry: Any,
     coefficient_variable: str | None = None,
+    geometry_bindings=(),
 ):
     """Bridge an evaluated ASHRAE result into the existing network/fan engine.
 
@@ -84,10 +90,19 @@ def fitting_input_from_evaluation(
     decisions; the adapter never guesses them from an output label.
     """
     from ..models import FittingInput
+    from ..geometry_consistency import GeometryBinding, validate_geometry_consistency
+    bindings = tuple(
+        item if isinstance(item, GeometryBinding) else GeometryBinding(*item)
+        for item in geometry_bindings
+    )
+    validate_geometry_consistency(
+        evaluation.inputs, evaluation.input_units or {}, geometry, bindings
+    )
     coefficient = coefficient_from_evaluation(
         evaluation, fitting_type=fitting_type,
         reference_velocity=reference_velocity,
         coefficient_variable=coefficient_variable,
+        geometry_bindings=bindings,
     )
     return FittingInput(
         fitting_id=fitting_id, segment_id=segment_id,

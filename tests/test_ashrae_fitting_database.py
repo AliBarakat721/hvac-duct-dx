@@ -49,8 +49,8 @@ def make_database(path):
     connection.execute("INSERT INTO Menu VALUES ('TST-1','TST','Test fitting','Test fitting',NULL,1)")
     connection.execute(
         """INSERT INTO Input VALUES
-           (1,'TST-1','X',1,'Column input','(X)',2,0,100,5,'(X)',2,0,100,5),
-           (2,'TST-1','Y',2,'Row input','(Y)',2,0,10,5,'(Y)',2,0,10,5)"""
+           (1,'TST-1','X',1,'Column input','in',2,0,100,5,'mm',2,0,100,5),
+           (2,'TST-1','Y',2,'Row input','in',2,0,10,5,'mm',2,0,10,5)"""
     )
     connection.execute(
         "INSERT INTO Output VALUES (1,'TST-1','Co',1,'Loss coefficient','(Co)',3,'(Co)',3)"
@@ -160,7 +160,8 @@ def test_evaluation_bridges_into_existing_typed_network_input(fitting_db):
         air_density_kg_m3=1.2,
         fitting_type=FittingType.ELBOW_90_RECTANGULAR,
         reference_velocity=ReferenceVelocity.INLET,
-        geometry=FittingGeometry(inlet_width_in=12, inlet_height_in=12),
+        geometry=FittingGeometry(inlet_width_in=5, inlet_height_in=5),
+        geometry_bindings=(("X", "inlet_width_in", "in"), ("Y", "inlet_height_in", "in")),
     )
     assert network_input.coefficient.k == pytest.approx(7.5)
     assert network_input.coefficient.source.value == "CATALOG_REFERENCE"
@@ -169,7 +170,7 @@ def test_evaluation_bridges_into_existing_typed_network_input(fitting_db):
     assert network_input.coefficient.evaluation_unit_system == "IP"
     assert dict(network_input.coefficient.evaluation_inputs) == {"X": 5.0, "Y": 5.0}
     assert dict(network_input.coefficient.evaluation_input_units) == {
-        "X": "(X)", "Y": "(Y)"
+        "X": "in", "Y": "in"
     }
     assert dict(network_input.coefficient.evaluation_outputs) == {"Co": 7.5}
 
@@ -243,6 +244,7 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
 
         def evaluate(self, _key, values, imperial=True):
             self.last_values = dict(values)
+            self.last_imperial = imperial
             return AshraeEvaluation(
                 fitting=fitting,
                 inputs=dict(values),
@@ -274,7 +276,24 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
         dialog._input_edits["W"].setText("12.5")
         dialog._evaluate()
         assert fake_database.last_values == {"W": 12.5, "H": 10.0}
+        assert fake_database.last_imperial is True
         assert not dialog.output_combo.currentData()
+
+        # Unit changes reload source defaults; evaluate SI before accepting the dialog.
+        monkeypatch.setattr(
+            qt_dialog.QMessageBox,
+            "question",
+            lambda *args, **kwargs: qt_dialog.QMessageBox.Yes,
+        )
+        dialog.unit_system_combo.setCurrentIndex(dialog.unit_system_combo.findData("SI"))
+        dialog._evaluate()
+        assert fake_database.last_imperial is False
+        assert fake_database.last_values == {"W": 304.8, "H": 254.0}
+        dialog.unit_system_combo.setCurrentIndex(dialog.unit_system_combo.findData("IP"))
+        dialog._input_edits["W"].setText("12.5")
+        dialog._evaluate()
+        assert fake_database.last_imperial is True
+        assert fake_database.last_values == {"W": 12.5, "H": 10.0}
 
         dialog.output_combo.setCurrentIndex(dialog.output_combo.findData("Co"))
         dialog.fitting_id_edit.setText("FIT-01")
@@ -297,6 +316,12 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
         dialog.velocity_uncertainty_edit.setText("5")
         dialog.uncertainties_independent_checkbox.setChecked(True)
         dialog.geometry_consistency_checkbox.setChecked(True)
+        dialog._input_binding_combos["W"].setCurrentIndex(
+            dialog._input_binding_combos["W"].findData("inlet_width_in")
+        )
+        dialog._input_binding_combos["H"].setCurrentIndex(
+            dialog._input_binding_combos["H"].findData("inlet_height_in")
+        )
         dialog._accept_input()
 
         assert dialog.result_input is not None
@@ -320,6 +345,7 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
         assert dialog.result_input.air_density_standard_uncertainty_kg_m3 == 0.01
         assert dialog.result_input.reference_velocity_standard_uncertainty_fpm == 5.0
         assert dialog.result_input.uncertainties_independent is True
+
     finally:
         dialog.reject()
     assert fake_database.closed
