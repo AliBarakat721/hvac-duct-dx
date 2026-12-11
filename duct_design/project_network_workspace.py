@@ -241,6 +241,9 @@ class ProjectNetworkWorkspace(QWidget):
         result = ProjectNetworkWorkspace._mapping(snapshot.get("network_result"))
         critical = ProjectNetworkWorkspace._mapping(snapshot.get("critical_path"))
         esp = ProjectNetworkWorkspace._mapping(snapshot.get("esp_verification"))
+        fan = ProjectNetworkWorkspace._mapping(snapshot.get("fan_result"))
+        balancing = ProjectNetworkWorkspace._mapping(snapshot.get("pressure_balancing"))
+        validation = ProjectNetworkWorkspace._mapping(result.get("validation"))
         lines = [
             f"Network: {network_id}",
             f"Type: {network.get('network_type') or 'Unknown'}",
@@ -251,8 +254,14 @@ class ProjectNetworkWorkspace(QWidget):
             f"Result fingerprint: {snapshot.get('result_fingerprint') or 'Unavailable'}",
             f"Mapped canonical rooms: {', '.join(snapshot.get('mapped_room_ids') or []) or 'None recorded'}",
             f"Network calculation: {result.get('calculation_status') or 'Not calculated'}",
-            f"Network validation: {ProjectNetworkWorkspace._mapping(result.get('validation')).get('is_valid', 'Unavailable')}",
+            f"Network validation: {validation.get('is_valid', 'Unavailable')}",
+            f"Validation diagnostics: {validation.get('diagnostics') or 'None recorded'}",
+            f"Calculation warnings: {result.get('warnings') or 'None recorded'}",
             f"Network pressure status: {result.get('network_pressure_status') or 'NOT_CALCULATED'}",
+            f"Critical path status: {critical.get('status') or 'Unavailable'}",
+            f"Pressure balancing status: {balancing.get('status') or 'Unavailable'}",
+            f"Fan pressure status: {fan.get('status') or 'Unavailable'}",
+            f"Fan pressure demand: {fan.get('required_pressure_inwg')} in.w.g.",
             "Total network pressure: NOT CALCULATED by the current network result contract.",
             f"Critical path evidence: {'Available' if critical else 'Unavailable'}",
             f"ESP verification status: {esp.get('status') or 'Unavailable'}",
@@ -267,8 +276,9 @@ class ProjectNetworkWorkspace(QWidget):
         if esp:
             lines.append(f"ESP evidence: {esp}")
         lines.append(
-            "Note: this view reports stored evidence only. Missing pressure-boundary data "
-            "must not be interpreted as zero loss or an ESP pass."
+            "Note: CURRENT describes dependency freshness, not engineering compliance. "
+            "This view reports stored evidence only. Missing pressure-boundary data must not "
+            "be interpreted as zero loss or an ESP pass."
         )
         return "\n".join(lines)
 
