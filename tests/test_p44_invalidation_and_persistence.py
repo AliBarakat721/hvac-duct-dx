@@ -918,7 +918,7 @@ def test_recalculation_persists_typed_fitting_inputs():
     assert saved[0]["fitting_id"] == "FIT-ASHRAE-01"
     assert saved[0]["coefficient"]["validity"] == "PROVISIONAL"
     assert saved[0]["coefficient"]["source"] == "CATALOG_REFERENCE"
-    assert snapshot["fitting_results"][0]["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-01"
+    assert snapshot["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-01"
 
 
 def test_main_fitting_editor_handler_persists_inputs_transactionally():
