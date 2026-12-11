@@ -1,7 +1,7 @@
 # Duct Design UI Workspace Redesign
 
 **Status:** Gate 2 implementation in progress; complete Supply/Return calculation core added, P4/UI integration and verification pending  
-**Base:** `main` at `fbc22294a602415faf8fc0266e96656bc100db62`  
+**Base:** `main` at `7354433b7e91cf9b651891fcacf1b4bb536bc4b5`  
 **Branch:** `feature/duct-design-ui-workspace`
 
 ## Workspace structure
@@ -85,6 +85,7 @@ The complete-circuit calculation:
 - selects the governing critical pressure path per side through the existing fan engine;
 - keeps terminal pressure requirements explicit; missing terminal pressure prevents a complete pressure budget;
 - retains the existing non-authoritative FESP disclosure;
+- exposes `verify_complete_system_esp` to compare complete-circuit external static pressure with an airflow-matched, provenance-verified equipment ESP operating point;
 - preserves provisional/unverified fitting and legacy aggregate `ΣK` evidence as PRELIMINARY rather than promoting it to verified.
 
 Fan boundary velocity handling now distinguishes missing values from invalid values. Missing inlet/outlet velocity is reported as incomplete evidence: component loss and eligible external-static screening may remain visible, but fan total pressure is not calculated. Negative or non-finite velocities remain blocking input errors. No default velocity is synthesized.
