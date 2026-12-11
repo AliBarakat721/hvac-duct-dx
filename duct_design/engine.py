@@ -113,6 +113,23 @@ def validate_design_inputs(
     return normalized_rows
 
 
+def _validate_roughness_selection(options: DuctDesignOptions) -> None:
+    """Require an exact material/condition pair whenever catalog roughness is selected."""
+    if (options.roughness_material is None) != (options.roughness_condition is None):
+        raise DuctDesignCalculationError(
+            "Select both a duct roughness material and condition, or leave both unset."
+        )
+    if options.roughness_material is not None and (
+        not isinstance(options.roughness_material, str)
+        or not isinstance(options.roughness_condition, str)
+        or not options.roughness_material.strip()
+        or not options.roughness_condition.strip()
+    ):
+        raise DuctDesignCalculationError(
+            "Duct roughness material and condition cannot be blank."
+        )
+
+
 def validate_design_options(options: DuctDesignOptions) -> None:
     """Validate shared design criteria independently of any segment airflow."""
     positive_fields = (
@@ -131,17 +148,7 @@ def validate_design_options(options: DuctDesignOptions) -> None:
     if not math.isfinite(options.air_temperature_c) or options.air_temperature_c <= -273.15:
         raise DuctDesignCalculationError("Air temperature must be above absolute zero.")
     _finite_positive("absolute roughness", options.roughness_mm, allow_zero=True)
-    if (options.roughness_material is None) != (options.roughness_condition is None):
-        raise DuctDesignCalculationError(
-            "Select both a duct roughness material and condition, or leave both unset."
-        )
-    if options.roughness_material is not None and (
-        not isinstance(options.roughness_material, str)
-        or not isinstance(options.roughness_condition, str)
-        or not options.roughness_material.strip()
-        or not options.roughness_condition.strip()
-    ):
-        raise DuctDesignCalculationError("Duct roughness material and condition cannot be blank.")
+    _validate_roughness_selection(options)
     if options.max_height_in < options.min_height_in:
         raise DuctDesignCalculationError("Maximum height is below minimum height.")
     if options.max_width_in < options.min_width_in:
@@ -239,6 +246,7 @@ def evaluate_rectangular_duct(
     options: DuctDesignOptions,
 ) -> DuctSizingResult:
     """Evaluate one specified rectangular section using equivalent-round friction."""
+    _validate_roughness_selection(options)
     _finite_positive("duct width", width_in)
     _finite_positive("duct height", height_in)
     _finite_positive("airflow", segment.airflow_cfm)
