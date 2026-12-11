@@ -363,12 +363,11 @@ def get_fitting_coefficient(db_path: str | Path, fitting_id: str):
         fitting_type=fitting_type,
         k=float(row[2]),
         reference_velocity=reference_velocity,
-        source=CoefficientSource.USER_SUPPLIED,
+        source=CoefficientSource.CATALOG_REFERENCE,
         source_reference=f"{row[7]}:{row[5]} row {row[6]}",
         validity=CoefficientValidity.PROVISIONAL,
         restrictions=row[4] if row[4] and row[4] != "-" else None,
         source_document=row[7],
-        coefficient_definition="K times the dynamic pressure at the stated reference velocity.",
     )
 
 
