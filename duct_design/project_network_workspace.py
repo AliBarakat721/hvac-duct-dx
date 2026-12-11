@@ -44,7 +44,7 @@ class ProjectNetworkWorkspace(QWidget):
 
         self.scope_label = QLabel(
             "Canonical project networks from P4. Topology is read-only here. "
-            "Only explicitly mapped return-grille airflow can be edited; all edits "
+            "Only explicit return-grille mappings and airflow inputs can be changed; all edits "
             "pass through the validated P4 service and mark prior results stale."
         )
         self.scope_label.setObjectName("projectNetworkScope")
