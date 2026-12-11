@@ -2254,8 +2254,10 @@ class App(QMainWindow):
         from hashlib import sha256
 
         contexts = []
-        for key in sorted(self._cad_drawing_contexts):
-            source = self._cad_drawing_sources.get(key)
+        drawing_contexts = getattr(self, "_cad_drawing_contexts", {}) or {}
+        drawing_sources = getattr(self, "_cad_drawing_sources", {}) or {}
+        for key in sorted(drawing_contexts):
+            source = drawing_sources.get(key)
             if source is None:
                 raise ValueError(f"CAD drawing context {key!r} has no persisted source evidence.")
             try:
@@ -2271,7 +2273,7 @@ class App(QMainWindow):
                     key[0], key[1],
                 )
                 continue
-            contexts.append(self._cad_drawing_contexts[key])
+            contexts.append(drawing_contexts[key])
         return tuple(contexts)
 
     @staticmethod
