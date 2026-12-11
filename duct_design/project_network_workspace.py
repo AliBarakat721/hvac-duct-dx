@@ -712,7 +712,31 @@ class ProjectNetworkWorkspace(QWidget):
             self.map_return_button.setEnabled(False)
             self.edit_fittings_button.setEnabled(False)
             return
-        self.details.setPlainText(str(current.data(0, Qt.UserRole) or current.text(0)))
+        detail_text = str(current.data(0, Qt.UserRole) or current.text(0))
+        network_id = current.data(0, Qt.UserRole + 2)
+        networks = self._mapping(self._network_state.get("networks"))
+        network_entry = self._mapping(networks.get(str(network_id))) if network_id else {}
+        system_id = str(network_entry.get("system_id") or "").strip()
+        system_results = self._mapping(self._network_state.get("system_results"))
+        system_snapshot = self._mapping(system_results.get(system_id)) if system_id else {}
+        if system_snapshot:
+            calculation = self._mapping(system_snapshot.get("calculation_result"))
+            fan_result = self._mapping(calculation.get("fan_result"))
+            esp = self._mapping(system_snapshot.get("esp_verification"))
+            detail_text += (
+                "\n\nSYSTEM PRESSURE SUMMARY"
+                f"\nSystem: {system_id}"
+                f"\nDependency: {system_snapshot.get('dependency_status', 'UNKNOWN')}"
+                f"\nCalculation: {system_snapshot.get('calculation_status', 'UNKNOWN')}"
+                f"\nSupply airflow: {system_snapshot.get('supply_airflow_cfm', '—')} CFM"
+                f"\nReturn airflow: {system_snapshot.get('return_airflow_cfm', '—')} CFM"
+                f"\nFan total pressure: {fan_result.get('fan_total_pressure_inwg', '—')} in.w.g."
+                f"\nExternal static pressure: {fan_result.get('fan_external_static_pressure_inwg', '—')} in.w.g."
+                f"\nESP verification: {esp.get('status', 'UNVERIFIED')}"
+            )
+            if system_snapshot.get("stale_reason"):
+                detail_text += f"\nSystem stale reason: {system_snapshot['stale_reason']}"
+        self.details.setPlainText(detail_text)
         payload = current.data(0, Qt.UserRole + 1)
         self.edit_return_button.setEnabled(
             isinstance(payload, Mapping) and current.text(1) == "MAPPED"
