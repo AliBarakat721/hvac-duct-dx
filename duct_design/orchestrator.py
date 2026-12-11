@@ -274,7 +274,8 @@ class EngineeringOrchestrator:
     ) -> EngineeringCalculationResult:
         if not isinstance(network, DuctNetwork):
             raise EngineeringWorkflowError("A typed DuctNetwork is required.")
-        _validate_fitting_fan_density(tuple(fittings), fan_boundary)
+        fittings = tuple(fittings)
+        _validate_fitting_fan_density(fittings, fan_boundary)
         fitting_segments = {item.segment_id for item in fittings}
         segment_by_id = {item.segment_id: item for item in network.segments}
         if len(segment_by_id) != len(network.segments):
