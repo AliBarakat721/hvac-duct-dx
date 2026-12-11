@@ -506,7 +506,7 @@ def test_main_return_airflow_handler_updates_canonical_p4_and_marks_dirty():
     from types import SimpleNamespace
 
     _, ctx, p4_state, _, _, _ = _build_full_project()
-    app = main.App.__new__(main.App)
+    app = SimpleNamespace()
     app._p4_state = p4_state
     app._unified_dependencies = ctx.unified_dependencies
     app.project_relationships = ctx.project_relationships
