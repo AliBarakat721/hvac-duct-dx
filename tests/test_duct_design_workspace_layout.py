@@ -38,8 +38,7 @@ def test_roughness_catalog_selection_displays_exact_source_provenance(qapp):
 
     page = DuctDesignTab()
     try:
-        if not page._roughness_records:
-            pytest.skip("The test database has no imported roughness records.")
+        assert page._roughness_records, "The built test database must include roughness catalog records."
         record = page._roughness_records[0]
         page.roughness_material_combo.setCurrentText(record["material"])
         page.roughness_condition_combo.setCurrentText(record["condition"])
