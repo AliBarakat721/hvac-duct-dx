@@ -50,7 +50,6 @@ class DuctDesignOptions:
     air_temperature_c: float = 20.0
     absolute_pressure_kpa: float = 101.325
     roughness_mm: float = 0.09
-    air_relative_humidity_pct: float | None = None
 
 
 @dataclass(frozen=True)
@@ -130,11 +129,6 @@ def validate_design_options(options: DuctDesignOptions) -> None:
     if not math.isfinite(options.air_temperature_c) or options.air_temperature_c <= -273.15:
         raise DuctDesignCalculationError("Air temperature must be above absolute zero.")
     _finite_positive("absolute roughness", options.roughness_mm, allow_zero=True)
-    if options.air_relative_humidity_pct is not None and (
-        not math.isfinite(options.air_relative_humidity_pct)
-        or not 0.0 <= options.air_relative_humidity_pct <= 100.0
-    ):
-        raise DuctDesignCalculationError("Relative humidity must be between 0 and 100%.")
     if options.max_height_in < options.min_height_in:
         raise DuctDesignCalculationError("Maximum height is below minimum height.")
     if options.max_width_in < options.min_width_in:
@@ -243,7 +237,7 @@ def evaluate_rectangular_duct(
     hydraulic_d_m = rectangular_hydraulic_diameter_m(width_m, height_m)
     eq_area_m2 = math.pi * eq_d_m**2 / 4.0
     eq_velocity_m_s = flow_m3_s / eq_area_m2
-    density, viscosity = air_properties(options.air_temperature_c, options.absolute_pressure_kpa, options.air_relative_humidity_pct)
+    density, viscosity = air_properties(options.air_temperature_c, options.absolute_pressure_kpa)
     reynolds = density * eq_velocity_m_s * eq_d_m / viscosity
     friction_factor, transitional = _friction_factor(
         reynolds, eq_d_m, options.roughness_mm / 1000.0
