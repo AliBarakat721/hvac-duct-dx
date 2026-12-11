@@ -117,10 +117,10 @@ def _finite_number(value, *, positive=False):
 
 
 def _resolve_fan(conn, table, mid, requested):
-    """Return a fan_speed that actually exists for this model.
+    """Return only the exact requested fan speed when it is published.
 
-    Falls back to 'High' when the requested speed isn't published (this is
-    common for the Carrier Miraco catalog, which only tabulates High).
+    Missing or unsupported speeds remain unavailable; the report must not
+    silently substitute a different operating condition.
     """
     if not isinstance(requested, str) or not requested.strip():
         return None
@@ -178,7 +178,7 @@ def _get_performance(conn, mid, esp, fan, outdoor_db,
 
 
 def _get_sound(conn, mid, fan, esp, prefix=''):
-    """Return the closest sound-level row."""
+    """Return a sound row at or above the requested ESP for the exact fan speed."""
     table = f'{prefix}sound_level'
     fan = _resolve_fan(conn, table, mid, fan)
     if fan is None:
