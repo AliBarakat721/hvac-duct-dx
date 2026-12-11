@@ -412,15 +412,22 @@ def validate_project_relationships(
                 suggested_remediation="Restore unique diffuser and return placement IDs project-wide.",
             )
     for unit_id, records in sorted(indoor_records.items()):
-        if len(records) > 1:
+        # One physical Indoor Unit may intentionally serve several canonical
+        # rooms in the same system. Its ID is therefore not globally exclusive
+        # across room layouts; only duplicate placement records within one room
+        # or reuse across different systems is ambiguous.
+        if len(records) != len(set(records)) or len({system for _, system in records}) > 1:
             add(
                 "duplicate_indoor_unit_id",
                 RelationshipSeverity.ERROR,
-                f"Indoor Unit ID {unit_id!r} occurs more than once in Room Designer layouts.",
+                f"Indoor Unit ID {unit_id!r} is duplicated within a room or assigned across systems.",
                 entity_type="indoor_unit",
                 entity_id=unit_id,
                 source_context="Room Designer layouts",
-                suggested_remediation="Assign a unique persisted indoor_unit_id to each Indoor Unit.",
+                suggested_remediation=(
+                    "Keep one placement record per room and use a consistent system "
+                    "for every room served by the Indoor Unit."
+                ),
             )
 
     # Outdoor Unit component IDs remain owned by project_components.
@@ -1253,7 +1260,7 @@ def _semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
     """Mirror the registry's semantic uniqueness contract for raw iterables."""
     kind = rel.relationship_type
     if kind is RelationshipType.ROOM_INDOOR_UNIT:
-        return ((kind, "indoor_unit_id", rel.indoor_unit_id),)
+        return ((kind, "room_indoor_unit", rel.room_id, rel.indoor_unit_id, rel.system_id),)
     if kind is RelationshipType.OUTDOOR_INDOOR_UNIT:
         return ((kind, "indoor_unit_id", rel.indoor_unit_id),)
     if kind is RelationshipType.ROOM_TERMINAL:
