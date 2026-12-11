@@ -975,7 +975,10 @@ def build_shell(app):
     app.duct_design_page = build_duct_design_page()
     app.duct_design_page.project_changed.connect(app._mark_project_dirty)
     app.duct_design_page.set_project_network_state(app._p4_state, app.project_relationships)
-    app.stack.addWidget(_scroll(app.duct_design_page))
+    # Keep the DuctDesignTab as the stack page itself: integrations and tests
+    # rely on this stable widget identity. Its three internal workspaces each
+    # own their scroll area, so the engineering content remains reachable.
+    app.stack.addWidget(app.duct_design_page)
     app.cad_page = CadIntegrationPage()
     app.cad_page.set_canonical_room_context(
         app.project_room_service,
