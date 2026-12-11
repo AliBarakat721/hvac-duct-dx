@@ -170,3 +170,15 @@ def test_ao_resolution_rejects_truthy_non_boolean_attestation():
             equivalence_verified="yes",
             equivalence_source="claimed source",
         )
+
+
+def test_invalid_airflow_does_not_report_within_catalog_height_limit():
+    from air_distribution.selection import evaluate_selected_diffuser_screening
+
+    result = evaluate_selected_diffuser_screening(
+        {"model_id": "CCD-12", "family": "CCD-supply", "neck_size": "12 in diameter"},
+        airflow_per_diffuser_cfm=float("nan"),
+        mounting_height_m=10.0 * 0.3048,
+    )
+    assert result["status"] == "invalid_airflow"
+    assert "catalog_height_airflow_status" not in result
