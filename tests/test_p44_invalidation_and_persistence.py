@@ -271,6 +271,7 @@ def _build_full_project():
     all_nets = (sup_net_1, sup_net_2, ret_net_1)
     sys_ids = {"SUP-1": "SYS-1", "SUP-2": "SYS-2", "RET-1": "SYS-1"}
     cad_ctx = (CadDrawingContext("DWG-1", cad_import),)
+    ctx.cad_drawings = cad_ctx
     out_s1 = run_integrated_duct_network(
         ctx, sup_net_1, _options(), system_id="SYS-1", allocations=allocs[:2],
         diffuser_results_by_room={r1.room_id: diff_1, r2.room_id: diff_2},
