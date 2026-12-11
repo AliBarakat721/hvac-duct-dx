@@ -219,6 +219,15 @@ def record_p4_network_outcome(
         "network": to_primitive(network),
         "result_snapshot": snapshot,
     }
+    # A single-network result cannot refresh the complete Supply + Return
+    # calculation. Keep any previously saved system result visibly stale.
+    system_snapshot = p4_state.setdefault("system_results", {}).get(outcome.system_id)
+    if isinstance(system_snapshot, dict):
+        system_snapshot["dependency_status"] = "STALE"
+        system_snapshot["stale_reason"] = (
+            f"Network {network.network_id} was recalculated independently; "
+            "recalculate the complete Supply + Return system."
+        )
 
 
 def set_p4_allocations(
