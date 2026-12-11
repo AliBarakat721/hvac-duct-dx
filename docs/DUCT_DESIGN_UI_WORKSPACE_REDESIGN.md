@@ -32,6 +32,12 @@ The current `DuctNetworkResult` contract explicitly reports `network_pressure_st
 
 Where P4 snapshots contain fitting results, the view resolves the coefficient ID against the imported fitting catalog and exposes catalog validity, raw/parsed K, workbook/sheet/row/SHA-256, calculation status, pressure loss, reference-velocity basis/value, coefficient source/reference, source document/page, applicability status/reasons, uncertainty status, and close-coupling status. Catalog validity is kept separate from applicability; missing catalog or source data is not promoted to verified.
 
+## Recalculation reproducibility and transactional behavior
+
+Each new P4 network result now persists the exact `DuctDesignOptions`, typed fitting inputs, and `FanBoundaryInput` under `result_snapshot.provenance.calculation_inputs`. Recalculation reconstructs the enum-backed fitting models and uses those saved inputs unless an explicit replacement is supplied. Older snapshots without this record fail closed instead of silently substituting default sizing criteria or dropping fitting losses.
+
+The application context carries only CAD drawings whose current source fingerprint still matches the imported revision. CAD integration and saved-network recalculation pass those contexts into the existing relationship validator. Failed calculations restore the prior project dependency graph, relationship registry, and canonical room dependency snapshot; no partially updated P4 result is published.
+
 ## Roughness provenance
 
 The Independent Sizing workspace retains custom roughness behavior and exact catalog material/condition selection. A provenance label now distinguishes:
