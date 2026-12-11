@@ -265,15 +265,21 @@ class ProjectNetworkWorkspace(QWidget):
                     label = f"{fitting_id} · K={fitting.get('k')} · {validity}"
                     detail = (
                         f"Fitting: {fitting_id}\nType: {fitting.get('fitting_type')}\n"
-                        f"K: {fitting.get('k')}\nReference velocity basis: {fitting.get('reference_velocity')}\n"
+                        f"Coefficient ID: {fitting.get('coefficient_id')}\n"
+                        f"K: {fitting.get('k')}\nCalculation status: {fitting.get('status')}\n"
+                        f"Reference velocity basis: {fitting.get('reference_velocity')}\n"
                         f"Reference velocity: {fitting.get('reference_velocity_fpm')} FPM\n"
+                        f"Pressure loss: {fitting.get('pressure_loss_inwg')} in.w.g.\n"
                         f"Source: {fitting.get('coefficient_source')}\n"
                         f"Source reference: {fitting.get('source_reference')}\n"
                         f"Document: {fitting.get('source_document') or 'Not recorded'}\n"
                         f"Page: {fitting.get('source_page') or 'Not recorded'}\n"
                         f"Applicability: {validity}\n"
                         f"Applicability reasons: {fitting.get('applicability_reasons') or 'None recorded'}\n"
-                        f"Close-coupling status: {fitting.get('close_coupling_status') or 'NOT_EVALUATED'}"
+                        f"Uncertainty status: {fitting.get('uncertainty_status') or 'UNAVAILABLE'}\n"
+                        f"Uncertainty reasons: {fitting.get('uncertainty_reasons') or 'None recorded'}\n"
+                        f"Close-coupling status: {fitting.get('close_coupling_status') or 'NOT_EVALUATED'}\n"
+                        f"Close-coupling reasons: {fitting.get('close_coupling_reasons') or 'None recorded'}"
                     )
                     self._item(fitting_group, label, validity, detail)
 
