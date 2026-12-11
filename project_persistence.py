@@ -1144,10 +1144,102 @@ def _validate_p4_state(
                 f"p4_state.system_results[{system_id!r}].fan_boundary must be an object.")
         try:
             from duct_design.orchestrator import fan_boundary_from_mapping
-            fan_boundary_from_mapping(boundary)
+            parsed_boundary = fan_boundary_from_mapping(boundary)
         except (TypeError, ValueError) as exc:
             raise ProjectFileError(
                 f"p4_state.system_results[{system_id!r}].fan_boundary is invalid: {exc}") from exc
+        boundary_density = parsed_boundary.air_density_kg_m3
+        if (
+            isinstance(boundary_density, bool)
+            or not isinstance(boundary_density, (int, float))
+            or not math.isfinite(float(boundary_density))
+            or float(boundary_density) <= 0
+        ):
+            raise ProjectFileError(
+                f"p4_state.system_results[{system_id!r}].fan_boundary air density must be finite and positive.")
+
+        if status == "CURRENT":
+            expected_network_ids = {
+                network_id
+                for network_id, entry in state.get("networks", {}).items()
+                if isinstance(entry, Mapping) and entry.get("system_id") == system_id
+            }
+            if set(network_ids) != expected_network_ids:
+                raise ProjectFileError(
+                    f"p4_state.system_results[{system_id!r}].network_ids must include every network in the system.")
+            network_types = {
+                parsed_networks[network_id].network_type.value
+                for network_id in network_ids
+            }
+            if network_types != {"SUPPLY", "RETURN"}:
+                raise ProjectFileError(
+                    f"p4_state.system_results[{system_id!r}] must cover both SUPPLY and RETURN networks.")
+
+            system_inputs = obj.get("calculation_inputs")
+            if not isinstance(system_inputs, Mapping):
+                raise ProjectFileError(
+                    f"p4_state.system_results[{system_id!r}].calculation_inputs is required while CURRENT.")
+            system_fittings = system_inputs.get("fittings_by_network")
+            if (
+                not isinstance(system_fittings, Mapping)
+                or set(system_fittings) != set(network_ids)
+            ):
+                raise ProjectFileError(
+                    f"p4_state.system_results[{system_id!r}].calculation_inputs.fittings_by_network must cover every system network.")
+
+            for network_id in network_ids:
+                network_snapshot = state["networks"][network_id].get("result_snapshot")
+                provenance = (
+                    network_snapshot.get("provenance")
+                    if isinstance(network_snapshot, Mapping) else None
+                )
+                calculation_inputs = (
+                    provenance.get("calculation_inputs")
+                    if isinstance(provenance, Mapping) else None
+                )
+                if not isinstance(calculation_inputs, Mapping):
+                    raise ProjectFileError(
+                        f"p4_state.networks[{network_id!r}] has no reproducible calculation inputs.")
+                try:
+                    network_boundary = fan_boundary_from_mapping(
+                        calculation_inputs.get("fan_boundary")
+                    )
+                except (TypeError, ValueError) as exc:
+                    raise ProjectFileError(
+                        f"p4_state.networks[{network_id!r}] has invalid fan-boundary inputs: {exc}") from exc
+                if not math.isclose(
+                    float(network_boundary.air_density_kg_m3),
+                    float(boundary_density),
+                    rel_tol=1e-9,
+                    abs_tol=1e-12,
+                ):
+                    raise ProjectFileError(
+                        f"p4_state.networks[{network_id!r}] fitting/fan density differs from its system boundary.")
+                fitting_rows = calculation_inputs.get("fittings")
+                if not isinstance(fitting_rows, (list, tuple)):
+                    raise ProjectFileError(
+                        f"p4_state.networks[{network_id!r}].calculation_inputs.fittings must be an array.")
+                for index, fitting in enumerate(fitting_rows):
+                    if not isinstance(fitting, Mapping):
+                        raise ProjectFileError(
+                            f"p4_state.networks[{network_id!r}] fitting input {index + 1} must be an object.")
+                    fitting_density = fitting.get("air_density_kg_m3")
+                    if (
+                        isinstance(fitting_density, bool)
+                        or not isinstance(fitting_density, (int, float))
+                        or not math.isfinite(float(fitting_density))
+                        or not math.isclose(
+                            float(fitting_density),
+                            float(boundary_density),
+                            rel_tol=1e-9,
+                            abs_tol=1e-12,
+                        )
+                    ):
+                        raise ProjectFileError(
+                            f"p4_state.networks[{network_id!r}] fitting input {index + 1} air density does not match the system Fan Boundary.")
+                if system_fittings.get(network_id) != list(fitting_rows):
+                    raise ProjectFileError(
+                        f"p4_state.system_results[{system_id!r}] fitting inputs do not match network {network_id!r}.")
 
     if relationships is not None and parsed_networks:
         reg = ProjectRelationshipRegistry.from_dict(relationships)
