@@ -124,3 +124,24 @@ data. A CFD-grade trajectory is not claimed.
 4. Every approximation must retain a status and warnings in its result.
 5. Do not infer ADPI, occupied-zone comfort, or Standard 55 compliance from
    throw, entrainment ratio, or geometric coverage alone.
+
+
+## Additional room airflow and orientation cases
+
+The test suite also contains explicit synthetic design cases with airflow per
+diffuser, outlet area basis, Kc3 family, terminal velocity, room dimensions,
+and hand-calculated Zone 3 throw:
+- Office: 8 × 6 × 3 m, four-way ceiling, 600 CFM total / four outlets,
+  12 × 12 in neck area, 0.5 m/s terminal velocity.
+- Classroom: 12 × 8 × 3.2 m, four-way ceiling, 1200 CFM total / four outlets,
+  12 × 12 in neck area, 0.5 m/s terminal velocity.
+- Corridor: 18 × 2.4 × 3 m, continuous ceiling slot, 500 CFM, 0.15 m²
+  explicitly assumed free area, 0.5 m/s terminal velocity.
+- High-sidewall: 10 × 8 × 3 m, zero-deflection grille, 500 CFM, 0.05 m²
+  explicitly assumed free area, 0.5 m/s terminal velocity.
+
+These are synthetic engineering regression cases, not field measurements or
+manufacturer performance claims. The area values are declared assumptions
+for reproducing the hand calculation. The four-way room geometry case uses
+four separate horizontal jet directions; it does not solve diffuser vane
+aerodynamics or room air motion.
