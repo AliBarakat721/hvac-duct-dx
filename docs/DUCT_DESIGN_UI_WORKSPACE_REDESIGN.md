@@ -30,7 +30,7 @@ The current `DuctNetworkResult` contract explicitly reports `network_pressure_st
 
 ### Fitting evidence
 
-Where P4 snapshots contain fitting results, the view exposes K, reference-velocity basis/value, coefficient source/reference, source document/page, applicability status/reasons, and close-coupling status. Missing source or applicability data is not promoted to verified.
+Where P4 snapshots contain fitting results, the view resolves the coefficient ID against the imported fitting catalog and exposes catalog validity, raw/parsed K, workbook/sheet/row/SHA-256, calculation status, pressure loss, reference-velocity basis/value, coefficient source/reference, source document/page, applicability status/reasons, uncertainty status, and close-coupling status. Catalog validity is kept separate from applicability; missing catalog or source data is not promoted to verified.
 
 ## Roughness provenance
 
