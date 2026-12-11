@@ -12,7 +12,7 @@ import math
 from typing import Any
 
 from duct_design.network import DuctNetwork, NetworkType, validate_network
-from duct_design.orchestrator import to_primitive
+from duct_design.orchestrator import FanBoundaryInput, to_primitive
 from integration.airflow_allocation import AirflowAllocationRecord
 from integration.dependency_invalidation import (
     DEPENDENCY_STATUSES,
@@ -554,6 +554,64 @@ def invalidate_for_cad_change(
     return {"rooms": rooms, "networks": nets}
 
 
+def update_p4_system_fan_boundary(
+    p4_state: dict[str, Any],
+    *,
+    system_id: str,
+    fan_boundary: FanBoundaryInput,
+) -> tuple[str, ...]:
+    """Replace one system's fan boundary and stale every dependent network result.
+
+    The operation is fail-closed: every network in the system must have a
+    reproducible calculation-input snapshot before any state is mutated.
+    """
+    system = str(system_id or "").strip()
+    if not system:
+        raise ValueError("System ID is required to update the fan boundary.")
+    if not isinstance(fan_boundary, FanBoundaryInput):
+        raise TypeError("fan_boundary must be a typed FanBoundaryInput.")
+    networks = p4_state.get("networks")
+    if not isinstance(networks, dict):
+        raise ValueError("Canonical P4 network records are unavailable.")
+    affected = [
+        (str(network_id), entry)
+        for network_id, entry in networks.items()
+        if isinstance(entry, dict) and str(entry.get("system_id") or "") == system
+    ]
+    if not affected:
+        raise ValueError(f"No canonical P4 networks are registered for system {system!r}.")
+
+    updates: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for network_id, entry in affected:
+        snapshot = entry.get("result_snapshot")
+        provenance = snapshot.get("provenance") if isinstance(snapshot, dict) else None
+        calculation_inputs = (
+            provenance.get("calculation_inputs")
+            if isinstance(provenance, dict) else None
+        )
+        if not isinstance(calculation_inputs, dict):
+            raise ValueError(
+                f"Network {network_id!r} has no reproducible calculation-input snapshot; "
+                "re-import/recalculate it before changing the system fan boundary."
+            )
+        updates.append((snapshot, calculation_inputs))
+
+    boundary_payload = to_primitive(fan_boundary)
+    reason = "System fan boundary changed; recalculate every network in this system."
+    for snapshot, calculation_inputs in updates:
+        calculation_inputs["fan_boundary"] = deepcopy(boundary_payload)
+        snapshot["dependency_status"] = "STALE"
+        snapshot["stale_reason"] = reason
+        snapshot["system_fan_boundary_fingerprint"] = __import__(
+            "hashlib"
+        ).sha256(
+            __import__("json").dumps(
+                boundary_payload, sort_keys=True, separators=(",", ":"), allow_nan=False
+            ).encode("utf-8")
+        ).hexdigest()
+    return tuple(sorted(network_id for network_id, _ in affected))
+
+
 __all__ = [
     "empty_p4_state",
     "invalidate_for_cad_change",
@@ -567,4 +625,5 @@ __all__ = [
     "set_p4_allocations",
     "set_p4_return_terminals",
     "update_p4_return_terminal_airflow",
+    "update_p4_system_fan_boundary",
 ]
