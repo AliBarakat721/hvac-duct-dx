@@ -84,3 +84,23 @@ def test_application_database_is_seeded_for_runtime_duct_design():
     assert len(conditions) == 5
     assert repository.get_air_properties(20.0) is not None
     assert repository.get_conversion_factor("L/s per cfm") == pytest.approx(0.47195)
+
+
+def test_rectangular_engine_uses_catalog_cfm_conversion(monkeypatch):
+    class StubCatalog:
+        def get_air_properties(self, *_args, **_kwargs):
+            return 1.2, 1.8e-5
+
+        def get_conversion_factor(self, name):
+            assert name == "L/s per cfm"
+            return 0.5
+
+    monkeypatch.setattr(engine, "_DUCT_CATALOG", StubCatalog())
+    segment = engine.DuctSegmentInput("MAIN", airflow_cfm=100.0, length_ft=10.0)
+    result = engine.evaluate_rectangular_duct(
+        segment, 10.0, 10.0, engine.DuctDesignOptions()
+    )
+
+    area_m2 = (10.0 * 0.0254) ** 2
+    expected_velocity_fpm = (100.0 * 0.5 / 1000.0 / area_m2) * 196.850394
+    assert result.velocity_fpm == pytest.approx(expected_velocity_fpm)
