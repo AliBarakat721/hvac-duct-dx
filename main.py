@@ -1174,15 +1174,60 @@ class App(QMainWindow):
         }
 
     def _invalidate_project_dependency(self, kind, reason, *, source_value=None):
-        """Advance one source in the existing project dependency graph."""
-        graph = graph_for_persistence(self._unified_dependencies)
-        revision = int(graph[kind].get("revision", 0)) + 1
-        graph = mark_current(
-            graph, kind, revision=revision,
-            input_value=source_value, result_value=source_value,
-        )
-        self._unified_dependencies = invalidate_downstream(
-            graph, kind, source_revision=revision, reason=str(reason))
+        """Advance project dependencies and stale affected canonical P4 results."""
+        p4_invalidation_applied = False
+        if kind == "geometry" and isinstance(source_value, list):
+            room_ids = sorted({
+                str(record.get("project_room_id") or "").strip()
+                for record in source_value
+                if isinstance(record, dict) and record.get("project_room_id")
+            })
+            if room_ids and hasattr(self, "_p4_state"):
+                from integration.p4_dependency_coordinator import invalidate_for_room_change
+
+                context = self._equipment_context()
+                for room_id in room_ids:
+                    invalidate_for_room_change(
+                        context,
+                        self._p4_state,
+                        room_id=room_id,
+                        source="geometry",
+                        reason=str(reason),
+                    )
+                self._unified_dependencies = context.unified_dependencies
+                p4_invalidation_applied = True
+        elif (
+            kind == "diffuser"
+            and isinstance(source_value, dict)
+            and source_value.get("canonical_room_id")
+            and hasattr(self, "_p4_state")
+        ):
+            from integration.p4_dependency_coordinator import invalidate_for_diffuser_change
+
+            context = self._equipment_context()
+            invalidate_for_diffuser_change(
+                context,
+                self._p4_state,
+                room_id=str(source_value["canonical_room_id"]),
+                reason=str(reason),
+                source_value=source_value,
+            )
+            self._unified_dependencies = context.unified_dependencies
+            p4_invalidation_applied = True
+
+        if not p4_invalidation_applied:
+            graph = graph_for_persistence(self._unified_dependencies)
+            revision = int(graph[kind].get("revision", 0)) + 1
+            graph = mark_current(
+                graph, kind, revision=revision,
+                input_value=source_value, result_value=source_value,
+            )
+            self._unified_dependencies = invalidate_downstream(
+                graph, kind, source_revision=revision, reason=str(reason))
+
+        duct_page = getattr(self, "duct_design_page", None)
+        if duct_page is not None and hasattr(duct_page, "set_project_network_state"):
+            duct_page.set_project_network_state(self._p4_state)
         return self._unified_dependencies
 
     # ══════════════════════════════════════════════════════════════════
