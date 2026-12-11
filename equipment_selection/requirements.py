@@ -24,6 +24,7 @@ second room model.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import math
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
@@ -189,6 +190,8 @@ class RoomEngineeringInput:
     design_outdoor_db_c: float | None = None
     application: str = APPLICATION_DUCT_SPLIT
     source: str = "room_engineering"
+    value_states: Mapping[str, str] = field(default_factory=dict)
+    value_raw: Mapping[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_mapping(cls, room: Mapping[str, Any]) -> "RoomEngineeringInput":
@@ -201,18 +204,40 @@ class RoomEngineeringInput:
         present; otherwise the documented defaults apply.
         """
         units = dict(room.get("units") or {})
-        thermal_unit = str(units.get("thermal_load", "Btu/hr")).lower()
-        airflow_unit = str(units.get("airflow", "CFM")).lower()
+        thermal_unit = str(units.get("thermal_load", "Btu/hr")).strip().lower().replace(" ", "")
+        airflow_unit = str(units.get("airflow", "CFM")).strip().lower().replace(" ", "")
+        states: dict[str, str] = {}
+        raw_values: dict[str, Any] = {}
 
-        def thermal(*keys: str) -> float:
-            value = _first_number(room, keys)
-            if thermal_unit in {"kw", "kilowatt"}:
-                return value * BTUH_PER_KW
-            return value
+        def thermal(field_name: str, *keys: str) -> float:
+            value, state, raw, _ = _parse_input_number(room, keys)
+            states[field_name] = state
+            raw_values[field_name] = raw
+            factors = {
+                "btu/hr": 1.0, "btu/h": 1.0, "btuh": 1.0,
+                "mbh": 1000.0, "kw": BTUH_PER_KW, "kilowatt": BTUH_PER_KW,
+                "w": BTUH_PER_KW / 1000.0, "ton": 12000.0, "tons": 12000.0,
+            }
+            factor = factors.get(thermal_unit)
+            if factor is None and state == "extracted":
+                states[field_name] = "invalid"
+                return 0.0
+            return (value or 0.0) * (factor or 1.0)
 
-        airflow = _first_number(room, ("airflow_cfm", "cfm", "design_cfm"))
-        if airflow_unit in {"m3/h", "m3h", "m³/h"}:
-            airflow *= CFM_PER_M3H
+        airflow_value, airflow_state, airflow_raw, _ = _parse_input_number(
+            room, ("airflow_cfm", "cfm", "design_cfm")
+        )
+        states["airflow"] = airflow_state
+        raw_values["airflow"] = airflow_raw
+        airflow_factors = {
+            "cfm": 1.0, "m3/h": CFM_PER_M3H, "m3h": CFM_PER_M3H,
+            "m³/h": CFM_PER_M3H, "m3/s": 2118.8800032893,
+            "m³/s": 2118.8800032893, "l/s": 2.1188800032893,
+        }
+        airflow_factor = airflow_factors.get(airflow_unit)
+        if airflow_factor is None and airflow_state == "extracted":
+            states["airflow"] = "invalid"
+        airflow = (airflow_value or 0.0) * (airflow_factor or 1.0)
 
         name = str(room.get("room_name") or room.get("name") or "").strip()
         room_id = str(room.get("room_id") or room.get("id") or "").strip()
@@ -221,21 +246,17 @@ class RoomEngineeringInput:
             room_id=room_id,
             room_name=name or room_id,
             system_id=system_id,
-            total_btuh=thermal("total_capacity_btuh", "total_btuh", "total_btu"),
-            sensible_btuh=thermal(
-                "sensible_capacity_btuh", "sensible_btuh", "sensible_btu"
-            ),
-            heating_btuh=thermal(
-                "heating_capacity_btuh", "heating_btuh", "heating_btu"
-            ),
+            total_btuh=thermal("total", "total_capacity_btuh", "total_btuh", "total_btu"),
+            sensible_btuh=thermal("sensible", "sensible_capacity_btuh", "sensible_btuh", "sensible_btu"),
+            heating_btuh=thermal("heating", "heating_capacity_btuh", "heating_btuh", "heating_btu"),
             airflow_cfm=airflow,
             design_indoor_db_c=_optional_number(room, "design_indoor_db_c"),
             design_indoor_wb_c=_optional_number(room, "design_indoor_wb_c"),
-            design_outdoor_db_c=_optional_number(
-                room, "design_outdoor_db_c", "outdoor_db_c", "outdoor"
-            ),
+            design_outdoor_db_c=_optional_number(room, "design_outdoor_db_c", "outdoor_db_c", "outdoor"),
             application=str(room.get("application") or APPLICATION_DUCT_SPLIT),
             source=str(room.get("source") or "room_engineering"),
+            value_states=states,
+            value_raw=raw_values,
         )
 
 
@@ -317,14 +338,35 @@ class EquipmentRequirement:
         }
 
 
-def _first_number(source: Mapping[str, Any], keys: tuple[str, ...]) -> float:
+def _parse_input_number(source: Mapping[str, Any], keys: tuple[str, ...]) -> tuple[float | None, str, Any, str | None]:
     for key in keys:
-        if key in source and source[key] not in (None, ""):
-            try:
-                return float(source[key])
-            except (TypeError, ValueError):
-                continue
-    return 0.0
+        if key not in source or source[key] in (None, ""):
+            continue
+        raw = source[key]
+        if isinstance(raw, bool):
+            return None, "invalid", raw, key
+        try:
+            if isinstance(raw, str):
+                text = raw.strip().replace(" ", "").replace("'", "")
+                if "," in text and "." in text:
+                    text = text.replace(",", "") if text.rfind(".") > text.rfind(",") else text.replace(".", "").replace(",", ".")
+                elif "," in text:
+                    left, right = text.rsplit(",", 1)
+                    text = left + right if len(right) == 3 else left + "." + right
+                number = float(text)
+            else:
+                number = float(raw)
+        except (TypeError, ValueError, OverflowError):
+            return None, "invalid", raw, key
+        if not math.isfinite(number):
+            return None, "invalid", raw, key
+        return number, "extracted", raw, key
+    return None, "missing", None, None
+
+
+def _first_number(source: Mapping[str, Any], keys: tuple[str, ...]) -> float:
+    value, state, _, _ = _parse_input_number(source, keys)
+    return value if state == "extracted" and value is not None else 0.0
 
 
 def _optional_number(source: Mapping[str, Any], *keys: str) -> float | None:
