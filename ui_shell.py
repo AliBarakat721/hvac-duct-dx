@@ -1018,10 +1018,15 @@ def build_shell(app):
     app.currency_sym.textChanged.connect(app._on_energy_setting_changed)
     for w in (
             app.btu, app.sens, app.cfm, app.heat, app.esp, app.max_sound,
+            app.indoor_db_temp, app.indoor_wb_temp,
             app.ceiling_void, app.ceiling_clear, app.drain_run):
         _watch_numeric(w)
         w.textChanged.connect(lambda *_: app._mark_project_dirty())
         w.textChanged.connect(lambda *_: refresh_stale_banner(app))
+    app.heating_outdoor_condition.textChanged.connect(
+        lambda *_: app._mark_project_dirty())
+    app.heating_outdoor_condition.textChanged.connect(
+        lambda *_: refresh_stale_banner(app))
     for w in (
             app.catalog_family, app.phase, app.outdoor_temp, app.fan_speed):
         w.currentTextChanged.connect(lambda *_: app._mark_project_dirty())
@@ -1164,6 +1169,7 @@ def input_signature(app):
     return (
         tuple(w.text().strip() for w in (
             app.btu, app.sens, app.cfm, app.heat, app.esp, app.max_sound,
+            app.indoor_db_temp, app.indoor_wb_temp, app.heating_outdoor_condition,
             app.ceiling_void, app.ceiling_clear, app.drain_run)),
         tuple(w.currentText() for w in (
             app.catalog_family, app.phase, app.outdoor_temp, app.fan_speed)),
