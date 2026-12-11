@@ -277,6 +277,22 @@ def test_indoor_unit_may_serve_multiple_rooms_from_one_physical_placement():
 
     assert report.is_valid, [item.message for item in report.errors]
 
+    # The iterable validation path must use the same semantic key as the registry.
+    raw_report = validate_project_relationships(
+        relationships.relationships,
+        project_rooms=service,
+        room_layouts_by_system={
+            "SYS-1": [
+                {
+                    "canonical_room_id": room_a.project_room_id,
+                    "indoor_units": [{"indoor_unit_id": "IU-1"}],
+                },
+                {"canonical_room_id": room_b.project_room_id, "indoor_units": []},
+            ]
+        },
+    )
+    assert raw_report.is_valid, [item.message for item in raw_report.errors]
+
 
 def test_terminal_identity_kind_room_and_system_are_checked_against_placements():
     room_service, room = _room_service()
