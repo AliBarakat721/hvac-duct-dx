@@ -976,7 +976,7 @@ def _validate_p4_state(
 
     state = _require_object(raw, "engineering_data.p4_state")
     allowed_keys = {
-        "airflow_allocations", "return_terminals", "diffuser_results", "networks",
+        "airflow_allocations", "return_terminals", "diffuser_results", "networks", "system_results",
     }
     unknown = set(state) - allowed_keys
     if unknown:
@@ -1079,6 +1079,58 @@ def _validate_p4_state(
                 if not isinstance(fp_val, str) or not fp_val.strip():
                     raise ProjectFileError(
                         f"p4_state.networks[{net_id!r}].result_snapshot.{fp_key} is required.")
+
+    system_results = state.get("system_results", {})
+    if not isinstance(system_results, dict):
+        raise ProjectFileError("p4_state.system_results must be an object.")
+    for system_id, snapshot in system_results.items():
+        if not isinstance(system_id, str) or not system_id.strip():
+            raise ProjectFileError("p4_state.system_results keys must be non-empty system IDs.")
+        obj = _require_object(snapshot, f"p4_state.system_results[{system_id!r}]")
+        if obj.get("system_id") != system_id:
+            raise ProjectFileError(
+                f"p4_state.system_results[{system_id!r}].system_id mismatch.")
+        network_ids = obj.get("network_ids")
+        if (
+            not isinstance(network_ids, list)
+            or not network_ids
+            or any(not isinstance(item, str) or not item.strip() for item in network_ids)
+            or len(network_ids) != len(set(network_ids))
+        ):
+            raise ProjectFileError(
+                f"p4_state.system_results[{system_id!r}].network_ids must be a non-empty unique string array.")
+        status = obj.get("dependency_status", "CURRENT")
+        if status not in DEPENDENCY_STATUSES:
+            raise ProjectFileError(
+                f"p4_state.system_results[{system_id!r}] has invalid dependency_status {status!r}.")
+        for network_id in network_ids:
+            entry = state.get("networks", {}).get(network_id)
+            if not isinstance(entry, Mapping) or entry.get("system_id") != system_id:
+                raise ProjectFileError(
+                    f"p4_state.system_results[{system_id!r}] references a missing or foreign network {network_id!r}.")
+            if status == "CURRENT":
+                network_snapshot = entry.get("result_snapshot")
+                if (
+                    not isinstance(network_snapshot, Mapping)
+                    or network_snapshot.get("dependency_status") != "CURRENT"
+                ):
+                    raise ProjectFileError(
+                        f"p4_state.system_results[{system_id!r}] cannot be CURRENT while network {network_id!r} is not CURRENT.")
+        for fp_key in ("input_fingerprint", "result_fingerprint"):
+            fp_val = obj.get(fp_key)
+            if not isinstance(fp_val, str) or not fp_val.strip():
+                raise ProjectFileError(
+                    f"p4_state.system_results[{system_id!r}].{fp_key} is required.")
+        boundary = obj.get("fan_boundary")
+        if not isinstance(boundary, Mapping):
+            raise ProjectFileError(
+                f"p4_state.system_results[{system_id!r}].fan_boundary must be an object.")
+        try:
+            from duct_design.orchestrator import fan_boundary_from_mapping
+            fan_boundary_from_mapping(boundary)
+        except (TypeError, ValueError) as exc:
+            raise ProjectFileError(
+                f"p4_state.system_results[{system_id!r}].fan_boundary is invalid: {exc}") from exc
 
     if relationships is not None and parsed_networks:
         reg = ProjectRelationshipRegistry.from_dict(relationships)
