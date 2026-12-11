@@ -6,6 +6,7 @@ authoritative network calculation, and atomic P4-state result recording.
 """
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Mapping
