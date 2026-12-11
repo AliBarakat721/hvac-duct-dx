@@ -1574,6 +1574,14 @@ class App(QMainWindow):
             "p3_outdoor_db", "design_outdoor_db_c", "outdoor_db_c")
         provenance = dict(requirement.provenance)
         provenance["required_esp"] = esp_provenance
+        heating_condition = self.p3_heating_outdoor.text().strip()
+        if not heating_condition and isinstance(room, dict):
+            heating_condition = str(room.get("heating_outdoor_condition") or "").strip()
+        if not heating_condition and phase2_room is not None:
+            design = getattr(phase2_room, "design_conditions", None)
+            heating_condition = str(getattr(design, "heating_outdoor_condition", "") or "").strip()
+        if heating_condition:
+            provenance["heating_outdoor_condition"] = heating_condition
         return replace(
             requirement,
             design_indoor_db_c=design_indoor_db,
@@ -4154,6 +4162,7 @@ class App(QMainWindow):
             indoor_db_c=float(self.indoor_db_temp.text().strip()),
             indoor_wb_c=float(self.indoor_wb_temp.text().strip()),
             outdoor_db_c=float(db_outdoor),
+            heating_outdoor_condition=(self.heating_outdoor_condition.text().strip() or None),
             max_sound_dba=max_sound,
             capacity_margin_percent=self.capm.value(),
             ceiling_void_mm=ceiling["void"],
