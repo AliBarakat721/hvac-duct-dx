@@ -5,6 +5,12 @@ from .models import (
     DiffuserSelectionResult,
     DiffuserSelectionStatus,
 )
+from .pressure_policy import (
+    PressureAssessment,
+    PressureBasis,
+    PressureLimitMode,
+    assess_pressure,
+)
 from .service import (
     DiffuserCatalogRegistry,
     DiffuserSelectionService,
@@ -13,6 +19,10 @@ from .service import (
 )
 
 __all__ = [
+    "PressureAssessment",
+    "PressureBasis",
+    "PressureLimitMode",
+    "assess_pressure",
     "DiffuserCatalogRegistry",
     "DiffuserSelectionRequest",
     "DiffuserSelectionResult",
