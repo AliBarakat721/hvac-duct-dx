@@ -362,3 +362,19 @@ def test_failed_network_validation_is_blocked_even_when_dependencies_are_current
         assert "failed engineering validation" in widget.details.toPlainText()
     finally:
         widget.close()
+
+def test_current_dependency_without_result_or_fingerprints_is_blocked(qapp):
+    from duct_design.project_network_workspace import ProjectNetworkWorkspace
+
+    status, reason = ProjectNetworkWorkspace._status({
+        "result_snapshot": {
+            "dependency_status": "CURRENT",
+            "network_result": {
+                "calculation_status": "COMPLETE",
+                "validation": {"is_valid": True},
+            },
+        }
+    })
+    assert status == "BLOCKED"
+    assert "fingerprints" in reason
+
