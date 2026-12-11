@@ -104,6 +104,7 @@ def test_three_way_diffuser_screening_fails_closed_without_generic_kc3():
         mounting_height_m=3.0,
     )
     assert result["status"] == "unsupported_generic_coefficient"
+    assert result["area_basis"] is None
     assert "throw_zone3_m_by_terminal_velocity_fpm" not in result
 
 
