@@ -205,6 +205,7 @@ def validate_project_relationships(
     # useful when validation is called directly with an iterable of records.
     seen_relationship_ids: dict[str, ProjectRelationship] = {}
     seen_semantics: dict[tuple[Any, ...], ProjectRelationship] = {}
+    indoor_unit_systems: dict[str, tuple[str, ProjectRelationship]] = {}
     for rel in rels:
         if rel.relationship_id in seen_relationship_ids:
             add(
@@ -234,6 +235,27 @@ def validate_project_relationships(
                 )
             else:
                 seen_semantics[key] = rel
+        if rel.relationship_type is RelationshipType.ROOM_INDOOR_UNIT:
+            unit_id = rel.indoor_unit_id
+            system_id = rel.system_id
+            previous = indoor_unit_systems.get(unit_id)
+            if previous is not None and previous[0] != system_id:
+                add(
+                    "indoor_unit_system_conflict",
+                    RelationshipSeverity.ERROR,
+                    f"Indoor Unit {unit_id!r} is assigned to systems "
+                    f"{previous[0]!r} and {system_id!r}.",
+                    rel=rel,
+                    entity_type="indoor_unit",
+                    entity_id=unit_id,
+                    source_context="relationship collection",
+                    suggested_remediation=(
+                        "Keep all room associations for one Indoor Unit within its "
+                        "single owning system, or assign a distinct persisted unit ID."
+                    ),
+                )
+            else:
+                indoor_unit_systems[unit_id] = (system_id, rel)
 
     # Canonical room registry: the only authority for accepted room identity.
     room_values: tuple[Any, ...]
