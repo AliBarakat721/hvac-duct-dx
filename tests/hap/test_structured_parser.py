@@ -47,6 +47,6 @@ def test_row_number_parser_respects_thousands_and_decimal_separators():
 def test_measurement_parser_uses_shared_number_normalizer():
     from hap.models import HAPSection
     section = HAPSection("cooling_sizing", "Cooling", 1, 1, "Total coil load 1,234.5 Btu/hr")
-    value = StructuredHAPParser._measurement(section, r"Total\\s+coil\\s+load", r"Btu\\s*/?\\s*h(?:r)?", "load")
+    value = StructuredHAPParser._measurement(section, r"Total\s+coil\s+load", r"Btu\s*/?\s*h(?:r)?", "load")
     assert value.value == 1234.5
     assert value.normalized_value == 1234.5
