@@ -335,7 +335,7 @@ def integrate_cad_network_into_p4(
             cad_drawings=(CadDrawingContext(identity.drawing_id, cad_import),),
         )
         record_p4_network_outcome(next_state, network, outcome)
-    except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError) as exc:
+    except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError, RuntimeError) as exc:
         ctx.cart.clear()
         ctx.cart.update(previous_cart)
         ctx.confirmed_selections.clear()
@@ -440,7 +440,7 @@ def recalculate_p4_network(
             cad_drawings=effective_cad_drawings,
         )
         record_p4_network_outcome(next_state, network, outcome)
-    except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError) as exc:
+    except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError, RuntimeError) as exc:
         ctx.unified_dependencies.clear()
         ctx.unified_dependencies.update(previous_dependencies)
         ctx.project_relationships = previous_relationships
