@@ -17,6 +17,7 @@ from .fan.engine import calculate_fan_pressure, pressure_path_from_critical_path
 from .fan.models import (
     BoundaryClassification, FanPressureDiagnostic, FanPressureInput,
     FanPressureResult, FanSystemType, FanCalculationStatus,
+    FanBoundaryComponent, PressureContribution,
 )
 from .fitting.engine import calculate_fitting_losses
 from .fitting.models import (
@@ -94,6 +95,7 @@ class FanBoundaryInput:
     boundaries_defined: bool = False
     known_components_complete: bool = False
     air_density_kg_m3: float = 1.204
+    boundary_components: tuple[FanBoundaryComponent, ...] = ()
 
 
 def to_primitive(value: Any) -> Any:
@@ -111,6 +113,43 @@ def to_primitive(value: Any) -> Any:
             raise EngineeringWorkflowError("Engineering snapshots cannot contain non-finite values.")
         return value
     raise EngineeringWorkflowError(f"Unsupported snapshot value: {type(value).__name__}.")
+
+
+def fan_boundary_from_mapping(raw: Mapping[str, Any]) -> FanBoundaryInput:
+    """Rebuild explicit fan boundary inputs, including typed component losses."""
+    if isinstance(raw, FanBoundaryInput):
+        return raw
+    if not isinstance(raw, Mapping):
+        raise EngineeringWorkflowError("Fan boundary input must be an object.")
+    values = dict(raw)
+    raw_components = values.get("boundary_components", ())
+    if not isinstance(raw_components, (tuple, list)):
+        raise EngineeringWorkflowError("Fan boundary components must be an array.")
+    components: list[FanBoundaryComponent] = []
+    for index, item in enumerate(raw_components):
+        if not isinstance(item, Mapping):
+            raise EngineeringWorkflowError(
+                f"Fan boundary component {index + 1} must be an object."
+            )
+        contribution_data = item.get("contribution")
+        if not isinstance(contribution_data, Mapping):
+            raise EngineeringWorkflowError(
+                f"Fan boundary component {index + 1} has no contribution record."
+            )
+        try:
+            components.append(FanBoundaryComponent(
+                system_type=FanSystemType(item["system_type"]),
+                contribution=PressureContribution(**dict(contribution_data)),
+            ))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise EngineeringWorkflowError(
+                f"Fan boundary component {index + 1} is invalid: {exc}"
+            ) from exc
+    values["boundary_components"] = tuple(components)
+    try:
+        return FanBoundaryInput(**values)
+    except (TypeError, ValueError) as exc:
+        raise EngineeringWorkflowError(f"Fan boundary input is invalid: {exc}") from exc
 
 
 def _stable_fingerprint(value: Mapping[str, Any]) -> str:
@@ -260,9 +299,10 @@ class EngineeringOrchestrator:
                     inlet_velocity_fpm=fan_boundary.inlet_velocity_fpm,
                     outlet_velocity_fpm=fan_boundary.outlet_velocity_fpm,
                     boundaries_defined=fan_boundary.boundaries_defined,
-                    known_components_complete=(
-                        fan_boundary.known_components_complete
-                        and critical_path.pressure_budget_complete
+                    known_components_complete=fan_boundary.known_components_complete,
+                    boundary_components=tuple(
+                        item for item in fan_boundary.boundary_components
+                        if FanSystemType(item.system_type) is fan_system_type
                     ),
                 )
                 fan_result = calculate_fan_pressure(fan_input)
@@ -443,6 +483,7 @@ class EngineeringOrchestrator:
             outlet_velocity_fpm=fan_boundary.outlet_velocity_fpm,
             boundaries_defined=fan_boundary.boundaries_defined,
             known_components_complete=fan_boundary.known_components_complete,
+            boundary_components=fan_boundary.boundary_components,
         )
         fan_result = calculate_fan_pressure(fan_input)
         incomplete_fittings = tuple(
@@ -588,7 +629,7 @@ def workflow_from_json(source: str) -> tuple[DuctNetwork, DuctDesignOptions, tup
         network = network_from_mapping(raw["network"])
         options = DuctDesignOptions(**raw.get("options", {}))
         fittings = tuple(fitting_from_mapping(item) for item in raw.get("fittings", []))
-        fan = FanBoundaryInput(**raw.get("fan_boundary", {}))
+        fan = fan_boundary_from_mapping(raw.get("fan_boundary", {}))
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         raise EngineeringWorkflowError(f"Invalid engineering workflow JSON: {exc}") from exc
     return network, options, fittings, fan
