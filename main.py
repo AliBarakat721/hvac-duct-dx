@@ -6682,38 +6682,22 @@ class App(QMainWindow):
                 and str(record.get("system_id") or "") == str(sys_name)
             ]
             if return_records:
-                from integration.duct_network_integration import ReturnAirTerminalRecord
                 from integration.p4_dependency_coordinator import (
                     invalidate_for_return_change,
-                    set_p4_return_terminals,
+                    update_p4_return_terminal_airflow,
                 )
 
                 if len(return_records) == 1:
                     target_grille_id = str(return_records[0].get("return_grille_id") or "")
-                    updated_records = []
-                    for raw_record in (self._p4_state or {}).get("return_terminals", []):
-                        record = ReturnAirTerminalRecord.from_dict(raw_record)
-                        if (
-                            record.system_id == str(sys_name)
-                            and record.return_grille_id == target_grille_id
-                        ):
-                            record = replace(
-                                record,
-                                return_airflow=float(value),
-                                return_airflow_unit="CFM",
-                                revision=record.revision + 1,
-                                source="user_explicit_return_airflow",
-                                provenance={
-                                    **dict(record.provenance),
-                                    "source_field": "Diffusers.return_cfm",
-                                    "update_reason": "User changed explicit system return airflow.",
-                                },
-                            )
-                        updated_records.append(record)
-                    set_p4_return_terminals(self._p4_state, updated_records)
+                    update_p4_return_terminal_airflow(
+                        self._p4_state,
+                        system_id=str(sys_name),
+                        return_grille_id=target_grille_id,
+                        airflow_cfm=float(value),
+                    )
                     return_records = [
-                        record.to_dict() for record in updated_records
-                        if record.system_id == str(sys_name)
+                        record for record in self._p4_state["return_terminals"]
+                        if str(record.get("system_id") or "") == str(sys_name)
                     ]
 
                 context = self._equipment_context()
