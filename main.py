@@ -1436,6 +1436,9 @@ class App(QMainWindow):
                 "which is not present in the HAP systems list.")
             return
         if system_index != self._current_system_idx:
+            self._p3_reset_active_selection(
+                f"Active system changed to {system_id}. Load Requirements "
+                "before requesting or confirming equipment.")
             self._load_system_into_fields(system_index)
         else:
             self._p3_reset_active_selection(
