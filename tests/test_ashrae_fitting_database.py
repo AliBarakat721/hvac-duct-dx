@@ -248,6 +248,7 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
         dialog.density_uncertainty_edit.setText("0.01")
         dialog.velocity_uncertainty_edit.setText("5")
         dialog.uncertainties_independent_checkbox.setChecked(True)
+        dialog.geometry_consistency_checkbox.setChecked(True)
         dialog._accept_input()
 
         assert dialog.result_input is not None
