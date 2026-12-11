@@ -1708,7 +1708,9 @@ class App(QMainWindow):
         identity_builder = getattr(self.cad_page, "_cad_identity", None)
         system_provider = getattr(self.cad_page, "_system_id_provider", None)
         if cad_import is None or not callable(identity_builder):
-            self.status.setText("CAD → P4 blocked: the accepted CAD drawing context is unavailable.")
+            message = "CAD → P4 blocked: the accepted CAD drawing context is unavailable."
+            self.cad_page.set_p4_integration_status(False, message)
+            self.status.setText(message)
             return False
         replace_existing = False
         existing_entry = (self._p4_state.get("networks") or {}).get(
@@ -1728,7 +1730,9 @@ class App(QMainWindow):
                     QMessageBox.No,
                 )
                 if answer != QMessageBox.Yes:
-                    self.status.setText("CAD → P4 replacement cancelled; existing network was preserved.")
+                    message = "CAD → P4 replacement cancelled; existing network was preserved."
+                    self.cad_page.set_p4_integration_status(False, message)
+                    self.status.setText(message)
                     return False
                 replace_existing = True
         try:
@@ -1778,9 +1782,9 @@ class App(QMainWindow):
                     review_context.unified_dependencies.update(previous_dependencies)
                     review_context.project_relationships = previous_registry
                     review_context.project_room_service.restore_snapshot(previous_room_snapshot)
-                    self.status.setText(
-                        f"CAD revision could not be staged for review: {stage_error}"
-                    )
+                    message = f"CAD revision could not be staged for review: {stage_error}"
+                    self.cad_page.set_p4_integration_status(False, message)
+                    self.status.setText(message)
                     QMessageBox.warning(
                         self, "CAD → P4 Review Staging Failed", self.status.text()
                     )
@@ -1794,10 +1798,12 @@ class App(QMainWindow):
                 )
                 self._mark_project_dirty()
                 self._refresh_relationship_diagnostics()
-                self.status.setText(
+                message = (
                     "CAD network revision staged for review. Resolve the stale CAD mappings "
                     "in Project Networks, then recalculate the affected network."
                 )
+                self.cad_page.set_p4_integration_status(False, message)
+                self.status.setText(message)
                 return False
             message = f"CAD → P4 integration blocked: {exc}"
             self.cad_page.set_p4_integration_status(False, message)
@@ -1809,12 +1815,14 @@ class App(QMainWindow):
         self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
         self._mark_project_dirty()
         self._refresh_relationship_diagnostics()
-        self.status.setText(
+        message = (
             f"CAD → P4 complete: {result.outcome.network_type} network "
             f"{result.outcome.network_id}; "
             f"{len(result.outcome.mapped_room_ids)} room(s); "
             f"input fingerprint {result.outcome.input_fingerprint[:12]}."
         )
+        self.cad_page.set_p4_integration_status(True, message)
+        self.status.setText(message)
         return True
 
 
