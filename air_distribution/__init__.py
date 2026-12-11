@@ -36,6 +36,17 @@ from .jet_models import (
     estimate_jet_spread,
     gaussian_velocity_profile,
 )
+from .physics import (
+    JetDirection,
+    ScalarEstimate,
+    archimedes_number,
+    ashrae_zone3_velocity_profile,
+    circular_jet_entrainment_ratio,
+    coanda_separation_distance,
+    direction_from_yaw_pitch,
+    slot_jet_entrainment_ratio,
+    zone4_50fpm_throw_estimate,
+)
 
 __all__ = [
     "GENERIC_KC3", "AirDistributionError", "JetFamily", "JetThrowResult",
@@ -45,5 +56,9 @@ __all__ = [
     "calculate_3d_geometric_coverage", "CombinedJetMomentum", "JetMomentum",
     "JetOverlapScreen", "combine_jet_momentum", "screen_jet_overlap",
     "JetSpreadEstimate", "VelocityProfileResult", "estimate_jet_spread",
-    "gaussian_velocity_profile",
+    "gaussian_velocity_profile", "JetDirection", "ScalarEstimate",
+    "archimedes_number", "ashrae_zone3_velocity_profile",
+    "circular_jet_entrainment_ratio", "coanda_separation_distance",
+    "direction_from_yaw_pitch", "slot_jet_entrainment_ratio",
+    "zone4_50fpm_throw_estimate",
 ]
