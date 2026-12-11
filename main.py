@@ -6672,10 +6672,37 @@ class App(QMainWindow):
         self._mark_project_dirty()
 
     def _on_return_cfm_changed(self, value):
-        """Persist the editable return airflow for the current system."""
+        """Persist return airflow and invalidate any explicit P4 return network."""
         sys_name = self.diff_sys_combo.currentText()
         if sys_name in self.cart:
             self.cart[sys_name]["return_cfm"] = float(value)
+            return_records = [
+                record for record in (self._p4_state or {}).get("return_terminals", [])
+                if isinstance(record, dict)
+                and str(record.get("system_id") or "") == str(sys_name)
+            ]
+            if return_records:
+                from integration.p4_dependency_coordinator import invalidate_for_return_change
+
+                context = self._equipment_context()
+                for record in return_records:
+                    network_id = str(record.get("network_id") or "").strip()
+                    invalidate_for_return_change(
+                        context,
+                        self._p4_state,
+                        room_id=str(record.get("project_room_id") or ""),
+                        network_ids=(network_id,) if network_id else (),
+                        reason=(
+                            f"Return airflow changed for system {sys_name}; "
+                            "the saved return network requires recalculation."
+                        ),
+                        source_value={
+                            "system_id": str(sys_name),
+                            "return_airflow_cfm": float(value),
+                            "return_grille_id": record.get("return_grille_id"),
+                        },
+                    )
+                self.duct_design_page.set_project_network_state(self._p4_state)
             self._mark_project_dirty()
         self._calculate_current_diffuser()
 
