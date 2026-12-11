@@ -1,6 +1,12 @@
 import sqlite3
 
-from report_builder import _get_heating, _get_performance, _get_sound, _resolve_fan
+from report_builder import (
+    _finite_number,
+    _get_heating,
+    _get_performance,
+    _get_sound,
+    _resolve_fan,
+)
 
 
 def _connection():
@@ -87,8 +93,6 @@ def test_report_heating_lookup_does_not_substitute_other_outdoor_condition():
     )
 
     assert _get_heating(connection, 1, "High", 0.20) is None
-
-from report_builder import _finite_number
 
 
 def test_report_design_inputs_reject_missing_non_finite_and_non_positive_esp():
