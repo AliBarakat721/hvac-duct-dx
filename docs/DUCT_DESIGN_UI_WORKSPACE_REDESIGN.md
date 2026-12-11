@@ -28,6 +28,10 @@ The topology view is read-only, but the workspace includes **Confirm Selected CA
 
 A changed CAD network that reuses an existing canonical network ID is no longer silently overwritten. The application asks for explicit replacement approval, preserves the existing network when declined, and rejects replacement across system ownership or between SUPPLY and RETURN types. Approved replacement is still subject to the full relationship and P4 engineering validation. If any terminal mapping no longer matches, no calculation result is accepted: the changed topology is staged with STALE/BLOCKED status and stale relationships for explicit review, while the previous calculation is never represented as current for the changed topology.
 
+### Network topology presentation
+
+The Project Networks tree now derives a directed path from each network source node to every terminal and renders the branch segments in order, alongside the raw nodes, segments, terminal records, and canonical room mappings. A disconnected or multiply connected terminal path is labeled BLOCKED/AMBIGUOUS instead of being presented as a valid branch. This is a topology view only; it does not synthesize missing branches or change the network model.
+
 ### Explicit return-grille mapping
 
 Unmapped or partially mapped return-grille records are surfaced separately from calculated networks. The UI offers only RETURN networks owned by the same system and terminals whose canonical room ID exactly matches the grille record; already-used terminals are excluded. The application handler revalidates network type, ownership, room identity, airflow equality, duplicate use, and project relationships before publishing the mapping. Mapping invalidates the RETURN network and its downstream pressure result. No airflow balancing or terminal assignment is synthesized.
