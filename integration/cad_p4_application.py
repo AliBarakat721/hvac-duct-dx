@@ -41,6 +41,7 @@ from integration.duct_network_integration import (
 from integration.p4_dependency_coordinator import record_p4_network_outcome
 from integration.project_relationships import AirTerminalKind
 from integration.equipment_cart_integration import ProjectEquipmentContext
+from integration.referential_integrity import CadDrawingContext
 
 
 class CadP4ApplicationError(ValueError):
@@ -317,15 +318,15 @@ def integrate_cad_network_into_p4(
         outcome = run_integrated_duct_network(
             ctx,
             network,
-            effective_options,
+            options or DuctDesignOptions(),
             system_id=system_id,
-            fittings=effective_fittings,
-            fan_boundary=effective_fan_boundary,
+            fan_boundary=fan_boundary or FanBoundaryInput(),
             allocations=allocations,
             diffuser_results_by_room=diffuser_results,
             return_terminals=return_terminals,
             all_networks=all_networks,
             network_system_ids=network_system_ids,
+            cad_drawings=(CadDrawingContext(identity.drawing_id, cad_import),),
         )
     except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError) as exc:
         raise CadP4ApplicationError(str(exc)) from exc
@@ -348,6 +349,7 @@ def recalculate_p4_network(
     options: DuctDesignOptions | None = None,
     fittings: tuple[FittingInput, ...] | None = None,
     fan_boundary: FanBoundaryInput | None = None,
+    cad_drawings: tuple[CadDrawingContext, ...] = (),
 ) -> CadP4ApplicationResult:
     """Recalculate one saved canonical P4 network from current project inputs.
 
@@ -393,17 +395,28 @@ def recalculate_p4_network(
     previous_dependencies = deepcopy(ctx.unified_dependencies)
     previous_relationships = ctx.project_relationships
     try:
+        room_layouts_by_system = {}
+        for layout_system_id, cart_item in (ctx.cart or {}).items():
+            if not isinstance(cart_item, Mapping):
+                continue
+            room_data = cart_item.get("cad_room_data")
+            if isinstance(room_data, Mapping):
+                room_layouts_by_system[str(layout_system_id)] = (room_data,)
+
         outcome = run_integrated_duct_network(
             ctx,
             network,
-            options or DuctDesignOptions(),
+            effective_options,
             system_id=system_id,
-            fan_boundary=fan_boundary or FanBoundaryInput(),
+            fittings=effective_fittings,
+            fan_boundary=effective_fan_boundary,
             allocations=allocations,
             diffuser_results_by_room=diffuser_results,
             return_terminals=return_terminals,
             all_networks=networks,
             network_system_ids=network_system_ids,
+            room_layouts_by_system=room_layouts_by_system,
+            cad_drawings=cad_drawings,
         )
         record_p4_network_outcome(next_state, network, outcome)
     except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError) as exc:
