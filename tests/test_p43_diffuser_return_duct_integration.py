@@ -351,6 +351,13 @@ def test_selection_without_physical_placements_is_explicitly_unverified():
     assert screening["airflow_per_diffuser_cfm"] == pytest.approx(
         result.diffuser_result.airflow_per_diffuser_cfm)
     assert screening["throw_zone3_ft_by_terminal_velocity_fpm"]["100.0"] > 0
+    alternatives = result.diffuser_result.candidate[
+        "air_distribution_screening_alternatives"]
+    assert alternatives
+    assert any(
+        option["screening"]["status"] == "screened"
+        for option in alternatives
+    )
 
 
 def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeypatch):
