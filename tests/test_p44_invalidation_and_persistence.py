@@ -373,11 +373,17 @@ def test_recalculate_p4_system_rolls_back_every_network_when_a_later_network_fai
         return original_run(*args, **kwargs)
 
     monkeypatch.setattr(application, "run_integrated_duct_network", fail_on_second_network)
-    with pytest.raises(CadP4ApplicationError, match="injected second-network failure"):
+    with pytest.raises(CadP4ApplicationError, match="injected second-network failure") as error:
         recalculate_p4_system(ctx, p4_state, system_id="SYS-1")
 
     assert calls == 2
     assert p4_state == original_state
+    staged_state = error.value.staged_p4_state
+    assert staged_state is not None
+    assert all(
+        staged_state["networks"][network_id]["result_snapshot"]["dependency_status"] == "STALE"
+        for network_id in ("SUP-1", "RET-1")
+    )
     assert ctx.unified_dependencies == original_dependencies
     assert ctx.project_relationships.to_dict() == original_relationships
     assert ctx.project_room_service.create_snapshot() == original_rooms
