@@ -29,7 +29,7 @@ class JetFamily(str, Enum):
     HIGH_SIDEWALL_ZERO_DEFLECTION = "high_sidewall_zero_deflection"
     HIGH_SIDEWALL_WIDE_DEFLECTION = "high_sidewall_wide_deflection"
     HIGH_SIDEWALL_LINEAR_CORE_LT_100MM = "high_sidewall_linear_core_lt_100mm"
-    HIGH_SIDEWALL_LINEAR_CORE_GE_100MM = "high_sidewall_linear_core_ge_100mm"
+    HIGH_SIDEWALL_LINEAR_CORE_GT_100MM = "high_sidewall_linear_core_gt_100mm"
     LOW_SIDEWALL_UP_WALL_NO_DEFLECTION = "low_sidewall_up_wall_no_deflection"
     LOW_SIDEWALL_WIDE_DEFLECTION = "low_sidewall_wide_deflection"
     BASEBOARD_UP_WALL_NO_SPREAD = "baseboard_up_wall_no_spread"
@@ -49,7 +49,7 @@ GENERIC_KC3: dict[JetFamily, float] = {
     JetFamily.HIGH_SIDEWALL_ZERO_DEFLECTION: 5.7,
     JetFamily.HIGH_SIDEWALL_WIDE_DEFLECTION: 4.2,
     JetFamily.HIGH_SIDEWALL_LINEAR_CORE_LT_100MM: 4.4,
-    JetFamily.HIGH_SIDEWALL_LINEAR_CORE_GE_100MM: 5.0,
+    JetFamily.HIGH_SIDEWALL_LINEAR_CORE_GT_100MM: 5.0,
     JetFamily.LOW_SIDEWALL_UP_WALL_NO_DEFLECTION: 4.5,
     JetFamily.LOW_SIDEWALL_WIDE_DEFLECTION: 3.0,
     JetFamily.BASEBOARD_UP_WALL_NO_SPREAD: 4.0,
@@ -67,7 +67,7 @@ GENERIC_KC3_AO_BASIS: dict[JetFamily, str] = {
     JetFamily.HIGH_SIDEWALL_ZERO_DEFLECTION: "free",
     JetFamily.HIGH_SIDEWALL_WIDE_DEFLECTION: "free",
     JetFamily.HIGH_SIDEWALL_LINEAR_CORE_LT_100MM: "free",
-    JetFamily.HIGH_SIDEWALL_LINEAR_CORE_GE_100MM: "free",
+    JetFamily.HIGH_SIDEWALL_LINEAR_CORE_GT_100MM: "free",
     JetFamily.LOW_SIDEWALL_UP_WALL_NO_DEFLECTION: "free",
     JetFamily.LOW_SIDEWALL_WIDE_DEFLECTION: "free",
     JetFamily.BASEBOARD_UP_WALL_NO_SPREAD: "core",
