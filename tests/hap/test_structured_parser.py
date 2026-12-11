@@ -42,6 +42,7 @@ def test_g01_space_and_zone_sensible_loads_are_extracted_from_labeled_columns():
 
 def test_row_number_parser_respects_thousands_and_decimal_separators():
     assert StructuredHAPParser._row_numbers("1,234 25.3 1,25") == [1234, 25.3, 1.25]
+    assert StructuredHAPParser._row_numbers("1\\n21.3\\nSep\\n1400\\n995\\n6.3\\n693.1\\n1.44", skip_time=True) == [1, 21.3, 995, 6.3, 693.1, 1.44]
 
 
 def test_measurement_parser_uses_shared_number_normalizer():
