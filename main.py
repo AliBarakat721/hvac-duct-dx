@@ -6645,8 +6645,8 @@ class App(QMainWindow):
             "t50_ft": 0.0,
             "positions": [],
             "warnings": [
-                "P4 catalog selection does not calculate spatial placement, throw, "
-                "or ADPI; complete and verify diffuser placement separately."
+                "P4 includes generic ASHRAE Zone 3 throw screening only; actual jet trajectory, "
+                "spatial placement, and ADPI still require separate validation."
             ] + [warning for result in results
                  for warning in (
                      result.diffuser_result.warnings
@@ -6668,7 +6668,7 @@ class App(QMainWindow):
         self.diff_metrics_lbl.setText(
             "<b>P4 allocation-based diffuser selection</b><br>"
             + "<br>".join(room_lines)
-            + "<br><b>Spatial layout, throw and ADPI are not calculated by P4.</b>")
+            + "<br><b>ASHRAE throw values are screening estimates only; actual jet trajectory, spatial layout and ADPI are not calculated.</b>")
         self._populate_diffuser_candidate_choices([], 0)
         for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
             button = getattr(self, name, None)
