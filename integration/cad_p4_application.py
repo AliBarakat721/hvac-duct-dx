@@ -374,7 +374,7 @@ def integrate_cad_network_into_p4(
             cad_drawings=(CadDrawingContext(identity.drawing_id, cad_import, identity.session_id),),
         )
         record_p4_network_outcome(next_state, network, outcome)
-    except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+    except Exception as exc:
         stale_relationships = tuple(
             relationship
             for relationship in imported.registry.relationships
@@ -430,13 +430,15 @@ def integrate_cad_network_into_p4(
         ctx.unified_dependencies.update(previous_dependencies)
         ctx.project_relationships = previous_relationships
         ctx.project_room_service.restore_snapshot(previous_room_snapshot)
-        raise CadP4ApplicationError(
-            str(exc),
-            review_registry=imported.registry if stale_relationships else None,
-            staged_p4_state=staged_state,
-            affected_room_ids=tuple(sorted(affected_room_ids)),
-            affected_cad_handles=tuple(sorted(affected_cad_handles)),
-        ) from exc
+        if isinstance(exc, (DuctNetworkIntegrationError, ValueError, TypeError, KeyError, RuntimeError)):
+            raise CadP4ApplicationError(
+                str(exc),
+                review_registry=imported.registry if stale_relationships else None,
+                staged_p4_state=staged_state,
+                affected_room_ids=tuple(sorted(affected_room_ids)),
+                affected_cad_handles=tuple(sorted(affected_cad_handles)),
+            ) from exc
+        raise
     return CadP4ApplicationResult(
         network=network,
         outcome=outcome,
