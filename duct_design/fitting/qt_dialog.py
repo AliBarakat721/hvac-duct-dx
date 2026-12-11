@@ -191,8 +191,8 @@ class AddFittingInputDialog(QDialog):
             "Manual review only: I checked source inputs against the actual fitting geometry."
         )
         self.geometry_consistency_checkbox.setToolTip(
-            "This is a user attestation, not an automatic geometry-equivalence check. "
-            "The source-input-to-network-geometry binding validator is still pending."
+            "The validator independently checks every explicit variable-to-geometry binding "
+            "and unit-converted value. This checkbox is supplementary manual review only."
         )
         geometry_form.addRow(self.geometry_consistency_checkbox)
         content.addWidget(geometry_group)
@@ -453,7 +453,7 @@ class AddFittingInputDialog(QDialog):
             QMessageBox.warning(
                 self,
                 "Fitting Geometry Confirmation Required",
-                "Confirm that the ASHRAE equation inputs and network geometry describe the same fitting configuration.",
+                "Confirm your manual review; acceptance also requires every explicit geometry binding to pass numerical and unit validation.",
             )
             return
         try:
