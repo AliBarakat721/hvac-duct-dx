@@ -1930,6 +1930,23 @@ def _build_engineering_selection_panel(app):
         getattr(input_widget, signal_name).connect(
             app._p3_on_requirement_inputs_changed)
 
+    conditions = QHBoxLayout()
+    app.p3_indoor_db = QLineEdit()
+    app.p3_indoor_db.setPlaceholderText("Indoor DB °C")
+    app.p3_indoor_db.setMaximumWidth(110)
+    app.p3_indoor_wb = QLineEdit()
+    app.p3_indoor_wb.setPlaceholderText("Indoor WB °C")
+    app.p3_indoor_wb.setMaximumWidth(110)
+    app.p3_outdoor_db = QLineEdit()
+    app.p3_outdoor_db.setPlaceholderText("Outdoor DB °C")
+    app.p3_outdoor_db.setMaximumWidth(120)
+    conditions.addWidget(QLabel("Design conditions:"))
+    conditions.addWidget(app.p3_indoor_db)
+    conditions.addWidget(app.p3_indoor_wb)
+    conditions.addWidget(app.p3_outdoor_db)
+    conditions.addStretch()
+    v.addLayout(conditions)
+
     app.p3_requirement = QLabel(
         "Select a room or system, then load its engineering requirement.")
     app.p3_requirement.setWordWrap(True)

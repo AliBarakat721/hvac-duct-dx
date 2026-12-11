@@ -33,6 +33,8 @@ def test_engine_is_importable_without_qt_and_returns_named_results():
             required_esp_source_kind="HAP_IMPORT",
             heating_load=20_000,
             fan_speed="High",
+            indoor_db_c=27,
+            indoor_wb_c=19,
             outdoor_db_c=43,
         )
     )
@@ -63,6 +65,8 @@ def test_engine_supports_miraco_and_rooftop_table_families():
                 required_esp_source_reference="test equipment schedule, page 2",
                 required_esp_source_kind="USER_ENTERED",
                 fan_speed="Any",
+                indoor_db_c=27,
+                indoor_wb_c=19,
                 outdoor_db_c=43,
             )
         )
@@ -81,14 +85,17 @@ def test_required_esp_needs_airflow_and_cooling_points_at_that_pressure():
             required_esp_source_reference="test equipment schedule, page 2",
             required_esp_source_kind="USER_ENTERED",
             fan_speed="High",
+            indoor_db_c=27,
+            indoor_wb_c=19,
+            outdoor_db_c=43,
         )
     )
 
     candidate = next(result for result in results if result.model_number == "38BB-55-E")
     assert not candidate.suitable
-    assert candidate.source["airflow_esp_inwg"] == 0.0
-    assert "airflow data only to 0.00 in.wg" in candidate.to_legacy_row()[15]
-    assert "cooling operating point below required ESP" in candidate.to_legacy_row()[15]
+    assert candidate.source["airflow_esp_inwg"] is None
+    assert "airflow operating point unavailable at required ESP" in candidate.to_legacy_row()[15]
+    assert "cooling operating point unavailable at required ESP" in candidate.to_legacy_row()[15]
 
 
 def test_generated_rooftop_performance_is_not_selectable():
@@ -103,6 +110,9 @@ def test_generated_rooftop_performance_is_not_selectable():
             required_esp_source_reference="test HAP report: SYSTEM-1",
             required_esp_source_kind="HAP_IMPORT",
             fan_speed="Any",
+            indoor_db_c=27,
+            indoor_wb_c=19,
+            outdoor_db_c=43,
         )
     )
 
@@ -121,5 +131,51 @@ def test_direct_selection_api_requires_positive_esp_and_traceable_source():
                 required_capacity=25_000,
                 required_airflow=800,
                 required_esp=0.16,
+            )
+        )
+
+
+
+def test_engine_does_not_substitute_an_unpublished_fan_speed():
+    results = _engine().select(
+        EquipmentSelectionRequest(
+            catalog_label="Miraco",
+            catalog_prefix="miraco_",
+            required_capacity=40_000,
+            required_airflow=1_800,
+            required_esp=0.3,
+            required_esp_source_reference="test equipment schedule, page 2",
+            required_esp_source_kind="USER_ENTERED",
+            fan_speed="Medium",
+            indoor_db_c=27,
+            indoor_wb_c=19,
+            outdoor_db_c=43,
+        )
+    )
+
+    candidate = next(result for result in results if result.model_number == "38BB-55-E")
+    assert not candidate.suitable
+    assert candidate.source["fan_speed_resolved"] is None
+    assert "no substitution made" in candidate.to_legacy_row()[15]
+
+
+@pytest.mark.parametrize("field", ["indoor_db_c", "indoor_wb_c", "outdoor_db_c"])
+def test_engine_requires_explicit_design_conditions(field):
+    values = {
+        "indoor_db_c": 27,
+        "indoor_wb_c": 19,
+        "outdoor_db_c": 43,
+    }
+    values[field] = None
+    with pytest.raises(ValueError, match="design"):
+        _engine().select(
+            EquipmentSelectionRequest(
+                catalog_label="QDMT",
+                catalog_prefix="",
+                required_capacity=25_000,
+                required_esp=0.16,
+                required_esp_source_reference="test HAP report: SYSTEM-1",
+                required_esp_source_kind="HAP_IMPORT",
+                **values,
             )
         )

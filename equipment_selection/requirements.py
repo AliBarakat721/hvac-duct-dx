@@ -541,6 +541,16 @@ def aggregate_system_requirement(
     served = [item.room_id for item in requirements]
     if len(set(served)) != len(served):
         raise ValueError("duplicate room requirements would double-count the load")
+    for field_name in (
+        "design_indoor_db_c", "design_indoor_wb_c", "design_outdoor_db_c",
+        "application", "phase", "voltage_v",
+    ):
+        values = {getattr(item, field_name) for item in requirements}
+        if len(values) > 1:
+            raise ValueError(
+                f"all rooms in system {system_id!r} must share {field_name}; "
+                "resolve the design-condition or equipment-scope conflict first"
+            )
     if room_registry is not None:
         if any(item.system_id != system_id for item in requirements):
             raise ValueError("room requirements must belong to the selected system")

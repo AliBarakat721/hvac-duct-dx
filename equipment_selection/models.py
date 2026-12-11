@@ -32,7 +32,9 @@ class EquipmentSelectionRequest:
     heating_load: float = 0.0
     fan_speed: str = "Any"
     phase_filter: str = "Any"
-    outdoor_db_c: int = 43
+    indoor_db_c: float | None = None
+    indoor_wb_c: float | None = None
+    outdoor_db_c: float | None = None
     max_sound_dba: float = 0.0
     capacity_margin_percent: float = 0.0
     ceiling_void_mm: float = 0.0

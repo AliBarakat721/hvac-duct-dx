@@ -209,11 +209,9 @@ class EquipmentSelectionService:
             "heating_load": requirement.required_heating_capacity_btuh or 0.0,
             "fan_speed": fan_speed or "Any",
             "phase_filter": requirement.phase or "Any",
-            "outdoor_db_c": (
-                requirement.design_outdoor_db_c
-                if requirement.design_outdoor_db_c is not None
-                else 43
-            ),
+            "indoor_db_c": requirement.design_indoor_db_c,
+            "indoor_wb_c": requirement.design_indoor_wb_c,
+            "outdoor_db_c": requirement.design_outdoor_db_c,
             "max_sound_dba": requirement.max_sound_dba or 0.0,
             "capacity_margin_percent": 0.0,
             "enforce_ceiling": False,
@@ -243,6 +241,20 @@ class EquipmentSelectionService:
                 requirement=requirement,
                 policy=self.policy,
                 notes=(esp_issue,),
+            )
+        missing_conditions = [
+            name for name, value in (
+                ("indoor dry-bulb temperature", requirement.design_indoor_db_c),
+                ("indoor wet-bulb temperature", requirement.design_indoor_wb_c),
+                ("outdoor dry-bulb temperature", requirement.design_outdoor_db_c),
+            ) if value is None
+        ]
+        if missing_conditions:
+            return SelectionOutcome(
+                requirement=requirement,
+                policy=self.policy,
+                notes=("design conditions required for catalog performance lookup: "
+                       + ", ".join(missing_conditions),),
             )
 
         entries = self.eligible_catalogs(requirement.application)

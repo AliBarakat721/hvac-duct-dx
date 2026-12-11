@@ -265,21 +265,72 @@ class ESPResult:
     custom: float = 0.0
     total: float = 0.0
     breakdown: dict = field(default_factory=dict)
+    provenance_status: str = "PRELIMINARY_ESTIMATE_NOT_FOR_VERIFIED_SELECTION"
 
 
 def calculate_esp(data: ESPInput) -> ESPResult:
+    """Return a legacy *preliminary estimate*, never a verified system ESP.
+
+    The constants used here are generic UI estimates, not traceable pressure
+    losses derived from actual duct geometry, airflow, fitting coefficients,
+    or manufacturer component data. Keep this calculator out of verified
+    equipment-selection decisions.
+    """
+    lengths = {
+        "supply_duct_length_m": data.supply_duct_length_m,
+        "return_duct_length_m": data.return_duct_length_m,
+        "custom_additions": data.custom_additions,
+    }
+    for name, value in lengths.items():
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            raise ValueError(f"{name} must be a finite number.")
+        if value < 0:
+            raise ValueError(f"{name} cannot be negative.")
+
+    if not isinstance(data.accessories, (list, tuple)):
+        raise ValueError("accessories must be a list or tuple of catalog keys.")
+
+    fitting_counts = {
+        "elbow_90_count": data.elbow_90_count,
+        "elbow_45_count": data.elbow_45_count,
+        "tee_count": data.tee_count,
+        "reducer_count": data.reducer_count,
+        "transition_count": data.transition_count,
+    }
+    for name, value in fitting_counts.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"{name} must be a non-negative integer.")
+
+    unknown_accessories = sorted({
+        accessory for accessory in data.accessories
+        if not isinstance(accessory, str)
+        or accessory not in ACCESSORIES_PRESSURE
+    }, key=str)
+    if unknown_accessories:
+        raise ValueError(
+            "Unsupported accessory type(s); no pressure loss was assumed: "
+            + ", ".join(map(str, unknown_accessories))
+        )
+
     result = ESPResult()
     result.supply_friction = data.supply_duct_length_m * FRICTION_PER_METER
     result.return_friction = data.return_duct_length_m * FRICTION_PER_METER
-    result.fittings_total = (
-        data.elbow_90_count * FITTINGS_PRESSURE["elbow_90"]
-        + data.elbow_45_count * FITTINGS_PRESSURE["elbow_45"]
-        + data.tee_count * FITTINGS_PRESSURE["tee"]
-        + data.reducer_count * FITTINGS_PRESSURE["reducer"]
-        + data.transition_count * FITTINGS_PRESSURE["transition"]
+    result.fittings_total = sum(
+        fitting_counts[name] * FITTINGS_PRESSURE[key]
+        for name, key in (
+            ("elbow_90_count", "elbow_90"),
+            ("elbow_45_count", "elbow_45"),
+            ("tee_count", "tee"),
+            ("reducer_count", "reducer"),
+            ("transition_count", "transition"),
+        )
     )
     result.accessories_total = sum(
-        ACCESSORIES_PRESSURE.get(a, 0.0) for a in data.accessories
+        ACCESSORIES_PRESSURE[accessory] for accessory in data.accessories
     )
     result.custom = data.custom_additions
     result.total = (
@@ -297,22 +348,6 @@ def calculate_esp(data: ESPInput) -> ESPResult:
         "Custom": result.custom,
     }
     return result
-
-
-def suggest_esp_from_cfm(
-    cfm: float, app_type: str = "Office / Commercial Shop"
-) -> float:
-    base = ESP_PRESETS.get(app_type, {}).get("default", 0.20)
-    if cfm < 200:
-        return base * 0.6
-    elif cfm < 400:
-        return base * 0.8
-    elif cfm < 800:
-        return base
-    elif cfm < 1500:
-        return base * 1.2
-    else:
-        return base * 1.4
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -356,7 +391,6 @@ class ESPDialog(QDialog):
         """)
         self.build_ui()
         self.apply_preset()
-        self.suggest_from_cfm()
 
     def build_ui(self):
         root = QVBoxLayout(self)
@@ -368,8 +402,9 @@ class ESPDialog(QDialog):
 
         hint = QLabel(
             "Preliminary estimate only: fixed generic loss constants are not a "
-            "traceable pressure-path calculation. Do not use this value as a "
-            "documented selection requirement."
+            "traceable pressure-path calculation. Enter actual duct lengths and "
+            "component counts; airflow does not determine duct geometry or ESP. "
+            "Do not use this value as a documented selection requirement."
         )
         hint.setStyleSheet("color: #9ca3af; font-size: 11px;")
         hint.setWordWrap(True)
@@ -494,19 +529,6 @@ class ESPDialog(QDialog):
                 f"Recommended range: {preset['range'][0]} - {preset['range'][1]} in.wg\n{preset['desc']}"
             )
 
-    def suggest_from_cfm(self):
-        if self.initial_cfm > 0:
-            esp = suggest_esp_from_cfm(self.initial_cfm)
-            if esp > 0.15:
-                self.supply_len.setValue(8.0)
-                self.return_len.setValue(4.0)
-            elif esp > 0.10:
-                self.supply_len.setValue(5.0)
-                self.return_len.setValue(3.0)
-            else:
-                self.supply_len.setValue(3.0)
-                self.return_len.setValue(2.0)
-
     def calculate(self):
         accessories = [k for k, cb in self.acc_checks.items() if cb.isChecked()]
         data = ESPInput(
@@ -520,9 +542,20 @@ class ESPDialog(QDialog):
             accessories=accessories,
             custom_additions=self.custom.value(),
         )
-        result = calculate_esp(data)
+        try:
+            result = calculate_esp(data)
+        except ValueError as exc:
+            self.result_esp = None
+            self.apply_btn.setEnabled(False)
+            self.result_label.setText("ESP estimate unavailable — input validation failed")
+            self.breakdown_view.setPlainText(str(exc))
+            QMessageBox.warning(self, "Invalid ESP estimate inputs", str(exc))
+            return
+
         self.result_esp = result.total
-        self.result_label.setText(f"ESP = {result.total:.3f} in.wg")
+        self.result_label.setText(
+            f"PRELIMINARY ESTIMATE — {result.total:.3f} in.wg"
+        )
 
         warnings = []
         if result.total > 2.0:
@@ -1562,9 +1595,47 @@ class App(QMainWindow):
                 phase=self.phase.currentText(),
                 calculation_context=calculation_context,
             )
+        def _design_condition(widget_name, room_key, phase2_key=None):
+            widget = getattr(self, widget_name, None)
+            raw = widget.text().strip() if widget is not None else ""
+            if raw:
+                try:
+                    value = float(raw.replace(",", ""))
+                except (TypeError, ValueError):
+                    raise ValueError(f"Enter a numeric value for {room_key}.") from None
+                if not math.isfinite(value):
+                    raise ValueError(f"{room_key} must be finite.")
+                return value
+            value = room.get(room_key) if isinstance(room, dict) else None
+            if value is None and phase2_room is not None and phase2_key:
+                conditions = getattr(phase2_room, "design_conditions", None)
+                source_value = getattr(conditions, phase2_key, None)
+                value = getattr(source_value, "value", None)
+            if value is None:
+                return None
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                raise ValueError(f"Invalid design condition: {room_key}.") from None
+            if not math.isfinite(number):
+                raise ValueError(f"{room_key} must be finite.")
+            return number
+
+        design_indoor_db = _design_condition(
+            "p3_indoor_db", "design_indoor_db_c", "indoor_db_c")
+        design_indoor_wb = _design_condition(
+            "p3_indoor_wb", "design_indoor_wb_c", "indoor_wb_c")
+        design_outdoor_db = _design_condition(
+            "p3_outdoor_db", "design_outdoor_db_c", "outdoor_db_c")
         provenance = dict(requirement.provenance)
         provenance["required_esp"] = esp_provenance
-        return replace(requirement, provenance=provenance)
+        return replace(
+            requirement,
+            design_indoor_db_c=design_indoor_db,
+            design_indoor_wb_c=design_indoor_wb,
+            design_outdoor_db_c=design_outdoor_db,
+            provenance=provenance,
+        )
 
     def _p3_build_requirement(self):
         room = self._p3_selected_room()
@@ -1639,6 +1710,9 @@ class App(QMainWindow):
             f" · Sensible {fmt(requirement.required_sensible_capacity_btuh, ' Btu/h')}"
             f" · Heating {fmt(requirement.required_heating_capacity_btuh, ' Btu/h')}"
             f" · Airflow {fmt(requirement.required_airflow_cfm, ' CFM')}",
+            f"Design: {fmt(requirement.design_indoor_db_c, ' °C DB')} / "
+            f"{fmt(requirement.design_indoor_wb_c, ' °C WB')} indoor · "
+            f"{fmt(requirement.design_outdoor_db_c, ' °C DB')} outdoor",
             f"ESP {fmt(requirement.required_esp_inwg, ' in.wg')}"
             f" · Max sound {fmt(requirement.max_sound_dba, ' dB(A)')}"
             f" · Phase {requirement.phase}",

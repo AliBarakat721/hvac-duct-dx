@@ -104,37 +104,43 @@ def _get_model_details(conn, system_model, prefix=''):
     return dict(zip(cols, row, strict=True))
 
 
-def _resolve_fan(conn, table, mid, requested):
-    """Return a fan_speed that actually exists for this model.
 
-    Falls back to 'High' when the requested speed isn't published (this is
-    common for the Carrier Miraco catalog, which only tabulates High).
+def _finite_number(value, *, positive=False):
+    """Return a finite float, or None for missing/invalid design inputs."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(number) or (positive and number <= 0):
+        return None
+    return number
+
+
+def _resolve_fan(conn, table, mid, requested):
+    """Return only the exact requested fan speed when it is published.
+
+    Missing or unsupported speeds remain unavailable; the report must not
+    silently substitute a different operating condition.
     """
-    requested = requested or 'High'
+    if not isinstance(requested, str) or not requested.strip():
+        return None
     row = conn.execute(
         f'SELECT 1 FROM {table} '
         f'WHERE equipment_model_id=? AND fan_speed=? LIMIT 1',
         (mid, requested)).fetchone()
-    if row:
-        return requested
-    row = conn.execute(
-        f"SELECT 1 FROM {table} "
-        f"WHERE equipment_model_id=? AND fan_speed='High' LIMIT 1",
-        (mid,)).fetchone()
-    return 'High' if row else requested
+    return requested if row else None
 
 
 def _get_performance(conn, mid, esp, fan, outdoor_db,
-                     indoor_db=27, indoor_wb=19, prefix=''):
-    """Return the cooling-performance row closest to the design point."""
+                     indoor_db, indoor_wb, prefix=''):
+    """Return a published cooling point meeting or exceeding requested ESP/ambient."""
     table = f'{prefix}cooling_performance'
     fan = _resolve_fan(conn, table, mid, fan)
+    if fan is None:
+        return None
 
-    # Same conservative policy as the selection search (main.py):
-    # prefer the first catalog point AT OR ABOVE the design outdoor
-    # temperature / ESP, falling back to the nearest point below only when
-    # nothing is above. (The old exact-match on outdoor_db fell through to
-    # an arbitrary row whenever the design temperature was off-grid.)
+    # Select only a published point at or above both requested conditions.
+    # No lower-pressure or lower-ambient row is substituted.
     EPS = 1e-9
     cols_sql = ("esp_inwg, fan_speed, airflow_cfm, indoor_db_c, indoor_wb_c, "
                 "outdoor_db_c, total_capacity_btuh, sensible_capacity_btuh, "
@@ -145,10 +151,10 @@ def _get_performance(conn, mid, esp, fan, outdoor_db,
         FROM {table}
         WHERE equipment_model_id=? AND fan_speed=?
               AND indoor_db_c=? AND indoor_wb_c=?
-        ORDER BY (outdoor_db_c < ?), ABS(outdoor_db_c - ?),
-                 (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
+              AND outdoor_db_c>=? AND esp_inwg>=?
+        ORDER BY ABS(outdoor_db_c - ?), ABS(esp_inwg - ?) LIMIT 1
     """, (mid, fan, indoor_db, indoor_wb,
-          outdoor_db - EPS, outdoor_db, esp - EPS, esp)).fetchone()
+          outdoor_db - EPS, esp - EPS, outdoor_db, esp)).fetchone()
 
     # Widen: keep WB fixed, allow indoor DB to drift (some catalogs only
     # tabulate one DB per WB for Total capacity).
@@ -157,21 +163,11 @@ def _get_performance(conn, mid, esp, fan, outdoor_db,
             SELECT {cols_sql}
             FROM {table}
             WHERE equipment_model_id=? AND fan_speed=?
-                  AND indoor_wb_c=?
-            ORDER BY (outdoor_db_c < ?), ABS(outdoor_db_c - ?),
-                     ABS(indoor_db_c - ?),
-                     (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
-        """, (mid, fan, indoor_wb, outdoor_db - EPS, outdoor_db,
-              indoor_db, esp - EPS, esp)).fetchone()
-
-    # Last resort: whatever row exists for this (model, fan).
-    if not row:
-        row = conn.execute(f"""
-            SELECT {cols_sql}
-            FROM {table}
-            WHERE equipment_model_id=? AND fan_speed=?
-            ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
-        """, (mid, fan, esp - EPS, esp)).fetchone()
+                  AND indoor_wb_c=? AND outdoor_db_c>=? AND esp_inwg>=?
+            ORDER BY ABS(outdoor_db_c - ?), ABS(indoor_db_c - ?),
+                     ABS(esp_inwg - ?) LIMIT 1
+        """, (mid, fan, indoor_wb, outdoor_db - EPS, esp - EPS,
+              outdoor_db, indoor_db, esp)).fetchone()
 
     if not row:
         return None
@@ -182,14 +178,16 @@ def _get_performance(conn, mid, esp, fan, outdoor_db,
 
 
 def _get_sound(conn, mid, fan, esp, prefix=''):
-    """Return the closest sound-level row."""
+    """Return a sound row at or above the requested ESP for the exact fan speed."""
     table = f'{prefix}sound_level'
     fan = _resolve_fan(conn, table, mid, fan)
+    if fan is None:
+        return None
     row = conn.execute(f"""
         SELECT fan_speed, esp_inwg, sound_dba
         FROM {table}
-        WHERE equipment_model_id=? AND fan_speed=?
-        ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
+        WHERE equipment_model_id=? AND fan_speed=? AND esp_inwg>=?
+        ORDER BY ABS(esp_inwg - ?) LIMIT 1
     """, (mid, fan, esp - 1e-9, esp)).fetchone()
     if not row:
         return None
@@ -215,6 +213,8 @@ def _get_heating(conn, mid, fan, esp, prefix=''):
         return None
 
     fan = _resolve_fan(conn, table, mid, fan)
+    if fan is None:
+        return None
 
     # Preferred: worst-case outdoor_condition (2/1 °C).
     row = conn.execute(f"""
@@ -222,19 +222,9 @@ def _get_heating(conn, mid, fan, esp, prefix=''):
                total_capacity_btuh, input_w
         FROM {table}
         WHERE equipment_model_id=? AND fan_speed=?
-              AND outdoor_condition='2/1°C'
-        ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
+              AND outdoor_condition='2/1°C' AND esp_inwg>=?
+        ORDER BY ABS(esp_inwg - ?) LIMIT 1
     """, (mid, fan, esp - 1e-9, esp)).fetchone()
-
-    # Fallback: any condition row (some future catalog may not use 2/1°C).
-    if not row:
-        row = conn.execute(f"""
-            SELECT esp_inwg, fan_speed, airflow_cfm, outdoor_condition,
-                   total_capacity_btuh, input_w
-            FROM {table}
-            WHERE equipment_model_id=? AND fan_speed=?
-            ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
-        """, (mid, fan, esp - 1e-9, esp)).fetchone()
 
     if not row:
         return None
@@ -331,6 +321,18 @@ def _esp_report_items(design_conditions):
     ]
 
 
+def _format_indoor_conditions(conditions):
+    indoor_db = _finite_number(conditions.get("indoor_db"))
+    indoor_wb = _finite_number(conditions.get("indoor_wb"))
+    if indoor_db is None or indoor_wb is None:
+        return "Not provided"
+    return f"{indoor_db:g} °C DB / {indoor_wb:g} °C WB"
+
+
+def _format_outdoor_condition(conditions):
+    outdoor_db = _finite_number(conditions.get("outdoor_db"))
+    return f"{outdoor_db:g} °C DB" if outdoor_db is not None else "Not provided"
+
 def _airflow_reconciliation_label(conditions):
     from airflow_utils import reconcile_airflow
 
@@ -379,17 +381,29 @@ def load_model_data(db_path, system_model, design_conditions, table_prefix=''):
         if not model:
             return None
 
-        esp = design_conditions.get('esp')
-        fan = design_conditions.get('fan_speed', 'High')
-        outdoor = design_conditions.get('outdoor_db', 43)
+        esp = _finite_number(
+            design_conditions.get('required_esp_inwg', design_conditions.get('esp')),
+            positive=True,
+        )
+        fan = design_conditions.get('fan_speed')
+        outdoor = _finite_number(design_conditions.get('outdoor_db'))
+        indoor_db = _finite_number(design_conditions.get('indoor_db'))
+        indoor_wb = _finite_number(design_conditions.get('indoor_wb'))
 
-        if esp is not None and float(esp) > 0:
-            perf = _get_performance(conn, model['id'], float(esp), fan, outdoor,
-                                    prefix=table_prefix)
-            sound = _get_sound(conn, model['id'], fan, float(esp), prefix=table_prefix)
-            heat = _get_heating(conn, model['id'], fan, float(esp), prefix=table_prefix)
+        if esp is not None and fan:
+            sound = _get_sound(conn, model['id'], fan, esp, prefix=table_prefix)
+            heat = _get_heating(conn, model['id'], fan, esp, prefix=table_prefix)
         else:
-            perf = sound = heat = None
+            sound = heat = None
+
+        if (esp is not None and fan and outdoor is not None
+                and indoor_db is not None and indoor_wb is not None):
+            perf = _get_performance(
+                conn, model['id'], esp, fan, outdoor,
+                indoor_db=indoor_db, indoor_wb=indoor_wb,
+                prefix=table_prefix)
+        else:
+            perf = None
 
         nominal_cfm = model['nominal_airflow_cfm']
         if not nominal_cfm:
@@ -448,8 +462,8 @@ def render_system_block(doc, system_name, data, design_conditions,
     _h.paragraph_format.keep_with_next = True
 
     items = [
-        ("Indoor Conditions", "27 °C DB / 19 °C WB"),
-        ("Outdoor Ambient", f"{dc.get('outdoor_db', 43)} °C DB"),
+        ("Indoor Conditions", _format_indoor_conditions(dc)),
+        ("Outdoor Ambient", _format_outdoor_condition(dc)),
         ("Required Total Cooling Load", f"{dc.get('total_btu', 0):,.0f} Btu/hr"),
         ("Required Sensible Cooling Load",
          f"{dc.get('sensible_btu', 0):,.0f} Btu/hr"),
@@ -682,17 +696,29 @@ def generate_detailed_report(db_path, system_model, design_conditions,
         if not model:
             return False, f"Model {system_model} not found in database"
 
-        esp = design_conditions.get('esp')
-        fan = design_conditions.get('fan_speed', 'High')
-        outdoor = design_conditions.get('outdoor_db', 43)
+        esp = _finite_number(
+            design_conditions.get('required_esp_inwg', design_conditions.get('esp')),
+            positive=True,
+        )
+        fan = design_conditions.get('fan_speed')
+        outdoor = _finite_number(design_conditions.get('outdoor_db'))
+        indoor_db = _finite_number(design_conditions.get('indoor_db'))
+        indoor_wb = _finite_number(design_conditions.get('indoor_wb'))
 
-        if esp is not None and float(esp) > 0:
-            perf = _get_performance(conn, model['id'], float(esp), fan, outdoor,
-                                    prefix=table_prefix)
-            sound = _get_sound(conn, model['id'], fan, float(esp), prefix=table_prefix)
-            heat = _get_heating(conn, model['id'], fan, float(esp), prefix=table_prefix)
+        if esp is not None and fan:
+            sound = _get_sound(conn, model['id'], fan, esp, prefix=table_prefix)
+            heat = _get_heating(conn, model['id'], fan, esp, prefix=table_prefix)
         else:
-            perf = sound = heat = None
+            sound = heat = None
+
+        if (esp is not None and fan and outdoor is not None
+                and indoor_db is not None and indoor_wb is not None):
+            perf = _get_performance(
+                conn, model['id'], esp, fan, outdoor,
+                indoor_db=indoor_db, indoor_wb=indoor_wb,
+                prefix=table_prefix)
+        else:
+            perf = None
 
         # Miraco leaves nominal_airflow_cfm NULL in the parent row — pull it
         # from the airflow_point child table instead.
@@ -754,8 +780,8 @@ def generate_detailed_report(db_path, system_model, design_conditions,
     heading.paragraph_format.keep_with_next = True
 
     items = [
-        ("Indoor Conditions", "27 °C DB / 19 °C WB"),
-        ("Outdoor Ambient", f"{dc.get('outdoor_db', 43)} °C DB"),
+        ("Indoor Conditions", _format_indoor_conditions(dc)),
+        ("Outdoor Ambient", _format_outdoor_condition(dc)),
         ("Required Total Cooling Load", f"{dc.get('total_btu', 0):,.0f} Btu/hr"),
         ("Required Sensible Cooling Load", f"{dc.get('sensible_btu', 0):,.0f} Btu/hr"),
     ]

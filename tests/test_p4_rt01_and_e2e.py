@@ -130,6 +130,9 @@ def test_rt01_catalog_truth_992_vs_hap_995_and_396_room_allocation():
             required_sensible_capacity_btuh=22800.0,
             required_airflow_cfm=995.0,
             required_esp_inwg=0.04,
+            design_indoor_db_c=27.0,
+            design_indoor_wb_c=19.0,
+            design_outdoor_db_c=43.0,
             provenance={"required_esp": {
                 "status": "SOURCE_RECORDED",
                 "value_inwg": 0.04,
@@ -153,6 +156,9 @@ def test_rt01_catalog_truth_992_vs_hap_995_and_396_room_allocation():
             required_sensible_capacity_btuh=10500.0,
             required_airflow_cfm=396.0,
             required_esp_inwg=0.04,
+            design_indoor_db_c=27.0,
+            design_indoor_wb_c=19.0,
+            design_outdoor_db_c=43.0,
             provenance={"required_esp": {
                 "status": "SOURCE_RECORDED",
                 "value_inwg": 0.04,
@@ -174,6 +180,9 @@ def test_rt01_catalog_truth_992_vs_hap_995_and_396_room_allocation():
             required_sensible_capacity_btuh=33000.0,
             required_airflow_cfm=992.0,
             required_esp_inwg=0.04,
+            design_indoor_db_c=27.0,
+            design_indoor_wb_c=19.0,
+            design_outdoor_db_c=43.0,
             provenance={"required_esp": {
                 "status": "SOURCE_RECORDED",
                 "value_inwg": 0.04,

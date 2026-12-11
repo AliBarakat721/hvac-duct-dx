@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from room_engineering import (
+    DesignConditions,
     EngineeringValue,
     RoomAirflow,
     RoomEngineering,
@@ -76,6 +77,11 @@ def _room(
         airflow=RoomAirflow(
             supply_m3_s=_ev(airflow_m3_s, "m³/s", raw=1060.0, raw_unit="CFM")
             if airflow_m3_s is not None else None,
+        ),
+        design_conditions=DesignConditions(
+            indoor_db_c=_ev(27.0, "°C"),
+            indoor_wb_c=_ev(19.0, "°C"),
+            outdoor_db_c=_ev(43.0, "°C"),
         ),
         source_report="G01.RTF#fixture",
         source_sections=("Cooling",),

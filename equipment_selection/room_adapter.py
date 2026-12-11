@@ -127,10 +127,13 @@ def room_engineering_to_input(
 
     conditions = _engineering_value(room, "design_conditions")
     indoor_db_c = None
+    indoor_wb_c = None
     outdoor_db_c = None
     if conditions is not None:
         if getattr(conditions, "indoor_db_c", None) is not None:
             indoor_db_c = float(conditions.indoor_db_c.value)
+        if getattr(conditions, "indoor_wb_c", None) is not None:
+            indoor_wb_c = float(conditions.indoor_wb_c.value)
         if getattr(conditions, "outdoor_db_c", None) is not None:
             outdoor_db_c = float(conditions.outdoor_db_c.value)
 
@@ -143,6 +146,7 @@ def room_engineering_to_input(
         heating_btuh=heating or 0.0,
         airflow_cfm=airflow or 0.0,
         design_indoor_db_c=indoor_db_c,
+        design_indoor_wb_c=indoor_wb_c,
         design_outdoor_db_c=outdoor_db_c,
         application=application,
         source=source,
@@ -151,6 +155,7 @@ def room_engineering_to_input(
 
 def provenance_for_room(room: RoomEngineering) -> dict[str, Any]:
     """Full traceability record for one room, independent of conversion."""
+    design = getattr(room, "design_conditions", None)
     return {
         "contract": PHASE2_CONTRACT,
         "room_id": room.room_id,
@@ -183,6 +188,23 @@ def provenance_for_room(room: RoomEngineering) -> dict[str, Any]:
             "volume": _value_provenance(
                 _engineering_value(room, "volume_m3"), 1.0, "m³"
             ),
+            "design_conditions": {
+                "indoor_db": _value_provenance(
+                    getattr(design, "indoor_db_c", None), 1.0, "°C"
+                ),
+                "indoor_wb": _value_provenance(
+                    getattr(design, "indoor_wb_c", None), 1.0, "°C"
+                ),
+                "outdoor_db": _value_provenance(
+                    getattr(design, "outdoor_db_c", None), 1.0, "°C"
+                ),
+                "outdoor_wb": _value_provenance(
+                    getattr(design, "outdoor_wb_c", None), 1.0, "°C"
+                ),
+                "indoor_rh": _value_provenance(
+                    getattr(design, "indoor_rh_percent", None), 1.0, "%"
+                ),
+            },
         },
     }
 
