@@ -536,6 +536,7 @@ def _page(title, subtitle):
 def _scroll(widget):
     """Wrap a page column in a vertical scroll area (no sideways scroll)."""
     sa = QScrollArea()
+    sa.setObjectName("contentScrollArea")
     sa.setWidgetResizable(True)
     sa.setFrameShape(QFrame.NoFrame)
     sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -940,8 +941,10 @@ def go_page(app, idx):
 
 def build_shell(app):
     app.setWindowTitle("Duct DX Equipment Selector — HAP Analyzer")
-    app.setMinimumSize(1100, 620)
     _avail = QApplication.primaryScreen().availableGeometry()
+    # Respect the actual desktop geometry: the old fixed 1100 px minimum made
+    # the window impossible to fit on common 1024 px displays.
+    app.setMinimumSize(min(1100, _avail.width()), min(620, _avail.height()))
     app.resize(min(1600, _avail.width()), min(950, _avail.height()))
 
     # status label must exist before pages (backend writes to it)
@@ -964,15 +967,15 @@ def build_shell(app):
     app.stack = QStackedWidget()
     app.stack.setMinimumWidth(0)
     app.stack.addWidget(_scroll(_build_hap_page(app)))
-    app.stack.addWidget(_build_systems_page(app))
-    app.stack.addWidget(_build_equipment_page(app))
-    app.stack.addWidget(_build_cart_page(app))
-    app.stack.addWidget(_build_energy_page(app))
-    app.stack.addWidget(_build_diffuser_page(app))
+    app.stack.addWidget(_scroll(_build_systems_page(app)))
+    app.stack.addWidget(_scroll(_build_equipment_page(app)))
+    app.stack.addWidget(_scroll(_build_cart_page(app)))
+    app.stack.addWidget(_scroll(_build_energy_page(app)))
+    app.stack.addWidget(_scroll(_build_diffuser_page(app)))
     app.duct_design_page = build_duct_design_page()
     app.duct_design_page.project_changed.connect(app._mark_project_dirty)
     app.duct_design_page.set_project_network_state(app._p4_state, app.project_relationships)
-    app.stack.addWidget(app.duct_design_page)
+    app.stack.addWidget(_scroll(app.duct_design_page))
     app.cad_page = CadIntegrationPage()
     app.cad_page.set_canonical_room_context(
         app.project_room_service,
@@ -988,7 +991,7 @@ def build_shell(app):
     # Keep the CAD page reference for signals and persistence while making its
     # stacked mapping/diagnostic/routing workflows scrollable on smaller displays.
     app.stack.addWidget(_scroll(app.cad_page))
-    app.stack.addWidget(_build_reports_page(app))
+    app.stack.addWidget(_scroll(_build_reports_page(app)))
     body.addWidget(app.stack)
     body.setStretchFactor(0, 0)
     body.setStretchFactor(1, 1)
@@ -1880,7 +1883,9 @@ def _build_engineering_selection_panel(app):
     v.setContentsMargins(0, 0, 0, 0)
 
     v.addWidget(_label("ROOM / SYSTEM REQUIREMENT", "section"))
-    picker = QHBoxLayout()
+    picker = QGridLayout()
+    picker.setHorizontalSpacing(8)
+    picker.setVerticalSpacing(6)
     app.p3_system_combo = QComboBox()
     app.p3_system_combo.setMinimumWidth(240)
     app.p3_load_btn = _btn("Load Requirements", "secondary",
@@ -1890,15 +1895,29 @@ def _build_engineering_selection_panel(app):
                              app._p3_search_candidates,
                              "Evaluate catalog units against the loaded requirement.")
     app.p3_search_btn.setEnabled(False)
-    picker.addWidget(QLabel("Room / system:"))
-    picker.addWidget(app.p3_system_combo, 1)
-    picker.addWidget(QLabel("Application:"))
+    room_label = QLabel("Room / system:")
+    application_label = QLabel("Application:")
     app.p3_application = QComboBox()
     app.p3_application.addItems(["duct_split", "rooftop"])
-    picker.addWidget(app.p3_application)
-    picker.addWidget(app.p3_load_btn)
-    picker.addWidget(app.p3_search_btn)
+    picker.addWidget(room_label, 0, 0)
+    picker.addWidget(app.p3_system_combo, 0, 1)
+    picker.addWidget(app.p3_load_btn, 0, 2)
+    picker.addWidget(application_label, 1, 0)
+    picker.addWidget(app.p3_application, 1, 1)
+    picker.addWidget(app.p3_search_btn, 1, 2)
+    picker.setColumnStretch(1, 1)
     v.addLayout(picker)
+    app.p3_system_combo.currentIndexChanged.connect(app._p3_on_room_changed)
+    app.p3_application.currentTextChanged.connect(
+        app._p3_on_requirement_inputs_changed)
+    for input_widget, signal_name in (
+        (app.esp, "textChanged"),
+        (app.esp_source, "textChanged"),
+        (app.max_sound, "textChanged"),
+        (app.phase, "currentTextChanged"),
+    ):
+        getattr(input_widget, signal_name).connect(
+            app._p3_on_requirement_inputs_changed)
 
     app.p3_requirement = QLabel(
         "Select a room or system, then load its engineering requirement.")
@@ -2677,7 +2696,11 @@ def _build_diffuser_page(app):
     app.diff_summary_table = _configure_table(QTableWidget(), stretch_last=True)
     rv.addWidget(app.diff_summary_table)
 
-    split.addWidget(right)
+    right_scroll = _scroll(right)
+    right_scroll.setObjectName("diffuserResultsScroll")
+    right_scroll.setMinimumWidth(0)
+    split.addWidget(right_scroll)
+    split.setChildrenCollapsible(False)
     split.setStretchFactor(0, 0)
     split.setStretchFactor(1, 1)
     split.setSizes([380, 1000])
