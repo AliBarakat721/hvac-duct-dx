@@ -27,12 +27,8 @@ AIR_ROWS = (
 )
 
 EQUATION_ROWS = (
-    ("Pipe", "ID = OD − 2 × wall", "in", 2),
-    ("Pipe", "Re = ρ·V·D / μ", "D بالقدم، V بالقدم/ساعة", 3),
     ("Pipe/Duct", "Re < 2000: f = 64 / Re", "Laminar", 4),
     ("Pipe/Duct", "1/√f = −2·log10( ε/(3.7·D) + 2.51/(Re·√f) )", "Colebrook، بالتكرار", 5),
-    ("Pipe", "h (ft/100 ft) = f · (100/D) · V² / 64.348", "D بالقدم، V ft/s", 6),
-    ("Pipe", "ΔP (psi) = h (ft) · ρ / 144", "ρ lb/ft³", 7),
     ("Duct", "De = 1.3 · (H·W)^0.625 / (H+W)^0.25", "القطر المكافئ", 8),
     ("Duct", "Pv (in.WC) = ρ · (V/1097)²", "V fpm", 9),
 )
@@ -45,9 +41,7 @@ CONVERSION_ROWS = (
     ("kg/m·h per lb/ft·h", 1.48818, 6),
     ("kJ/kg·°C per Btu/lb·°F", 4.18654, 7),
     ("Pa/m per in.WC/100ft (كما بالبرنامج)", 8.16273, 8),
-    ("m² per ft²", 0.092903, 9),
     ("Pa per in.WC", 248.8, 10),
-    ("W/°C·L/s per Btu/h/°F·cfm", 1.1171, 11),
 )
 
 
@@ -153,7 +147,8 @@ def seed_duct_reference_tables(connection: sqlite3.Connection) -> None:
         (
             ("source_workbook", SOURCE_WORKBOOK),
             ("source_sha256", SOURCE_SHA256),
-            ("import_scope", "Duct_Air, Equations, Conversions only; pipe sheets excluded"),
+            ("import_scope", "Duct_Air, shared Pipe/Duct and Duct equations, Duct-relevant conversions; pipe-only data excluded"),
+            ("pressure_basis_note", "Workbook does not explicitly state absolute pressure; tabulated air properties are served only at 101.325 kPa."),
             ("design_status", "REFERENCE_DATA_NOT_A_COMPLETE_DUCT_CATALOG"),
         ),
     )
@@ -206,12 +201,13 @@ class DuctCatalogRepository:
     ) -> tuple[float, float] | None:
         """Return (density kg/m³, viscosity Pa·s) for an exact catalog state.
 
-        Pressure is normalized to the caller's absolute pressure using the
-        ideal-gas proportionality. Humidity is never guessed: NULL selects STP.
+        The workbook does not explicitly state a pressure basis. Therefore
+        tabulated values are served only at 101.325 kPa; other pressures use
+        the engine's established formula fallback. Humidity is never guessed.
         """
         if not math.isfinite(temperature_c) or not math.isfinite(absolute_pressure_kpa):
             return None
-        if absolute_pressure_kpa <= 0:
+        if absolute_pressure_kpa <= 0 or not math.isclose(absolute_pressure_kpa, 101.325, abs_tol=0.01):
             return None
         connection = self._connect()
         if connection is None:
@@ -241,8 +237,7 @@ class DuctCatalogRepository:
                 ).fetchone()
             if row is None:
                 return None
-            density = float(row[0]) * absolute_pressure_kpa / 101.325
-            return density, float(row[1])
+            return float(row[0]), float(row[1])
         except sqlite3.Error:
             return None
         finally:
