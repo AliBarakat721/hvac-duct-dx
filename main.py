@@ -1460,12 +1460,18 @@ class App(QMainWindow):
             return
         if system_index != self._current_system_idx:
             self._p3_reset_active_selection(
-                f"Active system changed to {system_id}. Load Requirements "
-                "before requesting or confirming equipment.")
+                f"Active system changed to {system_id}. Loading its engineering "
+                "requirement; previous candidates have been discarded.")
             self._load_system_into_fields(system_index, run_legacy_search=False)
         else:
             self._p3_reset_active_selection(
-                "Room/system changed. Load Requirements to evaluate this selection.")
+                "Room/system changed. Loading the selected room requirement.")
+
+        # The room picker is the Phase 3 source of truth. Once its owning
+        # system has been synchronized into the legacy input fields, rebuild
+        # the requirement for this exact room. This also ensures that a
+        # previous room's candidate set can never remain actionable.
+        self._p3_load_requirement()
 
     def _p3_refresh_systems(self):
         if not hasattr(self, "p3_system_combo"):
