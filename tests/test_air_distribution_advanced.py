@@ -158,3 +158,14 @@ def test_mounting_height_outside_catalog_table_is_not_extrapolated():
         mounting_height_m=7.0 * 0.3048,
     )
     assert result["catalog_height_airflow_status"] == "outside_catalog_height_range"
+
+
+def test_ao_resolution_rejects_truthy_non_boolean_attestation():
+    evidence = catalog_area_evidence("CCD-12")
+    with pytest.raises(ValueError, match="boolean verification attestation"):
+        resolve_ashrae_ao(
+            evidence,
+            effective_outlet_area_m2=0.038,
+            equivalence_verified="yes",
+            equivalence_source="claimed source",
+        )
