@@ -1,8 +1,9 @@
 """Phase 3: engineering compatibility evaluation of catalog candidates."""
 from __future__ import annotations
 
-import pytest
 from dataclasses import replace
+
+import pytest
 
 from catalog.registry import CatalogEntry
 from equipment_selection import (
