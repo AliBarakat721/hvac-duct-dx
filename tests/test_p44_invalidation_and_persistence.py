@@ -412,6 +412,24 @@ def test_recalculate_p4_system_publishes_supply_return_and_survives_save_reopen(
     assert restored_system["calculation_result"] == system_snapshot["calculation_result"]
 
 
+def test_p4_recalculation_rejects_missing_saved_fan_density():
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    del p4_state["networks"]["SUP-1"]["result_snapshot"]["provenance"][
+        "calculation_inputs"
+    ]["fan_boundary"]["air_density_kg_m3"]
+
+    with pytest.raises(CadP4ApplicationError, match="no explicit air density") as error:
+        recalculate_p4_system(ctx, p4_state, system_id="SYS-1")
+
+    assert error.value.staged_p4_state is not None
+    assert all(
+        error.value.staged_p4_state["networks"][network_id]["result_snapshot"][
+            "dependency_status"
+        ] == "STALE"
+        for network_id in ("SUP-1", "RET-1")
+    )
+
+
 def test_p4_system_recalculation_rejects_saved_fitting_density_mismatch():
     from duct_design.fitting.models import (
         CoefficientSource,
