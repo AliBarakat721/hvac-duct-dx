@@ -49,8 +49,8 @@ def make_database(path):
     connection.execute("INSERT INTO Menu VALUES ('TST-1','TST','Test fitting','Test fitting',NULL,1)")
     connection.execute(
         """INSERT INTO Input VALUES
-           (1,'TST-1','X',1,'Column input','in',2,0,100,5,'(X)',2,0,100,5),
-           (2,'TST-1','Y',2,'Row input','in',2,0,10,5,'(Y)',2,0,10,5)"""
+           (1,'TST-1','X',1,'Column input','in',2,0,100,5,'mm',2,0,100,5),
+           (2,'TST-1','Y',2,'Row input','in',2,0,10,5,'mm',2,0,10,5)"""
     )
     connection.execute(
         "INSERT INTO Output VALUES (1,'TST-1','Co',1,'Loss coefficient','(Co)',3,'(Co)',3)"
@@ -161,7 +161,7 @@ def test_evaluation_bridges_into_existing_typed_network_input(fitting_db):
         fitting_type=FittingType.ELBOW_90_RECTANGULAR,
         reference_velocity=ReferenceVelocity.INLET,
         geometry=FittingGeometry(inlet_width_in=5, inlet_height_in=5),
-        geometry_bindings=(("X", "inlet_width_in", "(X)"), ("Y", "inlet_height_in", "(Y)")),
+        geometry_bindings=(("X", "inlet_width_in", "in"), ("Y", "inlet_height_in", "in")),
     )
     assert network_input.coefficient.k == pytest.approx(7.5)
     assert network_input.coefficient.source.value == "CATALOG_REFERENCE"
@@ -170,7 +170,7 @@ def test_evaluation_bridges_into_existing_typed_network_input(fitting_db):
     assert network_input.coefficient.evaluation_unit_system == "IP"
     assert dict(network_input.coefficient.evaluation_inputs) == {"X": 5.0, "Y": 5.0}
     assert dict(network_input.coefficient.evaluation_input_units) == {
-        "X": "(X)", "Y": "(Y)"
+        "X": "in", "Y": "in"
     }
     assert dict(network_input.coefficient.evaluation_outputs) == {"Co": 7.5}
 
