@@ -33,6 +33,7 @@ class ProjectNetworkWorkspace(QWidget):
     return_airflow_edit_requested = Signal(str, str, float)
     network_recalculation_requested = Signal(str)
     relationship_resolution_requested = Signal(str)
+    relationship_removal_requested = Signal(str)
     return_mapping_requested = Signal(str, str, str, str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -56,6 +57,11 @@ class ProjectNetworkWorkspace(QWidget):
         self.confirm_mapping_button.setEnabled(False)
         self.confirm_mapping_button.clicked.connect(self._confirm_selected_relationship)
         actions.addWidget(self.confirm_mapping_button)
+        self.remove_mapping_button = QPushButton("Remove Missing CAD Mapping")
+        self.remove_mapping_button.setObjectName("removeMissingCadMappingButton")
+        self.remove_mapping_button.setEnabled(False)
+        self.remove_mapping_button.clicked.connect(self._remove_selected_relationship)
+        actions.addWidget(self.remove_mapping_button)
         self.map_return_button = QPushButton("Map Selected Return Grille")
         self.map_return_button.setObjectName("mapReturnGrilleButton")
         self.map_return_button.setEnabled(False)
@@ -426,11 +432,13 @@ class ProjectNetworkWorkspace(QWidget):
                     f"{relationship.get('cad_handle') or relationship_id}"
                 )
                 stale_reasons = relationship.get("stale_reasons") or []
+                missing_source = "source_entity_missing_from_revision" in stale_reasons
                 can_resolve = (
                     relationship_status == "STALE"
-                    and "source_entity_missing_from_revision" not in stale_reasons
+                    and not missing_source
                     and bool(relationship_id)
                 )
+                can_remove = relationship_status == "STALE" and missing_source and bool(relationship_id)
                 detail = (
                     f"Relationship ID: {relationship_id}\n"
                     f"Type: {relationship_type}\nStatus: {relationship_status}\n"
@@ -452,6 +460,7 @@ class ProjectNetworkWorkspace(QWidget):
                     payload={
                         "relationship_id": relationship_id,
                         "can_resolve": can_resolve,
+                        "can_remove": can_remove,
                     },
                 )
                 item.setData(0, Qt.UserRole + 3, can_resolve)
@@ -554,6 +563,7 @@ class ProjectNetworkWorkspace(QWidget):
             self.edit_return_button.setEnabled(False)
             self.recalculate_network_button.setEnabled(False)
             self.confirm_mapping_button.setEnabled(False)
+            self.remove_mapping_button.setEnabled(False)
             self.map_return_button.setEnabled(False)
             return
         self.details.setPlainText(str(current.data(0, Qt.UserRole) or current.text(0)))
@@ -569,6 +579,10 @@ class ProjectNetworkWorkspace(QWidget):
         self.confirm_mapping_button.setEnabled(
             isinstance(relationship_payload, Mapping)
             and bool(relationship_payload.get("can_resolve"))
+        )
+        self.remove_mapping_button.setEnabled(
+            isinstance(relationship_payload, Mapping)
+            and bool(relationship_payload.get("can_remove"))
         )
         self.map_return_button.setEnabled(
             isinstance(payload, Mapping)
@@ -636,6 +650,16 @@ class ProjectNetworkWorkspace(QWidget):
             if available:
                 choices[str(network_id)] = available
         return choices
+
+    def _remove_selected_relationship(self) -> None:
+        item = self.network_tree.currentItem()
+        if item is None:
+            return
+        payload = item.data(0, Qt.UserRole + 1)
+        if isinstance(payload, Mapping) and payload.get("can_remove"):
+            self.relationship_removal_requested.emit(
+                str(payload.get("relationship_id") or "")
+            )
 
     def _map_selected_return_grille(self) -> None:
         item = self.network_tree.currentItem()
