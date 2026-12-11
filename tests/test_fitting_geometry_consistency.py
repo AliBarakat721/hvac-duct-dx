@@ -98,3 +98,41 @@ def test_ashrae_bridge_rejects_missing_bindings():
             reference_velocity=ReferenceVelocity.INLET,
             geometry=FittingGeometry(inlet_width_in=12.0, inlet_height_in=10.0),
         )
+
+
+
+def test_engine_rejects_unbound_ashrae_inputs_even_when_fitting_is_constructed_directly():
+    from duct_design.fitting.engine import (
+        FittingCalculationError,
+        evaluate_fitting_applicability,
+    )
+    from duct_design.fitting.models import (
+        CoefficientSource,
+        FittingCoefficient,
+        FittingInput,
+        FittingType,
+        ReferenceVelocity,
+    )
+
+    fitting_type = FittingType.ELBOW_90_RECTANGULAR
+    fitting = FittingInput(
+        fitting_id="F-UNBOUND",
+        segment_id="S-01",
+        fitting_type=fitting_type,
+        airflow_cfm=500.0,
+        air_density_kg_m3=1.2,
+        coefficient=FittingCoefficient(
+            coefficient_id="ASHRAE-UNBOUND",
+            fitting_type=fitting_type,
+            k=0.5,
+            reference_velocity=ReferenceVelocity.INLET,
+            source=CoefficientSource.CATALOG_REFERENCE,
+            source_reference="ASHRAE test source",
+            validity=CoefficientValidity.PROVISIONAL,
+            evaluation_inputs=(("W", 12.0),),
+            evaluation_input_units=(("W", "in"),),
+        ),
+        geometry=FittingGeometry(inlet_width_in=12.0, inlet_height_in=10.0),
+    )
+    with pytest.raises(FittingCalculationError, match="not proven equivalent"):
+        evaluate_fitting_applicability(fitting)
