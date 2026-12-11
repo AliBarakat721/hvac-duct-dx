@@ -264,6 +264,11 @@ class ProjectNetworkWorkspace(QWidget):
             f"Critical path budget complete: {critical.get('pressure_budget_complete', 'Unavailable')}",
             f"Pressure balancing status: {balancing.get('status') or 'Unavailable'}",
             f"Fan pressure status: {fan.get('status') or 'Unavailable'}",
+            f"Supply pressure loss: {fan.get('supply_pressure_loss_inwg')} in.w.g.",
+            f"Return pressure loss: {fan.get('return_pressure_loss_inwg')} in.w.g.",
+            f"Component pressure loss: {fan.get('component_pressure_loss_inwg')} in.w.g.",
+            f"Inlet velocity pressure: {fan.get('inlet_velocity_pressure_inwg')} in.w.g.",
+            f"Outlet velocity pressure: {fan.get('outlet_velocity_pressure_inwg')} in.w.g.",
             f"Fan total pressure: {fan.get('fan_total_pressure_inwg')} in.w.g.",
             f"Fan external static pressure: {fan.get('fan_external_static_pressure_inwg')} in.w.g.",
             f"FESP authoritative: {fan.get('fesp_is_authoritative', 'Unavailable')}",
@@ -280,6 +285,10 @@ class ProjectNetworkWorkspace(QWidget):
         ]
         if critical:
             lines.append(f"Critical path data: {critical}")
+        if balancing:
+            lines.append(f"Pressure balancing evidence: {balancing}")
+        if fan:
+            lines.append(f"Fan pressure budget: {fan}")
         if esp:
             lines.append(f"ESP evidence: {esp}")
         lines.append(
