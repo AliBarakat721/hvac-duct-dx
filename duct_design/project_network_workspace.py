@@ -32,6 +32,7 @@ class ProjectNetworkWorkspace(QWidget):
 
     return_airflow_edit_requested = Signal(str, str, float)
     network_recalculation_requested = Signal(str)
+    relationship_resolution_requested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -49,6 +50,11 @@ class ProjectNetworkWorkspace(QWidget):
         self.scope_label.setWordWrap(True)
         root.addWidget(self.scope_label)
         actions = QHBoxLayout()
+        self.confirm_mapping_button = QPushButton("Confirm Selected CAD Mapping")
+        self.confirm_mapping_button.setObjectName("confirmCadMappingButton")
+        self.confirm_mapping_button.setEnabled(False)
+        self.confirm_mapping_button.clicked.connect(self._confirm_selected_relationship)
+        actions.addWidget(self.confirm_mapping_button)
         self.recalculate_network_button = QPushButton("Recalculate Selected Network")
         self.recalculate_network_button.setObjectName("recalculateProjectNetworkButton")
         self.recalculate_network_button.setEnabled(False)
@@ -87,6 +93,7 @@ class ProjectNetworkWorkspace(QWidget):
         root.addWidget(self.summary_label)
         self._item_details: dict[int, str] = {}
         self._network_state: dict[str, Any] = {}
+        self._relationships: tuple[Mapping[str, Any], ...] = ()
         self._fitting_catalog = {
             str(record.get("fitting_id")): record
             for record in DuctCatalogRepository().list_fitting_coefficients()
@@ -131,11 +138,26 @@ class ProjectNetworkWorkspace(QWidget):
             item.setData(0, Qt.UserRole + 1, dict(payload))
         return item
 
-    def set_project_state(self, p4_state: Mapping[str, Any] | None) -> None:
-        """Render a defensive snapshot of canonical P4 network records."""
+    def set_project_state(
+        self,
+        p4_state: Mapping[str, Any] | None,
+        relationships: Any = None,
+    ) -> None:
+        """Render canonical P4 networks and the current relationship review queue."""
         state = deepcopy(dict(p4_state)) if isinstance(p4_state, Mapping) else {}
         networks = self._mapping(state.get("networks"))
         self._network_state = state
+        raw_relationships = (
+            getattr(relationships, "relationships", None)
+            if relationships is not None else None
+        )
+        if raw_relationships is None and isinstance(relationships, Mapping):
+            raw_relationships = relationships.get("relationships")
+        self._relationships = tuple(
+            row.to_dict() if hasattr(row, "to_dict") else dict(row)
+            for row in (raw_relationships or ())
+            if isinstance(row, Mapping) or hasattr(row, "to_dict")
+        )
         self.network_tree.clear()
         self._item_details.clear()
 
@@ -150,7 +172,11 @@ class ProjectNetworkWorkspace(QWidget):
                 or str(record.get("network_id") or "") not in networks
             )
         ]
-        if not networks and not unmapped_return_records:
+        review_records = [
+            row for row in self._relationships
+            if str(row.get("status") or "").upper() in {"STALE", "UNRESOLVED", "BLOCKED"}
+        ]
+        if not networks and not unmapped_return_records and not review_records:
             self.summary_label.setText(
                 "No canonical P4 networks are saved. Import/accept a CAD network "
                 "and complete its validated P4 integration before duct results can appear here."
@@ -350,10 +376,56 @@ class ProjectNetworkWorkspace(QWidget):
                 self._item(unmapped_group, label, "BLOCKED", detail)
             unmapped_group.setExpanded(True)
 
+        if review_records:
+            review_group = QTreeWidgetItem(
+                self.network_tree,
+                [f"Relationship review ({len(review_records)})", "REVIEW REQUIRED"],
+            )
+            for relationship in review_records:
+                relationship_id = str(relationship.get("relationship_id") or "")
+                relationship_status = str(relationship.get("status") or "UNRESOLVED").upper()
+                relationship_type = str(relationship.get("relationship_type") or "RELATIONSHIP")
+                label = (
+                    f"{relationship_type} · {relationship.get('room_id') or 'No room'} · "
+                    f"{relationship.get('cad_handle') or relationship_id}"
+                )
+                stale_reasons = relationship.get("stale_reasons") or []
+                can_resolve = (
+                    relationship_status == "STALE"
+                    and "source_entity_missing_from_revision" not in stale_reasons
+                    and bool(relationship_id)
+                )
+                detail = (
+                    f"Relationship ID: {relationship_id}\n"
+                    f"Type: {relationship_type}\nStatus: {relationship_status}\n"
+                    f"Room: {relationship.get('room_id')}\nSystem: {relationship.get('system_id')}\n"
+                    f"Network: {relationship.get('network_id')}\nTerminal: {relationship.get('terminal_id')}\n"
+                    f"Air terminal: {relationship.get('air_terminal_id')}\n"
+                    f"CAD handle: {relationship.get('cad_handle')}\n"
+                    f"Geometry signature: {relationship.get('geometry_signature')}\n"
+                    f"Import fingerprint: {relationship.get('import_fingerprint')}\n"
+                    f"Stale reasons: {stale_reasons}\n"
+                    f"Source: {relationship.get('source')}\n"
+                    f"Metadata: {relationship.get('metadata')}"
+                )
+                item = self._item(
+                    review_group,
+                    label,
+                    relationship_status,
+                    detail,
+                    payload={
+                        "relationship_id": relationship_id,
+                        "can_resolve": can_resolve,
+                    },
+                )
+                item.setData(0, Qt.UserRole + 3, can_resolve)
+            review_group.setExpanded(True)
+
         self.summary_label.setText(
             f"Canonical networks: {len(networks)} · CURRENT: {current} · "
             f"STALE: {stale} · BLOCKED: {blocked} · "
-            f"Unmapped return records: {len(unmapped_return_records)}. "
+            f"Unmapped return records: {len(unmapped_return_records)} · "
+            f"Relationships requiring review: {len(review_records)}. "
             "A CURRENT dependency snapshot does not by itself mean total network pressure is calculated."
         )
         self.network_tree.resizeColumnToContents(0)
@@ -445,6 +517,7 @@ class ProjectNetworkWorkspace(QWidget):
             self.details.clear()
             self.edit_return_button.setEnabled(False)
             self.recalculate_network_button.setEnabled(False)
+            self.confirm_mapping_button.setEnabled(False)
             return
         self.details.setPlainText(str(current.data(0, Qt.UserRole) or current.text(0)))
         payload = current.data(0, Qt.UserRole + 1)
@@ -455,6 +528,21 @@ class ProjectNetworkWorkspace(QWidget):
         self.recalculate_network_button.setEnabled(
             bool(network_id) and current.text(1) in {"STALE", "BLOCKED"}
         )
+        relationship_payload = current.data(0, Qt.UserRole + 1)
+        self.confirm_mapping_button.setEnabled(
+            isinstance(relationship_payload, Mapping)
+            and bool(relationship_payload.get("can_resolve"))
+        )
+
+    def _confirm_selected_relationship(self) -> None:
+        item = self.network_tree.currentItem()
+        if item is None:
+            return
+        payload = item.data(0, Qt.UserRole + 1)
+        if isinstance(payload, Mapping) and payload.get("can_resolve"):
+            self.relationship_resolution_requested.emit(
+                str(payload.get("relationship_id") or "")
+            )
 
     def _recalculate_selected_network(self) -> None:
         item = self.network_tree.currentItem()
