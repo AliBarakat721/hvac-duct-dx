@@ -122,10 +122,12 @@ class EquipmentSelectionEngine:
                 anomaly_excluded = self.repository.execute(f"""
                     SELECT 1 FROM {t_cool}
                     WHERE equipment_model_id=? AND fan_speed=?
-                      AND indoor_db_c=27 AND indoor_wb_c=19
+                      AND indoor_db_c=? AND indoor_wb_c=?
+                      AND outdoor_db_c>=? AND esp_inwg>=?
                       AND COALESCE(is_anomaly, 0)=1
-                    ORDER BY (outdoor_db_c < ?), ABS(outdoor_db_c - ?) LIMIT 1
-                """, (mid, fan_to_use, request.outdoor_db_c - eps,
+                    ORDER BY ABS(outdoor_db_c - ?) LIMIT 1
+                """, (mid, fan_to_use, request.indoor_db_c, request.indoor_wb_c,
+                       request.outdoor_db_c - eps, request.required_esp - eps,
                        request.outdoor_db_c)).fetchone() is not None
 
             cap = cap_row[0] if cap_row else rated_cap
