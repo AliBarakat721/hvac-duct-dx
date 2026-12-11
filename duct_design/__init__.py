@@ -92,6 +92,7 @@ from .integration import (
     build_network_from_equipment,
     calculate_integrated_network,
     verify_equipment_esp,
+    verify_complete_system_esp,
 )
 from .network import (
     AirflowSolution,
@@ -216,6 +217,7 @@ __all__ = [
     "build_network_from_equipment",
     "calculate_integrated_network",
     "verify_equipment_esp",
+    "verify_complete_system_esp",
     "fitting_from_mapping",
     "network_from_mapping",
     "to_primitive",
