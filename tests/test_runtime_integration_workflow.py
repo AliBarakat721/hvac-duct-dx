@@ -457,8 +457,16 @@ def test_qt_button_propagates_fitting_loss_once_to_network_and_report(qt_app):
     assert page.export_engineering_report(str(Path("/tmp") / "rt04-ui.xlsx"))
     from openpyxl import load_workbook
     rows = list(load_workbook("/tmp/rt04-ui.xlsx", data_only=True).active.iter_rows(values_only=True))
-    report_fitting_losses = [row[4] for row in rows if row and row[0] == "Typed fitting"]
-    assert report_fitting_losses == pytest.approx([loss.pressure_loss_inwg])
+    fitting_rows = [row for row in rows if row and row[0] == "Typed fitting"]
+    assert len(fitting_rows) == 1
+    # The segment row owns the numeric aggregate; fitting detail must not
+    # duplicate that pressure in summable numeric columns.
+    assert fitting_rows[0][4] is None
+    assert fitting_rows[0][5] is None
+    assert f"pressure_loss_included_in_segment_inwg={loss.pressure_loss_inwg:.9g}" in fitting_rows[0][6]
+    assert result.network_result.segments[0].sizing_result.fitting_loss_inwg == pytest.approx(
+        loss.pressure_loss_inwg
+    )
     page.close()
 
 
@@ -487,3 +495,8 @@ def test_authoritative_result_exports_same_pressure_value_to_pdf_and_excel(qt_ap
     assert "Critical path" in text
     assert f"{expected}" in text
     assert "does not recalculate" in summary.lower()
+    assert "preliminary engineering screening only" in summary.lower()
+    assert "not a construction-ready design" in summary.lower()
+    json_report = export_engineering_report(result, tmp_path / "engineering.json")
+    payload = json.loads(Path(json_report).read_text(encoding="utf-8"))
+    assert "preliminary engineering screening only" in payload["summary"].lower()
