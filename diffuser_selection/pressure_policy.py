@@ -92,9 +92,10 @@ def assess_pressure(
         limit = None
 
     if resolved_mode is PressureLimitMode.UNSPECIFIED or limit is None:
+        value = pressure_value_for_basis(record, resolved_basis)
         return PressureAssessment(
-            pressure_value_for_basis(record, resolved_basis), resolved_basis,
-            PressureLimitMode.UNSPECIFIED, limit, True, None,
+            value, resolved_basis, PressureLimitMode.UNSPECIFIED, limit,
+            value is not None, None,
         )
 
     value = pressure_value_for_basis(record, resolved_basis)
