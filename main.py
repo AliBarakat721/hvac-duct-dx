@@ -6239,20 +6239,20 @@ class App(QMainWindow):
         try:
             self.diff_width.setValue(float(
                 default_w if cad_room is not None else ds.get("room_w_ft", default_w)))
-        self.diff_length.setValue(float(
-            default_l if cad_room is not None else ds.get("room_l_ft", default_l)))
-        self.diff_height.setValue(float(
-            default_h if cad_room is not None else ds.get("room_h_ft", default_h)))
-        self.diff_return_cfm.setValue(float(
-            item.get("return_cfm", design_airflow_cfm(item)) or 0))
-        self.diff_vcd_width_mm.setValue(float(
-            item.get("vcd_duct_width_mm", 0) or 0))
-        self.diff_vcd_height_mm.setValue(float(
-            item.get("vcd_duct_height_mm", 0) or 0))
-        self.diff_rvcd_diameter_in.setValue(float(
-            item.get("rvcd_diameter_in", 0) or 0))
-        self.diff_rvcd_pressure_class.setCurrentText(
-            str(item.get("rvcd_pressure_class", "LP")))
+            self.diff_length.setValue(float(
+                default_l if cad_room is not None else ds.get("room_l_ft", default_l)))
+            self.diff_height.setValue(float(
+                default_h if cad_room is not None else ds.get("room_h_ft", default_h)))
+            self.diff_return_cfm.setValue(float(
+                item.get("return_cfm", design_airflow_cfm(item)) or 0))
+            self.diff_vcd_width_mm.setValue(float(
+                item.get("vcd_duct_width_mm", 0) or 0))
+            self.diff_vcd_height_mm.setValue(float(
+                item.get("vcd_duct_height_mm", 0) or 0))
+            self.diff_rvcd_diameter_in.setValue(float(
+                item.get("rvcd_diameter_in", 0) or 0))
+            self.diff_rvcd_pressure_class.setCurrentText(
+                str(item.get("rvcd_pressure_class", "LP")))
 
             app_label = {
                 "office_priv": "Office (Private)",
