@@ -200,8 +200,29 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         diagnostics.append(_component_diagnostic("invalid_design_airflow", "Design airflow must be finite and positive."))
     if not _finite_positive(fan_input.air_density_kg_m3):
         diagnostics.append(_component_diagnostic("invalid_air_density", "Air density must be finite and positive."))
-    if not _finite_nonnegative(fan_input.inlet_velocity_fpm) or not _finite_nonnegative(fan_input.outlet_velocity_fpm):
-        diagnostics.append(_component_diagnostic("invalid_boundary_velocity", "Boundary velocities must be finite and non-negative."))
+    boundary_velocities = {
+        "inlet": fan_input.inlet_velocity_fpm,
+        "outlet": fan_input.outlet_velocity_fpm,
+    }
+    invalid_velocities = tuple(
+        name for name, value in boundary_velocities.items()
+        if value is not None and not _finite_nonnegative(value)
+    )
+    missing_velocities = tuple(
+        name for name, value in boundary_velocities.items() if value is None
+    )
+    if invalid_velocities:
+        diagnostics.append(_component_diagnostic(
+            "invalid_boundary_velocity",
+            "Fan boundary velocity must be finite and non-negative for: "
+            + ", ".join(invalid_velocities) + ".",
+        ))
+    elif missing_velocities:
+        diagnostics.append(_component_diagnostic(
+            "missing_boundary_velocity",
+            "Fan total pressure requires measured/calculated velocity at both reference planes; "
+            "missing: " + ", ".join(missing_velocities) + ".",
+        ))
 
     try:
         selected_paths = _selected_paths(fan_input)
@@ -387,9 +408,18 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         }
     has_blocking_diagnostics = any(item.code in blocking_codes for item in diagnostics)
     inlet_vp = outlet_vp = total_pressure = external_static = None
-    if _finite_positive(fan_input.air_density_kg_m3) and _finite_nonnegative(fan_input.inlet_velocity_fpm) and _finite_nonnegative(fan_input.outlet_velocity_fpm):
-        inlet_vp = velocity_pressure_inwg(fan_input.air_density_kg_m3, fan_input.inlet_velocity_fpm)
-        outlet_vp = velocity_pressure_inwg(fan_input.air_density_kg_m3, fan_input.outlet_velocity_fpm)
+    velocities_available = (
+        not missing_velocities
+        and not invalid_velocities
+        and _finite_positive(fan_input.air_density_kg_m3)
+    )
+    if velocities_available:
+        inlet_vp = velocity_pressure_inwg(
+            fan_input.air_density_kg_m3, fan_input.inlet_velocity_fpm
+        )
+        outlet_vp = velocity_pressure_inwg(
+            fan_input.air_density_kg_m3, fan_input.outlet_velocity_fpm
+        )
         if pressure_budget_complete and not has_blocking_diagnostics and math.isfinite(component_total):
             total_pressure = component_total + outlet_vp - inlet_vp
     if pressure_budget_complete and fan_input.boundaries_defined and fan_input.fan_inlet_reference and fan_input.fan_outlet_reference and not has_blocking_diagnostics:
@@ -409,6 +439,7 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         or not fan_input.boundaries_defined
         or not fan_input.fan_inlet_reference
         or not fan_input.fan_outlet_reference
+        or not velocities_available
     ):
         status = FanCalculationStatus.PRELIMINARY
     else:
