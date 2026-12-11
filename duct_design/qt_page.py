@@ -287,7 +287,6 @@ class DuctDesignTab(QWidget):
         )
         self.roughness_provenance_label.setObjectName("ductRoughnessProvenance")
         self.roughness_provenance_label.setWordWrap(True)
-        self.roughness_provenance_label.setObjectName("hint")
         criteria.addWidget(self.roughness_provenance_label, 9, 0, 1, 4)
         left.addWidget(criteria_group)
 
