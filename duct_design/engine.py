@@ -10,6 +10,8 @@ import math
 from dataclasses import dataclass
 from typing import Iterable
 
+from .catalog import DuctCatalogRepository
+
 CFM_TO_M3_S = 0.0004719474432
 FT_TO_M = 0.3048
 IN_TO_M = 0.0254
@@ -45,6 +47,7 @@ class DuctDesignOptions:
     size_step_in: float = 1.0
     max_aspect_ratio: float = 4.0
     air_temperature_c: float = 20.0
+    air_relative_humidity_pct: float | None = None
     absolute_pressure_kpa: float = 101.325
     roughness_mm: float = 0.09
 
@@ -134,14 +137,16 @@ def validate_design_options(options: DuctDesignOptions) -> None:
         raise DuctDesignCalculationError("Maximum aspect ratio must be at least 1.0.")
 
 
-def air_properties(temperature_c: float, absolute_pressure_kpa: float) -> tuple[float, float]:
-    """Return dry-air density (kg/m³) and dynamic viscosity (Pa·s).
-
-    Density uses the ideal-gas relation. Viscosity uses Sutherland's formula.
-    """
+def air_properties(temperature_c: float, absolute_pressure_kpa: float, relative_humidity_pct: float | None = None) -> tuple[float, float]:
+    """Use an exact internal catalog state, falling back to the existing dry-air model."""
     _finite_positive("absolute pressure", absolute_pressure_kpa)
     if not math.isfinite(temperature_c) or temperature_c <= -273.15:
         raise DuctDesignCalculationError("Air temperature must be above absolute zero.")
+    if relative_humidity_pct is not None and (not math.isfinite(relative_humidity_pct) or not 0.0 <= relative_humidity_pct <= 100.0):
+        raise DuctDesignCalculationError("Relative humidity must be between 0 and 100%.")
+    catalog_values = DuctCatalogRepository().get_air_properties(temperature_c, absolute_pressure_kpa=absolute_pressure_kpa, relative_humidity_pct=relative_humidity_pct)
+    if catalog_values is not None:
+        return catalog_values
     temp_k = temperature_c + 273.15
     density = absolute_pressure_kpa * 1000.0 / (AIR_GAS_CONSTANT * temp_k)
     mu_ref = 1.716e-5
@@ -224,13 +229,15 @@ def evaluate_rectangular_duct(
 
     width_m, height_m = width_in * IN_TO_M, height_in * IN_TO_M
     area_m2 = width_m * height_m
-    flow_m3_s = segment.airflow_cfm * CFM_TO_M3_S
+    lps_per_cfm = DuctCatalogRepository().get_conversion_factor("L/s per cfm")
+    cfm_to_m3_s = (lps_per_cfm / 1000.0) if lps_per_cfm is not None else CFM_TO_M3_S
+    flow_m3_s = segment.airflow_cfm * cfm_to_m3_s
     velocity_m_s = flow_m3_s / area_m2
     eq_d_m = rectangular_equivalent_diameter_m(width_m, height_m)
     hydraulic_d_m = rectangular_hydraulic_diameter_m(width_m, height_m)
     eq_area_m2 = math.pi * eq_d_m**2 / 4.0
     eq_velocity_m_s = flow_m3_s / eq_area_m2
-    density, viscosity = air_properties(options.air_temperature_c, options.absolute_pressure_kpa)
+    density, viscosity = air_properties(options.air_temperature_c, options.absolute_pressure_kpa, options.air_relative_humidity_pct)
     reynolds = density * eq_velocity_m_s * eq_d_m / viscosity
     friction_factor, transitional = _friction_factor(
         reynolds, eq_d_m, options.roughness_mm / 1000.0
