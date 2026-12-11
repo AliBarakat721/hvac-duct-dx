@@ -1457,7 +1457,7 @@ def _build_workflow(app):
         # Reserve enough room for the complete label and icon. The workflow
         # remains horizontally scrollable instead of compressing tab captions.
         label_width = QFontMetrics(b.font()).horizontalAdvance(name)
-        b.setMinimumWidth(label_width + 54)
+        b.setMinimumWidth(label_width + 76)
         b.setMinimumHeight(42)
         b.setToolTip(f"Open {name}")
         b.setAccessibleName(f"Open {name} page")
