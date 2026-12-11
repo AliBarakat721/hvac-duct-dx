@@ -1388,16 +1388,22 @@ class App(QMainWindow):
         if previous_record and (
             not system_id or str(previous_record.get("system_id") or "") == system_id
         ):
-            target_index = combo.findData(previous_room_id)
+            target_index = next(
+                (
+                    index for index, record in enumerate(records)
+                    if record["room_id"] == previous_room_id
+                ),
+                -1,
+            )
         if target_index < 0 and system_id:
-            for index, record in enumerate(records):
-                if str(record.get("system_id") or "") == system_id:
-                    target_index = index
-                    break
-        if target_index < 0 and records and combo.currentIndex() < 0:
-            target_index = 0
+            target_index = next(
+                (
+                    index for index, record in enumerate(records)
+                    if str(record.get("system_id") or "").strip() == system_id
+                ),
+                -1,
+            )
 
-        previous_index = combo.currentIndex()
         previous_data = combo.currentData()
         self._p3_syncing_system = True
         combo.blockSignals(True)
@@ -1406,12 +1412,15 @@ class App(QMainWindow):
             for record in records:
                 label = record.get("room_name") or record.get("room_id")
                 combo.addItem(str(label), record["room_id"])
-            if 0 <= target_index < combo.count():
-                combo.setCurrentIndex(target_index)
+            # QComboBox selects row zero automatically when items are added.
+            # Clear that implicit selection if no room belongs to the active system.
+            combo.setCurrentIndex(
+                target_index if 0 <= target_index < combo.count() else -1
+            )
         finally:
             combo.blockSignals(False)
             self._p3_syncing_system = False
-        return previous_data != combo.currentData() or previous_index != combo.currentIndex()
+        return previous_data != combo.currentData()
 
     def _p3_on_system_combo_changed(self, *_):
         """Selecting a Phase 3 room also selects its owning HAP system."""
@@ -1439,7 +1448,7 @@ class App(QMainWindow):
             self._p3_reset_active_selection(
                 f"Active system changed to {system_id}. Load Requirements "
                 "before requesting or confirming equipment.")
-            self._load_system_into_fields(system_index)
+            self._load_system_into_fields(system_index, run_legacy_search=False)
         else:
             self._p3_reset_active_selection(
                 "Room/system changed. Load Requirements to evaluate this selection.")
@@ -5852,8 +5861,8 @@ class App(QMainWindow):
             self._updating_systems = False
         self._load_system_into_fields(idx)
 
-    def _load_system_into_fields(self, idx):
-        """Fill the input fields from system idx and run a search."""
+    def _load_system_into_fields(self, idx, *, run_legacy_search=True):
+        """Load one system; optionally run the separate legacy catalog search."""
         if not (0 <= idx < len(self.systems)):
             return
         s = self.systems[idx]
@@ -5895,15 +5904,21 @@ class App(QMainWindow):
 
         has_esp = self._apply_imported_esp(s.get("esp"))
 
-        # Mark as Searched (if not already Added)
-        if s["status"] == "Pending":
-            s["status"] = "Searched"
-            self._render_systems_table()
-
-        self.search()
+        if run_legacy_search:
+            # The legacy Catalog Search owns its own status transition and search.
+            if s["status"] == "Pending":
+                s["status"] = "Searched"
+                self._render_systems_table()
+            self.search()
         self._update_systems_nav()
 
-        if has_esp:
+        if not run_legacy_search:
+            self.status.setText(
+                f"{s['name']}: active for Engineering Selection (Phase 3). "
+                "Load Requirements before evaluating equipment."
+            )
+            self.status.setStyleSheet("color: #93c5fd;")
+        elif has_esp:
             self.status.setText(
                 f"📚 {s['name']}: {s['total_btu']:,.0f} Btu/hr  •  "
                 f"{s['cfm']:,.0f} CFM  —  click ⭐ Add Best Match"
