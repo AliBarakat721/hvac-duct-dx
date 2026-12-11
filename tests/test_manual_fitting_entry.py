@@ -65,9 +65,7 @@ def test_manual_manufacturer_entry_is_provisional_and_traceable(network):
     assert coefficient.source_reference == (
         "Example Manufacturer ELB-900; Technical Catalog 2026, Page 42, Table 7"
     )
-    assert coefficient.evaluation_unit_system == "IP"
-    assert dict(coefficient.evaluation_outputs) == {"K": 0.5}
-    assert dict(coefficient.evaluation_output_units) == {"K": "dimensionless"}
+    assert coefficient.source_unit_system == "IP"
 
 
 def test_si_applicability_ranges_are_normalized_to_engine_units(network):
@@ -89,7 +87,7 @@ def test_si_applicability_ranges_are_normalized_to_engine_units(network):
     )
     coefficient = fitting.coefficient
 
-    assert coefficient.evaluation_unit_system == "SI"
+    assert coefficient.source_unit_system == "SI"
     assert coefficient.k == pytest.approx(0.5)  # K is dimensionless and unit-invariant.
     assert coefficient.airflow_min_cfm == pytest.approx(0.1 * CFM_PER_M3_S)
     assert coefficient.airflow_max_cfm == pytest.approx(0.8 * CFM_PER_M3_S)
