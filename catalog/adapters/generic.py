@@ -56,6 +56,11 @@ _EXTRA_ALIASES: dict[str, tuple[str, ...]] = {
         "esp in. wg", "esp in wg",
     ),
     "esp_pa": ("esp pa", "external static pressure pa"),
+    "fan_speed": ("fan speed", "speed"),
+    "indoor_db_c": ("indoor db c", "indoor dry bulb c"),
+    "indoor_wb_c": ("indoor wb c", "indoor wet bulb c"),
+    "outdoor_db_c": ("outdoor db c", "outdoor dry bulb c"),
+    "heating_outdoor_condition": ("heating outdoor condition", "heating outdoor db/wb"),
     "max_esp_inwg": ("max esp inwg", "maximum esp", "max esp"),
     "sound_dba": (
         "sound dba", "sound level dba", "sound pressure dba", "indoor sound dba",
