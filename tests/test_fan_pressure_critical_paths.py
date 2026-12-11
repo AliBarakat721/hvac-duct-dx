@@ -2,6 +2,14 @@
 
 import pytest
 
+from duct_design.network.models import NetworkType
+from duct_design.network.pressure_analysis import (
+    CriticalPathAnalysisResult,
+    PressureAnalysisStatus,
+    PressureSegmentResult,
+    PressureTerminalPath,
+)
+
 from duct_design.fan import (
     BoundaryClassification,
     FanPressureInput,
@@ -175,3 +183,58 @@ def test_invalid_fan_design_airflow_returns_incomplete_without_raising():
         diagnostic.code == "invalid_design_airflow"
         for diagnostic in result.diagnostics
     )
+
+@pytest.mark.parametrize(
+    ("network_type", "segment_order"),
+    [
+        ("SUPPLY", ("upstream", "terminal")),
+        ("RETURN", ("terminal", "upstream")),
+    ],
+)
+def test_terminal_pressure_contribution_uses_terminal_branch_airflow(
+    network_type, segment_order
+):
+    terminal_segment = PressureSegmentResult(
+        "terminal", 350.0, 0.1, 0.0, 0.1
+    )
+    upstream_segment = PressureSegmentResult(
+        "upstream", 1000.0, 0.2, 0.0, 0.2
+    )
+    segment_by_name = {
+        "terminal": terminal_segment,
+        "upstream": upstream_segment,
+    }
+    ordered_segments = tuple(segment_by_name[name] for name in segment_order)
+    analysis = CriticalPathAnalysisResult(
+        network_id="N1",
+        network_type=NetworkType(network_type),
+        pressure_unit="in.w.g.",
+        critical_terminal_id="T1",
+        critical_path_segment_ids=tuple(item.segment_id for item in ordered_segments),
+        critical_path_pressure_loss_inwg=0.3,
+        critical_path_segments=ordered_segments,
+        terminal_paths=(
+            PressureTerminalPath(
+                terminal_id="T1",
+                node_id="T1-NODE",
+                segment_ids=tuple(item.segment_id for item in ordered_segments),
+                segment_losses=ordered_segments,
+                straight_loss_inwg=0.3,
+                fitting_loss_inwg=0.0,
+                total_loss_inwg=0.3,
+                terminal_pressure_loss_inwg=0.15,
+            ),
+        ),
+        diagnostics=(),
+        status=PressureAnalysisStatus.COMPLETE,
+        pressure_budget_complete=True,
+    )
+
+    path = pressure_path_from_critical_path(analysis, airflow_cfm=1000.0)
+    terminal = next(
+        item for item in path.contributions
+        if item.component_type is PressureComponentType.TERMINAL
+    )
+
+    assert path.design_airflow_cfm == pytest.approx(1000.0)
+    assert terminal.airflow_cfm == pytest.approx(350.0)
