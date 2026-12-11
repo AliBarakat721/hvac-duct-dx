@@ -429,6 +429,48 @@ def test_saved_p4_network_recalculation_uses_canonical_state():
     assert p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "CURRENT"
 
 
+
+def test_saved_fitting_input_reconstructs_typed_enum_and_geometry_fields():
+    from duct_design.fitting.models import (
+        CoefficientSource,
+        CoefficientValidity,
+        FittingCoefficient,
+        FittingGeometry,
+        FittingInput,
+        FittingType,
+        ReferenceVelocity,
+    )
+    from duct_design.orchestrator import to_primitive
+    from integration.cad_p4_application import _fitting_input_from_dict
+
+    original = FittingInput(
+        fitting_id="FIT-ELBOW-1",
+        segment_id="SUP-MAIN",
+        fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        airflow_cfm=800.0,
+        air_density_kg_m3=1.204,
+        coefficient=FittingCoefficient(
+            coefficient_id="COEF-ELBOW-1",
+            fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+            k=0.42,
+            reference_velocity=ReferenceVelocity.INLET,
+            source=CoefficientSource.USER_SUPPLIED,
+            source_reference="Engineering schedule E-01",
+            validity=CoefficientValidity.PROVISIONAL,
+            flow_directions=("FORWARD",),
+        ),
+        geometry=FittingGeometry(
+            inlet_width_in=18.0,
+            inlet_height_in=12.0,
+            angle_deg=90.0,
+            radius_in=9.0,
+        ),
+        reference_velocity_fpm=900.0,
+    )
+
+    restored = _fitting_input_from_dict(to_primitive(original))
+    assert restored == original
+
 def test_legacy_p4_network_without_saved_calculation_inputs_fails_closed():
     from copy import deepcopy
     from integration.cad_p4_application import (
@@ -445,7 +487,7 @@ def test_legacy_p4_network_without_saved_calculation_inputs_fails_closed():
 
 
 
-def test_main_return_airflow_handler_updates_canonical_p4_and_marks_dirty(monkeypatch):
+def test_main_return_airflow_handler_updates_canonical_p4_and_marks_dirty():
     import main
     from types import SimpleNamespace
 
