@@ -17,16 +17,32 @@ class EquipmentSelectionEngine:
         self.repository = repository
 
     def _resolve_fan_speed(self, airflow_table, cooling_table, model_id, requested_speed):
-        requested = requested_speed if requested_speed != "Any" else "High"
-        available = (
-            self.repository.available_speeds(airflow_table, model_id)
-            | self.repository.available_speeds(cooling_table, model_id)
+        airflow_speeds = self.repository.available_speeds(
+            airflow_table, model_id
         )
+        cooling_speeds = self.repository.available_speeds(
+            cooling_table, model_id
+        )
+        # A selectable speed must have both airflow and cooling operating data.
+        available = airflow_speeds & cooling_speeds
         if not available:
-            return None, f"fan speed {requested} unavailable in catalog"
-        if requested in available:
-            return requested, ""
-        return None, f"fan speed {requested} is not published for this model; no substitution made"
+            return None, "no common fan speed has both airflow and cooling data"
+        if requested_speed == "Any":
+            for preferred in ("High", "Medium", "Low"):
+                if preferred in available:
+                    note = (
+                        "" if preferred == "High"
+                        else f"fan speed Any resolved to {preferred}; High is not published"
+                    )
+                    return preferred, note
+            selected = sorted(available)[-1]
+            return selected, f"fan speed Any resolved to published speed {selected}"
+        if requested_speed in available:
+            return requested_speed, ""
+        return None, (
+            f"fan speed {requested_speed} is not published with both airflow "
+            "and cooling data; no substitution made"
+        )
 
     def select(self, request: EquipmentSelectionRequest) -> list[EquipmentSelectionResult]:
         try:
@@ -215,6 +231,12 @@ class EquipmentSelectionEngine:
                     reasons.append(
                         "cooling operating point below required ESP"
                     )
+                elif airflow_esp is not None and abs(
+                    airflow_esp - float(cap_row[2])
+                ) > 0.005:
+                    reasons.append(
+                        "airflow and cooling data do not share the same ESP operating point"
+                    )
             ok_cap = (cap >= request.required_capacity if request.required_capacity else True) \
                 and not anomaly_excluded
             ok_sens = sens_cap >= request.required_sensible_capacity \
@@ -228,6 +250,7 @@ class EquipmentSelectionEngine:
                     and cap_row is not None
                     and cap_row[2] is not None
                     and cap_row[2] >= request.required_esp - eps
+                    and abs(airflow_esp - float(cap_row[2])) <= 0.005
                 )
             else:
                 ok_esp = maxesp is None or maxesp >= request.required_esp
