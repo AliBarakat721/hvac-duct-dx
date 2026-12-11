@@ -6593,13 +6593,18 @@ class App(QMainWindow):
             line = (
                 f"{room_result.project_room_id}: {selected.quantity} × "
                 f"{selected.model_id} at "
-                f"{room_result.allocated_room_airflow_cfm:,.0f} allocated CFM; "
+                f"{room_result.allocated_room_airflow_cfm:,.0f} allocated CFM "
+                f"({selected.airflow_per_diffuser_cfm:,.0f} CFM each); "
                 f"catalog ΔP {selected.pressure_drop_inwg if selected.pressure_drop_inwg is not None else '—'} "
                 f"in.wg; NC {selected.nc_numeric if selected.nc_numeric is not None else '—'}"
             )
             screening = selected.candidate.get("air_distribution_screening", {})
             if screening.get("status") == "screened":
                 throws_ft = screening.get("throw_zone3_ft_by_terminal_velocity_fpm", {})
+                if screening.get("mounting_height_m") is not None:
+                    line += f"; mounting height {screening['mounting_height_m']:.2f} m"
+                if screening.get("room_span_m") is not None:
+                    line += f"; room bounding span {screening['room_span_m']:.2f} m"
                 line += (
                     f"; ASHRAE Zone 3 screening T50/T100/T150 = "
                     f"{throws_ft.get('50.0', float('nan')):.1f}/"
@@ -6621,7 +6626,9 @@ class App(QMainWindow):
                     if t100 is not None:
                         alternative_labels.append(
                             f"{alternative.get('model_id')} "
-                            f"({alternative.get('quantity')} ×, T100 {t100:.1f} ft)"
+                            f"({alternative.get('quantity')} ×, "
+                            f"{alternative.get('airflow_per_diffuser_cfm', 0):.0f} CFM each, "
+                            f"T100 {t100:.1f} ft)"
                         )
                 else:
                     alternative_labels.append(
