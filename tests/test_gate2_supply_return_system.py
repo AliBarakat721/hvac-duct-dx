@@ -1,7 +1,5 @@
 """Gate 2 regressions for complete Supply/Return fan circuits."""
 
-from dataclasses import replace
-
 import pytest
 
 from duct_design import (
@@ -209,7 +207,6 @@ def test_system_fingerprints_are_stable_when_network_input_order_changes():
 
     assert forward.input_fingerprint == reverse.input_fingerprint
     assert forward.result_fingerprint == reverse.result_fingerprint
-
 
 
 def test_complete_system_esp_passes_only_with_verified_operating_point_evidence():
