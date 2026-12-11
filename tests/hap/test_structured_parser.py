@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from hap import StructuredHAPParser
 
 ROOT = Path(__file__).parents[2]
@@ -51,3 +53,6 @@ def test_measurement_parser_uses_shared_number_normalizer():
     value = StructuredHAPParser._measurement(section, r"Total\s+coil\s+load", r"Btu\s*/?\s*h(?:r)?", "load")
     assert value.value == 1234.5
     assert value.normalized_value == 1234.5
+    watts = HAPSection("cooling_sizing", "Cooling", 1, 1, "Total coil load 1000 W")
+    watt_value = StructuredHAPParser._measurement(watts, r"Total\\s+coil\\s+load", r"MBH|kW|W|Btu\\s*/?\\s*h(?:r)?", "load")
+    assert watt_value.normalized_value == pytest.approx(3412.142)
