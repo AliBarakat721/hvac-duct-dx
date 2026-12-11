@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
@@ -89,7 +90,7 @@ class ProjectNetworkWorkspace(QWidget):
     @staticmethod
     def _item(parent: QTreeWidgetItem, label: str, state: str, details: str) -> QTreeWidgetItem:
         item = QTreeWidgetItem(parent, [label, state])
-        item.setData(0, 32, details)
+        item.setData(0, Qt.UserRole, details)
         return item
 
     def set_project_state(self, p4_state: Mapping[str, Any] | None) -> None:
@@ -126,7 +127,7 @@ class ProjectNetworkWorkspace(QWidget):
                 self.network_tree,
                 [f"{network_type} · {network_id} · {system_id}", status],
             )
-            top.setData(0, 32, self._network_details(network_id, entry, status, reason))
+            top.setData(0, Qt.UserRole, self._network_details(network_id, entry, status, reason))
 
             nodes = self._mapping_by_id(network.get("nodes"), "node_id")
             segments = self._mapping_by_id(network.get("segments"), "segment_id")
@@ -235,4 +236,4 @@ class ProjectNetworkWorkspace(QWidget):
         if current is None:
             self.details.clear()
             return
-        self.details.setPlainText(str(current.data(0, 32) or current.text(0)))
+        self.details.setPlainText(str(current.data(0, Qt.UserRole) or current.text(0)))
