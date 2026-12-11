@@ -109,7 +109,11 @@ def test_qt_network_button_runs_controller_engine_and_renders_branch_results(qt_
     assert '\"critical_terminal_id\": \"B\"' in page.engineering_output.toPlainText()
     assert result.fan_result is not None
     assert result.fan_result.fan_total_pressure_inwg is None
-    assert result.fan_result.status.value == "INCOMPLETE"
+    assert result.fan_result.status.value == "PRELIMINARY"
+    assert any(
+        diagnostic.code == "missing_boundary_velocity"
+        for diagnostic in result.fan_result.diagnostics
+    )
     page.close()
 
 
