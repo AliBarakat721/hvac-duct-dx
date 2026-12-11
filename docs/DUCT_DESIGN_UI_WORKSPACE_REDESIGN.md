@@ -22,7 +22,7 @@ The Project Networks tab consumes a defensive copy of the persisted P4 state thr
 
 It displays the stored network identity/type/system, nodes, segments, terminal records, canonical terminal mappings, mapped room IDs, explicit return-air records (including unmapped records as BLOCKED), input/result fingerprints, dependency status, critical-path evidence, ESP verification evidence, and stored fitting-loss provenance where present.
 
-The topology view is intentionally **read-only** in this increment. It does not create a second `DuctNetwork` model. A narrow validated service now supports editing the airflow of exactly one explicitly mapped return grille: it updates both the `ReturnAirTerminalRecord` and the corresponding typed `DuctTerminal`, increments the record revision, validates the network, and marks the saved result STALE. A system-level return airflow is never divided among multiple return grilles; multi-terminal systems remain blocked until each room's airflow is explicitly allocated. A missing P4 calculation snapshot is displayed as BLOCKED; stale results remain STALE.
+The topology view is read-only, but the workspace includes a guarded **Edit Selected Return Airflow** action for an explicitly mapped grille. The validated service updates both the `ReturnAirTerminalRecord` and the corresponding typed `DuctTerminal`, updates a previously matching explicit source total from the terminal sum, increments the record revision, validates the network, and marks the saved result STALE. The editor requires every terminal in that RETURN network to have one explicit matching P4 return record. The system-level return airflow control is applied only when exactly one return record exists; it is never divided among multiple return grilles. A missing P4 calculation snapshot or mapping is displayed as BLOCKED; stale results remain STALE.
 
 ### Pressure and ESP disclosure
 
@@ -53,7 +53,7 @@ The provenance label is informational and does not alter the calculation engine'
 ## Remaining work before this redesign can be considered complete
 
 1. Define validated P4 network topology editing/creation commands using the existing typed model and application service; do not write directly from the widget.
-2. Complete UI capture and relationship editing for unmapped return grilles and multi-room return airflow allocations.
+2. Complete UI capture and relationship editing for unmapped return grilles; add explicit per-room return airflow records and terminal mapping for multi-room systems.
 3. Verify Supply and Return pressure/ESP boundaries separately; do not claim Return pressure verification where unsupported.
 4. Surface complete fitting coefficient provenance and applicability, including records that are provisional or unsupported.
 5. Wire and verify dependency invalidation for equipment confirmation, HAP source changes, canonical room geometry, diffuser placement, return airflow, CAD mapping changes, and network topology; verify current/stale/blocked transitions, report gates, and project save/open round trips.
