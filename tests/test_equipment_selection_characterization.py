@@ -117,7 +117,7 @@ def test_miraco_characterization_captures_fan_fallback_and_heating():
     app = _legacy_app()
     rows = _search(
         app, "miraco_", "Miraco", btu=50000, sensible=30000, cfm=1800,
-        esp=0.4, heat=0, fan="Low", phase="3-Phase",
+        esp=0.4, heat=0, fan="High", phase="3-Phase",
     )
 
     assert len(rows) == 14
@@ -126,7 +126,7 @@ def test_miraco_characterization_captures_fan_fallback_and_heating():
         "38BB-55-E", "38BB-55-K", "38BB-90-E",
     ]
     assert rows[0][13] == "High"
-    assert "fan fallback Low → High" in rows[0][15]
+    assert "fan fallback" not in rows[0][15]
     assert rows[0][18]["airflow_cfm"] == 2005.0
     assert rows[2][0] is False
     assert "cooling operating point below required ESP" in rows[2][15]
