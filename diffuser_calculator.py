@@ -1742,10 +1742,6 @@ def evaluate_layout(total_cfm: float,
         raise TypeError("evaluate_layout requires room")
     if not math.isfinite(total_cfm) or total_cfm <= 0:
         raise ValueError("total_cfm must be finite and > 0")
-    if isinstance(max_qty, bool) or not isinstance(max_qty, int) or max_qty < 1:
-        raise ValueError("max_qty must be a positive integer")
-    if isinstance(top, bool) or not isinstance(top, int) or top < 0:
-        raise ValueError("top must be a non-negative integer")
     _validate_area_limits(max_area_per_diffuser_ft2, min_area_per_diffuser_ft2)
     _reject_total_load(total_load_btuh)
     sensible_load = sensible_load_btuh
@@ -2215,6 +2211,10 @@ def rank_options(total_cfm: float, application: str = "office_priv",
     """
     if not math.isfinite(total_cfm) or total_cfm <= 0:
         raise ValueError("total_cfm must be finite and > 0")
+    if isinstance(max_qty, bool) or not isinstance(max_qty, int) or max_qty < 1:
+        raise ValueError("max_qty must be a positive integer")
+    if isinstance(top, bool) or not isinstance(top, int) or top < 0:
+        raise ValueError("top must be a non-negative integer")
     _validate_area_limits(max_area_per_diffuser_ft2, min_area_per_diffuser_ft2)
     _reject_total_load(total_load_btuh)
     sensible_load = sensible_load_btuh
