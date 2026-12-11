@@ -147,8 +147,13 @@ def air_properties(temperature_c: float, absolute_pressure_kpa: float, relative_
     catalog_values = _DUCT_CATALOG.get_air_properties(temperature_c, absolute_pressure_kpa=absolute_pressure_kpa, relative_humidity_pct=relative_humidity_pct)
     if catalog_values is not None:
         return catalog_values
+    catalog_viscosity = _DUCT_CATALOG.get_air_viscosity(
+        temperature_c, relative_humidity_pct
+    )
     temp_k = temperature_c + 273.15
     density = absolute_pressure_kpa * 1000.0 / (AIR_GAS_CONSTANT * temp_k)
+    if catalog_viscosity is not None:
+        return density, catalog_viscosity
     mu_ref = 1.716e-5
     sutherland_k = 111.0
     viscosity = mu_ref * (temp_k / 273.15) ** 1.5 * (273.15 + sutherland_k) / (temp_k + sutherland_k)
