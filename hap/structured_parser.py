@@ -57,14 +57,14 @@ class StructuredHAPParser:
         fan_section = sections.get("fan_sizing")
         ventilation_section = sections.get("ventilation")
         cooling = CoolingData(
-            total_load=self._measurement(cooling_section, r"Total\s+coil\s+load", r"MBH|kW|Btu\s*/?\s*h(?:r)?", "load"),
-            sensible_load=self._measurement(cooling_section, r"Sensible\s+coil\s+load", r"MBH|kW|Btu\s*/?\s*h(?:r)?", "load"),
+            total_load=self._measurement(cooling_section, r"Total\s+coil\s+load", r"MBH|kW|W|Btu\s*/?\s*h(?:r)?", "load"),
+            sensible_load=self._measurement(cooling_section, r"Sensible\s+coil\s+load", r"MBH|kW|W|Btu\s*/?\s*h(?:r)?", "load"),
             total_tons=self._measurement(cooling_section, r"Total\s+coil\s+load", r"Tons?", "tons"),
             airflow=self._measurement(cooling_section, r"Coil\s+CFM\s+at", r"CFM", "airflow"),
             shr=self._measurement(cooling_section, r"Sensible\s+heat\s+ratio", r"%", "shr", unit_optional=True),
         )
         heating = HeatingData(
-            load=self._measurement(heating_section, r"Max\s+coil\s+load", r"MBH|kW|Btu\s*/?\s*h(?:r)?", "load"),
+            load=self._measurement(heating_section, r"Max\s+coil\s+load", r"MBH|kW|W|Btu\s*/?\s*h(?:r)?", "load"),
             airflow=self._measurement(heating_section, r"Coil\s+CFM\s+at", r"CFM", "airflow"),
         )
         fan = FanData(
