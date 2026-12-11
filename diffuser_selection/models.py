@@ -33,6 +33,9 @@ class DiffuserSelectionRequest:
     max_quantity: int = 8
     tolerance_cfm: float = 1.0
     metadata: Mapping[str, Any] = field(default_factory=dict)
+    # Appended to preserve the positional order of the pre-existing request API.
+    pressure_basis: str = "total"
+    pressure_limit_mode: str | None = None
 
 
 @dataclass(frozen=True)
