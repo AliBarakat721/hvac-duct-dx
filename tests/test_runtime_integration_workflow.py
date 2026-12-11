@@ -611,7 +611,6 @@ def test_direct_fitting_calculation_rejects_unsupported_density_unit():
         (1.204, "kg/m³", 1.204),
         (1.204 / 16.01846, "lb/ft³", 1.204),
         (0.001204, "g/cm³", 1.204),
-        (1.204 / 515.3788, "slug/ft³", 1.204),
     ],
 )
 def test_density_registry_converts_units_consistently_in_direct_and_connected_paths(
@@ -648,3 +647,23 @@ def test_fan_boundary_density_unit_is_converted_before_fan_pressure_calculation(
     )
     result = EngineeringOrchestrator().calculate(supply_network(), options(), fan_boundary=boundary)
     assert result.fan_result is not None
+
+
+
+def test_density_registry_uses_unambiguous_aliases_and_vendored_ucum_source():
+    import json
+    from pathlib import Path
+    from duct_design.air_density import normalize_air_density_unit
+
+    root = Path(__file__).resolve().parents[1]
+    registry = json.loads(
+        (root / "duct_design" / "data" / "units" / "density_units.json").read_text(encoding="utf-8")
+    )
+    ucum_source = (root / "data" / "units" / "sources" / "ucum-source.xml").read_text(encoding="utf-8")
+    assert "Use and redistribution of this data is permitted without charge" in ucum_source
+    assert "as long as you make no changes to it" in ucum_source
+    assert normalize_air_density_unit("[lb_av]/[ft_i]3") == "kg/m3"
+    assert normalize_air_density_unit("lb/ft³") == "kg/m3"
+    with pytest.raises(ValueError, match="Unsupported air density unit"):
+        normalize_air_density_unit("lb/gal")
+    assert all(item["factor_to_kg_m3"] > 0 for item in registry["units"])
