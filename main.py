@@ -1716,7 +1716,7 @@ class App(QMainWindow):
 
         self.project_relationships = result.relationships
         self._p4_state = result.p4_state
-        self.duct_design_page.set_project_network_state(self._p4_state)
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
         self._mark_project_dirty()
         self._refresh_relationship_diagnostics()
         self.status.setText(
@@ -1781,7 +1781,7 @@ class App(QMainWindow):
 
         self._p4_state = next_state
         self._unified_dependencies = ctx.unified_dependencies
-        self.duct_design_page.set_project_network_state(self._p4_state)
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
         self._mark_project_dirty()
         self.status.setText(
             f"Return grille {return_grille_id} updated to {float(airflow_cfm):g} CFM. "
@@ -1811,7 +1811,7 @@ class App(QMainWindow):
         self.project_relationships = result.relationships
         self._unified_dependencies = ctx.unified_dependencies
         self._p4_state = result.p4_state
-        self.duct_design_page.set_project_network_state(self._p4_state)
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
         self._mark_project_dirty()
         self._refresh_relationship_diagnostics()
         self.status.setText(
@@ -1876,7 +1876,7 @@ class App(QMainWindow):
                 "selection_id": selection.selection_id,
             },
         )
-        self.duct_design_page.set_project_network_state(self._p4_state)
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
         self._p3_revalidations.pop(selection.selection_id, None)
         self._mark_project_dirty()
         self._p3_render_saved()
@@ -2535,7 +2535,7 @@ class App(QMainWindow):
             self.project_relationships = project_relationships
             self._unified_dependencies = unified_dependencies
             self._p4_state = p4_state
-            self.duct_design_page.set_project_network_state(self._p4_state)
+            self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
             self._cad_drawing_sources = cad_drawing_sources
             self._cad_drawing_contexts = cad_drawing_contexts
             self._project_dirty = False
@@ -2557,7 +2557,7 @@ class App(QMainWindow):
             self.project_relationships = previous["project_relationships"]
             self._unified_dependencies = previous["unified_dependencies"]
             self._p4_state = previous["p4_state"]
-            self.duct_design_page.set_project_network_state(self._p4_state)
+            self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
             self._cad_drawing_sources = previous["cad_drawing_sources"]
             self._cad_drawing_contexts = previous["cad_drawing_contexts"]
             self.raw = previous["raw"]
@@ -5907,7 +5907,7 @@ class App(QMainWindow):
                         "allocation_revision": allocation.allocation_revision,
                     },
                 )
-            self.duct_design_page.set_project_network_state(self._p4_state)
+            self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
             self._mark_project_dirty()
             results = []
             for allocation in target_allocations:
@@ -5929,7 +5929,7 @@ class App(QMainWindow):
 
         for result in results:
             record_p4_diffuser_result(self._p4_state, result)
-        self.duct_design_page.set_project_network_state(self._p4_state)
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
         total_quantity = sum(result.diffuser_result.quantity for result in results)
         total_allocated = sum(result.allocated_room_airflow_cfm for result in results)
         models = {result.diffuser_result.model_id for result in results}
@@ -6844,13 +6844,13 @@ class App(QMainWindow):
                 network_id=network_id,
             )
         except (CadP4ApplicationError, TypeError, ValueError) as exc:
-            self.duct_design_page.set_project_network_state(self._p4_state)
+            self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
             self.status.setText(f"P4 network recalculation blocked: {exc}")
             return False
 
         self._p4_state = result.p4_state
         self.project_relationships = result.relationships
-        self.duct_design_page.set_project_network_state(self._p4_state)
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
         self._mark_project_dirty()
         self.status.setText(
             f"Canonical network {network_id} recalculated. Review validation, pressure "
@@ -6896,12 +6896,12 @@ class App(QMainWindow):
                 },
             )
         except (StopIteration, TypeError, ValueError) as exc:
-            self.duct_design_page.set_project_network_state(self._p4_state)
+            self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
             self._mark_project_dirty()
             self.status.setText(f"Return airflow update blocked: {exc}")
             return False
 
-        self.duct_design_page.set_project_network_state(self._p4_state)
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
         self._mark_project_dirty()
         self.status.setText(
             f"Return grille {return_grille_id} updated to {float(airflow_cfm):g} CFM. "
@@ -6961,7 +6961,7 @@ class App(QMainWindow):
                             "return_grille_id": record.get("return_grille_id"),
                         },
                     )
-                self.duct_design_page.set_project_network_state(self._p4_state)
+                self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
             self._mark_project_dirty()
             p4_allocations = [
                 record for record in (self._p4_state or {}).get("airflow_allocations", [])
