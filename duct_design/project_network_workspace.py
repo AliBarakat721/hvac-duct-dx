@@ -727,7 +727,18 @@ class ProjectNetworkWorkspace(QWidget):
         except (ImportError, TypeError, ValueError, KeyError) as exc:
             QMessageBox.warning(self, "Fitting Snapshot Invalid", str(exc))
             return
-        dialog = FittingInputEditorDialog(network, fittings, parent=self)
+        network_for_editor = deepcopy(dict(network))
+        network_result = self._mapping(snapshot.get("network_result"))
+        segment_results = self._mapping_by_id(
+            network_result.get("segments"), "segment_id"
+        )
+        for segment in network_for_editor.get("segments", ()):
+            if not isinstance(segment, dict):
+                continue
+            result = segment_results.get(str(segment.get("segment_id") or ""))
+            if result and result.get("calculated_airflow_cfm") is not None:
+                segment["airflow_cfm"] = result.get("calculated_airflow_cfm")
+        dialog = FittingInputEditorDialog(network_for_editor, fittings, parent=self)
         if dialog.exec() == QDialog.Accepted:
             self.fitting_inputs_edit_requested.emit(network_id, dialog.fittings)
 
