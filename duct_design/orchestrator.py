@@ -275,7 +275,6 @@ class EngineeringOrchestrator:
         if not isinstance(network, DuctNetwork):
             raise EngineeringWorkflowError("A typed DuctNetwork is required.")
         fittings = tuple(fittings)
-        _validate_fitting_fan_density(fittings, fan_boundary)
         fitting_segments = {item.segment_id for item in fittings}
         segment_by_id = {item.segment_id: item for item in network.segments}
         if len(segment_by_id) != len(network.segments):
@@ -288,6 +287,7 @@ class EngineeringOrchestrator:
                 raise EngineeringWorkflowError(
                     f"Segment {segment_id} has legacy ΣK and typed fittings; refusing to count both mechanisms."
                 )
+        _validate_fitting_fan_density(fittings, fan_boundary)
 
         # Network sizing uses only legacy aggregate K for segments that do not
         # carry typed fittings. Typed losses are added to the same result model
