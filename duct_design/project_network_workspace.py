@@ -219,7 +219,12 @@ class ProjectNetworkWorkspace(QWidget):
                     f"Source: {record.get('source') or 'Not recorded'}\n"
                     f"Provenance: {record.get('provenance') or 'Not recorded'}"
                 )
-                self._item(return_group, label, "EXPLICIT", detail)
+                mapping_state = (
+                    "MAPPED"
+                    if network_type == "RETURN" and record.get("terminal_id")
+                    else "BLOCKED"
+                )
+                self._item(return_group, label, mapping_state, detail)
 
             fitting_records = snapshot.get("fitting_results") or []
             fitting_group = QTreeWidgetItem(top, [f"Fitting evidence ({len(fitting_records)})", "PROVENANCE"])
