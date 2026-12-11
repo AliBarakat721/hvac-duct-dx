@@ -129,7 +129,7 @@ def test_miraco_characterization_captures_fan_fallback_and_heating():
     assert "fan fallback" not in rows[0][15]
     assert rows[0][18]["airflow_cfm"] == 2005.0
     assert rows[2][0] is False
-    assert "cooling operating point below required ESP" in rows[2][15]
+    assert "cooling operating point unavailable at required ESP" in rows[2][15]
     assert rows[2][14] == 51182.1
     assert rows[2][7] == "380-400/3/50"
 
