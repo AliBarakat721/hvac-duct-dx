@@ -352,8 +352,35 @@ class DiffuserSelectionService:
                 rejected.append("no enabled diffuser operating point can carry the allocated room airflow")
             return self._rejected(request, DiffuserSelectionStatus.NO_CANDIDATE, rejected)
 
-        _, catalog, record, quantity, catalog_capacity = min(
-            candidates, key=lambda item: item[0])
+        ranked_candidates = sorted(candidates, key=lambda item: item[0])
+        _, catalog, record, quantity, catalog_capacity = ranked_candidates[0]
+        from air_distribution.selection import evaluate_selected_diffuser_screening
+
+        room_dimensions_m = request.metadata.get("room_dimensions_m")
+        mounting_height_m = request.metadata.get("mounting_height_m")
+        screening_alternatives = []
+        for _, alt_catalog, alt_record, alt_quantity, alt_capacity in ranked_candidates[:8]:
+            alt_flow = request.room_airflow_cfm / alt_quantity
+            alt_screening = evaluate_selected_diffuser_screening(
+                alt_record,
+                airflow_per_diffuser_cfm=alt_flow,
+                room_dimensions_m=room_dimensions_m,
+                mounting_height_m=mounting_height_m,
+            )
+            screening_alternatives.append({
+                "model_id": str(alt_record.get("model_id") or "unknown"),
+                "family": str(alt_record.get("family") or ""),
+                "catalog_id": alt_catalog.catalog_id,
+                "catalog_version": alt_catalog.version,
+                "quantity": alt_quantity,
+                "airflow_per_diffuser_cfm": alt_flow,
+                "catalog_rated_airflow_cfm": alt_capacity,
+                "screening": alt_screening,
+                "selection_rank_basis": (
+                    "existing catalog score (quantity, capacity margin, pressure, NC, neck); "
+                    "ASHRAE screening is informational and does not alter selection ranking"
+                ),
+            })
         in_fp = fingerprint({
             "room_id": request.room_id,
             "equipment_id": request.equipment_id,
@@ -375,6 +402,7 @@ class DiffuserSelectionService:
             "metadata": dict(request.metadata),
         })
         out_fp = fingerprint({
+            "air_distribution_screening_alternatives": screening_alternatives,
             "status": DiffuserSelectionStatus.SELECTED.value,
             "catalog_id": catalog.catalog_id,
             "catalog_version": catalog.version,
@@ -416,7 +444,10 @@ class DiffuserSelectionService:
                 "printed_page": record.get("printed_page"),
                 "verification_status": record.get("verification_status"),
             },
-            candidate=dict(record),
+            candidate={
+                **dict(record),
+                "air_distribution_screening_alternatives": screening_alternatives,
+            },
             input_fingerprint=in_fp,
             result_fingerprint=out_fp,
         )
