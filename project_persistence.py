@@ -1207,14 +1207,23 @@ def _validate_p4_state(
                 except (TypeError, ValueError) as exc:
                     raise ProjectFileError(
                         f"p4_state.networks[{network_id!r}] has invalid fan-boundary inputs: {exc}") from exc
-                if not math.isclose(
-                    float(network_boundary.air_density_kg_m3),
-                    float(boundary_density),
-                    rel_tol=1e-9,
-                    abs_tol=1e-12,
+                network_density = network_boundary.air_density_kg_m3
+                if (
+                    isinstance(network_density, bool)
+                    or not isinstance(network_density, (int, float))
+                    or not math.isfinite(float(network_density))
+                    or float(network_density) <= 0
+                    or not math.isclose(
+                        float(network_density),
+                        float(boundary_density),
+                        rel_tol=1e-9,
+                        abs_tol=1e-12,
+                    )
                 ):
                     raise ProjectFileError(
-                        f"p4_state.networks[{network_id!r}] fitting/fan density differs from its system boundary.")
+                        f"p4_state.networks[{network_id!r}] fan-boundary density "
+                        "must be finite, positive, and equal to its system boundary."
+                    )
                 fitting_rows = calculation_inputs.get("fittings")
                 if not isinstance(fitting_rows, (list, tuple)):
                     raise ProjectFileError(
