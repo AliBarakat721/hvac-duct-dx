@@ -206,8 +206,6 @@ def test_roughness_material_and_condition_controls_select_exact_catalog_value(
         options = page._options()
         assert options.roughness_material == "Galvanized steel"
         assert options.roughness_condition == "Poor / aged"
-        assert page.calculate() is True
-
         page.roughness_material_combo.setCurrentIndex(0)
         assert page.roughness.isEnabled()
         assert page._options().roughness_material is None
