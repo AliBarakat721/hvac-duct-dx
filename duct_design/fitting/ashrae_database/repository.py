@@ -1,6 +1,7 @@
 """Read-only SQLite repository and equation orchestration for ASHRAE fittings."""
 from __future__ import annotations
 import ast
+import hashlib
 import re
 import sqlite3
 from pathlib import Path
@@ -28,12 +29,18 @@ class AshraeFittingDatabase:
             self._connection = sqlite3.connect(uri, uri=True)
             self._connection.row_factory = sqlite3.Row
             self._connection.execute("PRAGMA query_only=ON")
+            integrity = self._connection.execute("PRAGMA integrity_check").fetchone()
+            if integrity is None or str(integrity[0]).lower() != "ok":
+                detail = str(integrity[0]) if integrity else "no integrity result"
+                raise AshraeDatabaseError(
+                    f"ASHRAE database failed SQLite integrity_check: {detail}"
+                )
             tables = {
                 row[0] for row in self._connection.execute(
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 )
             }
-            missing = _REQUIRED_TABLES - tables
+            missing = (_REQUIRED_TABLES | {"Version"}) - tables
             if missing:
                 raise AshraeDatabaseError(
                     "Unsupported ASHRAE database schema; missing tables: "
@@ -42,8 +49,21 @@ class AshraeFittingDatabase:
             version = self._connection.execute(
                 "SELECT Version FROM Version LIMIT 1"
             ).fetchone()
-            self.version = str(version[0]) if version else "unknown"
+            self.version = str(version[0]).strip() if version and version[0] is not None else ""
+            if not self.version:
+                raise AshraeDatabaseError("ASHRAE database Version table is empty.")
+            digest = hashlib.sha256()
+            with path.open("rb") as source_file:
+                for chunk in iter(lambda: source_file.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            self.sha256 = digest.hexdigest()
+        except AshraeDatabaseError:
+            if hasattr(self, "_connection"):
+                self._connection.close()
+            raise
         except (sqlite3.Error, OSError) as exc:
+            if hasattr(self, "_connection"):
+                self._connection.close()
             raise AshraeDatabaseError(f"Cannot open ASHRAE database: {exc}") from exc
 
     def audit_summary(self) -> dict[str, Any]:
@@ -173,6 +193,17 @@ class AshraeFittingDatabase:
         """Evaluate ordered equations using an AST allow-list; no eval/exec is used."""
         fitting = self.get_fitting(key)
         specs = self.fitting_inputs(key)
+        if not isinstance(values, Mapping):
+            raise AshraeEvaluationError("ASHRAE inputs must be supplied as a variable-to-value mapping.")
+        expected_names = {spec.variable for spec in specs}
+        supplied_names = {str(name) for name in values}
+        unknown_names = supplied_names - expected_names
+        if unknown_names:
+            raise AshraeEvaluationError(
+                "Unknown ASHRAE input variable(s): " + ", ".join(sorted(unknown_names))
+            )
+        if len(supplied_names) != len(values):
+            raise AshraeEvaluationError("ASHRAE input variable names must be unique after string normalization.")
         supplied = {str(k): _finite_number(v, f"input {k}") for k, v in values.items()}
         variables: dict[str, float] = {}
         for spec in specs:
@@ -204,11 +235,15 @@ class AshraeFittingDatabase:
         for row in equations:
             equation = str(row["Equation"]).strip()
             if not equation or "=" not in equation:
-                continue
+                raise AshraeEvaluationError(
+                    f"Malformed equation record for {key}: {equation!r}"
+                )
             lhs, expression = equation.split("=", 1)
             name = lhs.strip()
-            if not re.fullmatch(r"[A-Za-z_]\w*", name):
-                continue
+            if not re.fullmatch(r"[A-Za-z_]\\w*", name) or not expression.strip():
+                raise AshraeEvaluationError(
+                    f"Malformed equation assignment for {key}: {equation!r}"
+                )
             try:
                 normalized_expression = re.sub(
                     r"\b([A-Za-z_]\w*)\s*\[", r"\1(", expression.strip()
@@ -226,9 +261,19 @@ class AshraeFittingDatabase:
                 ) from exc
             variables[name] = _finite_number(result, f"equation {name}")
         output_specs = self.fitting_outputs(key)
+        if not output_specs:
+            raise AshraeEvaluationError(f"No output definitions are available for ASHRAE fitting {key}.")
+        missing_outputs = [
+            item.variable for item in output_specs if item.variable not in variables
+        ]
+        if missing_outputs:
+            raise AshraeEvaluationError(
+                f"ASHRAE evaluation for {key} did not produce required output(s): "
+                + ", ".join(missing_outputs)
+            )
         outputs = {
             item.variable: variables[item.variable]
-            for item in output_specs if item.variable in variables
+            for item in output_specs
         }
         units = {
             item.variable: item.ip_unit if imperial else item.si_unit
