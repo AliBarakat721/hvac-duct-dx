@@ -557,3 +557,49 @@ def test_orchestrator_rejects_fitting_density_unit_not_kg_per_cubic_metre():
             network, options(), fittings=(fitting,),
             fan_boundary=FanBoundaryInput(air_density_kg_m3=1.204),
         )
+
+
+@pytest.mark.parametrize(
+    "density_unit",
+    ("kg/m3", "kg/m^3", "kg/m³", "kg·m-3", "kgm-3"),
+)
+def test_density_unit_aliases_work_in_direct_and_connected_fitting_calculations(density_unit):
+    from duct_design.fitting.engine import calculate_fitting_loss
+
+    coefficient = FittingCoefficient(
+        "DENSITY-ALIAS-K", FittingType.OTHER, 0.5,
+        ReferenceVelocity.USER_DEFINED, CoefficientSource.USER_SUPPLIED,
+        "density unit alias integration regression", CoefficientValidity.PROVISIONAL,
+    )
+    fitting = FittingInput(
+        "FIT-DENSITY-ALIAS", "MAIN", FittingType.OTHER, 2500, 1.204,
+        coefficient, reference_velocity_fpm=1000, air_density_unit=density_unit,
+    )
+
+    direct_result = calculate_fitting_loss(fitting)
+    assert direct_result.pressure_loss_pa > 0
+
+    connected_result = EngineeringOrchestrator().calculate(
+        supply_network(), options(), fittings=(fitting,),
+        fan_boundary=FanBoundaryInput(air_density_kg_m3=1.204),
+    )
+    assert len(connected_result.fitting_results) == 1
+    assert connected_result.fitting_results[0].pressure_loss_pa == pytest.approx(
+        direct_result.pressure_loss_pa,
+    )
+
+
+def test_direct_fitting_calculation_rejects_unsupported_density_unit():
+    from duct_design.fitting.engine import FittingCalculationError, calculate_fitting_loss
+
+    coefficient = FittingCoefficient(
+        "DENSITY-INVALID-K", FittingType.OTHER, 0.5,
+        ReferenceVelocity.USER_DEFINED, CoefficientSource.USER_SUPPLIED,
+        "invalid density unit regression", CoefficientValidity.PROVISIONAL,
+    )
+    fitting = FittingInput(
+        "FIT-DENSITY-INVALID", "MAIN", FittingType.OTHER, 2500, 1.204,
+        coefficient, reference_velocity_fpm=1000, air_density_unit="lb/ft3",
+    )
+    with pytest.raises(FittingCalculationError, match="Air density unit must be kg/m3"):
+        calculate_fitting_loss(fitting)
