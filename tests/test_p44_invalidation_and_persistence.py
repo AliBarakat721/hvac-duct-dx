@@ -823,3 +823,43 @@ def test_main_return_mapping_handler_persists_relationships_and_stales_network(m
     assert app.rendered_state[0] is app._p4_state
     assert app.project_dirty is True
 
+def test_main_removes_missing_cad_terminal_mapping_and_stales_network(monkeypatch):
+    import main
+    from types import SimpleNamespace
+    from integration.project_relationships import RelationshipStatus
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    relationship = next(
+        rel for rel in ctx.project_relationships.relationships
+        if rel.air_terminal_id == "DIFF-1" and rel.relationship_type.value == "ROOM_TERMINAL"
+    )
+    ctx.project_relationships = ctx.project_relationships.with_status(
+        relationship.relationship_id,
+        RelationshipStatus.STALE,
+        stale_reasons=("source_entity_missing_from_revision",),
+        actor="test",
+        reason="The source CAD entity was removed.",
+    )
+    monkeypatch.setattr(main.QMessageBox, "question", lambda *_args, **_kwargs: main.QMessageBox.Yes)
+    app = main.App.__new__(main.App)
+    app._p4_state = p4_state
+    app._unified_dependencies = ctx.unified_dependencies
+    app.project_relationships = ctx.project_relationships
+    app._equipment_context = lambda: ctx
+    app._mark_project_dirty = lambda: setattr(app, "project_dirty", True)
+    app._refresh_relationship_diagnostics = lambda: None
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app.duct_design_page = SimpleNamespace(
+        set_project_network_state=lambda state, relationships: setattr(
+            app, "rendered_state", (state, relationships)
+        )
+    )
+
+    assert main.App._on_p4_relationship_removal_requested(
+        app, relationship.relationship_id
+    )
+    assert app.project_relationships.get(relationship.relationship_id) is None
+    assert app._p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert app.rendered_state[0] is app._p4_state
+    assert app.project_dirty is True
+
