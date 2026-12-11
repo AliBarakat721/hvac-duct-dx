@@ -888,7 +888,7 @@ def test_main_removes_missing_cad_terminal_mapping_and_stales_network(monkeypatc
 
 
 
-def test_recalculation_persists_typed_fitting_inputs():
+def test_recalculation_persists_typed_fitting_inputs(tmp_path):
     from duct_design.fitting.models import (
         CoefficientSource,
         CoefficientValidity,
@@ -900,7 +900,7 @@ def test_recalculation_persists_typed_fitting_inputs():
     )
     from integration.cad_p4_application import recalculate_p4_network
 
-    _, ctx, p4_state, _, _, _ = _build_full_project()
+    service, ctx, p4_state, _, _, _ = _build_full_project()
     segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
     fitting_type = FittingType.ELBOW_90_RECTANGULAR
     fitting = FittingInput(
@@ -955,6 +955,50 @@ def test_recalculation_persists_typed_fitting_inputs():
     ]
     assert saved[0]["coefficient"]["validity"] == "PROVISIONAL"
     assert snapshot["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-01"
+
+    path = tmp_path / "ashrae-geometry-binding-roundtrip.ductdx"
+    doc = create_project_document(
+        ctx.cart,
+        _settings(),
+        systems=[
+            {
+                "system_id": "SYS-1", "name": "SYS-1", "total_btu": 36000.0,
+                "sensible_btu": 28000.0, "cfm": 896.0, "heating_btu": 0.0,
+                "esp": 0.25, "status": "Added", "model": "53QDMT60-518",
+            },
+            {
+                "system_id": "SYS-2", "name": "SYS-2", "total_btu": 24000.0,
+                "sensible_btu": 18000.0, "cfm": 500.0, "heating_btu": 0.0,
+                "esp": 0.25, "status": "Added", "model": "53QDMT60-518",
+            },
+        ],
+        project_name="ASHRAE Geometry Binding Roundtrip",
+        selections=list(ctx.confirmed_selections.values()),
+        engineering_data={
+            "unified_dependencies": ctx.unified_dependencies,
+            "unified_room_registry": service.to_dict(),
+            "project_components": ctx.project_components,
+            "project_relationships": ctx.project_relationships.to_dict(),
+            "p4_state": result.p4_state,
+        },
+    )
+    save_project(path, doc)
+    reopened = load_project(path)
+    restored_p4 = restore_p4_state(reopened)
+    restored_snapshot = restored_p4["networks"]["SUP-1"]["result_snapshot"]
+    restored_fitting = restored_snapshot["provenance"]["calculation_inputs"]["fittings"][0]
+    assert restored_fitting["coefficient"]["geometry_bindings"] == [
+        ["W", "inlet_width_in", "in"], ["H", "inlet_height_in", "in"]
+    ]
+    assert restored_fitting["coefficient"]["validity"] == "PROVISIONAL"
+    assert restored_snapshot["input_fingerprint"] == snapshot["input_fingerprint"]
+    assert restored_snapshot["result_fingerprint"] == snapshot["result_fingerprint"]
+
+    second = recalculate_p4_network(ctx, restored_p4, network_id="SUP-1")
+    second_snapshot = second.p4_state["networks"]["SUP-1"]["result_snapshot"]
+    assert second_snapshot["input_fingerprint"] == snapshot["input_fingerprint"]
+    assert second_snapshot["result_fingerprint"] == snapshot["result_fingerprint"]
+    assert second_snapshot["fitting_results"] == snapshot["fitting_results"]
 
 
 def test_main_fitting_editor_handler_persists_inputs_transactionally():
