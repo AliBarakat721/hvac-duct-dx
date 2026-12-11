@@ -187,6 +187,23 @@ def provenance_for_room(room: RoomEngineering) -> dict[str, Any]:
             "volume": _value_provenance(
                 _engineering_value(room, "volume_m3"), 1.0, "m³"
             ),
+            "design_conditions": {
+                "indoor_db": _value_provenance(
+                    _engineering_value(room, "design_conditions.indoor_db_c"), 1.0, "°C"
+                ),
+                "indoor_wb": _value_provenance(
+                    _engineering_value(room, "design_conditions.indoor_wb_c"), 1.0, "°C"
+                ),
+                "outdoor_db": _value_provenance(
+                    _engineering_value(room, "design_conditions.outdoor_db_c"), 1.0, "°C"
+                ),
+                "outdoor_wb": _value_provenance(
+                    _engineering_value(room, "design_conditions.outdoor_wb_c"), 1.0, "°C"
+                ),
+                "indoor_rh": _value_provenance(
+                    _engineering_value(room, "design_conditions.indoor_rh_percent"), 1.0, "%"
+                ),
+            },
         },
     }
 
