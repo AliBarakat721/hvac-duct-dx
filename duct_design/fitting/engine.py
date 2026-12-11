@@ -113,6 +113,12 @@ def _reference_velocity_fpm(fitting: FittingInput) -> float:
             raise FittingCalculationError(
                 "Explicit reference velocity must be finite and non-negative."
             )
+        if reference is not ReferenceVelocity.USER_DEFINED:
+            raise FittingCalculationError(
+                "Explicit reference_velocity_fpm is only valid when the coefficient "
+                "reference basis is USER_DEFINED; INLET/OUTLET/BRANCH bases must be "
+                "derived from their matching geometry and airflow."
+            )
         return float(fitting.reference_velocity_fpm)
     if reference is ReferenceVelocity.USER_DEFINED:
         raise FittingCalculationError(
@@ -633,6 +639,11 @@ def calculate_fitting_loss(fitting: FittingInput) -> FittingLossResult:
     )
     if applicability.status is FittingApplicabilityStatus.NOT_APPLICABLE:
         raise FittingCalculationError("; ".join(applicability.reasons))
+    if applicability.status is FittingApplicabilityStatus.INSUFFICIENT_DATA:
+        raise FittingCalculationError(
+            "Fitting coefficient applicability cannot be established with the supplied "
+            "engineering inputs: " + "; ".join(applicability.reasons)
+        )
     velocity_m_s = velocity_fpm * FPM_TO_M_S
     dynamic_pa = 0.5 * fitting.air_density_kg_m3 * velocity_m_s**2
     pressure_pa = fitting.coefficient.k * dynamic_pa

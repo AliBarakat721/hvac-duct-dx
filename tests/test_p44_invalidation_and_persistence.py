@@ -902,7 +902,7 @@ def test_recalculation_persists_typed_fitting_inputs():
         fitting_id="FIT-ASHRAE-01",
         segment_id=segment_id,
         fitting_type=fitting_type,
-        airflow_cfm=0.0,
+        airflow_cfm=896.0,
         air_density_kg_m3=1.204,
         coefficient=FittingCoefficient(
             coefficient_id="ASHRAE-TST-1-Co",
@@ -922,7 +922,6 @@ def test_recalculation_persists_typed_fitting_inputs():
             evaluation_output_units=(("Co", "(Co)"),),
         ),
         geometry=FittingGeometry(inlet_width_in=12.0, inlet_height_in=12.0),
-        reference_velocity_fpm=900.0,
     )
 
     result = recalculate_p4_network(
@@ -968,7 +967,7 @@ def test_main_fitting_editor_handler_persists_inputs_transactionally():
         fitting_id="FIT-HANDLER-01",
         segment_id=segment_id,
         fitting_type=fitting_type,
-        airflow_cfm=0.0,
+        airflow_cfm=896.0,
         air_density_kg_m3=1.204,
         coefficient=FittingCoefficient(
             coefficient_id="ASHRAE-HANDLER-01",
@@ -980,7 +979,6 @@ def test_main_fitting_editor_handler_persists_inputs_transactionally():
             validity=CoefficientValidity.PROVISIONAL,
         ),
         geometry=FittingGeometry(inlet_width_in=12.0, inlet_height_in=12.0),
-        reference_velocity_fpm=850.0,
     )
     app = main.App.__new__(main.App)
     app._p4_state = p4_state

@@ -40,7 +40,12 @@ def main(argv: list[str] | None = None) -> int:
                 shutil.copyfileobj(source, target)
         with AshraeFittingDatabase(temporary) as database:
             summary = database.audit_summary()
+            digest = database.sha256
         temporary.replace(args.destination)
+        checksum_path = args.destination.with_suffix(args.destination.suffix + ".sha256")
+        checksum_temporary = checksum_path.with_name(checksum_path.name + ".installing")
+        checksum_temporary.write_text(digest + "  " + args.destination.name + "\n", encoding="ascii")
+        checksum_temporary.replace(checksum_path)
     except (OSError, zipfile.BadZipFile, AshraeDatabaseError) as exc:
         temporary.unlink(missing_ok=True)
         print(f"ASHRAE database installation failed: {exc}", file=sys.stderr)
