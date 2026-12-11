@@ -724,6 +724,10 @@ def test_full_p4_save_reopen_legacy_malformed_and_app_rollback(tmp_path, monkeyp
     assert restored_p4["diffuser_results"][r1.room_id]["input_fingerprint"]
     assert restored_p4["networks"]["SUP-1"]["result_snapshot"]["input_fingerprint"] == out_s1.input_fingerprint
     assert restored_p4["networks"]["RET-1"]["result_snapshot"]["input_fingerprint"] == out_r1.input_fingerprint
+    assert (
+        restored_p4["networks"]["SUP-1"]["result_snapshot"]["provenance"]["calculation_inputs"]
+        == p4_state["networks"]["SUP-1"]["result_snapshot"]["provenance"]["calculation_inputs"]
+    )
     assert restore_project_components(loaded)["outdoor_units"][0]["connected_indoor_unit_ids"] == ["IDU-1"]
     assert len(restore_selections(loaded)) == 2
     assert len(restore_project_relationships(loaded).relationships) > 0
