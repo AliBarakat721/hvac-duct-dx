@@ -350,22 +350,6 @@ def calculate_esp(data: ESPInput) -> ESPResult:
     return result
 
 
-def suggest_esp_from_cfm(
-    cfm: float, app_type: str = "Office / Commercial Shop"
-) -> float:
-    base = ESP_PRESETS.get(app_type, {}).get("default", 0.20)
-    if cfm < 200:
-        return base * 0.6
-    elif cfm < 400:
-        return base * 0.8
-    elif cfm < 800:
-        return base
-    elif cfm < 1500:
-        return base * 1.2
-    else:
-        return base * 1.4
-
-
 # ═══════════════════════════════════════════════════════════════
 #                          ESP DIALOG
 # ═══════════════════════════════════════════════════════════════
