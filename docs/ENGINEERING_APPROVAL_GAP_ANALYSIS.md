@@ -200,3 +200,25 @@ Regression coverage has been added for these guards, but it must be run on the f
 - Confirm fitting applicability status/provenance propagates through orchestration, persistence, GUI and reports.
 - Review transitional-flow treatment and all unit conversions against independently derived reference cases.
 - Perform complete Python 3.11/3.12 CI and targeted GUI/integration regression after the implementation batch is complete.
+
+## Equipment-selection implementation progress — 2026-12-11
+
+The following selection-path corrections are now committed for review. They are implementation progress only; they do not certify the manufacturer catalogue or close Phase 4.
+
+- The existing manufacturer catalogues remain intact and continue to be discovered through the existing CatalogRegistry and RegistryCatalogSource. No replacement database or parallel manufacturer catalogue was introduced.
+- Indoor dry-bulb, indoor wet-bulb, and outdoor dry-bulb are now explicit inputs to catalog performance lookup. The legacy selector and the Phase 3 engineering selector expose these conditions instead of silently fixing indoor conditions or silently choosing an outdoor condition.
+- Cooling lookup selects only source-published points at or above the requested ESP and outdoor dry-bulb, at the specified indoor DB/WB. Airflow and cooling points must share the same ESP operating point within 0.005 in.wg; maximum ESP alone does not establish delivered airflow.
+- A requested fan speed is no longer replaced by another published speed. When the user selects Any, the engine chooses a speed that has both airflow and cooling data, preferring High and recording a resolution note.
+- Sound lookup requires a published point at or above the required ESP. A requested sound limit cannot pass when the sound point is missing.
+- Phase 2 room engineering now carries an optional indoor wet-bulb source value and preserves source provenance for the design temperatures. System aggregation rejects rooms with conflicting application, electrical scope, or design conditions rather than copying the first room's conditions.
+- Rooftop generated performance remains marked generated_unverified and excluded from verified selection. ASHRAE fitting data remains a separate engineering reference; it is not used to invent manufacturer unit performance.
+- Regression fixtures were updated to state their design conditions explicitly. Tests were added for missing conditions, mixed system conditions, and fan-speed substitution prevention.
+
+### Remaining Phase 4 acceptance work
+
+- Run the full suite on the exact final HEAD under Python 3.11 and 3.12; resolve every failure without weakening engineering assertions.
+- Verify the real legacy UI and Phase 3 UI paths visually and interactively, including changed design-condition inputs and stale-result invalidation.
+- Verify that the selected airflow and cooling data represent a common manufacturer operating point for every accepted catalog family.
+- Review heating-condition selection separately; no unverified heating condition may be substituted.
+- Validate each accepted point against the original manufacturer source document, including document revision, page/table, model configuration, and licensing status.
+- Add independent operating-point benchmarks and qualified engineer review before any verified-for-design claim.
