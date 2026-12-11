@@ -465,7 +465,7 @@ def evaluate_candidate(
 
     # -- warnings (never rejections) -------------------------------------
     reason_text = str(_row(result, 15) or "")
-    if "fan fallback" in reason_text:
+    if "fan fallback" in reason_text or "fan speed Any resolved" in reason_text:
         warnings.append(reason_text.strip())
     if "anomaly" in reason_text:
         warnings.append("cooling value is flagged as an anomaly in the catalog")
