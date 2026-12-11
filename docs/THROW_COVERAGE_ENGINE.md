@@ -1,18 +1,32 @@
 # Throw Coverage — engineering engine implementation boundary
 
-## Standard-based core
+## Standard-based Zone 3 core
 
-The `air_distribution` package calculates isothermal Zone 3 centerline velocity
-and throw using:
+The `air_distribution` package calculates isothermal Zone 3 centerline
+velocity and throw using:
 
 ```
 Vx = Kc3 * Q / (X * sqrt(Ao))
 X  = Kc3 * Q / (Vx * sqrt(Ao))
 ```
 
-All calculations use SI units. Generic coefficients remain screening references:
-CCD radial 360° = 1.1; four-way ceiling = 3.8. No generic three-way coefficient
-is inferred from four-way data.
+All calculations use SI units. Generic coefficients are screening references:
+- Ceiling 360° horizontal pattern: Kc3 = 1.1, Ao basis = neck area.
+- Ceiling four-way with little deflection: Kc3 = 3.8, Ao basis = neck area.
+- High-sidewall grille: Ao is free area; the published worked example uses
+  80% of the core area and Kc3 = 5.0.
+
+ASHRAE Table 1 defines Ao as free area, core area, or neck area according to
+outlet type. ASHRAE also permits an effective area measured according to
+Standard 70 in place of Ao when the compatible Kc3 is used. A catalog field
+named `effective_area` is not automatically a Standard 70 effective area.
+The engine retains the legacy argument name `effective_outlet_area_m2` for
+API compatibility, but its value must be the applicable ASHRAE Ao basis or a
+verified Standard 70 effective area. It must never be a face-area proxy.
+
+Source: ASHRAE Handbook—Fundamentals 2025, Chapter 20, Eq. (4), Table 1,
+and the text immediately following Table 1:
+https://handbook.ashrae.org/Handbooks/F25/SI/F25_Ch20/F25_Ch20_si.aspx
 
 ## Catalog evidence and area semantics
 
@@ -20,52 +34,64 @@ is inferred from four-way data.
 guide evidence, 4SCD printed AK as catalog AK (preserving the raw page 11
 value and its 18-inch anomaly), and 3SCD area as unavailable. These values are
 not automatically ASHRAE Ao. The CCD guide definition has not been reconciled
-with the exact Ao definition in the ASHRAE correlation. `resolve_ashrae_ao()`
-therefore requires an explicit equivalence decision and traceable source.
-No face/neck/free-area fallback is applied.
+with the exact Standard 70 test basis. 4SCD AK is not Ao. 3SCD does not borrow
+4SCD AK or geometric dimensions.
 
-## Jet spread and velocity profile
+`resolve_ashrae_ao()` records an explicit caller attestation and traceable
+source string. It cannot independently inspect or validate the cited document;
+the result status therefore says caller-attested, not independently verified.
+No face/neck/free-area fallback is applied automatically.
 
-The Gaussian half-velocity profile is:
+## Units and conversions
 
-```
-V(r)=Vcl*exp[-ln(2)*(r/r0.5)^2]
-```
+- CFM to m³/s: divide by 2118.880003.
+- ft² to m²: multiply by 0.09290304.
+- fpm to m/s: multiply by 0.00508.
+- ft to m: multiply by 0.3048.
+- in.w.g. to Pa: use a documented conversion constant and retain source units
+  for empirical correlations that specify IP inputs.
 
-The half-velocity radius must be measured or supplied by a validated model.
-The spread helper uses `r0.5(x)=r0.5(0)+x*tan(theta/2)`. This is explicitly an
-engineering geometry approximation; divergence angle is a required caller
-assumption, not a universal diffuser constant. Neither helper produces a
-manufacturer-certified jet curve.
+The ASHRAE Eq. (13) implementation intentionally accepts its IP-unit input
+set (°F temperature difference, °R absolute temperature, CFM, in.w.g.) and
+returns feet. Do not pass SI values to it. ASHRAE publishes a separate SI
+coefficient; any cross-system conversion must be independently reconciled
+before a SI overload is introduced.
 
-## Jet interaction
+## Jet spread, velocity profile and interaction
 
-The momentum helper uses mass-flow-weighted vector velocity at a common plane:
+The ASHRAE Zone 3 velocity profile uses a measured/validated half-velocity
+radius. The Gaussian helper is a convenient approximation and is not itself
+the exact manufacturer velocity profile. The spread helper uses
+`r0.5(x)=r0.5(0)+x*tan(theta/2)`; this is explicitly a geometric
+approximation. The 20–24° free-jet and ~18° coalescing-jet angles are typical
+observations, not universal product constants.
 
-```
-Vmix = sum(rho_i*Q_i*Vi) / sum(rho_i*Q_i)
-```
-
-This is a screening approximation only. Cross-section overlap does not calculate
-jet deflection, entrainment, turbulence, collision losses or merged-jet decay.
+The momentum helper calculates mass-flow-weighted vector velocity at a common
+comparison plane. It assumes ideal mixing and negligible external forces and
+pressure effects. It does not model jet collision, entrainment, turbulence,
+or merged-jet decay.
 
 ## Three-dimensional room geometry
 
 `calculate_3d_geometric_coverage()` samples room voxel centers and checks
 whether they lie inside ideal conical jet envelopes. It reports geometric
 envelope coverage only—not velocity coverage, occupied-zone comfort, EDT,
-ADPI, or Standard 55 compliance. Walls, furniture, buoyancy, Coanda attachment,
-entrainment, recirculation and temperature are not modeled.
+ADPI, or Standard 55 compliance. Walls, furniture, obstacles, buoyancy,
+Coanda attachment, entrainment, recirculation and temperature are not modeled.
+Room origins and grid dimensions are validated; the geometry remains a
+screening envelope rather than a room-flow solver.
 
 ## Verification boundaries
 
-- Zone 3 equation: standard-based correlation, subject to applicability and
-  verified Ao.
+- Zone 3 centerline relation: standard-based correlation, subject to correct
+  Kc3, Ao, and Zone 3 applicability.
+- Zone 4 0.25 m/s correction: conditional approximation only when the point
+  is in Zone 4.
 - Catalog values: transcribed evidence; vendor confirmation and definition
   reconciliation remain required.
-- Gaussian profile: idealized model form; half-width requires validation.
-- Cone spread and 3D voxel coverage: engineering geometric approximations.
-- Vector momentum: screening approximation, not CFD.
+- Gaussian profile: idealized approximation; half-width requires validation.
+- Cone spread and 3D voxel coverage: geometric approximations.
+- Vector momentum: ideal-mixing screening approximation, not CFD.
 
 No manufacturer catalog data or legacy selection calculation is modified.
 Do not enable automatic ADPI or comfort decisions from geometric coverage.
