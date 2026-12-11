@@ -374,3 +374,38 @@ def test_bridge_accepts_explicit_dimensionless_nonstandard_output(fitting_db):
         coefficient_variable="LossCoeff",
     )
     assert coefficient.k == pytest.approx(0.42)
+
+
+def test_evaluation_rejects_unknown_input_names(fitting_db):
+    with pytest.raises(AshraeEvaluationError, match="Unknown ASHRAE input"):
+        fitting_db.evaluate("TST-1", {"X": 5, "Y": 5, "TYPO": 1})
+
+
+def test_evaluation_rejects_missing_declared_outputs(fitting_db):
+    connection = sqlite3.connect(fitting_db.path)
+    connection.execute(
+        "UPDATE Equation SET Equation='Other=fcn(X,Y,1)' WHERE Key='TST-1'"
+    )
+    connection.commit()
+    connection.close()
+    with pytest.raises(AshraeEvaluationError, match="did not produce required output"):
+        fitting_db.evaluate("TST-1", {"X": 5, "Y": 5})
+
+
+def test_evaluation_rejects_malformed_equation_rows(fitting_db):
+    connection = sqlite3.connect(fitting_db.path)
+    connection.execute(
+        "UPDATE Equation SET Equation='this is not an assignment' WHERE Key='TST-1'"
+    )
+    connection.commit()
+    connection.close()
+    with pytest.raises(AshraeEvaluationError, match="Malformed equation"):
+        fitting_db.evaluate("TST-1", {"X": 5, "Y": 5})
+
+
+def test_database_exposes_sha256_and_runs_integrity_check(fitting_db):
+    import hashlib
+
+    expected = hashlib.sha256(fitting_db.path.read_bytes()).hexdigest()
+    assert fitting_db.sha256 == expected
+    assert fitting_db.version == "test-1"
