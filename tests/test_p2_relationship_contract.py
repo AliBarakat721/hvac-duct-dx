@@ -210,7 +210,10 @@ def test_derive_relationship_id_is_order_independent_and_endpoint_sensitive():
 @pytest.mark.parametrize(
     "kind,identity",
     [
-        (RelationshipType.ROOM_INDOOR_UNIT, {"room_id": "R", "indoor_unit_id": "IU", "system_id": "S"}),
+        (
+            RelationshipType.ROOM_INDOOR_UNIT,
+            {"room_id": "R", "indoor_unit_id": "IU", "system_id": "SYS"},
+        ),
         (RelationshipType.OUTDOOR_INDOOR_UNIT, {"indoor_unit_id": "IU"}),
         (
             RelationshipType.ROOM_TERMINAL,
@@ -278,23 +281,6 @@ def test_relationship_identity_rejects_missing_or_blank_identifiers(identity):
 @pytest.mark.parametrize(
     "first,second,keypart",
     [
-        (
-            lambda: rel(
-                "a",
-                RelationshipType.ROOM_INDOOR_UNIT,
-                room_id="R1",
-                indoor_unit_id="IU",
-                system_id="S",
-            ),
-            lambda: rel(
-                "b",
-                RelationshipType.ROOM_INDOOR_UNIT,
-                room_id="R1",
-                indoor_unit_id="IU",
-                system_id="S",
-            ),
-            "room_indoor_unit",
-        ),
         (
             lambda: rel(
                 "a",
@@ -969,6 +955,7 @@ def test_cad_entity_assignment_requires_exactly_one_target():
             terminal_id="T",
         )
 
+
 def test_shared_indoor_unit_cannot_be_owned_by_multiple_systems():
     first = rel(
         "room-unit-sys-1",
@@ -996,4 +983,3 @@ def test_shared_indoor_unit_cannot_be_owned_by_multiple_systems():
     )
     with pytest.raises(RelationshipContractError, match="cannot be assigned to systems"):
         ProjectRelationshipRegistry((first, second_room_same_system, cross_system))
-

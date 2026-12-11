@@ -698,3 +698,24 @@ def test_raw_relationship_validation_rejects_indoor_unit_cross_system_reuse_with
 
     assert "indoor_unit_system_conflict" in {item.code for item in report.errors}
 
+
+def test_outdoor_indoor_unit_still_rejects_multiple_outdoor_assignments():
+    first = _relationship(
+        RelationshipType.OUTDOOR_INDOOR_UNIT,
+        "OU-IU-1",
+        component_id="OU-1",
+        indoor_unit_id="IU-1",
+        system_id="SYS-1",
+    )
+    second = _relationship(
+        RelationshipType.OUTDOOR_INDOOR_UNIT,
+        "OU-IU-2",
+        component_id="OU-2",
+        indoor_unit_id="IU-1",
+        system_id="SYS-1",
+    )
+
+    report = validate_project_relationships((first, second))
+    assert "duplicate_semantic_relationship" in {
+        item.code for item in report.errors
+    }
