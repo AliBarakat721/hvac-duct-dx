@@ -153,6 +153,7 @@ class FittingCoefficient:
     evaluation_output_units: tuple[tuple[str, str | None], ...] = ()
     manufacturer: str | None = None
     model_number: str | None = None
+    source_unit_system: str | None = None
 
 
 @dataclass(frozen=True)
