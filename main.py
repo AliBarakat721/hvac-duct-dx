@@ -3161,6 +3161,20 @@ class App(QMainWindow):
             },
         }
         self._project_loading = True
+        # A project replacement is a hard boundary for diffuser work: stop any
+        # debounced request and invalidate the previous project's worker
+        # generation before the cart/system state is replaced. Otherwise a
+        # same-named system in the new project can inherit a stale pending flag
+        # (or accept a late result) from the project that was just closed.
+        diffuser_timer = getattr(self, "_diff_calc_timer", None)
+        if diffuser_timer is not None:
+            diffuser_timer.stop()
+        cancel_diffuser_worker = getattr(
+            self, "_cancel_diffuser_worker", None)
+        if callable(cancel_diffuser_worker):
+            cancel_diffuser_worker()
+        self._pending_diffuser_request = None
+        self._pending_diffuser_result = None
         apply_error = None
         rollback_error = None
         try:
