@@ -554,7 +554,7 @@ class FittingInputEditorDialog(QDialog):
         self.fitting_list = QListWidget()
         root.addWidget(self.fitting_list, 1)
         actions = QHBoxLayout()
-        self.add_button = QPushButton("Add Fitting")
+        self.add_button = QPushButton("Add ASHRAE Fitting")
         self.remove_button = QPushButton("Remove Selected")
         actions.addWidget(self.add_button)
         actions.addWidget(self.remove_button)
