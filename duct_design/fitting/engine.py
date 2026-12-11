@@ -113,6 +113,12 @@ def _reference_velocity_fpm(fitting: FittingInput) -> float:
             raise FittingCalculationError(
                 "Explicit reference velocity must be finite and non-negative."
             )
+        if reference is not ReferenceVelocity.USER_DEFINED:
+            raise FittingCalculationError(
+                "Explicit reference_velocity_fpm is only valid when the coefficient "
+                "reference basis is USER_DEFINED; INLET/OUTLET/BRANCH bases must be "
+                "derived from their matching geometry and airflow."
+            )
         return float(fitting.reference_velocity_fpm)
     if reference is ReferenceVelocity.USER_DEFINED:
         raise FittingCalculationError(
