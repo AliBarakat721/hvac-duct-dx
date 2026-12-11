@@ -8328,37 +8328,82 @@ class App(QMainWindow):
                         placement.get("rotation_verified") is True
                         or (placement_reviewed and rotation_changed)
                     )
+            def _placement_records_signature(records):
+                # Verification/staleness flags are derived review metadata, not
+                # physical placement inputs. Compare stable placement payloads only.
+                return [
+                    {
+                        key: value for key, value in record.items()
+                        if key not in {
+                            "placement_verified", "rotation_verified",
+                            "stale", "stale_reason",
+                        }
+                    }
+                    for record in records
+                    if isinstance(record, dict)
+                ]
+
+            indoor_unit_placement_changed = (
+                _placement_records_signature(
+                    previous_room_data.get("indoor_units", []))
+                != _placement_records_signature(
+                    item["cad_room_data"].get("indoor_units", []))
+            )
             placement_changed = any(
                 previous_room_data.get(key, []) != item["cad_room_data"].get(key, [])
                 for key in ("diffusers", "returns")
             )
-            if placement_changed and not geometry_changed:
-                reason = "Diffuser or return placement changed."
+            if (placement_changed or indoor_unit_placement_changed) and not geometry_changed:
                 placement_value = {
                     "system_id": str(sys_name),
                     "canonical_room_id": (
                         canonical_room.room_id if canonical_room is not None else None),
                     "diffusers": item["cad_room_data"].get("diffusers", []),
                     "returns": item["cad_room_data"].get("returns", []),
+                    "indoor_units": item["cad_room_data"].get("indoor_units", []),
                 }
-                self._invalidate_project_dependency(
-                    "diffuser", reason, source_value=placement_value)
-                if canonical_room is not None:
-                    current = self.project_room_service.dependency_state(
-                        canonical_room.room_id)["diffuser"]
-                    revision = int(current["revision"]) + 1
-                    self.project_room_service.record_dependency(
-                        canonical_room.room_id, "diffuser", revision=revision,
-                        input_value=placement_value, result_value=placement_value)
-                    self.project_room_service.invalidate_dependencies(
-                        canonical_room.room_id, source="diffuser",
-                        source_revision=revision, reason=reason,
-                        source_status=("INVALID" if item["cad_room_data"][
-                            "layout_stale"] else None))
-                if item["cad_room_data"]["layout_stale"]:
-                    self._unified_dependencies["diffuser"]["status"] = "INVALID"
-                    self._unified_dependencies["diffuser"]["reason"] = (
-                        "Saved placement is stale or failed validation.")
+                if indoor_unit_placement_changed:
+                    reason = "Indoor Unit placement changed."
+                    if canonical_room is not None:
+                        from integration.p4_dependency_coordinator import (
+                            invalidate_for_indoor_unit_placement_change,
+                        )
+                        context = self._equipment_context()
+                        invalidate_for_indoor_unit_placement_change(
+                            context,
+                            self._p4_state,
+                            room_id=canonical_room.room_id,
+                            reason=reason,
+                            source_value=placement_value,
+                        )
+                        self._unified_dependencies = context.unified_dependencies
+                        self.duct_design_page.set_project_network_state(
+                            self._p4_state, self.project_relationships)
+                    else:
+                        # Keep the legacy no-registry path compatible while still
+                        # invalidating the project-level equipment dependants.
+                        self._invalidate_project_dependency(
+                            "equipment", reason, source_value=placement_value)
+                else:
+                    reason = "Diffuser or return placement changed."
+                    self._invalidate_project_dependency(
+                        "diffuser", reason, source_value=placement_value)
+                    if canonical_room is not None:
+                        current = self.project_room_service.dependency_state(
+                            canonical_room.room_id)["diffuser"]
+                        revision = int(current["revision"]) + 1
+                        self.project_room_service.record_dependency(
+                            canonical_room.room_id, "diffuser", revision=revision,
+                            input_value=placement_value, result_value=placement_value)
+                        self.project_room_service.invalidate_dependencies(
+                            canonical_room.room_id, source="diffuser",
+                            source_revision=revision, reason=reason,
+                            source_status=("INVALID" if item["cad_room_data"][
+                                "layout_stale"] else None))
+                    if item["cad_room_data"]["layout_stale"]:
+                        self._unified_dependencies["diffuser"]["status"] = "INVALID"
+                        self._unified_dependencies["diffuser"]["reason"] = (
+                            "Saved placement is stale or failed validation.")
             self._mark_project_dirty()
             item["floor_area_ft2"] = res["area_sqft"]
 
