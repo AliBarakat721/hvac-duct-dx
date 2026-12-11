@@ -107,6 +107,8 @@ def test_manual_entry_round_trips_all_new_provenance_fields(network):
     assert restored == fitting
     assert restored.coefficient.manufacturer == "Example Manufacturer"
     assert restored.coefficient.model_number == "ELB-900"
+    assert restored.coefficient.source_unit_system == "SI"
+    assert restored.coefficient.evaluation_unit_system is None
     assert restored.coefficient.validity.value == "PROVISIONAL"
 
 
