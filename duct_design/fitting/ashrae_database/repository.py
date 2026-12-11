@@ -240,7 +240,7 @@ class AshraeFittingDatabase:
                 )
             lhs, expression = equation.split("=", 1)
             name = lhs.strip()
-            if not re.fullmatch(r"[A-Za-z_]\\w*", name) or not expression.strip():
+            if not re.fullmatch(r"[A-Za-z_]\w*", name) or not expression.strip():
                 raise AshraeEvaluationError(
                     f"Malformed equation assignment for {key}: {equation!r}"
                 )
