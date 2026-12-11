@@ -997,6 +997,8 @@ def build_shell(app):
     body.setStretchFactor(1, 1)
     app._sidebar_width = _read_sidebar_width()
     app._sidebar_visible = _read_sidebar_visible(_avail.width() >= 1340)
+    app._sidebar_preferred_visible = app._sidebar_visible
+    app._sidebar_auto_hidden = False
     body.setSizes([min(max(app._sidebar_width, 240), 300), max(640, _avail.width() - app._sidebar_width)])
     if not app._sidebar_visible:
         app.sidebar_frame.hide()
@@ -1160,6 +1162,7 @@ def _set_sidebar_visible(app, visible, persist=True):
         action.blockSignals(False)
 
     if persist:
+        app._sidebar_preferred_visible = visible
         settings = _sidebar_settings()
         settings.setValue("ui/sidebar_visible", visible)
         settings.setValue("ui/sidebar_width", int(getattr(app, "_sidebar_width", 300)))
