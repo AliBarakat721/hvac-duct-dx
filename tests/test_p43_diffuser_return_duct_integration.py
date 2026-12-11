@@ -484,6 +484,9 @@ def test_main_return_airflow_updates_single_explicit_p4_return_record(monkeypatc
     assert updated["return_airflow"] == 400.0
     assert updated["return_airflow_unit"] == "CFM"
     assert updated["revision"] == 2
+    terminal = app._p4_state["networks"]["RET-1"]["network"]["terminals"][0]
+    assert terminal["required_airflow_cfm"] == 400.0
+    assert app._p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
     assert invalidations[0]["room_id"] == room_a.room_id
     assert invalidations[0]["network_ids"] == ("RET-1",)
     assert "network is now STALE" in app.status_text
