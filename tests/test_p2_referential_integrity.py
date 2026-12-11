@@ -549,6 +549,83 @@ def test_duplicate_semantic_assignments_are_reported_for_raw_relationship_iterab
     assert report.diagnostics == reversed_report.diagnostics
 
 
+def test_one_indoor_unit_may_serve_multiple_rooms_in_the_same_system():
+    room_service = ProjectRoomService()
+    room_service.set_project_context("PROJECT-1")
+    accepted = room_service.accept(
+        "SYS-1",
+        [
+            RoomCandidate("CAD-ROOM-1", "Office 1", SQUARE, source_drawing="plan.dxf"),
+            RoomCandidate(
+                "CAD-ROOM-2",
+                "Office 2",
+                ((5.0, 0.0), (9.0, 0.0), (9.0, 4.0), (5.0, 4.0)),
+                source_drawing="plan.dxf",
+            ),
+        ],
+    )
+    assert accepted.ok
+    room_a, room_b = accepted.accepted
+
+    relationships = (
+        _relationship(
+            RelationshipType.ROOM_INDOOR_UNIT,
+            "ROOM-A-IU-1",
+            room_id=room_a.project_room_id,
+            indoor_unit_id="IU-SHARED",
+            system_id="SYS-1",
+        ),
+        _relationship(
+            RelationshipType.ROOM_INDOOR_UNIT,
+            "ROOM-B-IU-1",
+            room_id=room_b.project_room_id,
+            indoor_unit_id="IU-SHARED",
+            system_id="SYS-1",
+        ),
+    )
+    layouts = {
+        "SYS-1": [
+            {
+                "canonical_room_id": room_a.project_room_id,
+                "indoor_units": [{"indoor_unit_id": "IU-SHARED"}],
+            },
+            {
+                "canonical_room_id": room_b.project_room_id,
+                "indoor_units": [{"indoor_unit_id": "IU-SHARED"}],
+            },
+        ]
+    }
+
+    report = validate_project_relationships(
+        relationships,
+        project_rooms=room_service,
+        room_layouts_by_system=layouts,
+    )
+
+    assert report.is_valid, [item.message for item in report.errors]
+
+
+def test_duplicate_indoor_unit_placement_within_one_room_is_rejected():
+    room_service, room = _room_service()
+    report = validate_project_relationships(
+        (),
+        project_rooms=room_service,
+        room_layouts_by_system={
+            "SYS-1": [
+                {
+                    "canonical_room_id": room.project_room_id,
+                    "indoor_units": [
+                        {"indoor_unit_id": "IU-DUP"},
+                        {"indoor_unit_id": "IU-DUP"},
+                    ],
+                }
+            ]
+        },
+    )
+
+    assert "duplicate_indoor_unit_id" in {item.code for item in report.errors}
+
+
 def test_duplicate_air_terminal_ids_and_drawing_handles_are_diagnosed_by_scope():
     _, inputs, room, layout, cad = _complete_context()
     duplicate_layout = {
