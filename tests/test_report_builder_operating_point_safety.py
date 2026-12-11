@@ -112,3 +112,19 @@ def test_report_condition_labels_do_not_invent_default_temperatures():
     assert _format_outdoor_condition({}) == "Not provided"
     assert _format_indoor_conditions({"indoor_db": 27, "indoor_wb": 19}) == "27 °C DB / 19 °C WB"
     assert _format_outdoor_condition({"outdoor_db": 43}) == "43 °C DB"
+
+
+def test_report_heating_lookup_requires_exact_explicit_outdoor_condition():
+    connection = _connection()
+    connection.executemany(
+        "INSERT INTO heating_performance VALUES "
+        "(1, 'High', 0.25, 900, ?, 24000, 1800)",
+        [("2/1°C",), ("7/6°C",)],
+    )
+
+    assert _get_heating(connection, 1, "High", 0.20) is None
+    result = _get_heating(
+        connection, 1, "High", 0.20, outdoor_condition="7/6°C"
+    )
+    assert result is not None
+    assert result["outdoor_condition"] == "7/6°C"
