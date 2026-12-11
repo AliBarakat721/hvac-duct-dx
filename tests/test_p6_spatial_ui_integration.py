@@ -130,6 +130,7 @@ def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
         json.dumps([[0.0, 0.0], [0.0, 1.0], [10.0, 1.0], [10.0, 0.0]])
     )
     assert page.apply_selected_p6_route_edit()
+    assert "regenerate the project assessment" in page.p6_status.text().lower()
     edited_route = page._p6_routing_result.networks[0].routes[0]
     assert edited_route.bend_count == 2
     assert edited_route.centerline_length_m == 12.0
