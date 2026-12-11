@@ -479,7 +479,7 @@ class ProjectNetworkWorkspace(QWidget):
                     f"K used: {fitting.get('k')}\n"
                     f"Saved coefficient K: {coefficient.get('k', 'Unavailable')}\n"
                     f"Calculation status: {fitting.get('status')}\n"
-                    f"Coefficient validity: {catalog_validity}\n"
+                    f"Catalog validity: {catalog_validity}\n"
                     f"Catalog raw K: {catalog_record.get('k_raw') if catalog_record else 'Not supplied by this source'}\n"
                     f"Catalog parsed K: {coefficient_k}\n"
                     f"Catalog notes: {catalog_record.get('notes') if catalog_record else 'Unavailable'}\n"
