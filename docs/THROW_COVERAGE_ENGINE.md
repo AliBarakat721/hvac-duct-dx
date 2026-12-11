@@ -16,7 +16,7 @@ All calculations use SI units. Generic coefficients are screening references:
 - High-sidewall grille, zero deflection: Kc3 = 5.7, Ao basis = free area.
 - High-sidewall grille, wide deflection: Kc3 = 4.2, Ao basis = free area.
 - High-sidewall linear: Kc3 = 4.4 below 100 mm core height and 5.0 above
-  100 mm; Ao basis = free area.
+  100 mm; Ao basis = free area. Exactly 100 mm has no generic Table 1 value and is rejected.
 - Low-sidewall up-and-on-wall/no deflection: Kc3 = 4.5; wide deflection: 3.0;
   Ao basis = free area.
 - Baseboard up-and-on-wall/no spread: Kc3 = 4.0; wide spread: 2.0;
