@@ -601,6 +601,8 @@ class ProjectNetworkWorkspace(QWidget):
                 continue
             if str(entry.get("system_id") or "") != system_id:
                 continue
+            if record.get("network_id") and str(network_id) != str(record.get("network_id")):
+                continue
             network = self._mapping(entry.get("network"))
             if str(network.get("network_type") or "").upper() != "RETURN":
                 continue
@@ -609,6 +611,10 @@ class ProjectNetworkWorkspace(QWidget):
                 terminal_id
                 for terminal_id, terminal in terminals.items()
                 if str(terminal.get("room_id") or "") == room_id
+                and (
+                    not record.get("terminal_id")
+                    or terminal_id == str(record.get("terminal_id"))
+                )
                 and (str(network_id), terminal_id) not in used
             ))
             if available:
