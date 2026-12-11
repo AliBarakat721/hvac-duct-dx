@@ -1716,6 +1716,38 @@ class App(QMainWindow):
                 options=self.duct_design_page._options(),
             )
         except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError) as exc:
+            if (
+                isinstance(exc, CadP4ApplicationError)
+                and exc.review_registry is not None
+                and exc.staged_p4_state is not None
+            ):
+                from integration.p4_dependency_coordinator import invalidate_for_cad_change
+
+                self.project_relationships = exc.review_registry
+                self._p4_state = exc.staged_p4_state
+                review_context = self._equipment_context()
+                invalidate_for_cad_change(
+                    review_context,
+                    self._p4_state,
+                    affected_cad_handles=exc.affected_cad_handles,
+                    affected_room_ids=exc.affected_room_ids,
+                    reason=(
+                        "CAD mapping or topology changed. Review the stale source relationships "
+                        "before recalculating the staged network."
+                    ),
+                )
+                self.project_relationships = review_context.project_relationships
+                self._unified_dependencies = review_context.unified_dependencies
+                self.duct_design_page.set_project_network_state(
+                    self._p4_state, self.project_relationships
+                )
+                self._mark_project_dirty()
+                self._refresh_relationship_diagnostics()
+                self.status.setText(
+                    "CAD network revision staged for review. Resolve the stale CAD mappings "
+                    "in Project Networks, then recalculate the affected network."
+                )
+                return False
             self.status.setText(f"CAD → P4 integration blocked: {exc}")
             return False
 
