@@ -1630,7 +1630,9 @@ class App(QMainWindow):
         identity_builder = getattr(self.cad_page, "_cad_identity", None)
         system_provider = getattr(self.cad_page, "_system_id_provider", None)
         if cad_import is None or not callable(identity_builder):
-            self.status.setText("CAD → P4 blocked: the accepted CAD drawing context is unavailable.")
+            message = "CAD → P4 blocked: the accepted CAD drawing context is unavailable."
+            self.cad_page.set_p4_integration_status(False, message)
+            self.status.setText(message)
             return False
         try:
             system_id = str(system_provider() or "").strip() if callable(system_provider) else ""
@@ -1646,19 +1648,23 @@ class App(QMainWindow):
                 system_id=system_id,
             )
         except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError) as exc:
-            self.status.setText(f"CAD → P4 integration blocked: {exc}")
+            message = f"CAD → P4 integration blocked: {exc}"
+            self.cad_page.set_p4_integration_status(False, message)
+            self.status.setText(message)
             return False
 
         self.project_relationships = result.relationships
         self._p4_state = result.p4_state
         self._mark_project_dirty()
         self._refresh_relationship_diagnostics()
-        self.status.setText(
+        message = (
             f"CAD → P4 complete: {result.outcome.network_type} network "
             f"{result.outcome.network_id}; "
             f"{len(result.outcome.mapped_room_ids)} room(s); "
             f"input fingerprint {result.outcome.input_fingerprint[:12]}."
         )
+        self.cad_page.set_p4_integration_status(True, message)
+        self.status.setText(message)
         return True
 
     def _p3_confirm(self):
