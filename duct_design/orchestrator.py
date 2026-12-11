@@ -13,6 +13,7 @@ from enum import Enum
 from typing import Any, Mapping
 
 from .engine import DuctDesignOptions
+from .air_density import validate_air_density
 from .fan.engine import calculate_fan_pressure, pressure_path_from_critical_path
 from .fan.models import (
     BoundaryClassification, FanPressureDiagnostic, FanPressureInput,
@@ -169,34 +170,24 @@ def _validate_fitting_air_density(
     fittings: tuple[FittingInput, ...], fan_boundary: FanBoundaryInput,
 ) -> None:
     """Require every connected fitting to use the system fan-boundary air state."""
-    def valid_density(value: object) -> bool:
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return False
-        try:
-            return math.isfinite(value) and value > 0
-        except OverflowError:
-            return False
-
-    boundary_density = fan_boundary.air_density_kg_m3
-    if not valid_density(boundary_density):
+    try:
+        boundary_density = validate_air_density(fan_boundary.air_density_kg_m3)
+    except ValueError as exc:
         raise EngineeringWorkflowError(
-            "Fan Boundary air density must be finite, positive, and expressed in kg/m3."
-        )
+            f"Fan Boundary air density is invalid: {exc}"
+        ) from exc
+
     for fitting in fittings:
-        density = fitting.air_density_kg_m3
-        if not valid_density(density):
-            raise EngineeringWorkflowError(
-                f"Fitting {fitting.fitting_id!r} air density must be finite and positive."
+        try:
+            density = validate_air_density(
+                fitting.air_density_kg_m3, fitting.air_density_unit,
             )
-        if str(fitting.air_density_unit).strip().lower().replace(" ", "") not in {
-            "kg/m3", "kg/m^3", "kg/m³", "kg·m-3", "kgm-3",
-        }:
+        except ValueError as exc:
             raise EngineeringWorkflowError(
-                f"Fitting {fitting.fitting_id!r} air density unit must be kg/m3; "
-                f"received {fitting.air_density_unit!r}."
-            )
+                f"Fitting {fitting.fitting_id!r} air density is invalid: {exc}"
+            ) from exc
         if not math.isclose(
-            float(density), float(boundary_density), rel_tol=1e-9, abs_tol=1e-12,
+            density, boundary_density, rel_tol=1e-9, abs_tol=1e-12,
         ):
             raise EngineeringWorkflowError(
                 f"Fitting {fitting.fitting_id!r} air density ({density:g} kg/m3) "
