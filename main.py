@@ -6145,6 +6145,13 @@ class App(QMainWindow):
             self._cancel_diffuser_worker()
             self._pending_diffuser_request = None
             self._clear_diffuser_candidate_choices()
+            if hasattr(self, "diff_model_name"):
+                self.diff_model_name.setText("Loading diffuser state…")
+            if hasattr(self, "diff_metrics_lbl"):
+                self.diff_metrics_lbl.setText(
+                    "Waiting for candidates and metrics for the active system.")
+            if hasattr(self, "diff_rationale_lbl"):
+                self.diff_rationale_lbl.setText("")
         self._diffuser_active_system_key = sys_name or None
         if not sys_name or sys_name not in self.cart:
             self._clear_diffuser_candidate_choices()
@@ -6276,10 +6283,9 @@ class App(QMainWindow):
                 widget.blockSignals(was_blocked)
 
         # Immediately display the custom CAD room when one is available.
+        self.diff_canvas.cad_room = item.get("cad_room_data")
+        self.diff_canvas.positions = list(ds.get("positions", []) or [])
         if "cad_room_data" in item:
-            self.diff_canvas.cad_room = item["cad_room_data"]
-            if item.get("diffuser_selection", {}).get("positions"):
-                self.diff_canvas.positions = item["diffuser_selection"]["positions"]
             for widget in (self.diff_width, self.diff_length, self.diff_height):
                 widget.setEnabled(False)
                 widget.setToolTip(
@@ -6469,8 +6475,12 @@ class App(QMainWindow):
         self._diffuser_worker = worker
         self._track_thread(worker)
         worker.progress.connect(
-            lambda value: self.status.setText(
-                f"Calculating diffusers for {sys_name}… {value}%"))
+            lambda value, token=generation, name=sys_name:
+            self.status.setText(
+                f"Calculating diffusers for {name}… {value}%")
+            if (token == getattr(self, "_diffuser_generation", 0)
+                and self.diff_sys_combo.currentText() == name
+                and not self._shutdown_requested) else None)
         worker.result_ready.connect(
             lambda result, token=generation, name=sys_name, replace=replace:
             self._on_diffuser_worker_done(token, name, result, replace))
