@@ -1843,6 +1843,11 @@ class App(QMainWindow):
                 raise RelationshipContractError(
                     "Only a stale relationship with retained source evidence can be confirmed."
                 )
+            if "source_entity_missing_from_revision" in relationship.stale_reasons:
+                raise RelationshipContractError(
+                    "The source CAD entity is missing from the current drawing revision. "
+                    "Restore or remap it before confirming this relationship."
+                )
             candidate_registry = previous_registry.with_status(
                 str(relationship_id),
                 RelationshipStatus.RESOLVED,
