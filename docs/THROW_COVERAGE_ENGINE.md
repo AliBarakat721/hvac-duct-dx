@@ -1,78 +1,71 @@
 # Throw Coverage — engineering engine implementation boundary
 
-## What this first implementation does
+## Standard-based core
 
-The `air_distribution` package adds a separately testable, SI-unit calculation
-for isothermal jet centerline velocity and throw in the ASHRAE Fundamentals
-Zone 3 correlation:
+The `air_distribution` package calculates isothermal Zone 3 centerline velocity
+and throw using:
 
 ```
 Vx = Kc3 * Q / (X * sqrt(Ao))
 X  = Kc3 * Q / (Vx * sqrt(Ao))
 ```
 
-- `Q`: supply airflow, m³/s.
-- `X`: distance from outlet, m.
-- `Ao`: effective outlet area, m².
-- `Vx`: isothermal jet centerline velocity, m/s.
-- `Kc3`: configuration-specific jet coefficient.
+All calculations use SI units. Generic coefficients remain screening references:
+CCD radial 360° = 1.1; four-way ceiling = 3.8. No generic three-way coefficient
+is inferred from four-way data.
 
-CFM is converted using 1 CFM = 1 / 2118.880003 m³/s. All internal
-calculations use SI units.
+## Catalog evidence and area semantics
 
-## Supported generic configurations
+`catalog_area_evidence()` extracts CCD page 8 `effective_area_m2` as catalog
+guide evidence, 4SCD printed AK as catalog AK (preserving the raw page 11
+value and its 18-inch anomaly), and 3SCD area as unavailable. These values are
+not automatically ASHRAE Ao. The CCD guide definition has not been reconciled
+with the exact Ao definition in the ASHRAE correlation. `resolve_ashrae_ao()`
+therefore requires an explicit equivalence decision and traceable source.
+No face/neck/free-area fallback is applied.
 
-| Existing family | Generic configuration | Kc3 | Engine behavior |
-|---|---|---:|---|
-| CCD | 360° horizontal ceiling diffuser | 1.1 | Generic screening estimate |
-| 4SCD | Four-way ceiling diffuser, little deflection | 3.8 | Generic screening estimate |
-| 3SCD | Three-way ceiling diffuser | — | Rejected until a defensible coefficient or product data is available |
+## Jet spread and velocity profile
 
-These generic coefficients are reference values, not manufacturer-specific
-performance. The engine does not infer a three-way coefficient from the
-four-way value.
+The Gaussian half-velocity profile is:
 
-## Required input not currently safe to infer
-
-The correlation requires effective outlet area `Ao`. The current normalized
-catalog contains face/neck dimensions, nominal geometric area, and some
-catalog AK fields, but those fields are not proven equivalent to `Ao`.
-Therefore the API requires `effective_outlet_area_m2` explicitly. It does
-not silently substitute geometric face area, neck area, or AK. A later
-catalog adapter may supply Ao only after source verification.
-
-## Deliberate non-claims
-
-This is not yet a room coverage or comfort solver. It does not calculate
-jet spread, entrainment, Coanda attachment, buoyancy trajectory, jet
-interaction, occupied-zone velocity/temperature, EDT, ADPI, or ASHRAE 55
-compliance. A computed throw is valid only if the evaluated point is in
-Zone 3. No automatic Zone 3/Zone 4 transition is assumed.
-
-The result carries `engineering_estimate_not_product_verified` status and
-warnings. Missing physics is reported rather than replaced with fabricated
-constants. Existing catalog values and the legacy diffuser-selection
-algorithm remain unchanged.
-
-## Integration sequence
-
-1. Validate `Ao` source for each diffuser family and operating range.
-2. Add a catalog adapter that distinguishes geometric face area, neck area,
-   free area, effective area, and catalog AK.
-3. Add geometry-aware jet direction and collision handling.
-4. Add independently validated jet spread / velocity-profile correlations.
-5. Add thermal and occupied-zone analysis only with sufficient inputs.
-6. Keep ADPI disabled until velocity and temperature fields are validated
-   against an accepted test method or manufacturer/CFD reference.
-
-## Verification
-
-Run:
-
-```bash
-pytest -q tests/test_air_distribution_engine.py
-ruff check air_distribution tests/test_air_distribution_engine.py
+```
+V(r)=Vcl*exp[-ln(2)*(r/r0.5)^2]
 ```
 
-The regression suite for legacy diffuser selection must also be run before
-integration or merge.
+The half-velocity radius must be measured or supplied by a validated model.
+The spread helper uses `r0.5(x)=r0.5(0)+x*tan(theta/2)`. This is explicitly an
+engineering geometry approximation; divergence angle is a required caller
+assumption, not a universal diffuser constant. Neither helper produces a
+manufacturer-certified jet curve.
+
+## Jet interaction
+
+The momentum helper uses mass-flow-weighted vector velocity at a common plane:
+
+```
+Vmix = sum(rho_i*Q_i*Vi) / sum(rho_i*Q_i)
+```
+
+This is a screening approximation only. Cross-section overlap does not calculate
+jet deflection, entrainment, turbulence, collision losses or merged-jet decay.
+
+## Three-dimensional room geometry
+
+`calculate_3d_geometric_coverage()` samples room voxel centers and checks
+whether they lie inside ideal conical jet envelopes. It reports geometric
+envelope coverage only—not velocity coverage, occupied-zone comfort, EDT,
+ADPI, or Standard 55 compliance. Walls, furniture, buoyancy, Coanda attachment,
+entrainment, recirculation and temperature are not modeled.
+
+## Verification boundaries
+
+- Zone 3 equation: standard-based correlation, subject to applicability and
+  verified Ao.
+- Catalog values: transcribed evidence; vendor confirmation and definition
+  reconciliation remain required.
+- Gaussian profile: idealized model form; half-width requires validation.
+- Cone spread and 3D voxel coverage: engineering geometric approximations.
+- Vector momentum: screening approximation, not CFD.
+
+No manufacturer catalog data or legacy selection calculation is modified.
+Do not enable automatic ADPI or comfort decisions from geometric coverage.
