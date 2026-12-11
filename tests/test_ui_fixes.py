@@ -241,7 +241,7 @@ def test_catalog_status_indicator_error_keeps_details_in_tooltip(qapp):
 def test_all_workflow_pages_remain_reachable_and_equipment_layout_is_balanced(qapp):
     import main
     import ui_shell
-    from PySide6.QtWidgets import QSplitter, QTableWidget
+    from PySide6.QtWidgets import QSplitter
 
     window = main.App()
     try:
