@@ -6718,6 +6718,11 @@ class App(QMainWindow):
         Return ``(handled, result)`` so the legacy cart/geometry selector is
         retained only as a compatibility path for systems with no P4 allocations.
         """
+        pressure_mode = self.diff_pressure_mode.currentData()
+        pressure_limit = (
+            None if pressure_mode == "unspecified"
+            else float(self.diff_max_dp.value())
+        )
         raw_allocations = (getattr(self, "_p4_state", {}) or {}).get(
             "airflow_allocations", [])
         if not raw_allocations:
@@ -6812,7 +6817,7 @@ class App(QMainWindow):
                         allocation.room_required_airflow_cfm),
                     family=family,
                     max_nc=max_nc,
-                    max_pressure_drop_inwg=max_dp,
+                    max_pressure_drop_inwg=pressure_limit,
                     pressure_limit_mode=pressure_mode,
                 ))
         except (KeyError, TypeError, ValueError, IndexError, RuntimeError) as exc:
@@ -7388,7 +7393,7 @@ class App(QMainWindow):
         input_signature = selection_input_signature(
             cfm, sensible_load_btuh, geometry_signature, type_label,
             app_key, max_nc, max_dp, selected_option_index,
-            selected_option_key)
+            selected_option_key, pressure_mode)
         self.diff_apply_fallback_btn.setEnabled(False)
         cached_layout = None
         saved_diffusers = (cad_room.get("diffusers", []) or []
@@ -7554,6 +7559,7 @@ class App(QMainWindow):
                 "selected_option_index": selected_option_index,
                 "selected_option_key": selected_option_key,
                 "max_nc": max_nc_val, "max_dp": max_dp,
+                "pressure_limit_mode": pressure_mode,
                 "is_cad": cad_room is not None,
                 "fallback_available": fallback,
                 "fallback_accepted": False,
@@ -7688,6 +7694,7 @@ class App(QMainWindow):
             "room_w_ft": w_ft, "room_l_ft": l_ft, "room_h_ft": h_ft,
             "app_key": app_key, "type_label": type_label,
             "max_nc": max_nc_val, "max_dp": max_dp,
+            "pressure_limit_mode": pressure_mode,
             "warnings": list(layout.warnings), "errors": [],
             "geometry_signature": geometry_signature,
             "wall_clearance_ok": layout.wall_clearance_ok,
@@ -8405,7 +8412,8 @@ class App(QMainWindow):
             options = rank_options(
                 cfm, application=app_key, catalog=get_catalog(type_label),
                 max_nc=max_nc, max_dp_inwg=max_dp, room=room_layout,
-                sensible_load_btuh=sensible_load_btuh, top=24)
+                sensible_load_btuh=sensible_load_btuh,
+                pressure_limit_mode=pressure_mode, top=24)
             if not options:
                 return None
             return options[resolve_option_index(
@@ -8419,7 +8427,7 @@ class App(QMainWindow):
             try:
                 return select_return_diffusers(
                     return_cfm, application=app_key, max_nc=max_nc,
-                    max_dp=max_dp, ceiling_height_ft=room_layout.room_h_ft,
+                    max_dp=return_max_dp, ceiling_height_ft=room_layout.room_h_ft,
                     floor_area_ft2=room_layout.floor_area_ft2)
             except ValueError:
                 return None
