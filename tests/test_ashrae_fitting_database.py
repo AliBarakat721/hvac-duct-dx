@@ -275,7 +275,24 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
         dialog._input_edits["W"].setText("12.5")
         dialog._evaluate()
         assert fake_database.last_values == {"W": 12.5, "H": 10.0}
+        assert fake_database.last_imperial is True
         assert not dialog.output_combo.currentData()
+
+        # Unit changes reload source defaults; evaluate SI before accepting the dialog.
+        monkeypatch.setattr(
+            qt_dialog.QMessageBox,
+            "question",
+            lambda *args, **kwargs: qt_dialog.QMessageBox.Yes,
+        )
+        dialog.unit_system_combo.setCurrentIndex(dialog.unit_system_combo.findData("SI"))
+        dialog._evaluate()
+        assert fake_database.last_imperial is False
+        assert fake_database.last_values == {"W": 304.8, "H": 254.0}
+        dialog.unit_system_combo.setCurrentIndex(dialog.unit_system_combo.findData("IP"))
+        dialog._input_edits["W"].setText("12.5")
+        dialog._evaluate()
+        assert fake_database.last_imperial is True
+        assert fake_database.last_values == {"W": 12.5, "H": 10.0}
 
         dialog.output_combo.setCurrentIndex(dialog.output_combo.findData("Co"))
         dialog.fitting_id_edit.setText("FIT-01")
@@ -322,18 +339,6 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
         assert dialog.result_input.reference_velocity_standard_uncertainty_fpm == 5.0
         assert dialog.result_input.uncertainties_independent is True
 
-        # SI mode reloads SI defaults and passes imperial=False to the database.
-        monkeypatch.setattr(
-            qt_dialog.QMessageBox,
-            "question",
-            lambda *args, **kwargs: qt_dialog.QMessageBox.Yes,
-        )
-        dialog.unit_system_combo.setCurrentIndex(
-            dialog.unit_system_combo.findData("SI")
-        )
-        dialog._evaluate()
-        assert fake_database.last_imperial is False
-        assert fake_database.last_values == {"W": 304.8, "H": 254.0}
     finally:
         dialog.reject()
     assert fake_database.closed
