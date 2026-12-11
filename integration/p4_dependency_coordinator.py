@@ -606,7 +606,16 @@ def update_p4_system_fan_boundary(
     if not affected:
         raise ValueError(f"No canonical P4 networks are registered for system {system!r}.")
 
-    updates: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    boundary_density = fan_boundary.air_density_kg_m3
+    if (
+        isinstance(boundary_density, bool)
+        or not isinstance(boundary_density, (int, float))
+        or not math.isfinite(float(boundary_density))
+        or float(boundary_density) <= 0
+    ):
+        raise ValueError("Fan-boundary air density must be finite and positive in kg/m3.")
+
+    updates: list[tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]] = []
     for network_id, entry in affected:
         snapshot = entry.get("result_snapshot")
         provenance = snapshot.get("provenance") if isinstance(snapshot, dict) else None
@@ -619,12 +628,28 @@ def update_p4_system_fan_boundary(
                 f"Network {network_id!r} has no reproducible calculation-input snapshot; "
                 "re-import/recalculate it before changing the system fan boundary."
             )
-        updates.append((snapshot, calculation_inputs))
+        saved_fittings = calculation_inputs.get("fittings")
+        if not isinstance(saved_fittings, (list, tuple)):
+            raise ValueError(
+                f"Network {network_id!r} has no valid fitting-input array; "
+                "repair or re-import its calculation snapshot before changing the fan boundary."
+            )
+        synchronized_fittings: list[dict[str, Any]] = []
+        for index, fitting in enumerate(saved_fittings):
+            if not isinstance(fitting, Mapping):
+                raise ValueError(
+                    f"Network {network_id!r} fitting input {index + 1} is not an object."
+                )
+            fitting_payload = deepcopy(dict(fitting))
+            fitting_payload["air_density_kg_m3"] = float(boundary_density)
+            synchronized_fittings.append(fitting_payload)
+        updates.append((snapshot, calculation_inputs, synchronized_fittings))
 
     boundary_payload = to_primitive(fan_boundary)
     reason = "System fan boundary changed; recalculate every network in this system."
-    for snapshot, calculation_inputs in updates:
+    for snapshot, calculation_inputs, synchronized_fittings in updates:
         calculation_inputs["fan_boundary"] = deepcopy(boundary_payload)
+        calculation_inputs["fittings"] = synchronized_fittings
         snapshot["dependency_status"] = "STALE"
         snapshot["stale_reason"] = reason
         snapshot["system_fan_boundary_fingerprint"] = hashlib.sha256(
