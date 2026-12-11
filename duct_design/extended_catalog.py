@@ -227,6 +227,25 @@ def validate_extended_duct_reference_tables(connection: sqlite3.Connection) -> N
         actual = connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
         if actual != count:
             raise ValueError(f"{table}: expected {count} records, found {actual}")
+    invalid_roughness = connection.execute(
+        """
+        SELECT COUNT(*) FROM duct_roughness
+        WHERE ABS(roughness_mm - roughness_ft * 304.8) > 0.002
+           OR roughness_mm < 0 OR roughness_ft < 0
+        """
+    ).fetchone()[0]
+    if invalid_roughness:
+        raise ValueError("duct_roughness contains inconsistent ft/mm values")
+    duplicate_keys = connection.execute(
+        """
+        SELECT COUNT(*) FROM (
+            SELECT material, condition FROM duct_roughness
+            GROUP BY material, condition HAVING COUNT(*) > 1
+        )
+        """
+    ).fetchone()[0]
+    if duplicate_keys:
+        raise ValueError("duct_roughness contains duplicate material/condition keys")
     formula_count = connection.execute(
         "SELECT COUNT(*) FROM duct_fitting_coefficient WHERE k_expression IS NOT NULL"
     ).fetchone()[0]
