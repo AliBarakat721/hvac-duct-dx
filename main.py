@@ -5937,14 +5937,36 @@ class App(QMainWindow):
     #  [NEW]  Diffuser Selection  —  per-system Al-Andalosia pick
     # ═══════════════════════════════════════════════════════════
 
+    def _clear_diffuser_candidate_choices(self):
+        """Remove candidate state that cannot be proven to belong to the active system."""
+        combo = getattr(self, "diff_candidate_combo", None)
+        self._diffuser_candidate_options = []
+        self._diffuser_quantity_option_keys = set()
+        self._diffuser_candidate_system_key = None
+        if combo is not None:
+            was_blocked = combo.blockSignals(True)
+            try:
+                combo.clear()
+                combo.setEnabled(False)
+            finally:
+                combo.blockSignals(was_blocked)
+        if hasattr(self, "diff_quantity_label"):
+            self.diff_quantity_label.setText("Quantity: —")
+        for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
+            button = getattr(self, name, None)
+            if button is not None:
+                button.setEnabled(False)
+
     def _populate_diffuser_candidate_choices(self, options, selected_index=0):
-        """Display every ranked candidate and keep the explicit selection in sync."""
+        """Display candidates only for the system whose calculation produced them."""
         combo = getattr(self, "diff_candidate_combo", None)
         if combo is None:
             return
         from diffuser_calculator import option_key, adjust_option_key
+        sys_name = self.diff_sys_combo.currentText()
         self._diffuser_candidate_options = list(options or [])
-        combo.blockSignals(True)
+        self._diffuser_candidate_system_key = sys_name or None
+        was_blocked = combo.blockSignals(True)
         try:
             combo.clear()
             if not self._diffuser_candidate_options:
@@ -5952,9 +5974,10 @@ class App(QMainWindow):
                 combo.setEnabled(False)
                 if hasattr(self, "diff_quantity_label"):
                     self.diff_quantity_label.setText("Quantity: —")
-                if hasattr(self, "diff_qty_minus_btn"):
-                    self.diff_qty_minus_btn.setEnabled(False)
-                    self.diff_qty_plus_btn.setEnabled(False)
+                for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
+                    button = getattr(self, name, None)
+                    if button is not None:
+                        button.setEnabled(False)
                 return
             for idx, option in enumerate(self._diffuser_candidate_options):
                 combo.addItem(
@@ -5969,21 +5992,28 @@ class App(QMainWindow):
             if hasattr(self, "diff_quantity_label"):
                 self.diff_quantity_label.setText(f"Quantity: {selected.qty}")
             quantity_keys = getattr(self, "_diffuser_quantity_option_keys", set())
-            if hasattr(self, "diff_qty_minus_btn"):
-                self.diff_qty_minus_btn.setEnabled(
-                    adjust_option_key(option_key(selected), -1) in quantity_keys)
-                self.diff_qty_plus_btn.setEnabled(
-                    adjust_option_key(option_key(selected), 1) in quantity_keys)
+            for name, delta in (("diff_qty_minus_btn", -1), ("diff_qty_plus_btn", 1)):
+                button = getattr(self, name, None)
+                if button is not None:
+                    button.setEnabled(
+                        adjust_option_key(option_key(selected), delta) in quantity_keys)
         finally:
-            combo.blockSignals(False)
+            combo.blockSignals(was_blocked)
 
     def _adjust_diffuser_quantity(self, delta):
         """Change only the selected model/size quantity and re-run engineering checks."""
         sys_name = self.diff_sys_combo.currentText()
         combo = getattr(self, "diff_candidate_combo", None)
-        if not sys_name or sys_name not in self.cart or combo is None:
+        if (not sys_name or sys_name not in self.cart or combo is None
+                or getattr(self, "_diffuser_calculation_pending", False)
+                or getattr(self, "_diffuser_candidate_system_key", None) != sys_name):
             return
-        from diffuser_calculator import adjust_option_key
+        from diffuser_calculator import adjust_option_key, option_key
+        options = getattr(self, "_diffuser_candidate_options", [])
+        index = combo.currentIndex()
+        if (index < 0 or index >= len(options)
+                or combo.currentData() != option_key(options[index])):
+            return
         current_key = combo.currentData()
         next_key = adjust_option_key(current_key, delta)
         if next_key is None:
@@ -6035,14 +6065,21 @@ class App(QMainWindow):
                 self._calculate_current_diffuser()
 
     def _on_diffuser_candidate_changed(self):
-        """Persist an explicitly selected candidate and re-run diffuser selection."""
+        """Persist only a candidate produced for the currently active system."""
         sys_name = self.diff_sys_combo.currentText()
-        if not sys_name or sys_name not in self.cart:
+        if (not sys_name or sys_name not in self.cart
+                or getattr(self, "_diffuser_calculation_pending", False)):
             return
         combo = getattr(self, "diff_candidate_combo", None)
-        if combo is None:
+        if (combo is None
+                or getattr(self, "_diffuser_candidate_system_key", None) != sys_name
+                or combo.currentIndex() < 0):
             return
+        from diffuser_calculator import option_key
+        options = getattr(self, "_diffuser_candidate_options", [])
         index = combo.currentIndex()
+        if index >= len(options) or combo.currentData() != option_key(options[index]):
+            return
         item = self.cart[sys_name]
         saved = item.setdefault("diffuser_selection", {})
         saved["selected_option_index"] = index
@@ -6102,7 +6139,15 @@ class App(QMainWindow):
         slots do not trigger eight back-to-back recalculations."""
         self._invalidate_diffuser_fallback()
         sys_name = self.diff_sys_combo.currentText()
+        previous_system = getattr(self, "_diffuser_active_system_key", None)
+        if previous_system != sys_name:
+            # Invalidate the old worker generation before exposing another system.
+            self._cancel_diffuser_worker()
+            self._pending_diffuser_request = None
+            self._clear_diffuser_candidate_choices()
+        self._diffuser_active_system_key = sys_name or None
         if not sys_name or sys_name not in self.cart:
+            self._clear_diffuser_candidate_choices()
             return
         item = self.cart[sys_name]
         from airflow_utils import airflow_summary_text, design_airflow_cfm
@@ -6189,11 +6234,11 @@ class App(QMainWindow):
             self.diff_type_combo,
             self.diff_rvcd_pressure_class,
         ]
-        for w in widgets:
-            w.blockSignals(True)
-
-        self.diff_width.setValue(float(
-            default_w if cad_room is not None else ds.get("room_w_ft", default_w)))
+        previous_signal_states = [(widget, widget.blockSignals(True))
+                                  for widget in widgets]
+        try:
+            self.diff_width.setValue(float(
+                default_w if cad_room is not None else ds.get("room_w_ft", default_w)))
         self.diff_length.setValue(float(
             default_l if cad_room is not None else ds.get("room_l_ft", default_l)))
         self.diff_height.setValue(float(
@@ -6209,8 +6254,7 @@ class App(QMainWindow):
         self.diff_rvcd_pressure_class.setCurrentText(
             str(item.get("rvcd_pressure_class", "LP")))
 
-        if ds.get("app_key"):
-            back = {
+            app_label = {
                 "office_priv": "Office (Private)",
                 "office_open": "Office (Open Plan)",
                 "conference": "Conference / Meeting",
@@ -6220,18 +6264,16 @@ class App(QMainWindow):
                 "retail": "Retail / Showroom",
                 "industrial": "Industrial",
                 "server_room": "Server Room",
-            }.get(ds["app_key"], "Office (Private)")
-            self.diff_app_combo.setCurrentText(back)
-
-        if ds.get("type_label"):
-            self.diff_type_combo.setCurrentText(ds["type_label"])
-        if ds.get("max_nc") is not None:
-            self.diff_max_nc.setValue(float(ds["max_nc"]))
-        if ds.get("max_dp") is not None:
-            self.diff_max_dp.setValue(float(ds["max_dp"]))
-
-        for w in widgets:
-            w.blockSignals(False)
+            }.get(ds.get("app_key"), "Office (Private)")
+            self.diff_app_combo.setCurrentText(app_label)
+            self.diff_type_combo.setCurrentText(
+                str(ds.get("type_label") or "Circular (CCD)"))
+            self.diff_max_nc.setValue(float(ds.get("max_nc") or 0.0))
+            self.diff_max_dp.setValue(float(
+                ds.get("max_dp") if ds.get("max_dp") is not None else 0.20))
+        finally:
+            for widget, was_blocked in previous_signal_states:
+                widget.blockSignals(was_blocked)
 
         # Immediately display the custom CAD room when one is available.
         if "cad_room_data" in item:
@@ -6673,7 +6715,7 @@ class App(QMainWindow):
             return self._calculate_current_diffuser_sync(
                 replace_invalid_saved_layout=replace_invalid_saved_layout)
         self._invalidate_diffuser_fallback()
-        self._diffuser_quantity_option_keys = set()
+        self._clear_diffuser_candidate_choices()
         for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
             button = getattr(self, name, None)
             if button is not None:
@@ -6799,6 +6841,8 @@ class App(QMainWindow):
         if self._shutdown_requested:
             return
         if generation != getattr(self, "_diffuser_generation", 0):
+            return
+        if sys_name not in self.cart or self.diff_sys_combo.currentText() != sys_name:
             return
         self._diffuser_calculation_pending = False
         self._diffuser_request_signature = None
