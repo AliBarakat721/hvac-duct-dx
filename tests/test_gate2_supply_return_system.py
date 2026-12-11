@@ -14,6 +14,15 @@ from duct_design import (
     EngineeringWorkflowError,
     FanBoundaryInput,
     FanCalculationStatus,
+    FanBoundaryComponent,
+    FanSystemType,
+    BoundaryClassification,
+    PressureComponentType,
+    PressureContribution,
+    PressureDataSource,
+    PressureUnit,
+    fan_boundary_from_mapping,
+    to_primitive,
     NetworkType,
     NodeType,
     verify_complete_system_esp,
@@ -318,3 +327,111 @@ def test_complete_system_esp_is_unverified_when_known_components_are_not_confirm
 
     assert verification.status.value == "unverified"
     assert any("not been confirmed complete" in reason for reason in verification.reasons)
+
+
+
+def _boundary_component(component_id, side, loss, airflow=500.0, boundary=BoundaryClassification.EXTERNAL):
+    return FanBoundaryComponent(
+        system_type=side,
+        contribution=PressureContribution(
+            component_id=component_id,
+            component_type=PressureComponentType.FILTER,
+            pressure_loss=loss,
+            pressure_unit=PressureUnit.IN_WG,
+            airflow_cfm=airflow,
+            data_source=PressureDataSource.MANUFACTURER,
+            boundary=boundary,
+        ),
+    )
+
+
+def test_explicit_supply_and_return_boundary_components_are_counted_once_per_side():
+    boundary = _boundary(
+        boundary_components=(
+            _boundary_component("SUP-FILTER", FanSystemType.SUPPLY, 0.20),
+            _boundary_component(
+                "RET-FILTER", FanSystemType.RETURN, 0.30,
+                boundary=BoundaryClassification.INTERNAL,
+            ),
+        )
+    )
+    result = EngineeringOrchestrator().calculate_system(
+        (_supply_network(), _return_network()),
+        _options(),
+        fan_boundary=boundary,
+    )
+
+    supply_network_result = next(
+        item for item in result.network_results
+        if item.network.network_type is NetworkType.SUPPLY
+    )
+    return_network_result = next(
+        item for item in result.network_results
+        if item.network.network_type is NetworkType.RETURN
+    )
+    assert result.fan_result.supply_pressure_loss_inwg == pytest.approx(
+        supply_network_result.critical_path.critical_path_pressure_loss_inwg + 0.20
+    )
+    assert result.fan_result.return_pressure_loss_inwg == pytest.approx(
+        return_network_result.critical_path.critical_path_pressure_loss_inwg + 0.30
+    )
+    assert result.fan_result.fan_external_static_pressure_inwg == pytest.approx(
+        supply_network_result.critical_path.critical_path_pressure_loss_inwg + 0.20
+        + return_network_result.critical_path.critical_path_pressure_loss_inwg
+    )
+    assert {line.component_id for line in result.fan_result.lines} >= {
+        "SUP-FILTER", "RET-FILTER"
+    }
+
+
+def test_boundary_component_airflow_mismatch_blocks_pressure_result():
+    boundary = _boundary(
+        boundary_components=(
+            _boundary_component("SUP-FILTER", FanSystemType.SUPPLY, 0.20, airflow=400.0),
+        )
+    )
+    result = EngineeringOrchestrator().calculate_system(
+        (_supply_network(), _return_network()),
+        _options(),
+        fan_boundary=boundary,
+    )
+
+    assert result.fan_result.status is FanCalculationStatus.INCOMPLETE
+    assert result.fan_result.fan_total_pressure_inwg is None
+    assert any(
+        item.code == "boundary_component_airflow_mismatch"
+        for item in result.fan_result.diagnostics
+    )
+
+
+def test_boundary_component_ids_must_not_collide_with_network_component_ids():
+    # The segment ID is intentionally reused as a boundary component ID.
+    boundary = _boundary(
+        boundary_components=(
+            _boundary_component("S-MAIN:straight", FanSystemType.SUPPLY, 0.20),
+        )
+    )
+    result = EngineeringOrchestrator().calculate_system(
+        (_supply_network(), _return_network()),
+        _options(),
+        fan_boundary=boundary,
+    )
+
+    assert result.fan_result.status is FanCalculationStatus.INCOMPLETE
+    assert any(
+        item.code == "duplicate_boundary_component_id"
+        for item in result.fan_result.diagnostics
+    )
+
+
+def test_typed_fan_boundary_components_round_trip_through_json_mapping():
+    original = _boundary(
+        boundary_components=(
+            _boundary_component("SUP-FILTER", FanSystemType.SUPPLY, 0.2),
+            _boundary_component("RET-COIL", FanSystemType.RETURN, 0.3),
+        )
+    )
+
+    restored = fan_boundary_from_mapping(to_primitive(original))
+
+    assert restored == original
