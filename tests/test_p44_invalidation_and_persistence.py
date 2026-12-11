@@ -292,7 +292,7 @@ def _build_full_project():
 
 
 def test_return_airflow_update_changes_typed_network_and_stales_snapshot():
-    _, _, p4_state, (room_a, _, _), networks, _ = _build_full_project()
+    _, _, p4_state, (room_a, _, _), _, _ = _build_full_project()
 
     network_id = update_p4_return_terminal_airflow(
         p4_state,
