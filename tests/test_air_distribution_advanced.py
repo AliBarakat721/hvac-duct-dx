@@ -92,3 +92,31 @@ def test_3d_coverage_rejects_non_finite_room_origin():
             Room3D(4.0, 3.0, 2.5, origin_x_m=float("nan")),
             (JetCone3D(2.0, 1.5, 2.5, 0, 0, -1, 25, 2.5),),
         )
+
+
+def test_three_way_diffuser_screening_fails_closed_without_generic_kc3():
+    from air_distribution.selection import evaluate_selected_diffuser_screening
+
+    result = evaluate_selected_diffuser_screening(
+        {"model_id": "3SCD-12", "family": "3SCD", "neck_size": "12 x 12 in"},
+        airflow_per_diffuser_cfm=150.0,
+        room_dimensions_m=(8.0, 6.0, 3.0),
+        mounting_height_m=3.0,
+    )
+    assert result["status"] == "unsupported_generic_coefficient"
+    assert "throw_zone3_m_by_terminal_velocity_fpm" not in result
+
+
+def test_four_way_diffuser_screening_uses_square_neck_area_and_airflow_per_unit():
+    from air_distribution.selection import evaluate_selected_diffuser_screening
+
+    result = evaluate_selected_diffuser_screening(
+        {"model_id": "4SCD-12", "family": "4SCD", "neck_size": "12 x 12 in"},
+        airflow_per_diffuser_cfm=150.0,
+        room_dimensions_m=(8.0, 6.0, 3.0),
+        mounting_height_m=3.0,
+    )
+    expected_area = (12.0 * 0.0254) ** 2
+    assert result["status"] == "screened"
+    assert result["ao_m2"] == pytest.approx(expected_area)
+    assert result["kc3"] == pytest.approx(3.8)
