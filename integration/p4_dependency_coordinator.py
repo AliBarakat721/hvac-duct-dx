@@ -8,6 +8,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import replace
+import hashlib
+import json
 import math
 from typing import Any
 
@@ -602,10 +604,8 @@ def update_p4_system_fan_boundary(
         calculation_inputs["fan_boundary"] = deepcopy(boundary_payload)
         snapshot["dependency_status"] = "STALE"
         snapshot["stale_reason"] = reason
-        snapshot["system_fan_boundary_fingerprint"] = __import__(
-            "hashlib"
-        ).sha256(
-            __import__("json").dumps(
+        snapshot["system_fan_boundary_fingerprint"] = hashlib.sha256(
+            json.dumps(
                 boundary_payload, sort_keys=True, separators=(",", ":"), allow_nan=False
             ).encode("utf-8")
         ).hexdigest()
