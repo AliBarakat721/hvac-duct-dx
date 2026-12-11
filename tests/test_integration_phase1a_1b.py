@@ -80,6 +80,9 @@ def test_selection_engine_selects_from_bundled_catalog_with_provenance_layer():
             required_esp_source_kind="HAP_IMPORT",
             fan_speed="Any",
             phase_filter="Any",
+            indoor_db_c=27.0,
+            indoor_wb_c=19.0,
+            outdoor_db_c=43.0,
         )
         first = engine.select(request)
         second = engine.select(request)
