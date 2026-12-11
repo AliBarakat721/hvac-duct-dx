@@ -118,9 +118,9 @@ def test_manual_entry_rejects_nonzero_legacy_aggregate_k(network):
 
 
 def test_manual_entry_requires_document_and_page_citation(network):
-    with pytest.raises(ManualFittingEntryError, match="Source document"):
+    with pytest.raises(ManualFittingEntryError, match="Source [Dd]ocument"):
         build(network, source_document="")
-    with pytest.raises(ManualFittingEntryError, match="Source page"):
+    with pytest.raises(ManualFittingEntryError, match="Source [Pp]age"):
         build(network, source_page="")
 
 
