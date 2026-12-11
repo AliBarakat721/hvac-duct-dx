@@ -26,13 +26,7 @@ class EquipmentSelectionEngine:
             return None, f"fan speed {requested} unavailable in catalog"
         if requested in available:
             return requested, ""
-        if "High" in available:
-            return "High", f"fan fallback {requested} → High (requested speed not published)"
-        for candidate in ("Medium", "Low"):
-            if candidate in available:
-                return candidate, f"fan fallback {requested} → {candidate}"
-        actual = min(available)
-        return actual, f"fan fallback {requested} → {actual}"
+        return None, f"fan speed {requested} is not published for this model; no substitution made"
 
     def select(self, request: EquipmentSelectionRequest) -> list[EquipmentSelectionResult]:
         try:
@@ -55,6 +49,14 @@ class EquipmentSelectionEngine:
             raise ValueError(
                 "A traceable HAP or user-entered ESP source is mandatory for equipment selection."
             )
+        for field_name, value in (
+            ("indoor_db_c", request.indoor_db_c),
+            ("indoor_wb_c", request.indoor_wb_c),
+            ("outdoor_db_c", request.outdoor_db_c),
+        ):
+            if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                    or not math.isfinite(float(value))):
+                raise ValueError(f"A finite design {field_name} is required for catalog selection.")
         prefix = request.catalog_prefix
         label = request.catalog_label
         t_eq = f"{prefix}equipment_model"
@@ -108,26 +110,14 @@ class EquipmentSelectionEngine:
                 SELECT total_capacity_btuh, sensible_capacity_btuh, esp_inwg
                 FROM {t_cool}
                 WHERE equipment_model_id=? AND fan_speed=?
-                  AND indoor_db_c=27 AND indoor_wb_c=19
+                  AND indoor_db_c=? AND indoor_wb_c=?
+                  AND outdoor_db_c>=? AND esp_inwg>=?
                   {anomaly_filter}
-                ORDER BY (outdoor_db_c < ?), ABS(outdoor_db_c - ?),
-                         (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
-            """, (mid, fan_to_use, request.outdoor_db_c - eps, request.outdoor_db_c,
-                   request.required_esp - eps, request.required_esp)).fetchone()
+                ORDER BY ABS(outdoor_db_c - ?), ABS(esp_inwg - ?) LIMIT 1
+            """, (mid, fan_to_use, request.indoor_db_c, request.indoor_wb_c,
+                   request.outdoor_db_c - eps, request.required_esp - eps,
+                   request.outdoor_db_c, request.required_esp)).fetchone()
             anomaly_excluded = False
-            if not cap_row and fan_to_use != "High":
-                cap_row = self.repository.execute(f"""
-                    SELECT total_capacity_btuh, sensible_capacity_btuh, esp_inwg
-                    FROM {t_cool}
-                    WHERE equipment_model_id=? AND fan_speed='High'
-                      AND indoor_db_c=27 AND indoor_wb_c=19
-                      {anomaly_filter}
-                    ORDER BY (outdoor_db_c < ?), ABS(outdoor_db_c - ?),
-                             (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
-                """, (mid, request.outdoor_db_c - eps, request.outdoor_db_c,
-                       request.required_esp - eps, request.required_esp)).fetchone()
-                if cap_row:
-                    fan_to_use = "High"
             if not cap_row and has_anomaly_flag:
                 anomaly_excluded = self.repository.execute(f"""
                     SELECT 1 FROM {t_cool}
@@ -142,8 +132,8 @@ class EquipmentSelectionEngine:
             sens_cap = cap_row[1] if cap_row else 0
             flow_row = self.repository.execute(f"""
                 SELECT esp_inwg, airflow_cfm FROM {t_air}
-                WHERE equipment_model_id=? AND fan_speed=?
-                ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
+                WHERE equipment_model_id=? AND fan_speed=? AND esp_inwg>=?
+                ORDER BY ABS(esp_inwg - ?) LIMIT 1
             """, (mid, fan_to_use, request.required_esp - eps,
                    request.required_esp)).fetchone()
             airflow_esp = (
@@ -171,15 +161,16 @@ class EquipmentSelectionEngine:
             flow = metadata["airflow_cfm"] or 0
             sound_row = self.repository.execute(f"""
                 SELECT sound_dba FROM {t_sound}
-                WHERE equipment_model_id=? AND fan_speed=?
-                ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
+                WHERE equipment_model_id=? AND fan_speed=? AND esp_inwg>=?
+                ORDER BY ABS(esp_inwg - ?) LIMIT 1
             """, (mid, fan_to_use, request.required_esp - eps, request.required_esp)).fetchone()
-            sound = sound_row[0] if sound_row else 0
+            sound = sound_row[0] if sound_row else None
             try:
                 heat_row = self.repository.execute(f"""
                     SELECT total_capacity_btuh FROM {t_heat}
                     WHERE equipment_model_id=? AND fan_speed=? AND outdoor_condition=?
-                    ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
+                      AND esp_inwg>=?
+                    ORDER BY ABS(esp_inwg - ?) LIMIT 1
                 """, (mid, fan_to_use, "2/1°C", request.required_esp - eps,
                        request.required_esp)).fetchone()
             except sqlite3.Error:
@@ -240,8 +231,10 @@ class EquipmentSelectionEngine:
                 ok_esp = maxesp is None or maxesp >= request.required_esp
                 if not ok_esp:
                     reasons.append(f"ESP max {maxesp:.2f}")
-            ok_sound = (sound <= request.max_sound_dba) \
-                if (request.max_sound_dba > 0 and sound > 0) else True
+            ok_sound = (
+                sound is not None and sound <= request.max_sound_dba
+                if request.max_sound_dba > 0 else True
+            )
             ok_heat = heat_cap >= reqh if reqh else True
             if not ok_cap and not anomaly_excluded:
                 reasons.append(f"capacity short {request.required_capacity - cap:,.0f}")
