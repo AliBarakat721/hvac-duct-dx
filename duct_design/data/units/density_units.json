@@ -67,23 +67,11 @@
       "code": "[lb_av]/gal_us",
       "symbol": "lb/gal (US)",
       "aliases": [
-        "lb/gal",
         "lb/gal us",
         "lb/gal (us)",
         "lb/gal_us"
       ],
       "factor_to_kg_m3": 119.8264,
-      "source": "NIST SP 811 Appendix B.9"
-    },
-    {
-      "code": "[slug]/[ft_i]3",
-      "symbol": "slug/ft³",
-      "aliases": [
-        "slug/ft3",
-        "slug/ft^3",
-        "slug/ft³"
-      ],
-      "factor_to_kg_m3": 515.3788,
       "source": "NIST SP 811 Appendix B.9"
     },
     {
