@@ -520,6 +520,12 @@ def test_flat_p4_fitting_results_render_saved_ashrae_provenance(monkeypatch, qap
                                         "source_reference": "ASHRAE Duct Fitting Database v4.0.0, CR3-1, output Co",
                                         "source_document": "ASHRAE Duct Fitting Database",
                                         "coefficient_definition": "Co",
+                                        "source_version": "v4.0.0",
+                                        "evaluation_unit_system": "IP",
+                                        "evaluation_inputs": [["W", 12.0]],
+                                        "evaluation_input_units": [["W", "in"]],
+                                        "evaluation_outputs": [["Co", 0.42]],
+                                        "evaluation_output_units": [["Co", "(Co)"]],
                                     },
                                 }],
                             },
@@ -537,6 +543,9 @@ def test_flat_p4_fitting_results_render_saved_ashrae_provenance(monkeypatch, qap
         assert "Coefficient validity: PROVISIONAL" in details
         assert "Coefficient source: CATALOG_REFERENCE" in details
         assert "Coefficient definition: Co" in details
+        assert "ASHRAE source version: v4.0.0" in details
+        assert "Evaluation unit system: IP" in details
+        assert "ASHRAE evaluation inputs: [['W', 12.0]]" in details
         assert "ASHRAE Duct Fitting Database" in details
     finally:
         widget.close()
