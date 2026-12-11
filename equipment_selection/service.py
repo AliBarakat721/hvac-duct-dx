@@ -354,6 +354,7 @@ class EquipmentSelectionService:
             "indoor_db_c": requirement.design_indoor_db_c,
             "indoor_wb_c": requirement.design_indoor_wb_c,
             "outdoor_db_c": requirement.design_outdoor_db_c,
+            "heating_outdoor_condition": requirement.provenance.get("heating_outdoor_condition"),
             "required_esp_inwg": requirement.required_esp_inwg,
             "max_sound_dba": requirement.max_sound_dba,
             "application": requirement.application,
@@ -606,6 +607,11 @@ class EquipmentSelectionService:
                     selection.design_conditions.get("required_esp_inwg"),
                     requirement.required_esp_inwg,
                 ),
+                differs(selection.design_conditions.get("indoor_db_c"), requirement.design_indoor_db_c),
+                differs(selection.design_conditions.get("indoor_wb_c"), requirement.design_indoor_wb_c),
+                differs(selection.design_conditions.get("outdoor_db_c"), requirement.design_outdoor_db_c),
+                selection.design_conditions.get("heating_outdoor_condition")
+                != requirement.provenance.get("heating_outdoor_condition"),
                 dict(
                     selection.required_esp_provenance.get(
                         "requirement_provenance"
