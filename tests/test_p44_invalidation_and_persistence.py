@@ -380,6 +380,31 @@ def test_individual_return_grille_edit_preserves_other_room_airflow():
 
 
 
+
+def test_saved_p4_network_recalculation_failure_restores_context_and_state(monkeypatch):
+    import integration.cad_p4_application as cad_p4_application
+    from integration.cad_p4_application import CadP4ApplicationError, recalculate_p4_network
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    before_state = deepcopy(p4_state)
+    before_dependencies = deepcopy(ctx.unified_dependencies)
+    before_relationships = ctx.project_relationships
+
+    def fail_calculation(*_args, **_kwargs):
+        ctx.unified_dependencies["temporary"] = {"status": "STALE"}
+        raise ValueError("deliberate recalculation failure")
+
+    monkeypatch.setattr(
+        cad_p4_application, "run_integrated_duct_network", fail_calculation
+    )
+    with pytest.raises(CadP4ApplicationError, match="deliberate recalculation failure"):
+        recalculate_p4_network(ctx, p4_state, network_id="SUP-1")
+
+    assert p4_state == before_state
+    assert ctx.unified_dependencies == before_dependencies
+    assert ctx.project_relationships is before_relationships
+
+
 def test_saved_p4_network_recalculation_uses_canonical_state():
     from integration.cad_p4_application import recalculate_p4_network
 
