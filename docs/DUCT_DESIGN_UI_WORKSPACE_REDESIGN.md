@@ -1,6 +1,6 @@
 # Duct Design UI Workspace Redesign
 
-**Status:** Gate 2 refinement and Gate 3 integration in progress  
+**Status:** Gate 2 refinement and Gate 3 integration in progress; fitting authoring implemented, verification pending  
 **Base:** `main` at `fbc22294a602415faf8fc0266e96656bc100db62`  
 **Branch:** `feature/duct-design-ui-workspace`
 
@@ -44,6 +44,12 @@ The current `DuctNetworkResult` contract explicitly reports `network_pressure_st
 
 Where P4 snapshots contain fitting results, the view resolves the coefficient ID against the imported fitting catalog and exposes catalog validity, raw/parsed K, workbook/sheet/row/SHA-256, calculation status, pressure loss, reference-velocity basis/value, coefficient source/reference, source document/page, applicability status/reasons, uncertainty status, and close-coupling status. Catalog validity is kept separate from applicability; missing catalog or source data is not promoted to verified.
 
+### Fitting input authoring
+
+The Project Networks workspace includes **Edit Fitting Inputs** for a saved canonical network. The editor searches and evaluates the locally installed ASHRAE Duct Fitting Database, then requires explicit selection of the network segment, coefficient output, engineering fitting type, reference-velocity basis, air density, and the geometry required by that basis. Source inputs use the database's imperial units and show their source units. The current calculated segment airflow is carried into the input snapshot when available and is re-derived by the P4 orchestrator during every calculation.
+
+Typed fittings are not allowed on a segment that still has non-zero legacy aggregate `fitting_k`; this prevents double counting. Saving the editor result invokes the existing transactional P4 recalculation path, which persists the typed `FittingInput` records and their coefficient provenance in `provenance.calculation_inputs.fittings`. The ASHRAE bridge marks catalog coefficients `CATALOG_REFERENCE` and `PROVISIONAL`; selecting or evaluating a coefficient does not certify its applicability or engineering suitability. If the local ASHRAE database is unavailable, the editor reports the installation requirement rather than fabricating a coefficient.
+
 ## Recalculation reproducibility and transactional behavior
 
 Each new P4 network result now persists the exact `DuctDesignOptions`, typed fitting inputs, and `FanBoundaryInput` under `result_snapshot.provenance.calculation_inputs`. Recalculation reconstructs the enum-backed fitting models and uses those saved inputs unless an explicit replacement is supplied. Older snapshots without this record fail closed instead of silently substituting default sizing criteria or dropping fitting losses.
@@ -73,7 +79,7 @@ The provenance label is informational and does not alter the calculation engine'
 1. Define validated P4 network topology creation/replacement commands using the existing typed model and application service; topology replacement remains blocked when a same-ID network differs from its persisted revision.
 2. Complete UI capture and relationship editing for unmapped return grilles; add explicit per-room return airflow records and terminal mapping for multi-room systems.
 3. Verify Supply and Return pressure/ESP boundaries separately; do not claim Return pressure verification where unsupported.
-4. Surface complete fitting coefficient provenance and applicability, including records that are provisional or unsupported.
+4. Verify the fitting authoring workflow against the installed ASHRAE source database, including missing inputs, ambiguous outputs, unsupported tables, geometry validation, provisional applicability, and no-double-counting behavior.
 5. Wire and verify dependency invalidation for equipment confirmation, HAP source changes, canonical room geometry, diffuser placement, return airflow, CAD mapping changes, and network topology; verify current/stale/blocked transitions, report gates, and project save/open round trips.
 6. Run the full automated suite, Ruff, compile checks, DB/package validation, installed-wheel GUI smoke tests, and focused P4 integration/persistence tests after all implementation changes are written.
 7. Perform the Fedora local smoke test and final UI review.
