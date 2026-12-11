@@ -62,6 +62,7 @@ class DuctDesignTab(QWidget):
     project_changed = Signal()
     return_airflow_edit_requested = Signal(str, str, float)
     network_recalculation_requested = Signal(str)
+    relationship_resolution_requested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -92,6 +93,9 @@ class DuctDesignTab(QWidget):
         )
         self.project_network_workspace.network_recalculation_requested.connect(
             self.network_recalculation_requested
+        )
+        self.project_network_workspace.relationship_resolution_requested.connect(
+            self.relationship_resolution_requested
         )
         self.workspace_tabs.addTab(self.project_network_workspace, "Project Networks")
         self.workspace_tabs.addTab(self.network_workspace, "Manual Network (Advanced)")
@@ -481,9 +485,9 @@ class DuctDesignTab(QWidget):
         self._clear_engineering_result()
         self.project_changed.emit()
 
-    def set_project_network_state(self, p4_state: dict | None) -> None:
-        """Render canonical P4 networks without creating a parallel model."""
-        self.project_network_workspace.set_project_state(p4_state)
+    def set_project_network_state(self, p4_state: dict | None, relationships=None) -> None:
+        """Render canonical P4 networks and the relationship review queue."""
+        self.project_network_workspace.set_project_state(p4_state, relationships)
 
     def set_selection_cart(self, cart: dict | None) -> None:
         """Expose persisted Cart records to the engineering integration UI."""
