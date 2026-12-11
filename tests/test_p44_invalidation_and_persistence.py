@@ -443,6 +443,34 @@ def test_legacy_p4_network_without_saved_calculation_inputs_fails_closed():
         recalculate_p4_network(ctx, legacy_state, network_id="SUP-1")
 
 
+
+def test_main_return_airflow_handler_updates_canonical_p4_and_marks_dirty(monkeypatch):
+    import main
+    from types import SimpleNamespace
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    app = main.App.__new__(main.App)
+    app._p4_state = p4_state
+    app._unified_dependencies = ctx.unified_dependencies
+    app.project_relationships = ctx.project_relationships
+    app._equipment_context = lambda: ctx
+    app._mark_project_dirty = lambda: setattr(app, "project_dirty", True)
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app.duct_design_page = SimpleNamespace(
+        set_project_network_state=lambda state, _relationships=None: setattr(
+            app, "rendered_p4_state", state
+        )
+    )
+
+    assert main.App._on_p4_return_airflow_edit_requested(
+        app, "SYS-1", "RG-1", 400.0
+    )
+    assert app._p4_state["return_terminals"][0]["return_airflow_cfm"] == pytest.approx(400.0)
+    assert app._p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert app.rendered_p4_state is app._p4_state
+    assert app.project_dirty is True
+    assert "recalculate" in app.status_text.lower()
+
 def test_main_geometry_invalidation_updates_p4_network_snapshots():
     import main
 
