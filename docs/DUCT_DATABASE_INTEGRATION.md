@@ -25,10 +25,13 @@ Pipe-only sheets (`Calculator`, `Materials`, `Pipe_Dimensions`, and
 the same SQLite database resolved by `app_meta.database_path()`. The Duct
 engine uses:
 
-- An exact temperature/humidity match from `duct_air_property` for density
-  at 101.325 kPa. The workbook does not state the density pressure basis, so
-  other pressures use the existing ideal-gas density calculation. Matching
-  tabulated viscosity remains usable because dynamic viscosity is pressure-independent.
+- The current design defaults (20°C, no RH override) use the exact `68°F Air STP`
+  row for density and viscosity. The repository also supports exact temperature/RH
+  lookups for the other stored states when a future UI/workflow supplies RH.
+- The workbook does not state the density pressure basis, so tabulated density
+  is used only at 101.325 kPa; at other pressures density uses the existing
+  ideal-gas calculation. Matching tabulated viscosity remains usable because
+  dynamic viscosity is pressure-independent.
 - The database `L/s per cfm` factor for airflow conversion.
 - Existing ideal-gas/Sutherland calculations only when the requested air state
   is not represented in the reference table. Humidity is never inferred from a
