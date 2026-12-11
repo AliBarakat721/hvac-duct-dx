@@ -6040,7 +6040,11 @@ class App(QMainWindow):
 
     def _compare_diffuser_candidates(self):
         """Open a side-by-side engineering screening comparison for this system."""
-        candidates = list(getattr(self, "_diffuser_candidate_options", []) or [])
+        active_system = self.diff_sys_combo.currentText()
+        candidates = (
+            list(getattr(self, "_diffuser_candidate_options", []) or [])
+            if getattr(self, "_diffuser_candidate_system_key", None) == active_system
+            else [])
         if not candidates:
             QMessageBox.information(
                 self, "No Candidates", "Recalculate this system before comparing candidates.")
