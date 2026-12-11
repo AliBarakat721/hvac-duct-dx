@@ -180,3 +180,21 @@ def test_engine_requires_explicit_design_conditions(field):
                 **values,
             )
         )
+
+
+def test_engine_rejects_heating_load_without_explicit_outdoor_condition():
+    with pytest.raises(ValueError, match="heating outdoor design condition"):
+        _engine().select(
+            EquipmentSelectionRequest(
+                catalog_label="QDMT",
+                catalog_prefix="",
+                required_capacity=25_000,
+                required_esp=0.16,
+                required_esp_source_reference="test HAP report: SYSTEM-1",
+                required_esp_source_kind="HAP_IMPORT",
+                heating_load=10_000,
+                indoor_db_c=27,
+                indoor_wb_c=19,
+                outdoor_db_c=43,
+            )
+        )
