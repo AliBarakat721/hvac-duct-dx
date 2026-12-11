@@ -143,3 +143,26 @@ def test_explicit_candidate_outside_default_top_24_is_honoured(geometry):
 )
 def test_adjust_option_key_changes_only_quantity(key, delta, expected):
     assert adjust_option_key(key, delta) == expected
+
+
+@pytest.mark.parametrize("max_qty", [0, -1, True, 1.5])
+def test_rank_options_rejects_invalid_max_quantity(max_qty):
+    with pytest.raises(ValueError, match="max_qty"):
+        rank_options(100.0, max_qty=max_qty)
+
+
+def test_rank_options_returns_no_candidates_when_required_quantity_exceeds_cap():
+    # The Table 4 ceiling-height CFM limit requires more than two outlets.
+    assert rank_options(
+        10_000.0, catalog=ANDALOSIA_SUPPLY_4SCD,
+        max_qty=2, top=24,
+    ) == []
+
+
+def test_rank_options_rejects_negative_candidate_limit():
+    with pytest.raises(ValueError, match="top"):
+        rank_options(CFM, catalog=ANDALOSIA_SUPPLY_4SCD, top=-1)
+
+
+def test_rank_options_allows_zero_candidate_limit():
+    assert rank_options(CFM, catalog=ANDALOSIA_SUPPLY_4SCD, top=0) == []
