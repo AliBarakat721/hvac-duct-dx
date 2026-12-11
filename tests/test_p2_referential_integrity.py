@@ -605,6 +605,21 @@ def test_one_indoor_unit_may_serve_multiple_rooms_in_the_same_system():
     assert report.is_valid, [item.message for item in report.errors]
 
 
+def test_duplicate_room_indoor_unit_relationship_is_rejected():
+    first = _relationship(
+        RelationshipType.ROOM_INDOOR_UNIT,
+        "ROOM-IU-1",
+        room_id="ROOM-1",
+        indoor_unit_id="IU-1",
+        system_id="SYS-1",
+    )
+    duplicate = replace(first, relationship_id="ROOM-IU-2")
+
+    report = validate_project_relationships((first, duplicate))
+
+    assert "duplicate_semantic_relationship" in {item.code for item in report.errors}
+
+
 def test_duplicate_indoor_unit_placement_within_one_room_is_rejected():
     room_service, room = _room_service()
     report = validate_project_relationships(
