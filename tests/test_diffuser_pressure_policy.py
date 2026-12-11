@@ -17,7 +17,7 @@ from diffuser_selection.service import DiffuserCatalog
 def _service(record):
     return DiffuserSelectionService(DiffuserCatalogRegistry((DiffuserCatalog(
         catalog_id="test", manufacturer="Test Vendor", version="1",
-        records=({ 
+        records=({
             "model_id": "T-1", "family": "test-supply", "neck_size": "10 in",
             "airflow_cfm": 400, "total_pressure_inwg": 0.30,
             "throw_max_ft": 20, "nc_numeric": 25,
