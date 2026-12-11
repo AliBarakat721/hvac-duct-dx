@@ -2963,11 +2963,14 @@ def refresh_shell(app):
                 current_name = app.diff_sys_combo.currentText()
                 item = app.cart.get(current_name, {})
                 selection = item.get("diffuser_selection") or {}
-                candidate_owner = getattr(
-                    app, "_diffuser_candidate_system_key", None)
+                # A persisted, signature-valid selection is already the
+                # authoritative result for this system. Merely opening or
+                # refreshing the tab must not launch a replacement calculation
+                # just because the in-memory candidate list is not populated.
+                # Candidate controls remain disabled until an explicit
+                # recalculation; a real input mismatch still recalculates.
                 if (not selection
-                        or not _diffuser_selection_matches_inputs(app, item)
-                        or candidate_owner != current_name):
+                        or not _diffuser_selection_matches_inputs(app, item)):
                     app._on_diffuser_sys_changed(recalculate=True)
         else:
             clear_candidates = getattr(
