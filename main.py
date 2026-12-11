@@ -6606,6 +6606,8 @@ class App(QMainWindow):
                     f"{throws_ft.get('100.0', float('nan')):.1f}/"
                     f"{throws_ft.get('150.0', float('nan')):.1f} ft"
                 )
+                if screening.get("catalog_height_airflow_status") == "above_transcribed_limit":
+                    line += "; ceiling-height airflow exceeds unverified catalog page-5 advisory"
             else:
                 line += f"; ASHRAE screening: {screening.get('status', 'unavailable')}"
             alternatives = selected.candidate.get(
