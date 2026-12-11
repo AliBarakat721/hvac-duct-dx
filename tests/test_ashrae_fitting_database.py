@@ -2,20 +2,20 @@ import sqlite3
 
 import pytest
 
-@pytest.fixture(scope="module")
-def qapp():
-    pytest.importorskip("PySide6")
-    from PySide6.QtWidgets import QApplication
-
-    return QApplication.instance() or QApplication([])
-
-
 from duct_design.fitting.database import (
     AshraeDatabaseError,
     AshraeEvaluationError,
     AshraeFittingDatabase,
     fitting_input_from_evaluation,
 )
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
 
 
 def make_database(path):
