@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QPlainTextEdit,
+    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -109,9 +110,21 @@ class DuctDesignTab(QWidget):
         self.project_network_workspace.fitting_inputs_edit_requested.connect(
             self.fitting_inputs_edit_requested
         )
-        self.workspace_tabs.addTab(self.project_network_workspace, "Project Networks")
-        self.workspace_tabs.addTab(self.network_workspace, "Manual Network (Advanced)")
-        self.workspace_tabs.addTab(self.sizing_workspace, "Independent Sizing")
+        def _scroll_workspace(workspace: QWidget) -> QScrollArea:
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+            scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+            scroll.setWidget(workspace)
+            return scroll
+
+        self.workspace_tabs.addTab(
+            _scroll_workspace(self.project_network_workspace), "Project Networks")
+        self.workspace_tabs.addTab(
+            _scroll_workspace(self.network_workspace), "Manual Network (Advanced)")
+        self.workspace_tabs.addTab(
+            _scroll_workspace(self.sizing_workspace), "Independent Sizing")
         title = QLabel("Duct Design Workspace")
         title.setObjectName("pageTitle")
         root.addWidget(title)
