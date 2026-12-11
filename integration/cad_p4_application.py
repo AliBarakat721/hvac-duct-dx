@@ -238,12 +238,6 @@ def integrate_cad_network_into_p4(
         raise TypeError("ctx must be a ProjectEquipmentContext.")
     if not isinstance(p4_state, Mapping):
         raise TypeError("p4_state must be a mapping.")
-    if options is None:
-        raise CadP4ApplicationError(
-            "Explicit DuctDesignOptions are required for CAD → P4 integration; "
-            "the application must pass the current Duct Design workspace settings."
-        )
-
     if network is None:
         network, diagnostics = build_network_from_cad(cad_import, mapping, layer_mapping)
         if network is None:
@@ -290,6 +284,11 @@ def integrate_cad_network_into_p4(
 
     if not placements:
         raise CadP4ApplicationError("The CAD network contains no explicitly mapped air terminals.")
+    if options is None:
+        raise CadP4ApplicationError(
+            "Explicit DuctDesignOptions are required for CAD → P4 integration; "
+            "the application must pass the current Duct Design workspace settings."
+        )
 
     imported = import_cad_relationships(
         CadRelationshipImport(
