@@ -1655,11 +1655,20 @@ class App(QMainWindow):
         self.p3_requirement.setText("<br>".join(lines))
 
     def _p3_search_candidates(self):
-        requirement = self._p3_requirement
+        # Rebuild from the current controls so edited design temperatures are
+        # never ignored by a stale previously loaded requirement.
+        try:
+            requirement = self._p3_build_requirement()
+        except (KeyError, TypeError, ValueError) as exc:
+            self._p3_requirement = None
+            self._p3_outcome = None
+            self._p3_rows = []
+            self.p3_status.setText(f"Design requirement is incomplete: {exc}")
+            self.p3_confirm_btn.setEnabled(False)
+            return
+        self._p3_requirement = requirement
         if requirement is None:
-            self._p3_load_requirement()
-            requirement = self._p3_requirement
-        if requirement is None:
+            self.p3_status.setText("Load a room/system requirement before searching.")
             return
         if requirement.status is RequirementStatus.INVALID:
             self.p3_status.setText(
