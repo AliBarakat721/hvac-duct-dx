@@ -8219,22 +8219,28 @@ class App(QMainWindow):
                     "returns": item["cad_room_data"].get("returns", []),
                     "indoor_units": item["cad_room_data"].get("indoor_units", []),
                 }
-                if indoor_unit_placement_changed and canonical_room is not None:
+                if indoor_unit_placement_changed:
                     reason = "Indoor Unit placement changed."
-                    from integration.p4_dependency_coordinator import (
-                        invalidate_for_indoor_unit_placement_change,
-                    )
-                    context = self._equipment_context()
-                    invalidate_for_indoor_unit_placement_change(
-                        context,
-                        self._p4_state,
-                        room_id=canonical_room.room_id,
-                        reason=reason,
-                        source_value=placement_value,
-                    )
-                    self._unified_dependencies = context.unified_dependencies
-                    self.duct_design_page.set_project_network_state(
-                        self._p4_state, self.project_relationships)
+                    if canonical_room is not None:
+                        from integration.p4_dependency_coordinator import (
+                            invalidate_for_indoor_unit_placement_change,
+                        )
+                        context = self._equipment_context()
+                        invalidate_for_indoor_unit_placement_change(
+                            context,
+                            self._p4_state,
+                            room_id=canonical_room.room_id,
+                            reason=reason,
+                            source_value=placement_value,
+                        )
+                        self._unified_dependencies = context.unified_dependencies
+                        self.duct_design_page.set_project_network_state(
+                            self._p4_state, self.project_relationships)
+                    else:
+                        # Keep the legacy no-registry path compatible while still
+                        # invalidating the project-level equipment dependants.
+                        self._invalidate_project_dependency(
+                            "equipment", reason, source_value=placement_value)
                 else:
                     reason = "Diffuser or return placement changed."
                     self._invalidate_project_dependency(
