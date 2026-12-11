@@ -1685,6 +1685,7 @@ class App(QMainWindow):
             project_key=(
                 str(Path(self._project_path).resolve()) if self._project_path else None
             ),
+            cad_drawings=self._current_cad_drawing_contexts(),
         )
 
     def _integrate_cad_network_into_p4(self, network, mapping, layer_mapping):
@@ -1712,6 +1713,7 @@ class App(QMainWindow):
                 network=network,
                 identity=identity_builder(),
                 system_id=system_id,
+                options=self.duct_design_page._options(),
             )
         except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError) as exc:
             self.status.setText(f"CAD → P4 integration blocked: {exc}")
