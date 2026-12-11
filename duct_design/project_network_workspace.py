@@ -33,6 +33,7 @@ class ProjectNetworkWorkspace(QWidget):
     return_airflow_edit_requested = Signal(str, str, float)
     network_recalculation_requested = Signal(str)
     relationship_resolution_requested = Signal(str)
+    return_mapping_requested = Signal(str, str, str, str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -55,6 +56,11 @@ class ProjectNetworkWorkspace(QWidget):
         self.confirm_mapping_button.setEnabled(False)
         self.confirm_mapping_button.clicked.connect(self._confirm_selected_relationship)
         actions.addWidget(self.confirm_mapping_button)
+        self.map_return_button = QPushButton("Map Selected Return Grille")
+        self.map_return_button.setObjectName("mapReturnGrilleButton")
+        self.map_return_button.setEnabled(False)
+        self.map_return_button.clicked.connect(self._map_selected_return_grille)
+        actions.addWidget(self.map_return_button)
         self.recalculate_network_button = QPushButton("Recalculate Selected Network")
         self.recalculate_network_button.setObjectName("recalculateProjectNetworkButton")
         self.recalculate_network_button.setEnabled(False)
@@ -182,6 +188,7 @@ class ProjectNetworkWorkspace(QWidget):
             and (
                 not str(record.get("network_id") or "").strip()
                 or str(record.get("network_id") or "") not in networks
+                or not str(record.get("terminal_id") or "").strip()
             )
         ]
         review_records = [
@@ -271,6 +278,7 @@ class ProjectNetworkWorkspace(QWidget):
                 record for record in state.get("return_terminals", [])
                 if isinstance(record, Mapping)
                 and str(record.get("network_id") or "") == str(network_id)
+                and str(record.get("terminal_id") or "").strip()
             ]
             return_group = QTreeWidgetItem(
                 top, [f"Explicit return records ({len(return_records)})", "RETURN INPUT"]
@@ -385,7 +393,7 @@ class ProjectNetworkWorkspace(QWidget):
                     "A return airflow record without an explicit network and terminal mapping "
                     "cannot participate in a verified return pressure calculation."
                 )
-                self._item(unmapped_group, label, "BLOCKED", detail)
+                self._item(unmapped_group, label, "BLOCKED", detail, payload=record)
             unmapped_group.setExpanded(True)
 
         if review_records:
@@ -530,6 +538,7 @@ class ProjectNetworkWorkspace(QWidget):
             self.edit_return_button.setEnabled(False)
             self.recalculate_network_button.setEnabled(False)
             self.confirm_mapping_button.setEnabled(False)
+            self.map_return_button.setEnabled(False)
             return
         self.details.setPlainText(str(current.data(0, Qt.UserRole) or current.text(0)))
         payload = current.data(0, Qt.UserRole + 1)
@@ -544,6 +553,11 @@ class ProjectNetworkWorkspace(QWidget):
         self.confirm_mapping_button.setEnabled(
             isinstance(relationship_payload, Mapping)
             and bool(relationship_payload.get("can_resolve"))
+        )
+        self.map_return_button.setEnabled(
+            isinstance(payload, Mapping)
+            and bool(payload.get("return_grille_id"))
+            and bool(self._available_return_mapping_choices(payload))
         )
 
     def _confirm_selected_relationship(self) -> None:
@@ -563,6 +577,76 @@ class ProjectNetworkWorkspace(QWidget):
         network_id = item.data(0, Qt.UserRole + 2)
         if network_id:
             self.network_recalculation_requested.emit(str(network_id))
+
+
+
+    def _available_return_mapping_choices(
+        self, record: Mapping[str, Any]
+    ) -> dict[str, tuple[str, ...]]:
+        """List only RETURN networks/terminals explicitly compatible with this grille."""
+        networks = self._mapping(self._network_state.get("networks"))
+        system_id = str(record.get("system_id") or "")
+        room_id = str(record.get("project_room_id") or "")
+        used = {
+            (str(item.get("network_id") or ""), str(item.get("terminal_id") or ""))
+            for item in self._network_state.get("return_terminals", [])
+            if isinstance(item, Mapping)
+            and item is not record
+            and item.get("network_id")
+            and item.get("terminal_id")
+        }
+        choices: dict[str, tuple[str, ...]] = {}
+        for network_id, entry in networks.items():
+            if not isinstance(entry, Mapping):
+                continue
+            if str(entry.get("system_id") or "") != system_id:
+                continue
+            network = self._mapping(entry.get("network"))
+            if str(network.get("network_type") or "").upper() != "RETURN":
+                continue
+            terminals = self._mapping_by_id(network.get("terminals"), "terminal_id")
+            available = tuple(sorted(
+                terminal_id
+                for terminal_id, terminal in terminals.items()
+                if str(terminal.get("room_id") or "") == room_id
+                and (str(network_id), terminal_id) not in used
+            ))
+            if available:
+                choices[str(network_id)] = available
+        return choices
+
+    def _map_selected_return_grille(self) -> None:
+        item = self.network_tree.currentItem()
+        if item is None:
+            return
+        record = item.data(0, Qt.UserRole + 1)
+        if not isinstance(record, Mapping):
+            return
+        choices = self._available_return_mapping_choices(record)
+        if not choices:
+            self.details.setPlainText(
+                str(item.data(0, Qt.UserRole) or item.text(0))
+                + "\\nNo RETURN network terminal is available for this system and canonical room."
+            )
+            return
+        network_ids = sorted(choices)
+        network_id, accepted = QInputDialog.getItem(
+            self, "Map Return Grille", "RETURN network:", network_ids, 0, False
+        )
+        if not accepted or not network_id:
+            return
+        terminal_ids = choices.get(network_id, ())
+        terminal_id, accepted = QInputDialog.getItem(
+            self, "Map Return Grille", "Canonical return terminal:", list(terminal_ids), 0, False
+        )
+        if not accepted or not terminal_id:
+            return
+        self.return_mapping_requested.emit(
+            str(record.get("system_id") or ""),
+            str(record.get("return_grille_id") or ""),
+            str(network_id),
+            str(terminal_id),
+        )
 
     def _edit_selected_return_airflow(self) -> None:
         item = self.network_tree.currentItem()
