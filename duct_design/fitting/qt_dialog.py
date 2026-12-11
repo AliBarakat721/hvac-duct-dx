@@ -116,6 +116,7 @@ class AddFittingInputDialog(QDialog):
         self.fitting_id_edit.setPlaceholderText("Unique fitting ID, e.g. ELBOW-SUP-01")
         identity_form.addRow("Fitting ID", self.fitting_id_edit)
         self.segment_combo = QComboBox()
+        self.segment_combo.addItem("Select network segment", "")
         segments = network.get("segments") or ()
         for segment in segments:
             if not isinstance(segment, Mapping) or not segment.get("segment_id"):
@@ -125,8 +126,8 @@ class AddFittingInputDialog(QDialog):
             except (TypeError, ValueError):
                 continue
             if math.isfinite(legacy_k) and math.isclose(legacy_k, 0.0, abs_tol=1e-12):
-                self.segment_combo.addItem(str(segment["segment_id"]))
-        if not self.segment_combo.count():
+                self.segment_combo.addItem(str(segment["segment_id"]), str(segment["segment_id"]))
+        if self.segment_combo.count() == 1:
             self.segment_combo.setEnabled(False)
             self.segment_combo.setToolTip(
                 "Typed fittings cannot be combined with a non-zero legacy aggregate fitting K."
@@ -231,6 +232,13 @@ class AddFittingInputDialog(QDialog):
         self._evaluation = None
         self.evaluate_button.setEnabled(True)
         self.output_combo.clear()
+        self.fitting_id_edit.clear()
+        self.density_edit.clear()
+        self.velocity_edit.clear()
+        self.fitting_type_combo.setCurrentIndex(0)
+        self.reference_combo.setCurrentIndex(0)
+        for edit in self._geometry_edits.values():
+            edit.clear()
         while self.input_form.rowCount():
             self.input_form.removeRow(0)
         self._input_edits.clear()
@@ -262,6 +270,7 @@ class AddFittingInputDialog(QDialog):
             return
         self._evaluation = evaluation
         self.output_combo.clear()
+        self.output_combo.addItem("Select coefficient output", "")
         for name, value in evaluation.outputs.items():
             unit = evaluation.units.get(name) or "source units"
             self.output_combo.addItem(f"{name} = {value:g} ({unit})", name)
@@ -293,7 +302,7 @@ class AddFittingInputDialog(QDialog):
             QMessageBox.warning(self, "Fitting Input Incomplete", "Evaluate a fitting coefficient first.")
             return
         fitting_id = self.fitting_id_edit.text().strip()
-        segment_id = str(self.segment_combo.currentText() or "").strip()
+        segment_id = str(self.segment_combo.currentData() or "").strip()
         fitting_type_value = self.fitting_type_combo.currentData()
         reference_value = self.reference_combo.currentData()
         if not fitting_id or not segment_id or not fitting_type_value or not reference_value:
