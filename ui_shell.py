@@ -1716,7 +1716,7 @@ def _build_equipment_page(app):
     t2l.addWidget(_row("Indoor WB (°C)", app.indoor_wb_temp))
     t2l.addWidget(_row("Outdoor DB (°C)", app.outdoor_temp,
                        "Outdoor dry-bulb temperature used for equipment performance lookup."))
-    t2l.addWidget(_row("Fan speed", app.fan_speed, "Preferred fan speed. 'Any' accepts every speed."))
+    t2l.addWidget(_row("Fan speed", app.fan_speed, "Preferred fan speed. 'Any' chooses a published speed, preferring High."))
     t2l.addWidget(_row("Max sound dB(A)", app.max_sound, "Optional. 0 = no limit."))
 
     # ── Ceiling void / clearance check ──
