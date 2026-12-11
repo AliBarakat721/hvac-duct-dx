@@ -1651,6 +1651,7 @@ class App(QMainWindow):
 
         self.project_relationships = result.relationships
         self._p4_state = result.p4_state
+        self.duct_design_page.set_project_network_state(self._p4_state)
         self._mark_project_dirty()
         self._refresh_relationship_diagnostics()
         self.status.setText(
@@ -2351,6 +2352,7 @@ class App(QMainWindow):
             self.project_relationships = project_relationships
             self._unified_dependencies = unified_dependencies
             self._p4_state = p4_state
+            self.duct_design_page.set_project_network_state(self._p4_state)
             self._cad_drawing_sources = cad_drawing_sources
             self._cad_drawing_contexts = cad_drawing_contexts
             self._project_dirty = False
@@ -2372,6 +2374,7 @@ class App(QMainWindow):
             self.project_relationships = previous["project_relationships"]
             self._unified_dependencies = previous["unified_dependencies"]
             self._p4_state = previous["p4_state"]
+            self.duct_design_page.set_project_network_state(self._p4_state)
             self._cad_drawing_sources = previous["cad_drawing_sources"]
             self._cad_drawing_contexts = previous["cad_drawing_contexts"]
             self.raw = previous["raw"]
