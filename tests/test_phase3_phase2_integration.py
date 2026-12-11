@@ -232,7 +232,8 @@ def test_legacy_mapping_path_still_produces_a_valid_requirement():
     requirement = requirement_from_room(legacy, required_esp_inwg=0.15)
     assert requirement.status is RequirementStatus.VALID
     assert requirement.required_total_capacity_btuh == 24_000
-    assert requirement.provenance == {}
+    assert requirement.provenance["input_states"]["total"] == "extracted"
+    assert requirement.provenance["input_states"]["heating"] == "missing"
 
 
 # --------------------------------------------------------------- full chain
