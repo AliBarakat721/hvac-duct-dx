@@ -306,6 +306,9 @@ def test_all_workflow_pages_and_duct_subtabs_have_vertical_scroll(qapp):
 
         assert window.minimumWidth() <= min(1024, screen.width())
         assert window.minimumHeight() <= min(768, screen.height())
+        if window.width() < 1200:
+            assert not window._sidebar_visible
+            assert window.sidebar_frame.isHidden()
         assert window.stack.count() == len(ui_shell.PAGES) == 9
         assert all(
             isinstance(window.stack.widget(index), QScrollArea)
