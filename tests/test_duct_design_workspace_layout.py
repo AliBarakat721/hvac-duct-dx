@@ -25,6 +25,8 @@ def test_duct_design_workspaces_are_separated_and_scope_is_explicit(qapp):
         assert page.load_cart_network_button.text() == "Preview Selection Cart"
         assert page.calculate_network_button.text() == "Calculate Manual Network"
         assert page.project_network_workspace.objectName() == "projectDuctNetworkWorkspace"
+        assert page.roughness_provenance_label.objectName() == "ductRoughnessProvenance"
+        assert "user-supplied value" in page.roughness_provenance_label.text()
         assert "review-only preview" in page.network_workspace.findChildren(QLabel)[0].text()
         assert "Independent sizing only" in page.sizing_workspace.findChildren(QLabel)[0].text()
     finally:
