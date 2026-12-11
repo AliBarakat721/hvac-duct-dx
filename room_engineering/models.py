@@ -47,6 +47,7 @@ class DesignConditions:
     indoor_db_c: EngineeringValue | None = None
     indoor_wb_c: EngineeringValue | None = None
     indoor_rh_percent: EngineeringValue | None = None
+    heating_outdoor_condition: str | None = None
 
 
 @dataclass
@@ -109,8 +110,14 @@ class RoomEngineering:
             airflow=RoomAirflow(**{k: value(airflow.get(k)) for k in ("supply_m3_s", "outdoor_m3_s")}),
             occupancy=value(data.get("occupancy")), lighting_w=value(data.get("lighting_w")),
             equipment_w=value(data.get("equipment_w")),
-            design_conditions=DesignConditions(**{k: value(conditions.get(k)) for k in (
-                "outdoor_db_c", "outdoor_wb_c", "indoor_db_c", "indoor_wb_c", "indoor_rh_percent")}),
+            design_conditions=DesignConditions(
+                **{k: value(conditions.get(k)) for k in (
+                    "outdoor_db_c", "outdoor_wb_c", "indoor_db_c",
+                    "indoor_wb_c", "indoor_rh_percent")},
+                heating_outdoor_condition=(
+                    str(conditions.get("heating_outdoor_condition") or "").strip() or None
+                ),
+            ),
             source_report=data.get("source_report"),
             source_sections=tuple(data.get("source_sections", ())),
             extraction_metadata=dict(data.get("extraction_metadata", {})),
