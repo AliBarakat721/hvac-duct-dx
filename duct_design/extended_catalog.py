@@ -69,7 +69,8 @@ FITTING_ROWS = (
 )
 
 _FITTING_TYPE_BY_ID = {
-    **{key: "ELBOW_ROUND" for key in ("CD3-0a", "CD3-0b", "CD3-1", "CD3-2", "CD3-3", "CD3-4", "CD4-1")},
+    **{key: "ELBOW_ROUND" for key in ("CD3-0a", "CD3-0b", "CD3-1", "CD3-2", "CD3-3", "CD3-4", "CD3-4")},
+    "CD4-1": "ELBOW_45_ROUND",
     "CR3-1": "ELBOW_90_RECTANGULAR",
     "CR3-2": "ELBOW_90_RECTANGULAR",
     "CR3-3": "ELBOW_RECTANGULAR_NO_TURNING_VANES",
