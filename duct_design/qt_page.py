@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from .catalog import DuctCatalogRepository
+from .project_network_workspace import ProjectNetworkWorkspace
 from .engine import (
     DuctDesignCalculationError,
     DuctDesignOptions,
@@ -83,7 +84,9 @@ class DuctDesignTab(QWidget):
         self.sizing_workspace_layout = QVBoxLayout(self.sizing_workspace)
         self.sizing_workspace_layout.setContentsMargins(4, 8, 4, 4)
         self.sizing_workspace_layout.setSpacing(12)
-        self.workspace_tabs.addTab(self.network_workspace, "Connected Network (Manual)")
+        self.project_network_workspace = ProjectNetworkWorkspace()
+        self.workspace_tabs.addTab(self.project_network_workspace, "Project Networks")
+        self.workspace_tabs.addTab(self.network_workspace, "Manual Network (Advanced)")
         self.workspace_tabs.addTab(self.sizing_workspace, "Independent Sizing")
         title = QLabel("Duct Design Workspace")
         title.setObjectName("pageTitle")
@@ -426,6 +429,10 @@ class DuctDesignTab(QWidget):
     def _engineering_inputs_changed(self) -> None:
         self._clear_engineering_result()
         self.project_changed.emit()
+
+    def set_project_network_state(self, p4_state: dict | None) -> None:
+        """Render canonical P4 networks without creating a parallel model."""
+        self.project_network_workspace.set_project_state(p4_state)
 
     def set_selection_cart(self, cart: dict | None) -> None:
         """Expose persisted Cart records to the engineering integration UI."""
