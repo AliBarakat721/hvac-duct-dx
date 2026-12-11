@@ -378,6 +378,22 @@ def test_recalculate_p4_system_publishes_supply_return_and_survives_save_reopen(
             "p4_state": result.p4_state,
         },
     )
+    from project_persistence import validate_project_document
+
+    missing_network_doc = copy.deepcopy(doc)
+    missing_network_doc["engineering_data"]["p4_state"]["system_results"]["SYS-1"][
+        "network_ids"
+    ] = ["SUP-1"]
+    with pytest.raises(ProjectFileError, match="include every network"):
+        validate_project_document(missing_network_doc)
+
+    mismatched_density_doc = copy.deepcopy(doc)
+    mismatched_density_doc["engineering_data"]["p4_state"]["networks"]["SUP-1"][
+        "result_snapshot"
+    ]["provenance"]["calculation_inputs"]["fan_boundary"]["air_density_kg_m3"] = 1.18
+    with pytest.raises(ProjectFileError, match="fan-boundary density"):
+        validate_project_document(mismatched_density_doc)
+
     path = tmp_path / "system-p4.ductdx"
     save_project(path, doc)
     restored = restore_p4_state(load_project(path))
