@@ -48,6 +48,17 @@ Physical Indoor Unit placement changes (position or orientation) are treated as 
 Legacy projects with no canonical registry retain their existing project, equipment, and diffuser behavior. Registry workflows are covered by synthetic/unit integration tests and application persistence tests. No live CAD drawing and HAP report were jointly imported and matched, no hardware-specific GUI session was performed, and not every calculation surface has been demonstrated to reject stale/unapproved rooms; refer to the P3.1 continuation status for acceptance results and gaps.
 
 
+## Indoor Unit sharing and relationship integrity
+
+A single persisted Indoor Unit identity may be associated with multiple canonical
+rooms when those rooms are served by the same system. The room-to-unit relationship
+identity is therefore the tuple `(room_id, indoor_unit_id, system_id)`; uniqueness
+of `indoor_unit_id` alone applies to the Outdoor Unit ownership link, not to each
+served-room association. Referential-integrity validation of raw relationship
+iterables mirrors the registry contract. Room Designer records may repeat the same
+Indoor Unit ID across distinct room layouts in one system, but duplicate placement
+records within one room or cross-system reuse remain errors.
+
 ## Gate 3 lifecycle regression coverage
 
 The Gate 3 regression suite distinguishes physical Indoor Unit placement edits from
