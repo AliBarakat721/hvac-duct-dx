@@ -277,6 +277,12 @@ def update_p4_return_terminal_airflow(
         if isinstance(item, Mapping)
         and str(item.get("network_id") or "") == record.network_id
     ]
+    if str(entry.get("system_id") or "") != system or any(
+        item.system_id != system for item in network_return_records
+    ):
+        raise ValueError(
+            f"Return network {record.network_id!r} is not owned by system {system!r}."
+        )
     if (
         len(network_return_records) != len(network.terminals)
         or {item.terminal_id for item in network_return_records}
@@ -284,7 +290,7 @@ def update_p4_return_terminal_airflow(
     ):
         raise ValueError(
             "Every return DuctTerminal must have exactly one explicit P4 return-air record "
-            "before this system-level airflow value can update the network."
+            "before editing a grille airflow."
         )
     terminals = list(network.terminals)
     terminal_index = next(
