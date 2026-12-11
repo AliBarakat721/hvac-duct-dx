@@ -349,12 +349,23 @@ def test_selection_without_physical_placements_is_explicitly_unverified():
 def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeypatch):
     import main
     import integration.duct_network_integration as duct_network_integration
+    import integration.p4_dependency_coordinator as p4_coordinator
     from integration.p4_dependency_coordinator import (
         empty_p4_state,
         set_p4_allocations,
     )
 
     _, ctx, _, _, allocations = _setup()
+    invalidated_rooms = []
+    original_invalidate = p4_coordinator.invalidate_for_diffuser_change
+
+    def track_invalidation(context, p4_state, *, room_id, **kwargs):
+        invalidated_rooms.append(room_id)
+        return original_invalidate(
+            context, p4_state, room_id=room_id, **kwargs)
+
+    monkeypatch.setattr(
+        p4_coordinator, "invalidate_for_diffuser_change", track_invalidation)
     monkeypatch.setattr(
         duct_network_integration, "run_room_diffuser_selection",
         _run_room_diffuser_selection,
@@ -376,6 +387,7 @@ def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeyp
     app.diff_metrics_lbl = SimpleNamespace(setText=lambda value: setattr(app, "metrics_text", value))
     app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
     app._equipment_context = lambda: ctx
+    app.duct_design_page = SimpleNamespace(set_project_network_state=lambda _state: None)
     app._cancel_diffuser_worker = lambda: None
     app._invalidate_diffuser_fallback = lambda: None
     app._populate_diffuser_candidate_choices = lambda *_args: None
@@ -392,6 +404,9 @@ def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeyp
     assert selection["status"] == "p4_catalog_selected"
     assert len(selection["p4_room_results"]) == 2
     assert set(app._p4_state["diffuser_results"]) == {
+        allocation.project_room_id for allocation in allocations
+    }
+    assert set(invalidated_rooms) == {
         allocation.project_room_id for allocation in allocations
     }
 
