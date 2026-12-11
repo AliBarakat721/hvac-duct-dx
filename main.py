@@ -1918,7 +1918,14 @@ class App(QMainWindow):
                 cad_drawings=self._current_cad_drawing_contexts(),
             )
         except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
-            self.status.setText(f"P4 system recalculation blocked: {exc}")
+            staged_state = getattr(exc, "staged_p4_state", None)
+            if isinstance(staged_state, dict):
+                self._p4_state = staged_state
+                self.duct_design_page.set_project_network_state(
+                    self._p4_state, self.project_relationships
+                )
+                self._mark_project_dirty()
+            self.status.setText(f"P4 system recalculation blocked; all system networks are STALE: {exc}")
             QMessageBox.warning(self, "System Recalculation Blocked", str(exc))
             return False
 
@@ -1989,7 +1996,14 @@ class App(QMainWindow):
                 cad_drawings=self._current_cad_drawing_contexts() or None,
             )
         except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
-            self.status.setText(f"P4 fitting update blocked: {exc}")
+            staged_state = getattr(exc, "staged_p4_state", None)
+            if isinstance(staged_state, dict):
+                self._p4_state = staged_state
+                self.duct_design_page.set_project_network_state(
+                    self._p4_state, self.project_relationships
+                )
+                self._mark_project_dirty()
+            self.status.setText(f"P4 fitting update blocked; all system networks are STALE: {exc}")
             QMessageBox.warning(self, "Fitting Update Blocked", str(exc))
             return False
 
