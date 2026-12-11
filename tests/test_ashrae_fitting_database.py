@@ -180,7 +180,11 @@ def test_incomplete_interpolation_grid_is_rejected(fitting_db):
 def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_segments(
     monkeypatch, qapp
 ):
-    from duct_design.fitting.ashrae_database.models import AshraeEvaluation, AshraeFitting
+    from duct_design.fitting.ashrae_database.models import (
+        AshraeEvaluation,
+        AshraeFitting,
+        AshraeOutput,
+    )
     import duct_design.fitting.qt_dialog as qt_dialog
 
     fitting = AshraeFitting(
@@ -216,6 +220,12 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
 
         def fitting_inputs(self, _key):
             return []
+
+        def fitting_outputs(self, _key):
+            return [
+                AshraeOutput("Co", "Loss coefficient", "(Co)", "(Co)"),
+                AshraeOutput("Po", "Pressure loss", "(in.w.g.)", "(Pa)"),
+            ]
 
         def evaluate(self, _key, _values, imperial=True):
             return evaluation
