@@ -312,6 +312,9 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
             required_sensible_capacity_btuh=22800.0,
             required_airflow_cfm=995.0,
             required_esp_inwg=0.08,
+            design_indoor_db_c=27.0,
+            design_indoor_wb_c=19.0,
+            design_outdoor_db_c=43.0,
             provenance={"required_esp": {
                 "status": "SOURCE_RECORDED",
                 "value_inwg": 0.08,
