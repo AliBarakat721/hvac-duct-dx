@@ -1657,6 +1657,11 @@ class App(QMainWindow):
             f"Status: <b>{requirement.status}</b>"
             f" · policy {requirement.policy_version}",
         ]
+        if (requirement.required_heating_capacity_btuh or 0) > 0:
+            lines.append(
+                "Heating outdoor condition: "
+                + str(requirement.provenance.get("heating_outdoor_condition") or "Not provided")
+            )
         if requirement.issues:
             lines.append("Issues: " + "; ".join(
                 f"{issue.field}: {issue.message}" for issue in requirement.issues))
