@@ -278,7 +278,15 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         w1.project_room_service.confirm_source_mapping(
             r_a.room_id, "hap", hap_rooms[0].room_id, source_name=hap_rooms[0].room_name,
             source_system_id="G01", actor="Reviewer", reason="Mapped primary room",
-            engineering=hap_rooms[0].to_dict(),
+            # G01's HAP space table now correctly exposes sensible-only load; it is not
+            # a validated total-load record. This P4 workflow uses an explicit
+            # reviewer-approved engineering snapshot instead of promoting the HAP warning.
+            engineering=RoomEngineering(
+                room_id=hap_rooms[0].room_id,
+                room_name=hap_rooms[0].room_name,
+                system_id="G01",
+                validation_status="passed",
+            ).to_dict(),
         )
         w1.project_room_service.confirm_source_mapping(
             r_b.room_id, "hap", "G01:zone-1:space-sub", source_name="Room B",
