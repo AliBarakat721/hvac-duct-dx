@@ -38,6 +38,8 @@ def _catalog_ceiling_airflow_limit(mounting_height_m: float | None) -> dict[str,
     """Interpolate the existing page-5 catalog ceiling-height limit without extrapolation."""
     if mounting_height_m is None:
         return {"status": "mounting_height_unavailable"}
+    if isinstance(mounting_height_m, bool):
+        return {"status": "invalid_mounting_height"}
     try:
         height_ft = float(mounting_height_m) / 0.3048
     except (TypeError, ValueError):
@@ -128,6 +130,10 @@ def evaluate_selected_diffuser_screening(
         "status": "not_screened",
         "warnings": warnings,
     }
+    if isinstance(airflow_per_diffuser_cfm, bool) or not math.isfinite(airflow_value) or airflow_value <= 0:
+        result["status"] = "invalid_airflow"
+        warnings.append("Airflow per diffuser must be finite and positive.")
+        return result
     height_limit = _catalog_ceiling_airflow_limit(mounting_height_m)
     result["catalog_ceiling_height_limit"] = height_limit
     if height_limit.get("status") in {"available", "interpolated"}:
@@ -161,10 +167,6 @@ def evaluate_selected_diffuser_screening(
         warnings.append("A valid neck size is required to calculate the Table 1 Ao basis.")
         return result
     result["area_basis"] = "neck"
-    if isinstance(airflow_per_diffuser_cfm, bool) or not math.isfinite(airflow_value) or airflow_value <= 0:
-        result["status"] = "invalid_airflow"
-        warnings.append("Airflow per diffuser must be finite and positive.")
-        return result
 
     throws: dict[str, float] = {}
     for target_fpm in target_velocities_fpm:
