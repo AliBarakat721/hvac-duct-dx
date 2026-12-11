@@ -967,6 +967,7 @@ def build_shell(app):
     app.stack.addWidget(_build_diffuser_page(app))
     app.duct_design_page = build_duct_design_page()
     app.duct_design_page.project_changed.connect(app._mark_project_dirty)
+    app.duct_design_page.set_project_network_state(app._p4_state)
     app.stack.addWidget(app.duct_design_page)
     app.cad_page = CadIntegrationPage()
     app.cad_page.set_canonical_room_context(
