@@ -396,6 +396,53 @@ def test_recalculate_p4_system_publishes_supply_return_and_survives_save_reopen(
     assert restored_system["calculation_result"] == system_snapshot["calculation_result"]
 
 
+def test_p4_system_recalculation_rejects_saved_fitting_density_mismatch():
+    from duct_design.fitting.models import (
+        CoefficientSource,
+        CoefficientValidity,
+        FittingCoefficient,
+        FittingInput,
+        FittingType,
+        ReferenceVelocity,
+    )
+    from duct_design.orchestrator import to_primitive
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
+    fitting_type = FittingType.OTHER
+    fitting = FittingInput(
+        fitting_id="FIT-DENSITY-MISMATCH",
+        segment_id=segment_id,
+        fitting_type=fitting_type,
+        airflow_cfm=500.0,
+        air_density_kg_m3=1.18,
+        coefficient=FittingCoefficient(
+            coefficient_id="COEF-DENSITY-MISMATCH",
+            fitting_type=fitting_type,
+            k=0.25,
+            reference_velocity=ReferenceVelocity.USER_DEFINED,
+            source=CoefficientSource.USER_SUPPLIED,
+            source_reference="P4 density mismatch regression",
+            validity=CoefficientValidity.PROVISIONAL,
+        ),
+        reference_velocity_fpm=900.0,
+    )
+    p4_state["networks"]["SUP-1"]["result_snapshot"]["provenance"][
+        "calculation_inputs"
+    ]["fittings"] = [to_primitive(fitting)]
+
+    with pytest.raises(CadP4ApplicationError, match="does not match fan-boundary") as error:
+        recalculate_p4_system(ctx, p4_state, system_id="SYS-1")
+
+    assert error.value.staged_p4_state is not None
+    assert all(
+        error.value.staged_p4_state["networks"][network_id]["result_snapshot"][
+            "dependency_status"
+        ] == "STALE"
+        for network_id in ("SUP-1", "RET-1")
+    )
+
+
 def test_recalculate_p4_system_rolls_back_every_network_when_a_later_network_fails(monkeypatch):
     import integration.cad_p4_application as application
 
