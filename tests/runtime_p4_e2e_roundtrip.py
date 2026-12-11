@@ -100,14 +100,14 @@ def main(mode: str, prefix: Path) -> None:
             room_a.room_id, "hap", hap_rooms[0].room_id, source_name=hap_rooms[0].room_name,
             source_system_id="G01", actor="Reviewer", reason="RT01 primary",
             # The fixture's HAP space table is sensible-only, so its extracted record
-        # remains a warning. Use an explicit reviewer-approved snapshot for this
-        # downstream P4 persistence workflow; do not promote the HAP extraction.
-        engineering=RoomEngineering(
-            room_id=hap_rooms[0].room_id,
-            room_name=hap_rooms[0].room_name,
-            system_id="G01",
-            validation_status="passed",
-        ).to_dict(),
+            # remains a warning. Use an explicit reviewer-approved snapshot for this
+            # downstream P4 persistence workflow; do not promote the HAP extraction.
+            engineering=RoomEngineering(
+                room_id=hap_rooms[0].room_id,
+                room_name=hap_rooms[0].room_name,
+                system_id="G01",
+                validation_status="passed",
+            ).to_dict(),
         )
         window.project_room_service.confirm_source_mapping(
             room_b.room_id, "hap", "G01:zone-1:space-sub", source_name="Room 596",
