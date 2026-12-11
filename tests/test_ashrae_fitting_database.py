@@ -409,3 +409,12 @@ def test_database_exposes_sha256_and_runs_integrity_check(fitting_db):
     expected = hashlib.sha256(fitting_db.path.read_bytes()).hexdigest()
     assert fitting_db.sha256 == expected
     assert fitting_db.version == "test-1"
+
+
+def test_database_rejects_checksum_manifest_mismatch(fitting_db):
+    from duct_design.fitting.database import AshraeFittingDatabase
+
+    checksum = fitting_db.path.with_suffix(fitting_db.path.suffix + ".sha256")
+    checksum.write_text("0" * 64 + "  ashrae_duct.sqlite\n", encoding="ascii")
+    with pytest.raises(AshraeDatabaseError, match="SHA-256"):
+        AshraeFittingDatabase(fitting_db.path)
