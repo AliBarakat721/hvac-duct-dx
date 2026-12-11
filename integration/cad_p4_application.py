@@ -546,12 +546,19 @@ def recalculate_p4_network(
             cad_drawings=effective_cad_drawings,
         )
         record_p4_network_outcome(next_state, network, outcome)
-    except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+    except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError) as exc:
         ctx.unified_dependencies.clear()
         ctx.unified_dependencies.update(previous_dependencies)
         ctx.project_relationships = previous_relationships
         ctx.project_room_service.restore_snapshot(previous_room_snapshot)
         raise CadP4ApplicationError(str(exc)) from exc
+    except RuntimeError:
+        # Preserve unexpected runtime failures, but never leak partial mutations.
+        ctx.unified_dependencies.clear()
+        ctx.unified_dependencies.update(previous_dependencies)
+        ctx.project_relationships = previous_relationships
+        ctx.project_room_service.restore_snapshot(previous_room_snapshot)
+        raise
 
     return CadP4ApplicationResult(
         network=network,
