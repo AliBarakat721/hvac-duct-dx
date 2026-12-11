@@ -235,3 +235,57 @@ def test_catalog_status_indicator_error_keeps_details_in_tooltip(qapp):
     assert indicator.text() == "Catalogs: error"
     assert "database is locked" in indicator.toolTip()
     assert "#fbbf24" in indicator.styleSheet()
+
+
+
+def test_all_workflow_pages_remain_reachable_and_equipment_layout_is_balanced(qapp):
+    import main
+    import ui_shell
+    from PySide6.QtWidgets import QSplitter, QTableWidget
+
+    window = main.App()
+    try:
+        window.resize(1360, 820)
+        window.show()
+        qapp.processEvents()
+
+        assert window.stack.count() == len(ui_shell.PAGES) == 9
+        for index in range(window.stack.count()):
+            ui_shell.go_page(window, index)
+            qapp.processEvents()
+            assert window.stack.currentIndex() == index
+            assert window.stack.currentWidget() is not None
+
+        workflow = window.findChild(QScrollArea, "workflow")
+        assert workflow is not None
+        assert all(
+            button.minimumWidth()
+            >= button.fontMetrics().horizontalAdvance(
+                ui_shell.PAGES[index]) + 54
+            for index, button in enumerate(window.step_btns)
+        )
+
+        ui_shell.go_page(window, ui_shell.P_EQ)
+        qapp.processEvents()
+        splitters = window.stack.currentWidget().findChildren(QSplitter)
+        equipment_splitter = next(
+            splitter for splitter in splitters
+            if splitter.orientation().name == "Horizontal"
+            and splitter.count() == 2
+        )
+        assert not equipment_splitter.childrenCollapsible()
+        assert equipment_splitter.widget(0).minimumWidth() >= 310
+        assert equipment_splitter.widget(1).minimumWidth() >= 460
+
+        assert window.p3_table.minimumHeight() >= 110
+        assert window.p3_saved_table.minimumHeight() >= 90
+        panel_layout = window.p3_table.parentWidget().layout()
+        assert panel_layout.stretch(panel_layout.indexOf(window.p3_table)) == 3
+        saved_layout = window.p3_saved_table.parentWidget().layout()
+        assert saved_layout.stretch(saved_layout.indexOf(window.p3_saved_table)) == 2
+
+        ui_shell.go_page(window, ui_shell.P_HAP)
+        qapp.processEvents()
+        assert window.preview.maximumHeight() <= 300
+    finally:
+        window.close()
