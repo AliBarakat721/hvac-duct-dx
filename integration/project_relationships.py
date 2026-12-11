@@ -765,7 +765,7 @@ def derive_relationship_id(relationship_type: RelationshipType, **identity_field
 def _identity_field_names(relationship_type: RelationshipType) -> tuple[str, ...]:
     """Return stable semantic identity fields for deterministic ID creation."""
     return {
-        RelationshipType.ROOM_INDOOR_UNIT: ("indoor_unit_id",),
+        RelationshipType.ROOM_INDOOR_UNIT: ("room_id", "indoor_unit_id", "system_id"),
         RelationshipType.OUTDOOR_INDOOR_UNIT: ("indoor_unit_id",),
         RelationshipType.ROOM_TERMINAL: ("air_terminal_id", "air_terminal_kind", "terminal_id"),
         RelationshipType.TERMINAL_NETWORK: ("terminal_id",),
@@ -849,7 +849,7 @@ def _semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
     t = rel.relationship_type
     keys: list[tuple[Any, ...]] = []
     if t is RelationshipType.ROOM_INDOOR_UNIT:
-        keys.append((t, "indoor_unit_id", rel.indoor_unit_id))
+        keys.append((t, "room_indoor_unit", rel.room_id, rel.indoor_unit_id, rel.system_id))
     elif t is RelationshipType.OUTDOOR_INDOOR_UNIT:
         keys.append((t, "indoor_unit_id", rel.indoor_unit_id))
     elif t is RelationshipType.ROOM_TERMINAL:
