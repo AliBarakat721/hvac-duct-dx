@@ -174,3 +174,44 @@ def test_cart_integrated_network_snapshot_survives_project_roundtrip(qapp):
     assert restored["result"]["allocated_airflow_cfm"] == 1000
     assert reopened._engineering_result is None
     assert not reopened.export_engineering_button.isEnabled()
+
+
+
+def test_roughness_material_and_condition_controls_select_exact_catalog_value(
+    qapp, monkeypatch
+):
+    from duct_design.catalog import DuctCatalogRepository
+    from duct_design.qt_page import DuctDesignTab
+
+    monkeypatch.setattr(
+        DuctCatalogRepository,
+        "list_duct_roughness",
+        lambda self: (
+            {"material": "Galvanized steel", "condition": "Smooth, new", "roughness_mm": 0.15},
+            {"material": "Galvanized steel", "condition": "Poor / aged", "roughness_mm": 0.30},
+        ),
+    )
+    page = DuctDesignTab()
+    try:
+        assert page.roughness_material_combo.currentText() == "Custom roughness (mm)"
+        assert page.roughness.isEnabled()
+
+        page.roughness_material_combo.setCurrentText("Galvanized steel")
+        assert not page.roughness.isEnabled()
+        assert page.roughness_condition_combo.isEnabled()
+        assert page.roughness_condition_combo.count() == 3
+        assert page.roughness_condition_combo.currentIndex() == 0
+
+        page.roughness_condition_combo.setCurrentText("Poor / aged")
+        options = page._options()
+        assert options.roughness_material == "Galvanized steel"
+        assert options.roughness_condition == "Poor / aged"
+        assert page.calculate() is True
+
+        page.roughness_material_combo.setCurrentIndex(0)
+        assert page.roughness.isEnabled()
+        assert page._options().roughness_material is None
+        assert page._options().roughness_condition is None
+        assert page._options().roughness_mm == pytest.approx(0.09)
+    finally:
+        page.close()
