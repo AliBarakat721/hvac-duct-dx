@@ -633,6 +633,11 @@ def calculate_fitting_loss(fitting: FittingInput) -> FittingLossResult:
     )
     if applicability.status is FittingApplicabilityStatus.NOT_APPLICABLE:
         raise FittingCalculationError("; ".join(applicability.reasons))
+    if applicability.status is FittingApplicabilityStatus.INSUFFICIENT_DATA:
+        raise FittingCalculationError(
+            "Fitting coefficient applicability cannot be established with the supplied "
+            "engineering inputs: " + "; ".join(applicability.reasons)
+        )
     velocity_m_s = velocity_fpm * FPM_TO_M_S
     dynamic_pa = 0.5 * fitting.air_density_kg_m3 * velocity_m_s**2
     pressure_pa = fitting.coefficient.k * dynamic_pa
