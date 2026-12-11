@@ -404,14 +404,25 @@ class EngineeringOrchestrator:
                 or not analysis.critical_terminal_id
             ):
                 continue
-            paths.append(
-                pressure_path_from_critical_path(
-                    analysis,
-                    airflow_cfm=airflow,
-                    boundary=BoundaryClassification.EXTERNAL,
-                    path_id=f"{result.network.network_id}:{analysis.critical_terminal_id}",
-                )
+            fan_path = pressure_path_from_critical_path(
+                analysis,
+                airflow_cfm=airflow,
+                boundary=BoundaryClassification.EXTERNAL,
+                path_id=f"{result.network.network_id}:{analysis.critical_terminal_id}",
             )
+            # Segment/terminal IDs are scoped to a network in P4. Prefix component
+            # IDs before combining parallel networks into one fan budget.
+            fan_path = replace(
+                fan_path,
+                contributions=tuple(
+                    replace(
+                        contribution,
+                        component_id=f"{result.network.network_id}:{contribution.component_id}",
+                    )
+                    for contribution in fan_path.contributions
+                ),
+            )
+            paths.append(fan_path)
 
         supply_airflow = side_airflows[FanSystemType.SUPPLY]
         return_airflow = side_airflows[FanSystemType.RETURN]
