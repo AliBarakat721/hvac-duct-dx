@@ -71,6 +71,18 @@ class EngineeringCalculationResult:
 
 
 @dataclass(frozen=True)
+class EngineeringSystemCalculationResult:
+    """One fan-circuit result assembled from independent Supply and Return networks."""
+
+    network_results: tuple[EngineeringCalculationResult, ...]
+    supply_airflow_cfm: float
+    return_airflow_cfm: float
+    fan_result: FanPressureResult
+    input_fingerprint: str
+    result_fingerprint: str
+
+
+@dataclass(frozen=True)
 class FanBoundaryInput:
     """Explicit fan-plane information; absent velocities remain unknown."""
 
@@ -323,6 +335,164 @@ class EngineeringOrchestrator:
             fan_result=fan_result,
             input_fingerprint=input_fingerprint,
             pressure_balancing=pressure_balancing,
+            result_fingerprint=result_fingerprint,
+        )
+
+
+    def calculate_system(
+        self,
+        networks: tuple[DuctNetwork, ...],
+        options: DuctDesignOptions,
+        *,
+        fittings_by_network: Mapping[str, tuple[FittingInput, ...]] | None = None,
+        fan_boundary: FanBoundaryInput = FanBoundaryInput(),
+    ) -> EngineeringSystemCalculationResult:
+        """Calculate a complete fan circuit from its explicit Supply and Return networks.
+
+        Each network is sized and pressure-analysed by the existing single-network
+        workflow. The complete fan budget then combines the governing critical path
+        from every supplied network. Parallel network airflows are summed per side;
+        Supply and Return totals must reconcile to the same fan design airflow.
+        Missing/invalid network paths are omitted from the budget, which causes the
+        fan engine to report an incomplete circuit rather than a fabricated zero.
+        """
+        if not isinstance(networks, tuple) or not networks:
+            raise EngineeringWorkflowError("A non-empty tuple of typed Supply/Return networks is required.")
+        network_ids = [item.network_id for item in networks if isinstance(item, DuctNetwork)]
+        if len(network_ids) != len(networks):
+            raise EngineeringWorkflowError("Every system network must be a typed DuctNetwork.")
+        if len(set(network_ids)) != len(network_ids):
+            raise EngineeringWorkflowError("System network IDs must be unique.")
+        network_types = {NetworkType(item.network_type) for item in networks}
+        if network_types != {NetworkType.SUPPLY, NetworkType.RETURN}:
+            raise EngineeringWorkflowError("A complete fan circuit requires at least one SUPPLY and one RETURN network.")
+        fitting_map = dict(fittings_by_network or {})
+        unknown_fitting_networks = set(fitting_map) - set(network_ids)
+        if unknown_fitting_networks:
+            raise EngineeringWorkflowError(
+                "Fittings reference unknown system network(s): "
+                + ", ".join(sorted(unknown_fitting_networks))
+                + "."
+            )
+
+        network_results = tuple(
+            self.calculate(
+                network,
+                options,
+                fittings=tuple(fitting_map.get(network.network_id, ())),
+                fan_boundary=fan_boundary,
+            )
+            for network in sorted(networks, key=lambda item: item.network_id)
+        )
+        paths = []
+        side_airflows = {
+            FanSystemType.SUPPLY: 0.0,
+            FanSystemType.RETURN: 0.0,
+        }
+        for result in network_results:
+            side = (
+                FanSystemType.SUPPLY
+                if NetworkType(result.network.network_type) is NetworkType.SUPPLY
+                else FanSystemType.RETURN
+            )
+            airflow = result.network_result.calculated_airflow_cfm
+            side_airflows[side] = math.fsum((side_airflows[side], airflow))
+            analysis = result.critical_path
+            if (
+                analysis is None
+                or analysis.status is not PressureAnalysisStatus.COMPLETE
+                or not analysis.critical_terminal_id
+            ):
+                continue
+            paths.append(
+                pressure_path_from_critical_path(
+                    analysis,
+                    airflow_cfm=airflow,
+                    boundary=BoundaryClassification.EXTERNAL,
+                    path_id=f"{result.network.network_id}:{analysis.critical_terminal_id}",
+                )
+            )
+
+        supply_airflow = side_airflows[FanSystemType.SUPPLY]
+        return_airflow = side_airflows[FanSystemType.RETURN]
+        if not math.isfinite(supply_airflow) or supply_airflow <= 0:
+            raise EngineeringWorkflowError("Calculated Supply fan airflow must be finite and positive.")
+        if not math.isfinite(return_airflow) or return_airflow <= 0:
+            raise EngineeringWorkflowError("Calculated Return fan airflow must be finite and positive.")
+
+        fan_input = FanPressureInput(
+            fan_id=fan_boundary.fan_id,
+            system_type=FanSystemType.COMPLETE,
+            design_airflow_cfm=supply_airflow,
+            paths=tuple(paths),
+            fan_inlet_reference=fan_boundary.inlet_reference,
+            fan_outlet_reference=fan_boundary.outlet_reference,
+            air_density_kg_m3=fan_boundary.air_density_kg_m3,
+            inlet_velocity_fpm=fan_boundary.inlet_velocity_fpm,
+            outlet_velocity_fpm=fan_boundary.outlet_velocity_fpm,
+            boundaries_defined=fan_boundary.boundaries_defined,
+            known_components_complete=fan_boundary.known_components_complete,
+        )
+        fan_result = calculate_fan_pressure(fan_input)
+        incomplete_fittings = tuple(
+            fitting
+            for result in network_results
+            for fitting in result.fitting_results
+            if fitting.applicability_status is not FittingApplicabilityStatus.APPLICABLE
+            or fitting.close_coupling_status is not FittingInteractionStatus.CLEAR
+        )
+        if incomplete_fittings and fan_result.status in (
+            FanCalculationStatus.COMPLETE_MODELLED,
+            FanCalculationStatus.PRELIMINARY,
+        ):
+            reasons = tuple(
+                f"{item.fitting_id}: "
+                + "; ".join((*item.applicability_reasons, *item.close_coupling_reasons))
+                for item in incomplete_fittings
+            )
+            fan_result = replace(
+                fan_result,
+                status=FanCalculationStatus.PRELIMINARY,
+                diagnostics=(
+                    *fan_result.diagnostics,
+                    FanPressureDiagnostic(
+                        code="fitting-evidence-incomplete",
+                        message="Fitting coefficient applicability or interaction evidence is incomplete: "
+                        + " | ".join(reasons),
+                    ),
+                ),
+                assumptions=(
+                    *fan_result.assumptions,
+                    "At least one fitting input remains provisional, unverified, or interaction-unresolved.",
+                ),
+            )
+
+        canonical_networks = tuple(
+            result.network for result in network_results
+        )
+        canonical_fittings = {
+            key: tuple(sorted(value, key=lambda item: item.fitting_id))
+            for key, value in sorted(fitting_map.items())
+        }
+        input_fingerprint = _stable_fingerprint({
+            "schema": INPUT_FINGERPRINT_SCHEMA,
+            "networks": canonical_networks,
+            "options": options,
+            "fittings_by_network": canonical_fittings,
+            "fan_boundary": fan_boundary,
+        })
+        result_fingerprint = _stable_fingerprint({
+            "schema": RESULT_FINGERPRINT_SCHEMA,
+            "input_fingerprint": input_fingerprint,
+            "network_results": network_results,
+            "fan_result": fan_result,
+        })
+        return EngineeringSystemCalculationResult(
+            network_results=network_results,
+            supply_airflow_cfm=supply_airflow,
+            return_airflow_cfm=return_airflow,
+            fan_result=fan_result,
+            input_fingerprint=input_fingerprint,
             result_fingerprint=result_fingerprint,
         )
 
