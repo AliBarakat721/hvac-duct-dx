@@ -1,0 +1,129 @@
+import pytest
+
+from duct_design.cad.models import (
+    CadEntity,
+    CadEntityKind,
+    CadImport,
+    CadNetworkMapping,
+    CadTerminalMapping,
+    EngineeringCategory,
+    LayerMapping,
+)
+from integration.cad_p4_application import (
+    CadP4ApplicationError,
+    integrate_cad_network_into_p4,
+)
+from integration.cad_relationship_adapters import CadDrawingIdentity
+from integration.equipment_cart_integration import ProjectEquipmentContext
+from integration.p4_dependency_coordinator import empty_p4_state
+from integration.project_relationships import ProjectRelationshipRegistry
+from integration.project_room_service import ProjectRoomService
+
+
+def _inputs(room_id="ROOM-1"):
+    cad = CadImport(
+        path="drawing.dxf",
+        version="AC1027",
+        units="inches",
+        scale_to_target=1.0,
+        target_units="inches",
+        entities=(
+            CadEntity("DUCT-1", CadEntityKind.LINE, "SUPPLY", ((0.0, 0.0), (10.0, 0.0))),
+            CadEntity(
+                "TERM-1", CadEntityKind.INSERT, "DIFFUSER", ((10.0, 0.0),), block_name="DIFF"
+            ),
+        ),
+        layers=("SUPPLY", "DIFFUSER"),
+    )
+    mapping = CadNetworkMapping(
+        network_id="NET-1",
+        network_type="SUPPLY",
+        source_or_sink_coordinate=(0.0, 0.0),
+        segment_handles=("DUCT-1",),
+        terminal_mappings=(
+            CadTerminalMapping(
+                handle="TERM-1",
+                terminal_id="TERM-1",
+                airflow_cfm=100.0,
+                node_coordinate=(10.0, 0.0),
+                category=EngineeringCategory.DIFFUSER,
+                room_id=room_id,
+            ),
+        ),
+    )
+    layers = LayerMapping({
+        "SUPPLY": EngineeringCategory.SUPPLY_DUCT,
+        "DIFFUSER": EngineeringCategory.DIFFUSER,
+    })
+    return cad, mapping, layers
+
+
+def _context():
+    return ProjectEquipmentContext(
+        cart={},
+        confirmed_selections={},
+        project_components={},
+        project_relationships=ProjectRelationshipRegistry.empty(project_key="PROJECT-1"),
+        project_room_service=ProjectRoomService(),
+        unified_dependencies={},
+        project_key="PROJECT-1",
+    )
+
+
+def test_application_handoff_rejects_unassigned_cad_terminal_before_relationship_import():
+    cad, mapping, layers = _inputs(room_id=None)
+    ctx = _context()
+    before = ctx.project_relationships.to_dict()
+
+    with pytest.raises(CadP4ApplicationError, match="no canonical room assignment"):
+        integrate_cad_network_into_p4(
+            ctx,
+            empty_p4_state(),
+            cad_import=cad,
+            mapping=mapping,
+            layer_mapping=layers,
+            identity=CadDrawingIdentity("DRAWING-1", "SESSION-1", "rev-1", "fp-1"),
+            system_id="SYSTEM-1",
+        )
+
+    assert ctx.project_relationships.to_dict() == before
+
+
+def test_application_handoff_requires_an_explicit_system():
+    cad, mapping, layers = _inputs()
+    with pytest.raises(CadP4ApplicationError, match="Select a confirmed project system"):
+        integrate_cad_network_into_p4(
+            _context(),
+            empty_p4_state(),
+            cad_import=cad,
+            mapping=mapping,
+            layer_mapping=layers,
+            identity=CadDrawingIdentity("DRAWING-1", "SESSION-1", "rev-1", "fp-1"),
+            system_id="",
+        )
+
+def test_repository_real_dxf_fixture_is_not_promoted_without_explicit_hvac_mapping():
+    from pathlib import Path
+
+    from duct_design.cad.io import import_dxf
+
+    fixture = Path(__file__).parent / "fixtures" / "dxf" / "SchoolProjectEngineersHouse.dxf"
+    cad = import_dxf(fixture, target_units="meters")
+    mapping = CadNetworkMapping(
+        network_id="FIXTURE-UNMAPPED",
+        network_type="SUPPLY",
+        source_or_sink_coordinate=(0.0, 0.0),
+        segment_handles=(),
+        terminal_mappings=(),
+    )
+
+    with pytest.raises(CadP4ApplicationError, match="At least one confirmed duct centerline"):
+        integrate_cad_network_into_p4(
+            _context(),
+            empty_p4_state(),
+            cad_import=cad,
+            mapping=mapping,
+            layer_mapping=LayerMapping({}),
+            identity=CadDrawingIdentity("FIXTURE", "FIXTURE-SESSION", "fixture-revision"),
+            system_id="SYSTEM-1",
+        )

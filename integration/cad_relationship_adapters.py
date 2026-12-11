@@ -189,6 +189,8 @@ def import_cad_relationships(
         raise CadRelationshipAdapterError("Generated network contains duplicate terminal IDs.")
 
     metadata = _metadata(request.identity)
+    if project_key is not None:
+        metadata["project_key"] = project_key
     relationship_rows: list[ProjectRelationship] = []
     for placement in sorted(request.placements, key=lambda item: item.placement_id):
         entity = entities.get(placement.entity_handle)
@@ -252,6 +254,29 @@ def import_cad_relationships(
                 node_id=generated_terminal.node_id,
                 import_fingerprint=request.identity.import_fingerprint,
                 metadata={**metadata, "cad_terminal_placement_id": placement.placement_id},
+            )
+        )
+
+    # The P4 relationship contract also requires the canonical room-to-network
+    # edge. Emit one stable edge per room/network pair, not one per terminal.
+    room_network_pairs = sorted({
+        (placement.room_id, request.system_id)
+        for placement in request.placements
+    })
+    for room_id, mapped_system_id in room_network_pairs:
+        relationship_rows.append(
+            ProjectRelationship.create(
+                RelationshipType.ROOM_NETWORK,
+                status=RelationshipStatus.RESOLVED,
+                source=_relationship_source(
+                    f"{request.identity.drawing_id}:{room_id}:{network.network_id}",
+                    source,
+                ),
+                room_id=room_id,
+                system_id=mapped_system_id,
+                network_id=network.network_id,
+                import_fingerprint=request.identity.import_fingerprint,
+                metadata=metadata,
             )
         )
 

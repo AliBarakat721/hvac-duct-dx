@@ -1619,6 +1619,48 @@ class App(QMainWindow):
             ),
         )
 
+    def _integrate_cad_network_into_p4(self, network, mapping, layer_mapping):
+        """Promote an accepted CAD network through canonical project P4."""
+        from integration.cad_p4_application import (
+            CadP4ApplicationError,
+            integrate_cad_network_into_p4,
+        )
+
+        cad_import = getattr(self.cad_page, "_cad", None)
+        identity_builder = getattr(self.cad_page, "_cad_identity", None)
+        system_provider = getattr(self.cad_page, "_system_id_provider", None)
+        if cad_import is None or not callable(identity_builder):
+            self.status.setText("CAD → P4 blocked: the accepted CAD drawing context is unavailable.")
+            return False
+        try:
+            system_id = str(system_provider() or "").strip() if callable(system_provider) else ""
+            ctx = self._equipment_context()
+            result = integrate_cad_network_into_p4(
+                ctx,
+                self._p4_state,
+                cad_import=cad_import,
+                mapping=mapping,
+                layer_mapping=layer_mapping,
+                network=network,
+                identity=identity_builder(),
+                system_id=system_id,
+            )
+        except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError) as exc:
+            self.status.setText(f"CAD → P4 integration blocked: {exc}")
+            return False
+
+        self.project_relationships = result.relationships
+        self._p4_state = result.p4_state
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        self.status.setText(
+            f"CAD → P4 complete: {result.outcome.network_type} network "
+            f"{result.outcome.network_id}; "
+            f"{len(result.outcome.mapped_room_ids)} room(s); "
+            f"input fingerprint {result.outcome.input_fingerprint[:12]}."
+        )
+        return True
+
     def _p3_confirm(self):
         row = self.p3_table.currentRow() if hasattr(self, "p3_table") else -1
         rows = self._p3_rows
