@@ -457,6 +457,7 @@ def test_saved_fitting_input_reconstructs_typed_enum_and_geometry_fields():
             source=CoefficientSource.USER_SUPPLIED,
             source_reference="Engineering schedule E-01",
             validity=CoefficientValidity.PROVISIONAL,
+            standard_uncertainty_k=0.02,
             flow_directions=("FORWARD",),
         ),
         geometry=FittingGeometry(
@@ -464,8 +465,15 @@ def test_saved_fitting_input_reconstructs_typed_enum_and_geometry_fields():
             inlet_height_in=12.0,
             angle_deg=90.0,
             radius_in=9.0,
+            turning_vane_count=2,
+            flow_direction="STRAIGHT",
         ),
         reference_velocity_fpm=900.0,
+        air_dynamic_viscosity_pa_s=1.81e-5,
+        air_density_standard_uncertainty_kg_m3=0.01,
+        reference_velocity_standard_uncertainty_fpm=10.0,
+        uncertainties_independent=True,
+        distance_along_segment_in=36.0,
     )
 
     restored = _fitting_input_from_dict(to_primitive(original))
