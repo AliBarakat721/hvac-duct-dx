@@ -138,6 +138,17 @@ CANONICAL_FIELDS: tuple[FieldSpec, ...] = (
     _f("max_esp_inwg", FieldType.NUMBER, FieldStatus.OPTIONAL,
        unit="in.wg", description="Maximum published external static pressure.",
        non_negative=True),
+    # -- published operating-point conditions ----------------------------
+    _f("fan_speed", FieldType.STRING, FieldStatus.OPTIONAL,
+       description="Fan speed exactly as published by the manufacturer."),
+    _f("indoor_db_c", FieldType.NUMBER, FieldStatus.OPTIONAL, unit="°C",
+       description="Indoor dry-bulb condition for this performance point."),
+    _f("indoor_wb_c", FieldType.NUMBER, FieldStatus.OPTIONAL, unit="°C",
+       description="Indoor wet-bulb condition for this performance point."),
+    _f("outdoor_db_c", FieldType.NUMBER, FieldStatus.OPTIONAL, unit="°C",
+       description="Outdoor dry-bulb condition for this cooling performance point."),
+    _f("heating_outdoor_condition", FieldType.STRING, FieldStatus.OPTIONAL,
+       description="Exact heating outdoor condition label as printed by the manufacturer."),
     # -- acoustics --------------------------------------------------------
     _f("sound_dba", FieldType.NUMBER, FieldStatus.OPTIONAL,
        unit="dB(A)", description="Sound pressure or power level.",
