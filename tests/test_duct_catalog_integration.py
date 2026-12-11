@@ -76,3 +76,12 @@ def test_repository_does_not_guess_humidity_or_interpolate_unknown_states(tmp_pa
     assert repository.get_air_properties(13.0) is None
     assert repository.get_air_properties(20.0, relative_humidity_pct=50.0) is None
     assert repository.get_air_properties(21.0) is None
+
+
+def test_application_database_is_seeded_for_runtime_duct_design():
+    repository = DuctCatalogRepository()
+
+    conditions = repository.list_air_conditions()
+    assert len(conditions) == 5
+    assert repository.get_air_properties(20.0) is not None
+    assert repository.get_conversion_factor("L/s per cfm") == pytest.approx(0.47195)
