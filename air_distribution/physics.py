@@ -125,6 +125,8 @@ def archimedes_number(
     """ASHRAE Fundamentals 2025 Ch.20 Eq. (11), SI form.
 
     Ar = g L0 (Tjet - Tamb) / (V0^2 Tamb). Positive denotes a warmer jet.
+    L0 must be the diffuser outlet hydraulic diameter, not an arbitrary room
+    length or face dimension.
     """
     gravity = _positive("gravity_m_s2", gravity_m_s2)
     length = _positive("characteristic_length_m", characteristic_length_m)
@@ -135,7 +137,7 @@ def archimedes_number(
     return ScalarEstimate(
         value, "dimensionless", "ASHRAE_Fundamentals_2025_Ch20_Eq11",
         "standard_based_buoyancy_to_momentum_parameter",
-        ("Ar is a buoyancy-to-momentum indicator; it does not by itself calculate jet trajectory or ceiling separation.",),
+        ("characteristic_length_m must be the outlet hydraulic diameter L0.", "Ar is a buoyancy-to-momentum indicator; it does not by itself calculate jet trajectory or ceiling separation."),
     )
 
 
