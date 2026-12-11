@@ -103,6 +103,15 @@ def _interpolate_table(
     dimensions = max(len(coords) for coords, _ in parsed)
     if any(len(coords) != dimensions for coords, _ in parsed):
         raise AshraeEvaluationError("Coefficient table has inconsistent coordinate dimensions")
+    coordinate_keys = [coords for coords, _ in parsed]
+    if len(set(coordinate_keys)) != len(coordinate_keys):
+        raise AshraeEvaluationError("Coefficient table contains duplicate coordinate cells")
+    axes = [sorted({coords[index] for coords, _ in parsed}) for index in range(dimensions)]
+    expected_cells = math.prod(len(axis) for axis in axes)
+    if expected_cells != len(parsed):
+        raise AshraeEvaluationError(
+            f"Coefficient table grid is incomplete: {len(parsed)} of {expected_cells} coordinate cells are stored"
+        )
     requested = [x] + ([y] if dimensions >= 2 else []) + ([z] if dimensions >= 3 else [])
     if len(requested) != dimensions or any(v is None for v in requested):
         raise AshraeEvaluationError("The fcn() argument count does not match the table dimensions")
