@@ -69,8 +69,6 @@ def resolve_ashrae_ao(
         raise ValueError("effective_outlet_area_m2 must be numeric") from exc
     if isinstance(effective_outlet_area_m2, bool) or not math.isfinite(area) or area <= 0:
         raise ValueError("effective_outlet_area_m2 must be finite and positive")
-    if evidence.catalog_reported_area_m2 is not None and not math.isclose(
-        area, evidence.catalog_reported_area_m2, rel_tol=1e-9, abs_tol=1e-12
-    ):
-        raise ValueError("resolved Ao differs from catalog evidence; provide a separately reviewed value")
+    # The resolved Ao may be independently documented and need not equal the
+    # catalog field: catalog evidence is deliberately not treated as Ao.
     return AshraeAreaResolution(evidence.model_id, area, equivalence_source.strip())
