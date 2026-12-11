@@ -4056,7 +4056,24 @@ class App(QMainWindow):
         reqb = b * (1 + self.capm.value() / 100)
         reqs = s * (1 + self.safm.value() / 100) if s > 0 else 0
         reqc = c * (1 + self.afm.value() / 100)
-        outdoor = int(self.outdoor_temp.currentText())
+        try:
+            outdoor = int(self.outdoor_temp.currentText())
+            indoor_db = float(self.indoor_db_temp.text().strip())
+            indoor_wb = float(self.indoor_wb_temp.text().strip())
+        except (TypeError, ValueError):
+            self.status.setText(
+                "Select outdoor DB and enter numeric indoor DB/WB design conditions."
+            )
+            return
+        if not all(math.isfinite(value) for value in (indoor_db, indoor_wb)):
+            self.status.setText("Indoor design temperatures must be finite numbers.")
+            return
+        heating_outdoor_condition = self.heating_outdoor_condition.text().strip() or None
+        if h > 0 and not heating_outdoor_condition:
+            self.status.setText(
+                "Enter the exact manufacturer heating outdoor condition when heating load is specified."
+            )
+            return
         fan_pref = self.fan_speed.currentText()
         phase_filter = self.phase.currentText()
         max_sound = float(self.max_sound.text() or 0)
@@ -4089,7 +4106,10 @@ class App(QMainWindow):
                 "heating_load": h,
                 "fan_speed": fan_pref,
                 "phase_filter": phase_filter,
+                "indoor_db_c": indoor_db,
+                "indoor_wb_c": indoor_wb,
                 "outdoor_db_c": db_outdoor,
+                "heating_outdoor_condition": heating_outdoor_condition,
                 "max_sound_dba": max_sound,
                 "capacity_margin_percent": self.capm.value(),
                 "ceiling_void_mm": ceiling["void"],
