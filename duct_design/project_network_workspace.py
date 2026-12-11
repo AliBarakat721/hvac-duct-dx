@@ -407,13 +407,23 @@ class ProjectNetworkWorkspace(QWidget):
                 self._item(return_group, label, mapping_state, detail, payload=record)
 
             fitting_records = snapshot.get("fitting_results") or []
-            fitting_items = [
-                fitting
-                for record in fitting_records
-                if isinstance(record, Mapping)
-                for fitting in (record.get("fitting_results") or [])
-                if isinstance(fitting, Mapping)
-            ]
+            fitting_items = []
+            for record in fitting_records if isinstance(fitting_records, (list, tuple)) else ():
+                if not isinstance(record, Mapping):
+                    continue
+                nested = record.get("fitting_results")
+                if isinstance(nested, (list, tuple)):
+                    fitting_items.extend(
+                        fitting for fitting in nested if isinstance(fitting, Mapping)
+                    )
+                elif record.get("fitting_id"):
+                    # The authoritative orchestrator snapshot stores flat FittingLossResult records.
+                    fitting_items.append(record)
+            provenance = self._mapping(snapshot.get("provenance"))
+            calculation_inputs = self._mapping(provenance.get("calculation_inputs"))
+            fitting_inputs_by_id = self._mapping_by_id(
+                calculation_inputs.get("fittings"), "fitting_id"
+            )
             fitting_group = QTreeWidgetItem(
                 top,
                 [
@@ -422,35 +432,66 @@ class ProjectNetworkWorkspace(QWidget):
                 ],
             )
             for fitting in fitting_items:
-                fitting_id = fitting.get("fitting_id") or "Fitting"
+                fitting_id = str(fitting.get("fitting_id") or "Fitting")
                 applicability_status = str(fitting.get("applicability_status") or "UNVERIFIED").upper()
                 coefficient_id = str(fitting.get("coefficient_id") or "")
                 catalog_record = self._fitting_catalog.get(coefficient_id)
-                catalog_validity = (
-                    str(catalog_record.get("validity") or "UNVERIFIED").upper()
-                    if catalog_record else "CATALOG_RECORD_MISSING"
+                saved_input = fitting_inputs_by_id.get(fitting_id, {})
+                coefficient = self._mapping(saved_input.get("coefficient"))
+                catalog_validity = str(
+                    coefficient.get("validity")
+                    or (catalog_record.get("validity") if catalog_record else "")
+                    or ("CATALOG_RECORD_MISSING" if not coefficient else "UNVERIFIED")
+                ).upper()
+                coefficient_k = (
+                    coefficient.get("k")
+                    if coefficient.get("k") is not None
+                    else fitting.get("k")
+                )
+                coefficient_source = (
+                    fitting.get("coefficient_source")
+                    or coefficient.get("source")
+                    or "Unavailable"
+                )
+                source_reference = (
+                    fitting.get("source_reference")
+                    or coefficient.get("source_reference")
+                    or "Unavailable"
+                )
+                source_document = (
+                    fitting.get("source_document")
+                    or coefficient.get("source_document")
+                    or "Unavailable"
+                )
+                source_page = (
+                    fitting.get("source_page")
+                    or coefficient.get("source_page")
+                    or "Unavailable"
                 )
                 label = (
-                    f"{fitting_id} · K={fitting.get('k')} · "
+                    f"{fitting_id} · K={coefficient_k} · "
                     f"{applicability_status}/{catalog_validity}"
                 )
                 detail = (
                     f"Fitting: {fitting_id}\nType: {fitting.get('fitting_type')}\n"
                     f"Coefficient ID: {coefficient_id}\n"
-                    f"K: {fitting.get('k')}\nCalculation status: {fitting.get('status')}\n"
-                    f"Catalog validity: {catalog_validity}\n"
-                    f"Catalog raw K: {catalog_record.get('k_raw') if catalog_record else 'Unavailable'}\n"
-                    f"Catalog parsed K: {catalog_record.get('k_value') if catalog_record else 'Unavailable'}\n"
+                    f"K used: {fitting.get('k')}\n"
+                    f"Saved coefficient K: {coefficient.get('k', 'Unavailable')}\n"
+                    f"Calculation status: {fitting.get('status')}\n"
+                    f"Coefficient validity: {catalog_validity}\n"
+                    f"Catalog raw K: {catalog_record.get('k_raw') if catalog_record else 'Not supplied by this source'}\n"
+                    f"Catalog parsed K: {coefficient_k}\n"
                     f"Catalog notes: {catalog_record.get('notes') if catalog_record else 'Unavailable'}\n"
-                    f"Catalog workbook: {catalog_record.get('source_workbook') if catalog_record else 'Unavailable'}\n"
-                    f"Catalog sheet/row: {catalog_record.get('source_sheet') if catalog_record else 'Unavailable'} / "
-                    f"{catalog_record.get('source_row') if catalog_record else 'Unavailable'}\n"
-                    f"Catalog SHA-256: {catalog_record.get('source_sha256') if catalog_record else 'Unavailable'}\n"
+                    f"Catalog workbook: {catalog_record.get('source_workbook') if catalog_record else 'Not applicable'}\n"
+                    f"Catalog sheet/row: {catalog_record.get('source_sheet') if catalog_record else 'Not applicable'} / "
+                    f"{catalog_record.get('source_row') if catalog_record else 'Not applicable'}\n"
+                    f"Catalog SHA-256: {catalog_record.get('source_sha256') if catalog_record else 'Not supplied'}\n"
                     f"Reference velocity: {fitting.get('reference_velocity')} "
                     f"({fitting.get('reference_velocity_fpm')} FPM)\n"
-                    f"Coefficient source: {fitting.get('coefficient_source')}\n"
-                    f"Source reference: {fitting.get('source_reference')}\n"
-                    f"Source document/page: {fitting.get('source_document')} / {fitting.get('source_page')}\n"
+                    f"Coefficient source: {coefficient_source}\n"
+                    f"Source reference: {source_reference}\n"
+                    f"Source document/page: {source_document} / {source_page}\n"
+                    f"Coefficient definition: {coefficient.get('coefficient_definition') or 'Not recorded'}\n"
                     f"Applicability: {applicability_status}\n"
                     f"Applicability reasons: {fitting.get('applicability_reasons')}\n"
                     f"Uncertainty: {fitting.get('uncertainty_status')} "
