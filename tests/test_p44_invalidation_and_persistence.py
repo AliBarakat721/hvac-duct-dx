@@ -386,8 +386,8 @@ def test_saved_p4_network_recalculation_failure_restores_context_and_state(monke
     from integration.cad_p4_application import CadP4ApplicationError, recalculate_p4_network
 
     _, ctx, p4_state, _, _, _ = _build_full_project()
-    before_state = deepcopy(p4_state)
-    before_dependencies = deepcopy(ctx.unified_dependencies)
+    before_state = copy.deepcopy(p4_state)
+    before_dependencies = copy.deepcopy(ctx.unified_dependencies)
     before_relationships = ctx.project_relationships
 
     def fail_calculation(*_args, **_kwargs):
