@@ -452,15 +452,28 @@ class EngineeringOrchestrator:
             if fitting.applicability_status is not FittingApplicabilityStatus.APPLICABLE
             or fitting.close_coupling_status is not FittingInteractionStatus.CLEAR
         )
-        if incomplete_fittings and fan_result.status in (
+        evidence_reasons = [
+            f"{item.fitting_id}: "
+            + "; ".join((*item.applicability_reasons, *item.close_coupling_reasons))
+            for item in incomplete_fittings
+        ]
+        for result in network_results:
+            legacy_segments = tuple(
+                segment.segment_id
+                for segment in result.network.segments
+                if segment.fitting_k > 0
+            )
+            if legacy_segments:
+                evidence_reasons.append(
+                    f"{result.network.network_id}: legacy aggregate ΣK has no "
+                    "fitting-specific source or applicability evidence on segment(s): "
+                    + ", ".join(sorted(legacy_segments))
+                )
+        if evidence_reasons and fan_result.status in (
             FanCalculationStatus.COMPLETE_MODELLED,
             FanCalculationStatus.PRELIMINARY,
         ):
-            reasons = tuple(
-                f"{item.fitting_id}: "
-                + "; ".join((*item.applicability_reasons, *item.close_coupling_reasons))
-                for item in incomplete_fittings
-            )
+            reasons = tuple(evidence_reasons)
             fan_result = replace(
                 fan_result,
                 status=FanCalculationStatus.PRELIMINARY,
