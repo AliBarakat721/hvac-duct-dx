@@ -24,7 +24,7 @@ from duct_design.fitting.models import (
     ReferenceVelocity,
 )
 from duct_design.network import DuctNetwork
-from duct_design.orchestrator import FanBoundaryInput, network_from_mapping
+from duct_design.orchestrator import FanBoundaryInput, network_from_mapping, to_primitive
 from integration.airflow_allocation import AirflowAllocationRecord
 from integration.cad_relationship_adapters import (
     CadDrawingIdentity,
@@ -39,13 +39,28 @@ from integration.duct_network_integration import (
     run_integrated_duct_network,
 )
 from integration.p4_dependency_coordinator import record_p4_network_outcome
-from integration.project_relationships import AirTerminalKind
+from integration.project_relationships import AirTerminalKind, RelationshipStatus
 from integration.equipment_cart_integration import ProjectEquipmentContext
 from integration.referential_integrity import CadDrawingContext
 
 
 class CadP4ApplicationError(ValueError):
     """A CAD network cannot be promoted into a valid project P4 calculation."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        review_registry: Any = None,
+        staged_p4_state: dict[str, Any] | None = None,
+        affected_room_ids: tuple[str, ...] = (),
+        affected_cad_handles: tuple[str, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.review_registry = review_registry
+        self.staged_p4_state = staged_p4_state
+        self.affected_room_ids = affected_room_ids
+        self.affected_cad_handles = affected_cad_handles
 
 
 @dataclass(frozen=True)
@@ -305,9 +320,10 @@ def integrate_cad_network_into_p4(
     prior_networks, network_system_ids = _persisted_networks(next_state)
     by_id = {item.network_id: item for item in prior_networks}
     previous = by_id.get(network.network_id)
-    if previous is not None and previous != network:
+    previous_system_id = network_system_ids.get(network.network_id)
+    if previous is not None and previous_system_id != system_id:
         raise CadP4ApplicationError(
-            f"CAD network {network.network_id!r} conflicts with a different persisted P4 network."
+            f"CAD network {network.network_id!r} belongs to a different confirmed system."
         )
     by_id[network.network_id] = network
     network_system_ids[network.network_id] = system_id
@@ -336,6 +352,51 @@ def integrate_cad_network_into_p4(
         )
         record_p4_network_outcome(next_state, network, outcome)
     except (DuctNetworkIntegrationError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+        stale_relationships = tuple(
+            relationship
+            for relationship in imported.registry.relationships
+            if relationship.status is RelationshipStatus.STALE
+        )
+        staged_state = None
+        affected_room_ids: set[str] = set()
+        affected_cad_handles: set[str] = set()
+        if stale_relationships:
+            staged_state = deepcopy(next_state)
+            staged_networks = dict(staged_state.get("networks") or {})
+            previous_entry = staged_networks.get(network.network_id)
+            previous_entry = dict(previous_entry) if isinstance(previous_entry, Mapping) else {}
+            snapshot = deepcopy(previous_entry.get("result_snapshot") or {})
+            snapshot["dependency_status"] = "STALE" if snapshot else "BLOCKED"
+            snapshot["stale_reason"] = (
+                "CAD mapping or topology changed. Review stale relationships, then recalculate."
+            )
+            snapshot["mapped_room_ids"] = sorted({
+                str(terminal.room_id)
+                for terminal in network.terminals
+                if terminal.room_id
+            })
+            staged_networks[network.network_id] = {
+                "system_id": system_id,
+                "network": to_primitive(network),
+                "result_snapshot": snapshot,
+            }
+            staged_state["networks"] = staged_networks
+            affected_room_ids.update(
+                str(terminal.room_id)
+                for terminal in network.terminals
+                if terminal.room_id
+            )
+            affected_room_ids.update(
+                str(relationship.room_id)
+                for relationship in stale_relationships
+                if relationship.room_id
+            )
+            affected_cad_handles.update(
+                str(relationship.cad_handle)
+                for relationship in stale_relationships
+                if relationship.cad_handle
+            )
+
         ctx.cart.clear()
         ctx.cart.update(previous_cart)
         ctx.confirmed_selections.clear()
@@ -346,7 +407,13 @@ def integrate_cad_network_into_p4(
         ctx.unified_dependencies.update(previous_dependencies)
         ctx.project_relationships = previous_relationships
         ctx.project_room_service.restore_snapshot(previous_room_snapshot)
-        raise CadP4ApplicationError(str(exc)) from exc
+        raise CadP4ApplicationError(
+            str(exc),
+            review_registry=imported.registry if stale_relationships else None,
+            staged_p4_state=staged_state,
+            affected_room_ids=tuple(sorted(affected_room_ids)),
+            affected_cad_handles=tuple(sorted(affected_cad_handles)),
+        ) from exc
     return CadP4ApplicationResult(
         network=network,
         outcome=outcome,
