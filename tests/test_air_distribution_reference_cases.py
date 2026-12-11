@@ -136,3 +136,35 @@ def test_zone3_jet_decay_matches_zone3_centerline_relation():
     )
     assert first.value == pytest.approx(3.8 * 0.25 / (4.0 * 0.3))
     assert second.value == pytest.approx(first.value / 2.0)
+
+
+def test_ashrae_eq13_ip_unit_correlation_matches_hand_calculation():
+    result = coanda_separation_distance(
+        outlet_type="round",
+        centerline_constant=1.1,
+        room_jet_delta_t_f=10.0,
+        mean_room_temperature_rankine=530.0,
+        airflow_cfm=250.0,
+        diffuser_static_pressure_inwg=0.08,
+        separation_coefficient=1.2,
+    )
+    expected_ft = (
+        11.91 * 1.2 * (1.1 ** 0.5) * ((530.0 / 10.0) ** 0.5)
+        * (250.0 ** 0.25) * (0.08 ** 0.375)
+    )
+    assert result.value == pytest.approx(expected_ft, rel=1e-12)
+    assert result.unit == "ft"
+
+
+def test_ashrae_circular_entrainment_matches_direct_reference_equation():
+    result = circular_jet_entrainment_ratio(
+        distance_m=4.0, centerline_constant=5.0, outlet_area_m2=0.09,
+    )
+    assert result.value == pytest.approx(2.0 * 4.0 / (5.0 * 0.3))
+
+
+def test_ashrae_slot_entrainment_matches_direct_reference_equation():
+    result = slot_jet_entrainment_ratio(
+        distance_m=2.0, centerline_constant=5.5, outlet_slot_height_m=0.05,
+    )
+    assert result.value == pytest.approx(((2.0 / 5.5) * (2.0 / 0.05)) ** 0.5)
