@@ -1148,6 +1148,9 @@ def _validate_p4_state(
         except (TypeError, ValueError) as exc:
             raise ProjectFileError(
                 f"p4_state.system_results[{system_id!r}].fan_boundary is invalid: {exc}") from exc
+        if status == "CURRENT" and "air_density_kg_m3" not in boundary:
+            raise ProjectFileError(
+                f"p4_state.system_results[{system_id!r}].fan_boundary requires explicit air density.")
         boundary_density = parsed_boundary.air_density_kg_m3
         if (
             isinstance(boundary_density, bool)
@@ -1200,9 +1203,17 @@ def _validate_p4_state(
                 if not isinstance(calculation_inputs, Mapping):
                     raise ProjectFileError(
                         f"p4_state.networks[{network_id!r}] has no reproducible calculation inputs.")
+                network_boundary_data = calculation_inputs.get("fan_boundary")
+                if (
+                    not isinstance(network_boundary_data, Mapping)
+                    or "air_density_kg_m3" not in network_boundary_data
+                ):
+                    raise ProjectFileError(
+                        f"p4_state.networks[{network_id!r}] requires explicit fan-boundary air density."
+                    )
                 try:
                     network_boundary = fan_boundary_from_mapping(
-                        calculation_inputs.get("fan_boundary")
+                        network_boundary_data
                     )
                 except (TypeError, ValueError) as exc:
                     raise ProjectFileError(
