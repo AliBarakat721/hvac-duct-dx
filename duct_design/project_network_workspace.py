@@ -149,6 +149,34 @@ class ProjectNetworkWorkspace(QWidget):
         return status, reason
 
     @staticmethod
+    def _paths_to_terminal(
+        source_node_id: str,
+        target_node_id: str,
+        segments: Mapping[str, Mapping[str, Any]],
+    ) -> tuple[tuple[str, ...], ...]:
+        """Return directed segment paths; ambiguous or disconnected paths remain visible."""
+        outgoing: dict[str, list[tuple[str, str]]] = {}
+        for segment_id, segment in segments.items():
+            start = str(segment.get("start_node_id") or "")
+            end = str(segment.get("end_node_id") or "")
+            if start and end:
+                outgoing.setdefault(start, []).append((str(segment_id), end))
+        paths: list[tuple[str, ...]] = []
+        stack: list[tuple[str, tuple[str, ...], frozenset[str]]] = [
+            (str(source_node_id), (), frozenset({str(source_node_id)}))
+        ]
+        while stack and len(paths) < 3:
+            node_id, path, visited = stack.pop()
+            if node_id == str(target_node_id):
+                paths.append(path)
+                continue
+            for segment_id, next_node in sorted(outgoing.get(node_id, ()), reverse=True):
+                if next_node in visited:
+                    continue
+                stack.append((next_node, path + (segment_id,), visited | {next_node}))
+        return tuple(paths)
+
+    @staticmethod
     def _item(
         parent: QTreeWidgetItem,
         label: str,
@@ -259,6 +287,50 @@ class ProjectNetworkWorkspace(QWidget):
                     "verify the source before design release."
                 )
                 self._item(segment_group, label, "", detail)
+
+            network_result = self._mapping(snapshot.get("network_result"))
+            segment_results = self._mapping_by_id(
+                network_result.get("segments"), "segment_id"
+            )
+            source_node_id = str(network.get("source_node_id") or "")
+            branch_group = QTreeWidgetItem(
+                top, [f"Terminal branches ({len(terminals)})", "TOPOLOGY"]
+            )
+            for terminal_id, terminal in sorted(terminals.items()):
+                terminal_node_id = str(terminal.get("node_id") or "")
+                paths = self._paths_to_terminal(
+                    source_node_id, terminal_node_id, segments
+                ) if source_node_id and terminal_node_id else ()
+                if len(paths) != 1:
+                    state_label = "BLOCKED" if not paths else "AMBIGUOUS"
+                    reason_text = (
+                        "No directed path exists from the declared source node."
+                        if not paths else "More than one directed path exists; topology needs review."
+                    )
+                    self._item(
+                        branch_group,
+                        f"Branch to {terminal_id}",
+                        state_label,
+                        f"Terminal: {terminal_id}\\nSource node: {source_node_id or 'Missing'}\\n"
+                        f"Terminal node: {terminal_node_id or 'Missing'}\\n{reason_text}",
+                    )
+                    continue
+                branch_item = QTreeWidgetItem(
+                    branch_group,
+                    [f"Branch to {terminal_id} · {terminal.get('room_id') or 'Room unresolved'}", "CONNECTED"],
+                )
+                for position, segment_id in enumerate(paths[0], start=1):
+                    segment = segments[segment_id]
+                    result = segment_results.get(segment_id, {})
+                    self._item(
+                        branch_item,
+                        f"{position}. {segment_id}",
+                        "CALCULATED" if result else "INPUT ONLY",
+                        f"Segment: {segment_id}\\n"
+                        f"From/to: {segment.get('start_node_id')} → {segment.get('end_node_id')}\\n"
+                        f"Airflow input: {segment.get('airflow_cfm')} CFM\\n"
+                        f"Calculated result: {dict(result) if result else 'Unavailable'}",
+                    )
 
             terminal_group = QTreeWidgetItem(top, [f"Terminals ({len(terminals)})", "MAPPING"])
             for terminal_id, terminal in sorted(terminals.items()):
