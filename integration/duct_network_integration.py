@@ -415,6 +415,7 @@ def run_room_diffuser_selection(
         screening = evaluate_selected_diffuser_screening(
             result.candidate,
             airflow_per_diffuser_cfm=float(result.airflow_per_diffuser_cfm or 0.0),
+            quantity=result.quantity,
             room_dimensions_m=room_dimensions_m,
             mounting_height_m=mounting_height_m,
         )
