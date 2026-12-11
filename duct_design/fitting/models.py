@@ -141,6 +141,12 @@ class FittingCoefficient:
     reference_height_max_in: float | None = None
     reference_diameter_min_in: float | None = None
     reference_diameter_max_in: float | None = None
+    source_version: str | None = None
+    evaluation_unit_system: str | None = None
+    evaluation_inputs: tuple[tuple[str, float], ...] = ()
+    evaluation_input_units: tuple[tuple[str, str | None], ...] = ()
+    evaluation_outputs: tuple[tuple[str, float], ...] = ()
+    evaluation_output_units: tuple[tuple[str, str | None], ...] = ()
 
 
 @dataclass(frozen=True)
