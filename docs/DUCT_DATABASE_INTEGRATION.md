@@ -8,8 +8,8 @@ end-user upload and no Excel import screen is added to the application.
 The application database builder seeds the following internal SQLite tables:
 
 - `duct_air_property`: five air states from `Duct_Air`, converted to SI.
-- `duct_equation_reference`: eight equation/reference rows from `Equations`.
-- `duct_unit_conversion`: ten conversion factors from `Conversions`.
+- `duct_equation_reference`: four Duct and shared Pipe/Duct equation/reference rows from `Equations`.
+- `duct_unit_conversion`: eight Duct-relevant conversion factors from `Conversions`.
 - `duct_catalog_metadata`: workbook identity, SHA-256, and scope status.
 
 Every imported record retains its worksheet and row provenance. The source
@@ -26,7 +26,8 @@ the same SQLite database resolved by `app_meta.database_path()`. The Duct
 engine uses:
 
 - An exact temperature/humidity match from `duct_air_property` for air density
-  and viscosity. Density is adjusted for the requested absolute pressure.
+  and viscosity at 101.325 kPa. The workbook does not explicitly state the
+  pressure basis, so other pressures use the existing formula fallback.
 - The database `L/s per cfm` factor for airflow conversion.
 - Existing ideal-gas/Sutherland calculations only when the requested air state
   is not represented in the reference table. Humidity is never inferred from a
