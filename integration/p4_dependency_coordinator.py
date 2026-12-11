@@ -271,11 +271,6 @@ def update_p4_return_terminal_airflow(
     network = network_from_mapping(entry["network"])
     if network.network_type is not NetworkType.RETURN:
         raise ValueError(f"Network {record.network_id!r} is not a RETURN network.")
-    if len(network.terminals) != 1:
-        raise ValueError(
-            "The system-level return airflow control can update only a one-terminal "
-            "RETURN network. Multi-terminal networks require explicit per-grille airflow inputs."
-        )
     network_return_records = [
         ReturnAirTerminalRecord.from_dict(item)
         for item in records
@@ -310,18 +305,24 @@ def update_p4_return_terminal_airflow(
         )
 
     previous_flow = float(terminal.required_airflow_cfm)
+    previous_total = math.fsum(item.required_airflow_cfm for item in terminals)
     terminals[terminal_index] = replace(terminal, required_airflow_cfm=flow)
-    updated_network = replace(network, terminals=tuple(terminals))
+    updated_total = math.fsum(item.required_airflow_cfm for item in terminals)
+    updated_source_flow = network.source_airflow_cfm
     if network.source_airflow_cfm is not None:
-        expected_total = math.fsum(item.required_airflow_cfm for item in terminals)
         if not math.isclose(
-            float(network.source_airflow_cfm), expected_total, rel_tol=0.01, abs_tol=1.0
+            float(network.source_airflow_cfm), previous_total, rel_tol=0.01, abs_tol=1.0
         ):
             raise ValueError(
-                "The return network has an explicit source airflow that no longer "
-                "matches its terminal total. Update that source airflow explicitly "
-                "before changing the return terminal."
+                "The return network's explicit source airflow does not match its "
+                "current terminal total. Resolve that inconsistency before editing a grille."
             )
+        updated_source_flow = updated_total
+    updated_network = replace(
+        network,
+        terminals=tuple(terminals),
+        source_airflow_cfm=updated_source_flow,
+    )
     validation = validate_network(updated_network)
     if not validation.is_valid:
         raise ValueError(
