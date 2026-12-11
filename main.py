@@ -1059,6 +1059,9 @@ class App(QMainWindow):
         self.duct_design_page.return_mapping_requested.connect(
             self._on_p4_return_mapping_requested
         )
+        self.duct_design_page.relationship_removal_requested.connect(
+            self._on_p4_relationship_removal_requested
+        )
         self.esp.textChanged.connect(self._on_esp_input_changed)
         self.esp_source.textChanged.connect(self._on_esp_source_changed)
         self._refresh_relationship_diagnostics()
@@ -2066,6 +2069,144 @@ class App(QMainWindow):
         self.status.setText(
             f"Return grille {return_grille_id} mapped to {network_id}/{terminal_id}. "
             "The RETURN network is STALE and must be recalculated."
+        )
+        return True
+
+
+    def _on_p4_relationship_removal_requested(self, relationship_id: str) -> bool:
+        """Remove only a stale CAD ROOM_TERMINAL link whose source entity is gone."""
+        from copy import deepcopy
+        from integration.p4_dependency_coordinator import invalidate_for_network_change
+        from integration.project_relationships import (
+            AirTerminalKind,
+            RelationshipContractError,
+            RelationshipStatus,
+            RelationshipType,
+        )
+
+        relationship = self.project_relationships.get(str(relationship_id))
+        if relationship is None:
+            self.status.setText("CAD relationship removal blocked: relationship no longer exists.")
+            return False
+        if (
+            relationship.status is not RelationshipStatus.STALE
+            or "source_entity_missing_from_revision" not in relationship.stale_reasons
+            or relationship.relationship_type is not RelationshipType.ROOM_TERMINAL
+            or not relationship.terminal_id
+        ):
+            self.status.setText(
+                "Only a stale ROOM_TERMINAL relationship with a missing CAD source can be removed."
+            )
+            return False
+        answer = QMessageBox.question(
+            self,
+            "Remove Missing CAD Mapping?",
+            f"Remove the missing CAD mapping for terminal {relationship.terminal_id}? "
+            "The affected network will become STALE and must be remapped before recalculation.",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return False
+
+        next_state = deepcopy(self._p4_state)
+        ctx = self._equipment_context()
+        previous_dependencies = deepcopy(ctx.unified_dependencies)
+        previous_room_snapshot = ctx.project_room_service.create_snapshot()
+        previous_registry = ctx.project_relationships
+        try:
+            related = tuple(
+                rel for rel in ctx.project_relationships.relationships
+                if rel.relationship_id == relationship.relationship_id
+                or (
+                    rel.relationship_type is RelationshipType.TERMINAL_NETWORK
+                    and rel.terminal_id == relationship.terminal_id
+                )
+            )
+            network_ids = {
+                str(rel.network_id)
+                for rel in related
+                if rel.network_id
+            }
+            if not network_ids and relationship.network_id:
+                network_ids.add(str(relationship.network_id))
+            candidate = ctx.project_relationships
+            for rel in related:
+                candidate = candidate.without(rel.relationship_id)
+
+            # Keep ROOM_NETWORK only while another room-terminal mapping still
+            # connects that same room to that network.
+            for rel in tuple(candidate.relationships):
+                if (
+                    rel.relationship_type is RelationshipType.ROOM_NETWORK
+                    and rel.room_id == relationship.room_id
+                    and rel.network_id in network_ids
+                ):
+                    still_used = any(
+                        item.relationship_type is RelationshipType.ROOM_TERMINAL
+                        and item.room_id == rel.room_id
+                        and item.system_id == rel.system_id
+                        for item in candidate.relationships
+                    )
+                    if not still_used:
+                        candidate = candidate.without(rel.relationship_id)
+
+            ctx.project_relationships = candidate
+            reason = (
+                f"Missing CAD source mapping for terminal {relationship.terminal_id}; "
+                "terminal-to-room mapping was removed."
+            )
+            for network_id in sorted(network_ids):
+                invalidate_for_network_change(
+                    ctx,
+                    next_state,
+                    network_id=network_id,
+                    affected_room_ids=(relationship.room_id,) if relationship.room_id else (),
+                    reason=reason,
+                    source_value={"removed_relationship_id": relationship.relationship_id},
+                )
+
+            if relationship.air_terminal_kind is AirTerminalKind.RETURN_GRILLE:
+                return_records = next_state.get("return_terminals", [])
+                for index, record in enumerate(return_records):
+                    if (
+                        isinstance(record, dict)
+                        and str(record.get("return_grille_id") or "")
+                        == str(relationship.air_terminal_id or "")
+                        and str(record.get("system_id") or "")
+                        == str(relationship.system_id or "")
+                    ):
+                        record = dict(record)
+                        record["network_id"] = None
+                        record["terminal_id"] = None
+                        record["provenance"] = {
+                            **dict(record.get("provenance") or {}),
+                            "mapping_status": "STALE",
+                            "mapping_stale_reason": reason,
+                        }
+                        return_records[index] = record
+
+            self.project_relationships = candidate
+        except (
+            RelationshipContractError, KeyError, TypeError, ValueError, RuntimeError
+        ) as exc:
+            ctx.unified_dependencies.clear()
+            ctx.unified_dependencies.update(previous_dependencies)
+            ctx.project_relationships = previous_registry
+            ctx.project_room_service.restore_snapshot(previous_room_snapshot)
+            self.status.setText(f"CAD relationship removal blocked: {exc}")
+            QMessageBox.warning(self, "CAD Relationship Removal Blocked", str(exc))
+            return False
+
+        self._p4_state = next_state
+        self._unified_dependencies = ctx.unified_dependencies
+        self.duct_design_page.set_project_network_state(
+            self._p4_state, self.project_relationships
+        )
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        self.status.setText(
+            f"Missing CAD mapping {relationship_id} removed. Affected networks are STALE."
         )
         return True
 
