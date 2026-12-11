@@ -971,6 +971,8 @@ def build_shell(app):
         app._update_p4_return_terminal_airflow)
     app.duct_design_page.network_recalculation_requested.connect(
         app._recalculate_p4_network)
+    app.duct_design_page.relationship_resolution_requested.connect(
+        app._resolve_p4_relationship)
     app.duct_design_page.set_project_network_state(app._p4_state, app.project_relationships)
     app.stack.addWidget(app.duct_design_page)
     app.cad_page = CadIntegrationPage()
