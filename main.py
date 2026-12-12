@@ -8391,7 +8391,16 @@ class App(QMainWindow):
         app_key = selection.get("app_key", "office_priv")
         type_label = selection.get("type_label", "Circular")
         max_nc = selection.get("max_nc") or None
-        max_dp = float(selection.get("max_dp", 0.20) or 0.20)
+        pressure_mode = selection.get("pressure_limit_mode")
+        if pressure_mode is None:
+            pressure_mode = (
+                "hard_limit" if selection.get("max_dp") is not None
+                else "unspecified"
+            )
+        max_dp = (
+            float(selection["max_dp"]) if selection.get("max_dp") is not None
+            else None
+        )
         sensible_load = float(item.get("sensible_btu", 0) or 0)
         sensible_load_btuh = sensible_load if sensible_load > 0 else None
 
