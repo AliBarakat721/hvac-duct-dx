@@ -42,6 +42,8 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
         "source_page": ("source page", "page", "printed page"),
         "source_document": ("source document", "catalog"),
         "verification_status": ("verification status", "status"),
+        "throw_data_complete": ("throw data complete", "throw_data_complete"),
+        "source_sha256": ("source sha256", "source_sha256"),
     }
 
     supported_fields = tuple(column_aliases)
@@ -72,11 +74,13 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
             "source_document": mapped(row, mapping, "source_document")
             or context.source_document,
             "source_page": mapped(row, mapping, "source_page"),
+            "source_sha256": mapped(row, mapping, "source_sha256"),
             "source_row": row_number,
         }
         for field in (
             "airflow_cfm", "neck_velocity_fpm", "pressure_drop_inwg", "throw_ft",
             "nc_level", "sound_lwa_dba", "verification_status",
+            "throw_data_complete",
         ):
             value = mapped(row, mapping, field)
             if value is not None:
@@ -126,6 +130,9 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
                 "lwa": point.sound_power_lwa_db_a,
                 "page": point.printed_page,
                 "status": point.verification_status,
+                "source_document": point.source_document,
+                "source_sha256": point.source_sha256,
+                "throw_data_complete": point.throw_data_complete,
             })
         return rows
 
