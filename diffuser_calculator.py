@@ -2085,7 +2085,10 @@ def _selection_rationale(sel: DiffuserSelection) -> dict[str, object]:
             and sel.pressure_assessment.compliant is False
             else "NOT_APPLICABLE"),
         "pressure_basis_note": (
-            "Catalog total-pressure loss; duct and fitting losses are excluded."),
+            f"Catalog {sel.pressure_assessment.basis.value}-pressure loss; "
+            "duct and fitting losses are excluded."
+            if sel.pressure_assessment is not None
+            else "Catalog pressure basis unavailable; duct and fitting losses are excluded."),
         "throw_basis_verified": sel.throw_basis_verified,
         "throw_data_complete": sel.throw_data_complete,
         "nc_basis_verified": sel.nc_basis_verified,
