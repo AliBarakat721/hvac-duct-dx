@@ -19,13 +19,7 @@ The third-party copies are transcription references only. No record is marked `m
 
 The p.7 return table has no printed CFM column or verified effective-area/AK field. The previous normalized records incorrectly borrowed supply CCD CFM values by array index. This mixed two different performance curves and was removed.
 
-The return record now derives airflow transparently:
-
-\[
-Q_{derived}=A_{catalog}\times V_{listed}
-\]
-
-The derived value is tagged `derived_catalog_area_times_velocity`; `calculator_airflow_cfm` is null. This is not claimed to be a manufacturer-printed CFM value. Legacy calculator arrays and outputs are unchanged.
+The return record now leaves `airflow_cfm` and `calculator_airflow_cfm` unset and tags the basis `not_published_no_verified_ak`. The catalogue's gross neck/face area field is not assumed to be the effective area (AK); using it with velocity would invent an airflow value. Legacy calculator arrays and outputs are unchanged.
 
 ### Finite-value validation
 
