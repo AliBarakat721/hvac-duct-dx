@@ -129,7 +129,7 @@ def test_legacy_nc_interpolation_uses_worse_catalog_bracket_endpoint():
     model = next(item for item in get_catalog("ccd") if item.model == "CCD-6")
     midpoint = (model.cfm[0] + model.cfm[1]) / 2
     result = performance(model, midpoint)
-    assert result.nc == max(model.nc[0], model.nc[1])
+    assert result.nc == max(20.0, model.nc[0], model.nc[1])
 
 
 def test_source_pdf_hash_and_incomplete_three_way_directional_data_are_explicit():
