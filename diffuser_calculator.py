@@ -2067,6 +2067,11 @@ def _selection_rationale(sel: DiffuserSelection) -> dict[str, object]:
             else "Acoustic screening"),
         "pressure_ok": pressure_ok,
         "pressure_basis": (
+            f"catalog {sel.pressure_assessment.basis.value}-pressure loss; "
+            "system losses not included"
+            if sel.pressure_assessment is not None
+            else "catalog total-pressure loss; system losses not included"),
+        "pressure_policy_basis": (
             sel.pressure_assessment.basis.value
             if sel.pressure_assessment is not None else "total"),
         "pressure_limit_mode": (
