@@ -7217,6 +7217,11 @@ class App(QMainWindow):
                 "dp_inwg": return_selection.pressure_drop_inwg,
                 "nc": return_selection.nc,
                 "nc_label": return_selection.nc_label,
+                "pressure_basis": return_selection.pressure_assessment.basis.value,
+                "pressure_limit_mode": return_selection.pressure_assessment.mode.value,
+                "pressure_limit_inwg": return_selection.pressure_assessment.limit_inwg,
+                "pressure_comparable": return_selection.pressure_assessment.comparable,
+                "pressure_compliant": return_selection.pressure_assessment.compliant,
                 "cfm": return_cfm,
                 "warnings": list(return_selection.warnings),
             }
