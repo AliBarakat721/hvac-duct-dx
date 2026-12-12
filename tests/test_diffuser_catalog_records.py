@@ -19,7 +19,7 @@ def test_supported_diffuser_data_normalizes_with_provenance_and_geometry():
     assert all(record.printed_page > 0 for record in records)
     assert all(record.verification_status for record in records)
     assert all(record.face_shape and record.neck_shape for record in records)
-    assert all(record.airflow_cfm > 0 and record.neck_velocity_fpm > 0 for record in records)
+    assert all((record.airflow_cfm is None or record.airflow_cfm > 0) and record.neck_velocity_fpm > 0 for record in records)
 
 
 def test_current_vendor_tables_have_ordered_operating_points_and_explicit_audit_warnings():
@@ -93,15 +93,14 @@ def test_18_in_square_ak_printed_mismatch_is_exposed_as_a_warning():
 
 
 
-def test_return_ccd_airflow_uses_its_own_area_and_velocity_not_supply_curve():
+def test_return_ccd_does_not_invent_cfm_without_verified_effective_area():
     records = operating_points()
-    row6 = next(row for row in records if row.model_id == "RETURN-CCD-6" and row.neck_velocity_fpm == 300)
-    row12 = next(row for row in records if row.model_id == "RETURN-CCD-12" and row.neck_velocity_fpm == 300)
-    assert row6.airflow_cfm == 0.196 * 300
-    assert row6.airflow_basis == "derived_catalog_area_times_velocity"
-    assert row6.calculator_airflow_cfm is None
-    assert row12.airflow_cfm == 0.785 * 300
-    assert "not a vendor-printed CFM value" in row12.notes
+    return_rows = [row for row in records if row.family == "CCD-return"]
+    assert return_rows
+    assert all(row.airflow_cfm is None for row in return_rows)
+    assert all(row.calculator_airflow_cfm is None for row in return_rows)
+    assert all(row.airflow_basis == "not_published_no_verified_ak" for row in return_rows)
+    assert all("effective-area/AK basis is not established" in row.notes for row in return_rows)
 
 
 def test_catalog_validator_rejects_non_finite_operating_values():
