@@ -785,6 +785,7 @@ class DiffuserModel:
     t50_back: tuple[float, ...]     # 3-way back-side throw (= t50 otherwise)
     nc: tuple[float, ...] | None = None      # numeric NC (round)
     band: tuple[int, ...] | None = None      # colour band (square)
+    directional_throw_complete: bool = True
 
     @property
     def cfm_min(self) -> float: return self.cfm[0]
@@ -813,7 +814,7 @@ def _build() -> tuple[list[DiffuserModel], list[DiffuserModel], list[DiffuserMod
             tuple(float(a) for a, _ in d["th"]), tuple(float(b) for _, b in d["th"]),
             tuple(float(b) for _, b in d["th"]), nc=tuple(d["nc"])))
     for s, d in sorted(_cd.SQUARE.items()):
-        cfm = tuple(float(c) for c in d["cfm"])
+        cfm = tuple(float(c) for c in _cd.SQUARE_VENDOR_CFM[s])
         neck_area = d["area"]
         s4.append(DiffuserModel(
             f"4SCD-{s}", "square", f'{s}×{s}"', s, neck_area, tuple(_cd.VEL8), cfm,
@@ -823,8 +824,9 @@ def _build() -> tuple[list[DiffuserModel], list[DiffuserModel], list[DiffuserMod
         s3.append(DiffuserModel(
             f"3SCD-{s}", "square3", f'{s}×{s}"', s, neck_area, tuple(_cd.VEL8), cfm,
             tuple(_cd.PT8), tuple(float(a) for a, _ in d["tha"]),
-            tuple(float(b) for _, b in d["tha"]), tuple(float(b) for _, b in d["thb"]),
-            band=tuple(d["band3"])))
+            tuple(float(b) for _, b in d["tha"]),
+            tuple(float(b) for _, b in d["tha"]),
+            band=tuple(d["band3"]), directional_throw_complete=False))
     return ccd, s4, s3
 
 
@@ -847,33 +849,56 @@ class Perf:
     pt: float
     t100: float
     t50: float
-    t50_back: float
+    t50_back: float | None
     nc: float
     nc_label: str
     in_range: bool
     warning: str | None = None
 
 
+def _bracket_indices(value: float, points: Sequence[float]) -> tuple[int, int]:
+    """Return the catalog bracket for an airflow value."""
+    if value <= points[0]:
+        return 0, 0
+    if value >= points[-1]:
+        last = len(points) - 1
+        return last, last
+    for index in range(len(points) - 1):
+        if points[index] <= value <= points[index + 1]:
+            return index, index + 1
+    last = len(points) - 1
+    return last, last
+
+
 def performance(d: DiffuserModel, q_each: float) -> Perf:
-    """Interpolate the catalog table at the actual airflow (CFM)."""
-    v = q_each / d.neck_area_ft2
-    # tabulated CFM uses the same area, so interpolate on velocity
-    pt = _interp(v, d.v, d.pt)
-    t100 = _interp(v, d.v, d.t100)
-    t50 = _interp(v, d.v, d.t50)
-    t50b = _interp(v, d.v, d.t50_back)
+    """Interpolate manufacturer performance against its printed airflow axis.
+
+    Manufacturer CFM is the independent variable. Geometric neck area is not
+    substituted for the manufacturer's effective area (AK), so q/neck_area
+    must not be used to reconstruct the printed neck velocity. NC is screened
+    conservatively using the worse endpoint of the airflow bracket, matching
+    the Phase 4 policy.
+    """
+    i0, i1 = _bracket_indices(q_each, d.cfm)
+    v = _interp(q_each, d.cfm, d.v)
+    pt = _interp(q_each, d.cfm, d.pt)
+    t100 = _interp(q_each, d.cfm, d.t100)
+    t50 = _interp(q_each, d.cfm, d.t50)
+    t50b = (
+        _interp(q_each, d.cfm, d.t50_back)
+        if d.t50_back is not None else None
+    )
     if d.nc is not None:
-        nc = _interp(v, d.v, d.nc)
+        nc = max(d.nc[i0], d.nc[i1])
         label = "<20" if nc < 20 else f"{nc:.0f}"
         nc_out = max(nc, 20.0) if nc < 20 else nc
     else:
-        i = max(0, min(len(d.v) - 2, sum(1 for x in d.v if x <= v) - 1))
-        b = max(d.band[i], d.band[i + 1]) if v > d.v[0] else d.band[0]
-        nc_out, label = BAND_NC[b], BAND_LABEL[b]
-    ok = d.v[0] <= v <= d.v[-1]
+        band = max(d.band[i0], d.band[i1])
+        nc_out, label = BAND_NC[band], BAND_LABEL[band]
+    ok = d.cfm[0] <= q_each <= d.cfm[-1]
     warning = None if ok else (
-        f"Neck velocity {v:.0f} FPM outside catalog table "
-        f"({d.v[0]:.0f}-{d.v[-1]:.0f}); endpoint values are clamped, "
+        f"Airflow {q_each:.0f} CFM outside catalog table "
+        f"({d.cfm[0]:.0f}-{d.cfm[-1]:.0f}); endpoint values are clamped, "
         "not extrapolated."
     )
     return Perf(v, pt, t100, t50, t50b, nc_out, label, ok, warning)
@@ -997,6 +1022,7 @@ _RULE_PREFIXES = (
     ("Noise NC", "R-NC"), ("Supply ΔT", "R-TABLE4"),
     ("T50/L", "R-TL-BAND"), ("Only ", "R-MIN-QTY"),
     ("Potential jet interaction", "R-JET-COLLISION"),
+    ("Throw data incomplete", "R-THROW-DATA"),
 )
 
 
@@ -1094,6 +1120,7 @@ class DiffuserSelection:
     max_dp_limit_inwg: float | None = None
     pressure_assessment: PressureAssessment | None = None
     rationale: dict[str, object] = field(default_factory=dict)
+    throw_data_complete: bool = True
 
 
 def ceiling_limits(height_ft: float) -> tuple[int, float, float, list[str]]:
@@ -1519,6 +1546,11 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
     viol: list[str] = []
     if p.warning:
         viol.append(p.warning)
+    if not d.directional_throw_complete:
+        viol.append(
+            "Throw data incomplete: manufacturer source provides only direction-a "
+            "throw for 3SCD; full directional coverage is unverified."
+        )
     if pressure_assessment.rejection_reason:
         if pressure_assessment.value_inwg is None:
             viol.append(f"ΔP unavailable: {pressure_assessment.rejection_reason}")
@@ -1589,6 +1621,7 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         pressure_ok=pressure_assessment.compliant is not False,
         max_dp_limit_inwg=max_dp,
         pressure_assessment=pressure_assessment,
+        throw_data_complete=d.directional_throw_complete,
         rationale={"catalog_nc": round(p.nc, 1), "room_nc_limit": float(max_nc),
                    "listener_distance_ft": listener_distance_ft,
                    "listener_distance_correction_db": correction_db,
@@ -2411,6 +2444,7 @@ def is_fully_compliant(selection: "DiffuserSelection",
     return (
         bool(selection.adpi_ok)
         and bool(selection.pressure_ok)
+        and bool(selection.throw_data_complete)
         and selection.nc_estimated <= configured_nc
         and not any("CFM/diffuser exceeds Table 4" in warning
                     for warning in selection.warnings)
