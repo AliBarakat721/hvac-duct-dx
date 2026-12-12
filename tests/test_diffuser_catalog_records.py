@@ -143,6 +143,12 @@ def test_source_pdf_hash_and_incomplete_three_way_directional_data_are_explicit(
         row.nc_basis_verified == (row.family in {"CCD-supply", "CCD-return"})
         for row in records
     )
+    assert all(
+        (row.nc_numeric == 20.0 and row.nc_numeric_is_upper_bound)
+        if row.nc_label == "<20"
+        else not row.nc_numeric_is_upper_bound
+        for row in records if row.family in {"CCD-supply", "CCD-return"}
+    )
     three_way = [row for row in records if row.family == "3SCD"]
     assert three_way
     assert all(not row.throw_data_complete for row in three_way)
