@@ -183,7 +183,7 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                 sound_power_lwa_db_a=None,
                 acoustic_basis="Catalog NC column; room attenuation basis unresolved",
                 printed_page=7, verification_status="transcribed_needs_vendor_confirmation",
-                notes=("Return table provides no throw or printed CFM column. Airflow is derived "
+                notes=("Return table provides no throw or printed CFM column. Airflow is unavailable "
                        "because the required effective-area/AK basis is not established."),
                 airflow_basis="not_published_no_verified_ak",
             ))
