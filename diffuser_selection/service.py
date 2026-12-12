@@ -283,11 +283,10 @@ class DiffuserSelectionService:
             )
             return self._rejected(request, status, invalid)
 
-        pressure_mode = request.pressure_limit_mode or (
-            PressureLimitMode.HARD_LIMIT.value
-            if request.max_pressure_drop_inwg is not None
-            else PressureLimitMode.UNSPECIFIED.value
-        )
+        pressure_mode = resolve_pressure_limit_mode(
+            request.pressure_limit_mode,
+            request.max_pressure_drop_inwg,
+        ).value
         request_system_id = request.metadata.get("system_id")
         if expected_system_id is not None and (
                 str(request_system_id or "").strip() != str(expected_system_id).strip()):
