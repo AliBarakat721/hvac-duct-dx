@@ -281,3 +281,19 @@ def test_quantity_requires_positive_integer(quantity):
     requirement = requirement_from_room(_room(), quantity=quantity)
     assert requirement.status is RequirementStatus.INVALID
     assert any(issue.field == "quantity" for issue in requirement.issues)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"capacity_margin_percent": float("nan")},
+        {"airflow_margin_percent": float("inf")},
+        {"max_oversize_ratio": 0.9},
+        {"preferred_oversize_ratio": 1.6},
+        {"require_airflow": 1},
+        {"application_categories": {"diffuser": "not-a-sequence"}},
+    ],
+)
+def test_selection_policy_rejects_invalid_policy_values(kwargs):
+    with pytest.raises(ValueError):
+        SelectionPolicy(**kwargs)
