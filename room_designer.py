@@ -2118,8 +2118,12 @@ class RoomDesignerDialog(QDialog):
         self.return_warnings = []
         if self.return_spec_provider is None:
             return
-        spec = self.return_spec_provider(
-            room_layout_from_cad(self.room.to_dict()))
+        try:
+            spec = self.return_spec_provider(
+                room_layout_from_cad(self.room.to_dict()))
+        except ValueError as exc:
+            self.return_warnings = [str(exc)]
+            return
         if spec is None or not hasattr(spec, "quantity"):
             return
         result = place_return_diffusers(
