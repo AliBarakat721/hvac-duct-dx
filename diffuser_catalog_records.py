@@ -40,6 +40,11 @@ class DiffuserOperatingPoint:
     directional_flow_cfm_each: float | None = None
     catalog_ak_raw_ft2: float | None = None
     calculator_ak_ft2: float | None = None
+    source_document: str = "diffuser.pdf"
+    source_sha256: str = "c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09"
+    throw_data_complete: bool = True
+    nc_basis_verified: bool = False
+    throw_basis_verified: bool = False
 
 
 @dataclass(frozen=True)
@@ -100,15 +105,7 @@ _4SCD_SIDE_CFM = {
 # Total-flow entries as printed in the 4SCD and 3SCD tables (pp.11 and 14).
 # They are not replaced with geometric-area × velocity values; the difference
 # is retained as an audit signal because the table's AK definition is unclear.
-_SQUARE_VENDOR_CFM = {
-    6: (50, 75, 100, 125, 150, 175, 200, 225),
-    9: (112, 168, 224, 280, 336, 392, 448, 504),
-    12: (200, 300, 400, 500, 600, 700, 800, 900),
-    15: (312, 468, 624, 780, 936, 1092, 1248, 1404),
-    18: (450, 675, 900, 1125, 1350, 1575, 1800, 2025),
-    21: (612, 918, 1224, 1530, 1836, 2142, 2448, 2754),
-    24: (800, 1200, 1600, 2000, 2400, 2800, 3200, 3600),
-}
+_SQUARE_VENDOR_CFM = _data.SQUARE_VENDOR_CFM
 
 # AK values from the printed 4SCD table. The 18x18 entry visibly reads 0.13;
 # that anomalous raw value is preserved rather than silently changed to 1.13.
@@ -156,7 +153,8 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                 throw_min_ft=float(throw_min), throw_max_ft=float(throw_max),
                 nc_label=nc_label, nc_numeric=nc_numeric,
                 sound_power_lwa_db_a=None,
-                acoustic_basis="Catalog NC column; room attenuation basis unresolved",
+                acoustic_basis="NC based on 10 dB room attenuation at 10 ft; source p.3",
+                nc_basis_verified=True,
                 printed_page=6, verification_status="transcribed_needs_vendor_confirmation",
                 notes=_THROW_NOTE,
             ))
@@ -177,7 +175,8 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                 throw_min_ft=None, throw_max_ft=None,
                 nc_label=nc_label, nc_numeric=nc_numeric,
                 sound_power_lwa_db_a=None,
-                acoustic_basis="Catalog NC column; room attenuation basis unresolved",
+                acoustic_basis="NC based on 10 dB room attenuation at 10 ft; source p.3",
+                nc_basis_verified=True,
                 printed_page=7, verification_status="transcribed_needs_vendor_confirmation",
                 notes="Return table does not provide throw. Airflow is calculated from tabulated neck area and velocity.",
             ))
@@ -212,7 +211,12 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                     if side_flow is None and family == "4SCD":
                         note += " Per-side airflow was not transcribed for this size."
                     if family == "3SCD":
-                        note += " Directional airflow by side is not available in the current data model."
+                        note += (
+                            " The source table provides side-a airflow only; the "
+                            "second throw range is not explicitly labelled by direction "
+                            "and side-b airflow is absent. Full three-way performance "
+                            "remains unverified."
+                        )
                     if family == "4SCD" and side_flow is not None:
                         delta = abs(side_flow * side_count - total_cfm)
                         if delta > 5:
@@ -248,6 +252,7 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                             float(row["AK"])
                             if family == "4SCD" and row.get("AK") is not None else None
                         ),
+                        throw_data_complete=(family != "3SCD"),
                     ))
 
     return tuple(records)
@@ -312,6 +317,28 @@ def validate_operating_points(
         if point_id in ids:
             issues.append(CatalogValidationIssue(point.model_id, "velocity", "duplicate operating point"))
         ids.add(point_id)
+        if not point.source_document:
+            issues.append(CatalogValidationIssue(
+                point.model_id, "source_document", "missing source document"))
+        if (len(point.source_sha256) != 64
+                or any(char not in "0123456789abcdef" for char in point.source_sha256)):
+            issues.append(CatalogValidationIssue(
+                point.model_id, "source_sha256", "must be a lowercase SHA-256 digest"))
+        if not point.nc_basis_verified:
+            issues.append(CatalogValidationIssue(
+                point.model_id, "nc_basis_verified",
+                "manufacturer NC basis has not been independently confirmed",
+                severity="WARNING"))
+        if not point.throw_basis_verified:
+            issues.append(CatalogValidationIssue(
+                point.model_id, "throw_basis_verified",
+                "published throw endpoints are not confirmed as T50/T100 ratings",
+                severity="WARNING"))
+        if not point.throw_data_complete:
+            issues.append(CatalogValidationIssue(
+                point.model_id, "throw_data_complete",
+                "full directional throw evidence is incomplete",
+                severity="WARNING"))
         if point.airflow_cfm <= 0:
             issues.append(CatalogValidationIssue(point.model_id, "airflow_cfm", "must be positive"))
         if point.neck_velocity_fpm <= 0:
