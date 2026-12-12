@@ -2424,7 +2424,7 @@ def _diffuser_selection_matches_inputs(app, item):
         max_dp_inwg=(
             float(selection["max_dp"]) if selection.get("max_dp") is not None
             else None),
-        pressure_limit_mode=selection.get("pressure_limit_mode", "hard_limit"))
+        pressure_limit_mode=selection.get("pressure_limit_mode"))
     return selection_signatures_match(saved_signature, expected_signature)
 
 
