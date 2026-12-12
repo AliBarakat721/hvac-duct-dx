@@ -217,3 +217,30 @@ def test_legacy_return_hard_pressure_limit_rejects_over_limit():
         select_return_diffusers(
             400.0, max_dp=0.0, pressure_limit_mode="hard_limit",
         )
+
+
+
+def test_phase4_does_not_treat_numeric_nc_without_verified_basis_as_compliant():
+    result = _service({}).select(_request(max_nc=35))
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("NC basis is not verified" in reason
+               for reason in result.rejection_reasons)
+
+
+def test_phase4_does_not_use_throw_without_verified_terminal_velocity_basis():
+    result = _service({}).select(_request(required_throw_ft=5))
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("throw basis is not verified" in reason
+               for reason in result.rejection_reasons)
+
+
+def test_phase4_blocks_three_way_family_without_directional_airflow_evidence():
+    result = _service({
+        "family": "3SCD",
+        "directional_flow_cfm_each": None,
+        "throw_data_complete": False,
+    }).select(_request(family="3SCD", required_throw_ft=5))
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("directional airflow" in reason
+               or "directional throw" in reason
+               for reason in result.rejection_reasons)
