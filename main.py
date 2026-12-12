@@ -7063,6 +7063,11 @@ class App(QMainWindow):
         selected_index = int(previous.get("selected_option_index", 0) or 0)
         selected_key = previous.get("selected_option_key")
         max_nc_value = self.diff_max_nc.value()
+        pressure_mode = self.diff_pressure_mode.currentData()
+        max_dp = (
+            None if pressure_mode == "unspecified"
+            else float(self.diff_max_dp.value())
+        )
         snapshot = {
             "vertices": tuple(tuple(point) for point in geometry.vertices),
             "height_m": geometry.height_m,
