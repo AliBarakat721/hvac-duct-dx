@@ -28,11 +28,13 @@ def _service(record):
 
 
 def _request(**kwargs):
-    return DiffuserSelectionRequest(
-        room_id="R-1", equipment_id="AHU-1", room_airflow_cfm=400,
-        equipment_airflow_cfm=500, catalog_id="test", family="test-supply",
-        **kwargs,
-    )
+    values = {
+        "room_id": "R-1", "equipment_id": "AHU-1",
+        "room_airflow_cfm": 400, "equipment_airflow_cfm": 500,
+        "catalog_id": "test", "family": "test-supply",
+    }
+    values.update(kwargs)
+    return DiffuserSelectionRequest(**values)
 
 
 def test_unspecified_pressure_does_not_invent_a_limit():
@@ -173,7 +175,7 @@ def test_legacy_and_phase4_share_pressure_compliance_decisions(
         "total_pressure_inwg": 0.10, "nc_numeric": 20.0,
         "throw_max_ft": 10.0, "verification_status": "verified",
     }
-    phase4 = _service({}).select(_request(
+    phase4 = _service(phase4_record).select(_request(
         room_airflow_cfm=100.0,
         equipment_airflow_cfm=100.0,
         max_pressure_drop_inwg=limit,
