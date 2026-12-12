@@ -90,7 +90,7 @@ def default_diffuser_registry() -> DiffuserCatalogRegistry:
     records = tuple(point.__dict__ for point in operating_points())
     return DiffuserCatalogRegistry((DiffuserCatalog(
         catalog_id="al_andalosia_diffusers", manufacturer="Al-Andalosia", version="1",
-        records=records, source_file="diffuser_catalog_records.py",
+        records=records, source_file="diffuser.pdf",
     ),))
 
 
