@@ -2570,11 +2570,15 @@ def _build_diffuser_page(app):
     app.diff_pressure_mode.addItem("No pressure limit", "unspecified")
     app.diff_pressure_mode.addItem("Hard maximum", "hard_limit")
     app.diff_pressure_mode.addItem("Soft preference", "preference")
+    # Preserve the historical Legacy default for new projects. Users can
+    # explicitly switch to unspecified or preference without a hidden P4 cap.
+    app.diff_pressure_mode.setCurrentIndex(
+        app.diff_pressure_mode.findData("hard_limit"))
     app.diff_max_dp = QDoubleSpinBox()
     app.diff_max_dp.setRange(0.0, 1.0); app.diff_max_dp.setValue(0.20)
     app.diff_max_dp.setSingleStep(0.01); app.diff_max_dp.setDecimals(2)
     app.diff_max_dp.setSuffix(" in.w.g. total")
-    app.diff_max_dp.setEnabled(False)
+    app.diff_max_dp.setEnabled(True)
     ll.addWidget(_row("Max NC", app.diff_max_nc,
                       "0 = derive from application."))
     ll.addWidget(_row("Pressure policy", app.diff_pressure_mode))
