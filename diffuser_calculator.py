@@ -2781,7 +2781,9 @@ def select_layout_for_geometry(
                         delta_t_f=delta_t_f, top=1,
                         sensible_load_btuh=sensible_load,
                         max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
-                        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
+                        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2,
+                        pressure_basis=pressure_basis,
+                        pressure_limit_mode=pressure_limit_mode)
                 except (RuntimeError, ValueError) as exc:
                     placement_errors.append(str(exc))
                     continue
@@ -2848,7 +2850,8 @@ def select_layout_for_geometry(
     ]
     if not fully_compliant:
         any_noise_compliant = any(
-            candidate[0].nc_estimated <= configured_nc
+            candidate[0].nc_basis_verified
+            and candidate[0].nc_estimated <= configured_nc
             for candidate in feasible_layouts)
         acoustic_failure = not any_noise_compliant
         alternatives = []
@@ -2865,7 +2868,7 @@ def select_layout_for_geometry(
             reason = (
                 f"The selected candidate ({selection.model} "
                 f"{selection.size_label} × {selection.qty}) does not meet all "
-                "T50/L, Table 4, pressure, and acoustic screening criteria; "
+                "T50/L, throw-basis verification, Table 4, pressure, and acoustic screening criteria; "
                 f"compliant alternatives exist, e.g. {alternatives[0]}.")
         elif acoustic_failure:
             reason = (
@@ -2874,8 +2877,8 @@ def select_layout_for_geometry(
                 "available.")
         else:
             reason = (
-                "No candidate meets all T50/L, Table 4, pressure, and "
-                "acoustic screening criteria.")
+                "No candidate meets all T50/L, throw-basis verification, "
+                "Table 4, pressure, and acoustic screening criteria.")
         status = (
             "no_acoustically_compliant_option"
             if acoustic_failure else "no_fully_compliant_option"
