@@ -389,6 +389,7 @@ def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeyp
     app.diff_type_combo = SimpleNamespace(currentText=lambda: "Circular (CCD)")
     app.diff_max_nc = SimpleNamespace(value=lambda: 0)
     app.diff_max_dp = SimpleNamespace(value=lambda: 0.5)
+    app.diff_pressure_mode = SimpleNamespace(currentData=lambda: "hard_limit")
     app.diff_width = SimpleNamespace(value=lambda: 20.0)
     app.diff_length = SimpleNamespace(value=lambda: 20.0)
     app.diff_height = SimpleNamespace(value=lambda: 10.0)
