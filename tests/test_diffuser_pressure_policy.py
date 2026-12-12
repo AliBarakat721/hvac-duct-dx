@@ -271,3 +271,13 @@ def test_interpolation_cannot_promote_unverified_endpoint_or_mixed_sources():
     interpolated_mixed, *_ = _operating_point_at_flow((low, mixed), 150.0)
     assert interpolated_mixed["verification_status"] == "unverified_mixed_sources"
     assert interpolated_mixed["source_sha256"] is None
+
+
+
+def test_catalog_registry_rejects_records_from_a_different_source_hash():
+    with pytest.raises(ValueError, match="do not match the registered source SHA-256"):
+        DiffuserCatalogRegistry((DiffuserCatalog(
+            catalog_id="source-test", manufacturer="Test", version="1",
+            records=({"model_id": "M-1", "source_sha256": "b" * 64},),
+            source_file="source.pdf", source_sha256="a" * 64,
+        ),))
