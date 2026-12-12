@@ -191,7 +191,10 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                 if family == "4SCD":
                     directions = (("each-of-4-sides", throws, 4),)
                 else:
-                    directions = (("a", row["tha"][index], 2),)
+                    directions = (
+                        ("a", row["tha"][index], 2),
+                        ("b", row["thb"][index], 1),
+                    )
                 for direction, direction_throw, side_count in directions:
                     side_flow = (
                         float(_4SCD_SIDE_CFM[size][index])
@@ -205,9 +208,10 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                         note += " Per-side airflow was not transcribed for this size."
                     if family == "3SCD":
                         note += (
-                            " The source table reports direction-a throw only; "
-                            "direction-b throw and per-side airflow are absent. "
-                            "Full three-way coverage is therefore unverified."
+                            " The source table provides side-a airflow only; the "
+                            "second throw range is not explicitly labelled by direction "
+                            "and side-b airflow is absent. Full three-way performance "
+                            "remains unverified."
                         )
                     if family == "4SCD" and side_flow is not None:
                         delta = abs(side_flow * side_count - total_cfm)
@@ -244,6 +248,7 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                             float(row["AK"])
                             if family == "4SCD" and row.get("AK") is not None else None
                         ),
+                        throw_data_complete=(family != "3SCD"),
                     ))
 
     return tuple(records)
