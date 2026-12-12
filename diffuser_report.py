@@ -412,6 +412,9 @@ def _solve_system_diffuser(item: dict[str, Any],
     max_dp = (
         float(ds["max_dp"]) if ds.get("max_dp") is not None else None
     )
+    pressure_mode = ds.get("pressure_limit_mode")
+    if pressure_mode is None:
+        pressure_mode = "hard_limit" if max_dp is not None else "unspecified"
     ceiling_height = float(
         ds.get("room_h_ft") or item.get("room_h_ft") or 10.0)
     try:
