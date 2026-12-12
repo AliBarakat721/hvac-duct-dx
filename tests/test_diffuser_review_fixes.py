@@ -185,11 +185,11 @@ def test_orientation_records_are_available_to_page_and_report(geometry):
 
 def test_is_fully_compliant_requires_every_criterion(geometry):
     ranked = _ranked(geometry)
-    good = next(o for o in ranked if o.adpi_ok and not o.warnings)
-    # The pure compliance predicate is exercised with explicit evidence flags;
-    # the shipped Al-Andalosia throw endpoints are not currently T50/T100-verified.
+    good = next(o for o in ranked if o.adpi_ok)
+    # Simulate a separately vendor-verified throw curve for this predicate test.
     good.throw_basis_verified = True
     good.throw_data_complete = True
+    good.warnings.clear()
     assert is_fully_compliant(good, configured_nc=good.nc_estimated)
     assert not is_fully_compliant(good, configured_nc=good.nc_estimated - 1)
     good.pressure_ok, saved = False, good.pressure_ok
