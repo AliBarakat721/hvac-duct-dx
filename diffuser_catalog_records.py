@@ -43,6 +43,8 @@ class DiffuserOperatingPoint:
     source_document: str = "diffuser.pdf"
     source_sha256: str = "c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09"
     throw_data_complete: bool = True
+    nc_basis_verified: bool = False
+    throw_basis_verified: bool = False
 
 
 @dataclass(frozen=True)
