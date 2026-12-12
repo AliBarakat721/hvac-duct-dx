@@ -32,7 +32,7 @@ def test_numeric_string_target_velocity_is_normalized_before_comparison():
 
 @pytest.mark.parametrize(
     "dimensions",
-    [(None, "bad", 3.0), (float("nan"), 6.0, 3.0), (0.0, 6.0, 3.0), "8x6x3"],
+    [(None, "bad", 3.0), (float("nan"), 6.0, 3.0), (0.0, 6.0, 3.0), "8x6x3", 3.0, {"length": 8, "width": 6}],
 )
 def test_invalid_room_dimensions_omit_room_span_without_crashing(dimensions):
     result = evaluate_selected_diffuser_screening(
