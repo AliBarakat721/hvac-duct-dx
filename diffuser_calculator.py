@@ -1247,7 +1247,9 @@ def select_return_diffusers(
         minimum_quantity = max(
             minimum_quantity,
             math.ceil(floor_area_ft2 / max_area_per_return_ft2 - 1e-9))
-    minimum_each = min(row["cfm"][0] for row in _cd.RETURN_CCD.values())
+    minimum_each = min(
+        _cd.CCD[size]["cfm"][0] for size in _cd.RETURN_CCD
+    )
     max_quantity = max(minimum_quantity, int(total_return_cfm / minimum_each))
     candidates = []
     pressure_rejections: list[str] = []
@@ -1260,7 +1262,9 @@ def select_return_diffusers(
             i0, i1 = _bracket_indices(cfm_each, cfm_points)
             velocity = _interp(cfm_each, cfm_points, _cd.RETURN_VELOCITY_FPM)
             pressure = _interp(cfm_each, cfm_points, row["pt"])
-            nc = max(row["nc"][i0], row["nc"][i1])
+            nc_raw = max(row["nc"][i0], row["nc"][i1])
+            nc = max(20.0, nc_raw)
+            nc_label = "<20" if nc_raw < 20 else f"{nc:.0f}"
             assessment = assess_pressure(
                 {"total_pressure_inwg": pressure},
                 basis=pressure_basis, mode=resolved_mode, limit_inwg=max_dp,
@@ -1273,7 +1277,7 @@ def select_return_diffusers(
                 continue
             if nc <= nc_limit:
                 candidates.append((
-                    quantity, assessment.ranking_value, nc, row["area"],
+                    quantity, assessment.ranking_value, nc, nc_label, row["area"],
                     size_in, cfm_each, velocity, pressure, assessment,
                 ))
     if not candidates:
@@ -1283,7 +1287,7 @@ def select_return_diffusers(
             "no return CCD meets the requested airflow, NC, and catalog velocity range"
         )
         raise ValueError("No return CCD selection meets the requested criteria: " + reasons)
-    quantity, _, nc, _, size_in, cfm_each, velocity, pressure, assessment = min(candidates)
+    quantity, _, nc, nc_label, _, size_in, cfm_each, velocity, pressure, assessment = min(candidates)
     warnings = []
     if cfm_each > table4_cap:
         warnings.append(
@@ -1299,7 +1303,7 @@ def select_return_diffusers(
         velocity_fpm=velocity,
         pressure_drop_inwg=pressure,
         nc=nc,
-        nc_label="<20" if nc < 20 else f"{nc:.0f}",
+        nc_label=nc_label,
         warnings=tuple(warnings),
         pressure_assessment=assessment,
     )
