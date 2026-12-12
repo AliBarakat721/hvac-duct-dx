@@ -191,3 +191,29 @@ def test_legacy_and_phase4_share_pressure_compliance_decisions(
         assert legacy.pressure_assessment.compliant is (
             phase4.candidate["pressure_assessment"]["compliant"]
         )
+
+
+
+def test_legacy_return_selection_uses_same_unspecified_and_preference_policy():
+    from diffuser_calculator import select_return_diffusers
+
+    unrestricted = select_return_diffusers(400.0)
+    assert unrestricted.pressure_assessment.mode.value == "unspecified"
+    assert unrestricted.pressure_assessment.limit_inwg is None
+
+    preferred = select_return_diffusers(
+        400.0, max_dp=0.0, pressure_limit_mode="preference",
+    )
+    assert preferred.pressure_assessment.mode.value == "preference"
+    assert preferred.pressure_assessment.compliant is None
+    assert any("preference trade-off" in warning
+               for warning in preferred.warnings)
+
+
+def test_legacy_return_hard_pressure_limit_rejects_over_limit():
+    from diffuser_calculator import select_return_diffusers
+
+    with pytest.raises(ValueError, match="No return CCD selection"):
+        select_return_diffusers(
+            400.0, max_dp=0.0, pressure_limit_mode="hard_limit",
+        )
