@@ -227,7 +227,20 @@ def _operating_point_at_flow(
                 max(low_nc, high_nc)
                 if low_nc is not None and high_nc is not None else None
             )
-            point["nc_label"] = high.get("nc_label", low.get("nc_label"))
+            if low_nc is not None and high_nc is not None:
+                if low_nc > high_nc:
+                    nc_source = low
+                elif high_nc > low_nc:
+                    nc_source = high
+                else:
+                    nc_source = low if low.get("nc_numeric_is_upper_bound") else high
+                point["nc_label"] = nc_source.get("nc_label")
+                point["nc_numeric_is_upper_bound"] = (
+                    nc_source.get("nc_numeric_is_upper_bound") is True
+                )
+            else:
+                point["nc_label"] = high.get("nc_label", low.get("nc_label"))
+                point["nc_numeric_is_upper_bound"] = False
             point["nc_interpolation_policy"] = "maximum_verified_bracket_endpoint"
             point["static_pressure_basis_verified"] = (
                 low.get("static_pressure_basis_verified") is True
