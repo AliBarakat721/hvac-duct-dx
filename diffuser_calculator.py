@@ -1776,9 +1776,7 @@ def evaluate_layout(total_cfm: float,
                     pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
                     pressure_limit_mode: PressureLimitMode | str | None = None,
                     max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
-                    min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
-                    pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
-                    pressure_limit_mode: PressureLimitMode | str | None = None
+                    min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
                     ) -> tuple[DiffuserSelection, list[DiffuserSelection]]:
     """Evaluate a fixed layout using ``(total_cfm, positions_ft, room, ...)``.
 
