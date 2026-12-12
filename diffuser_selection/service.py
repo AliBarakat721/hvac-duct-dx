@@ -49,6 +49,21 @@ class DiffuserCatalogRegistry:
     def register(self, catalog: DiffuserCatalog, *, replace_existing: bool = False) -> None:
         if not catalog.catalog_id.strip() or not catalog.version.strip():
             raise ValueError("catalog_id and version must be non-empty")
+        if catalog.source_sha256 is not None:
+            digest = catalog.source_sha256
+            if (len(digest) != 64
+                    or any(char not in "0123456789abcdef" for char in digest)):
+                raise ValueError("catalog source_sha256 must be a lowercase SHA-256 digest")
+            mismatched = [
+                str(record.get("model_id") or "unknown")
+                for record in catalog.records
+                if record.get("source_sha256") not in (None, digest)
+            ]
+            if mismatched:
+                raise ValueError(
+                    "catalog records do not match the registered source SHA-256: "
+                    + ", ".join(mismatched[:5])
+                )
         key = (catalog.catalog_id, catalog.version)
         if key in self._catalogs and not replace_existing:
             raise ValueError(f"diffuser catalog {catalog.catalog_id}:{catalog.version} already exists")
