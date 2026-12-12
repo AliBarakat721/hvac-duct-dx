@@ -159,7 +159,11 @@ def _operating_point_quality_issues(
             and not math.isclose(raw_ak, calculator_ak, rel_tol=0.0, abs_tol=1e-9)):
         issues.append("catalog AK conflicts with legacy metadata and must be reconciled")
     family = str(record.get("family") or "")
-    if family in {"3SCD", "4SCD"} and record.get("directional_flow_cfm_each") is None:
+    if family == "3SCD":
+        issues.append(
+            "3SCD side-b airflow is not published; full three-way distribution is unverified"
+        )
+    elif family == "4SCD" and record.get("directional_flow_cfm_each") is None:
         issues.append("directional airflow data required for this square diffuser are missing")
     return tuple(issues)
 
