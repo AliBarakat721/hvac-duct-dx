@@ -1229,7 +1229,9 @@ def select_return_diffusers(
     if not math.isfinite(nc_limit) or nc_limit < 0:
         raise ValueError("Maximum return diffuser NC must be finite and non-negative")
     _, table4_cap, _, _ = ceiling_limits(ceiling_height_ft)
-    maximum_each = max(row["cfm"][-1] for row in _cd.RETURN_CCD.values())
+    maximum_each = max(
+        _cd.CCD[size]["cfm"][-1] for size in _cd.RETURN_CCD
+    )
     minimum_quantity = max(1, math.ceil(total_return_cfm / maximum_each))
     if floor_area_ft2 is not None:
         if (isinstance(floor_area_ft2, bool) or not math.isfinite(floor_area_ft2)
