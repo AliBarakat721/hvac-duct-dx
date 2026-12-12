@@ -373,3 +373,13 @@ def test_compatibility_rejects_manually_constructed_requirement_missing_mandator
     assert evaluation.status is CompatibilityStatus.INVALID_REQUIREMENT
     assert not evaluation.is_acceptable
     assert any("sensible cooling capacity" in reason for reason in evaluation.rejection_reasons)
+
+
+@pytest.mark.parametrize("quantity", [True, 1.5, "2", 0, -1])
+def test_compatibility_rejects_manually_constructed_invalid_quantity(quantity):
+    requirement = replace(_requirement(), quantity=quantity)
+    evaluation = evaluate_candidate(requirement, _result(), catalog_entry=_entry())
+    assert evaluation.status is CompatibilityStatus.INVALID_REQUIREMENT
+    assert not evaluation.is_acceptable
+    assert any("quantity must be a positive integer" in reason
+               for reason in evaluation.rejection_reasons)
