@@ -223,14 +223,14 @@ def test_legacy_return_hard_pressure_limit_rejects_over_limit():
 def test_phase4_does_not_treat_numeric_nc_without_verified_basis_as_compliant():
     result = _service({}).select(_request(max_nc=35))
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
-    assert any("NC basis is not verified" in reason
+    assert any("catalog NC basis is not verified" in reason
                for reason in result.rejection_reasons)
 
 
 def test_phase4_does_not_use_throw_without_verified_terminal_velocity_basis():
     result = _service({}).select(_request(required_throw_ft=5))
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
-    assert any("throw basis is not verified" in reason
+    assert any("catalog throw definition is not verified" in reason
                for reason in result.rejection_reasons)
 
 
