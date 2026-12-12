@@ -438,6 +438,21 @@ def _solve_system_diffuser(item: dict[str, Any],
             "cfm_each": returned.cfm_each,
             "velocity_fpm": returned.velocity_fpm,
             "dp_inwg": returned.pressure_drop_inwg,
+            "pressure_basis": (
+                returned.pressure_assessment.basis.value
+                if returned.pressure_assessment else "total"),
+            "pressure_limit_mode": (
+                returned.pressure_assessment.mode.value
+                if returned.pressure_assessment else "unspecified"),
+            "pressure_limit_inwg": (
+                returned.pressure_assessment.limit_inwg
+                if returned.pressure_assessment else None),
+            "pressure_comparable": (
+                returned.pressure_assessment.comparable
+                if returned.pressure_assessment else False),
+            "pressure_compliant": (
+                returned.pressure_assessment.compliant
+                if returned.pressure_assessment else None),
             "nc": returned.nc,
             "nc_label": returned.nc_label,
             "total_cfm": return_cfm,
