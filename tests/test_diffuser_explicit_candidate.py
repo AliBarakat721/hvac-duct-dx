@@ -1,4 +1,6 @@
 """An explicitly chosen candidate must be honoured by the layout selection."""
+from dataclasses import replace
+
 import pytest
 
 from diffuser_calculator import (
@@ -13,6 +15,14 @@ from diffuser_calculator import (
     selection_input_signature,
 )
 from room_geometry import RoomGeometry
+
+# Synthetic, explicitly verified NC/throw fixture for layout-algorithm tests.
+# It does not promote production catalog records to verified status.
+TEST_VERIFIED_4SCD = [
+    replace(model, nc=tuple(25.0 for _ in model.v),
+            nc_basis_verified=True, throw_basis_verified=True)
+    for model in ANDALOSIA_SUPPLY_4SCD
+]
 
 FT = 1 / 3.28084
 CFM = 396.0
@@ -29,13 +39,13 @@ def geometry():
 def _layout(geometry, **kwargs):
     return select_layout_for_geometry(
         geometry, CFM, application="office_priv",
-        catalog=ANDALOSIA_SUPPLY_4SCD, max_dp_inwg=0.20,
+        catalog=TEST_VERIFIED_4SCD, max_dp_inwg=0.20,
         sensible_load_btuh=SENSIBLE, **kwargs)
 
 
 def _ranked(geometry):
     return rank_options(
-        CFM, application="office_priv", catalog=ANDALOSIA_SUPPLY_4SCD,
+        CFM, application="office_priv", catalog=TEST_VERIFIED_4SCD,
         max_dp_inwg=0.20, room=room_layout_from_geometry(geometry),
         sensible_load_btuh=SENSIBLE, top=8)
 
