@@ -422,7 +422,7 @@ def validate_project_document(document: Any) -> dict:
             raise ProjectFileError(f"settings.{key} must be finite.")
     if (settings["diffuser_max_nc"] < 0
             or settings["diffuser_max_nc"] > 60
-            or settings["diffuser_max_dp_inwg"] < 0.01
+            or settings["diffuser_max_dp_inwg"] < 0.0
             or settings["diffuser_max_dp_inwg"] > 1.0):
         raise ProjectFileError("Diffuser selection limits are outside valid ranges.")
     if not 100 <= settings["energy_hours_per_year"] <= 8760:
