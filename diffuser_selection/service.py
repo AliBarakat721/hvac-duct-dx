@@ -91,6 +91,7 @@ def default_diffuser_registry() -> DiffuserCatalogRegistry:
     return DiffuserCatalogRegistry((DiffuserCatalog(
         catalog_id="al_andalosia_diffusers", manufacturer="Al-Andalosia", version="1",
         records=records, source_file="diffuser.pdf",
+        source_sha256="c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09",
     ),))
 
 
@@ -130,6 +131,8 @@ def _operating_point_quality_issues(
         if record.get("nc_basis_verified") is not True:
             issues.append("the catalog NC basis is not verified for automatic filtering")
     if request.required_throw_ft is not None:
+        if record.get("throw_data_complete") is False:
+            issues.append("full directional throw data is incomplete")
         throw = _number(record.get("throw_max_ft"))
         if throw is None:
             issues.append("catalog throw is missing or invalid")
