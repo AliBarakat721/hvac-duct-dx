@@ -1193,27 +1193,27 @@ def return_diffuser_performance(size_in: int, cfm_each: float
 
 def select_return_diffusers(
         total_return_cfm: float, application: str = "office_priv",
-        max_nc: float | None = None, max_dp: float = 0.20,
+        max_nc: float | None = None, max_dp: float | None = None,
         ceiling_height_ft: float = 10.0,
         floor_area_ft2: float | None = None,
-        max_area_per_return_ft2: float = MAX_AREA_PER_DIFFUSER_FT2
+        max_area_per_return_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
+        pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
+        pressure_limit_mode: PressureLimitMode | str | None = None
         ) -> ReturnDiffuserResult:
-    """Choose the fewest return CCDs meeting neck velocity, NC, and pressure limits.
+    """Select return CCDs using the same explicit pressure policy as supply.
 
-    When ``floor_area_ft2`` is given, at least one return is used per
-    ``max_area_per_return_ft2`` of floor area.
+    The return catalog is interpolated on its printed CFM axis. An omitted
+    pressure limit does not create the historical 0.20 in.w.g. cap.
     """
     if not math.isfinite(total_return_cfm) or total_return_cfm <= 0:
         raise ValueError("Total return airflow must be finite and positive")
-    if not math.isfinite(max_dp) or max_dp < 0:
-        raise ValueError("Maximum return diffuser pressure must be finite and non-negative")
+    resolved_mode = resolve_pressure_limit_mode(pressure_limit_mode, max_dp)
     nc_limit = (
         APPLICATION_NC.get(application, 35) if max_nc is None else max_nc)
     if not math.isfinite(nc_limit) or nc_limit < 0:
         raise ValueError("Maximum return diffuser NC must be finite and non-negative")
     _, table4_cap, _, _ = ceiling_limits(ceiling_height_ft)
-    maximum_each = _cd.RETURN_VELOCITY_FPM[-1] * max(
-        row["area"] for row in _cd.RETURN_CCD.values())
+    maximum_each = max(row["cfm"][-1] for row in _cd.RETURN_CCD.values())
     minimum_quantity = max(1, math.ceil(total_return_cfm / maximum_each))
     if floor_area_ft2 is not None:
         if (isinstance(floor_area_ft2, bool) or not math.isfinite(floor_area_ft2)
@@ -1227,33 +1227,51 @@ def select_return_diffusers(
         minimum_quantity = max(
             minimum_quantity,
             math.ceil(floor_area_ft2 / max_area_per_return_ft2 - 1e-9))
-    minimum_each = _cd.RETURN_VELOCITY_FPM[0] * min(
-        row["area"] for row in _cd.RETURN_CCD.values())
+    minimum_each = min(row["cfm"][0] for row in _cd.RETURN_CCD.values())
     max_quantity = max(minimum_quantity, int(total_return_cfm / minimum_each))
     candidates = []
+    pressure_rejections: list[str] = []
     for quantity in range(minimum_quantity, max_quantity + 1):
         cfm_each = total_return_cfm / quantity
         for size_in, row in _cd.RETURN_CCD.items():
-            velocity = cfm_each / row["area"]
-            if not (_cd.RETURN_VELOCITY_FPM[0] <= velocity
-                    <= _cd.RETURN_VELOCITY_FPM[-1]):
+            cfm_points = _cd.CCD[size_in]["cfm"]
+            if not (cfm_points[0] <= cfm_each <= cfm_points[-1]):
                 continue
-            pressure = _interp(velocity, _cd.RETURN_VELOCITY_FPM, row["pt"])
-            nc = _interp(velocity, _cd.RETURN_VELOCITY_FPM, row["nc"])
-            if nc <= nc_limit and pressure <= max_dp:
+            i0, i1 = _bracket_indices(cfm_each, cfm_points)
+            velocity = _interp(cfm_each, cfm_points, _cd.RETURN_VELOCITY_FPM)
+            pressure = _interp(cfm_each, cfm_points, row["pt"])
+            nc = max(row["nc"][i0], row["nc"][i1])
+            assessment = assess_pressure(
+                {"total_pressure_inwg": pressure},
+                basis=pressure_basis, mode=resolved_mode, limit_inwg=max_dp,
+            )
+            if assessment.rejection_reason:
+                pressure_rejections.append(
+                    f"{size_in}-inch return CCD at {cfm_each:.0f} CFM: "
+                    f"{assessment.rejection_reason}"
+                )
+                continue
+            if nc <= nc_limit:
                 candidates.append((
-                    quantity, pressure, nc, row["area"], size_in,
-                    cfm_each, velocity))
+                    quantity, assessment.ranking_value, nc, row["area"],
+                    size_in, cfm_each, velocity, pressure, assessment,
+                ))
     if not candidates:
-        raise ValueError(
-            "No return CCD selection meets NC, pressure, and catalogue velocity limits")
-    quantity, pressure, nc, _, size_in, cfm_each, velocity = min(candidates)
-    warnings = ()
-    if cfm_each > table4_cap:
-        warnings = (
-            (f"Return airflow {cfm_each:.0f} CFM per diffuser exceeds the "
-             f"Table 4 supply-only reference of {table4_cap} CFM; review required."),
+        reasons = (
+            "; ".join(pressure_rejections[:4])
+            if pressure_rejections else
+            "no return CCD meets the requested airflow, NC, and catalog velocity range"
         )
+        raise ValueError("No return CCD selection meets the requested criteria: " + reasons)
+    quantity, _, nc, _, size_in, cfm_each, velocity, pressure, assessment = min(candidates)
+    warnings = []
+    if cfm_each > table4_cap:
+        warnings.append(
+            f"Return airflow {cfm_each:.0f} CFM per diffuser exceeds the "
+            f"Table 4 supply-only reference of {table4_cap} CFM; review required."
+        )
+    if assessment.warning:
+        warnings.append(assessment.warning)
     return ReturnDiffuserResult(
         quantity=quantity,
         size_in=size_in,
@@ -1262,7 +1280,7 @@ def select_return_diffusers(
         pressure_drop_inwg=pressure,
         nc=nc,
         nc_label="<20" if nc < 20 else f"{nc:.0f}",
-        warnings=warnings,
+        warnings=tuple(warnings),
     )
 
 
