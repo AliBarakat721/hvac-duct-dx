@@ -786,6 +786,7 @@ class DiffuserModel:
     nc: tuple[float, ...] | None = None      # numeric NC (round)
     band: tuple[int, ...] | None = None      # colour band (square)
     directional_throw_complete: bool = True
+    throw_basis_verified: bool = False
 
     @property
     def cfm_min(self) -> float: return self.cfm[0]
@@ -1023,6 +1024,7 @@ _RULE_PREFIXES = (
     ("T50/L", "R-TL-BAND"), ("Only ", "R-MIN-QTY"),
     ("Potential jet interaction", "R-JET-COLLISION"),
     ("Throw data incomplete", "R-THROW-DATA"),
+    ("Throw basis unverified", "R-THROW-DATA"),
 )
 
 
@@ -1121,6 +1123,7 @@ class DiffuserSelection:
     pressure_assessment: PressureAssessment | None = None
     rationale: dict[str, object] = field(default_factory=dict)
     throw_data_complete: bool = True
+    throw_basis_verified: bool = False
 
 
 def ceiling_limits(height_ft: float) -> tuple[int, float, float, list[str]]:
@@ -1570,6 +1573,11 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
             "the second throw range is not explicitly direction-labelled and "
             "side-b airflow is absent. Full directional coverage is unverified."
         )
+    if not d.throw_basis_verified:
+        viol.append(
+            "Throw basis unverified: catalog min/max throw endpoints are not "
+            "validated as T100/T50 terminal-velocity ratings; T50/L is screening only."
+        )
     if pressure_assessment.rejection_reason:
         if pressure_assessment.value_inwg is None:
             viol.append(f"ΔP unavailable: {pressure_assessment.rejection_reason}")
@@ -1641,6 +1649,7 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         max_dp_limit_inwg=max_dp,
         pressure_assessment=pressure_assessment,
         throw_data_complete=d.directional_throw_complete,
+        throw_basis_verified=d.throw_basis_verified,
         rationale={"catalog_nc": round(p.nc, 1), "room_nc_limit": float(max_nc),
                    "listener_distance_ft": listener_distance_ft,
                    "listener_distance_correction_db": correction_db,
@@ -2057,6 +2066,8 @@ def _selection_rationale(sel: DiffuserSelection) -> dict[str, object]:
             else "NOT_APPLICABLE"),
         "pressure_basis_note": (
             "Catalog total-pressure loss; duct and fitting losses are excluded."),
+        "throw_basis_verified": sel.throw_basis_verified,
+        "throw_data_complete": sel.throw_data_complete,
 
         "jet_collision_screening": (
             "Potential overlap flagged; direction and occupied-zone velocity not verified"
@@ -2464,6 +2475,7 @@ def is_fully_compliant(selection: "DiffuserSelection",
         bool(selection.adpi_ok)
         and bool(selection.pressure_ok)
         and bool(selection.throw_data_complete)
+        and bool(selection.throw_basis_verified)
         and selection.nc_estimated <= configured_nc
         and not any("CFM/diffuser exceeds Table 4" in warning
                     for warning in selection.warnings)
