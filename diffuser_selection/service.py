@@ -354,6 +354,14 @@ class DiffuserSelectionService:
                         for source_point in source_points
                         for issue in _operating_point_quality_issues(source_point, request)
                     )
+                    source_hashes = {
+                        str(source_point.get("source_sha256") or "")
+                        for source_point in source_points
+                    }
+                    if len(source_points) > 1 and len(source_hashes) > 1:
+                        quality_issues += (
+                            "interpolation bracket mixes different source documents",
+                        )
                     if quality_issues:
                         model = str(record.get("model_id") or "unknown model")
                         quality_rejections.add(
