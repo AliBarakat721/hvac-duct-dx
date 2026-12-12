@@ -25,7 +25,7 @@ class DiffuserOperatingPoint:
     neck_shape: str
     neck_size: str
     throw_direction: str
-    airflow_cfm: float
+    airflow_cfm: float | None
     calculator_airflow_cfm: float | None
     neck_velocity_fpm: float
     total_pressure_inwg: float
@@ -41,6 +41,7 @@ class DiffuserOperatingPoint:
     directional_flow_cfm_each: float | None = None
     catalog_ak_raw_ft2: float | None = None
     calculator_ak_ft2: float | None = None
+    airflow_basis: str = "catalog_table_reported"
     source_document: str = "diffuser.pdf"
     source_sha256: str = "c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09"
     throw_data_complete: bool = True
@@ -174,18 +175,20 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                 face_shape="circular", face_size=f'{size} in diameter',
                 neck_shape="circular", neck_size=f'{size} in diameter',
                 throw_direction="return-no-throw-data",
-                airflow_cfm=float(_data.CCD[size]["cfm"][index]),
-                calculator_airflow_cfm=float(_data.CCD[size]["cfm"][index]),
+                # p.7 has no CFM or verified AK column. Neck area is not AK;
+                # do not derive airflow from gross area × velocity.
+                airflow_cfm=None,
+                calculator_airflow_cfm=None,
                 neck_velocity_fpm=float(velocity),
                 total_pressure_inwg=float(row["pt"][index]),
                 throw_min_ft=None, throw_max_ft=None,
                 nc_label=nc_label, nc_numeric=nc_numeric,
                 sound_power_lwa_db_a=None,
-                acoustic_basis="NC based on 10 dB room attenuation at 10 ft; source p.3",
-                nc_basis_verified=True,
-                nc_numeric_is_upper_bound=(nc_label == "<20"),
+                acoustic_basis="Catalog NC column; room attenuation basis unresolved",
                 printed_page=7, verification_status="transcribed_needs_vendor_confirmation",
-                notes="Return table does not provide throw. Airflow is calculated from tabulated neck area and velocity.",
+                notes=("Return table provides no throw or printed CFM column. Airflow is unavailable "
+                       "because the required effective-area/AK basis is not established."),
+                airflow_basis="not_published_no_verified_ak",
             ))
 
     # Square/rectangular ceiling-diffuser performance tables use shared velocity
@@ -390,6 +393,10 @@ def validate_operating_points(
                     point.model_id, field_name, f"must be {qualifier}"))
             else:
                 finite_values[field_name] = numeric_value
+        if point.airflow_cfm is None and point.airflow_basis != "not_published_no_verified_ak":
+            issues.append(CatalogValidationIssue(
+                point.model_id, "airflow_cfm",
+                "missing airflow must have an explicit unsupported-basis status"))
         if ("throw_min_ft" in finite_values and "throw_max_ft" in finite_values
                 and finite_values["throw_max_ft"] < finite_values["throw_min_ft"]):
             issues.append(CatalogValidationIssue(point.model_id, "throw", "invalid throw range"))
@@ -403,7 +410,12 @@ def validate_operating_points(
         if any(right <= left for left, right in zip(velocities, velocities[1:])):
             issues.append(CatalogValidationIssue(model_id, "neck_velocity_fpm", "must be strictly increasing and unique"))
         flows = [item.airflow_cfm for item in ordered]
-        if any(right <= left for left, right in zip(flows, flows[1:])):
+        if any(value is None for value in flows):
+            if not all(value is None for value in flows):
+                issues.append(CatalogValidationIssue(
+                    model_id, "airflow_cfm",
+                    "airflow is missing for only part of this operating curve"))
+        elif any(right <= left for left, right in zip(flows, flows[1:])):
             issues.append(CatalogValidationIssue(model_id, "airflow_cfm", "must be strictly increasing"))
         pressures = [item.total_pressure_inwg for item in ordered]
         if any(right < left for left, right in zip(pressures, pressures[1:])):
