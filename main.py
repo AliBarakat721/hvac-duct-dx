@@ -6466,7 +6466,12 @@ class App(QMainWindow):
             self.diff_max_nc.setValue(float(ds.get("max_nc") or 0.0))
             self.diff_max_dp.setValue(float(
                 ds.get("max_dp") if ds.get("max_dp") is not None else 0.20))
-            saved_pressure_mode = ds.get("pressure_limit_mode", "hard_limit")
+            saved_pressure_mode = ds.get("pressure_limit_mode")
+            if saved_pressure_mode is None:
+                saved_pressure_mode = (
+                    "hard_limit" if ds.get("max_dp") is not None
+                    else "unspecified"
+                )
             pressure_mode_index = self.diff_pressure_mode.findData(saved_pressure_mode)
             self.diff_pressure_mode.setCurrentIndex(
                 pressure_mode_index if pressure_mode_index >= 0
@@ -7919,7 +7924,7 @@ class App(QMainWindow):
                 max_dp_inwg=(
                     float(selection["max_dp"]) if selection.get("max_dp") is not None
                     else None),
-                pressure_limit_mode=selection.get("pressure_limit_mode", "hard_limit"))
+                pressure_limit_mode=selection.get("pressure_limit_mode"))
             if not selection_signatures_match(
                     selection.get("input_signature"), expected_signature):
                 reason = "Fallback inputs are stale; recalculate before accepting."
