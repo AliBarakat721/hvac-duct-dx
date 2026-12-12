@@ -164,3 +164,18 @@ def test_source_pdf_hash_and_incomplete_three_way_directional_data_are_explicit(
         and row.throw_direction == "a"
     )
     assert three_way_9_300_a.directional_flow_cfm_each == 63
+
+
+
+def test_extracted_manufacturer_source_contains_transcribed_3scd_and_nc_rows():
+    from pathlib import Path
+
+    source_path = (
+        Path(__file__).resolve().parents[1]
+        / "extracted" / "catalog_diffuser.txt"
+    )
+    source = " ".join(source_path.read_text(encoding="utf-8").split())
+    source = source.replace("–", "-")
+    assert "CFM each side - a 42 63 84 105 126 147 168 189" in source
+    assert "The NC levels shown are based on sound power level" in source
+    assert "AK 0.13" in source
