@@ -12,6 +12,7 @@ and audited like every other catalog.
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Mapping
 
 from ..normalization import canonical_inch
@@ -42,6 +43,11 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
         "source_page": ("source page", "page", "printed page"),
         "source_document": ("source document", "catalog"),
         "verification_status": ("verification status", "status"),
+        "throw_data_complete": ("throw data complete", "throw_data_complete"),
+        "nc_basis_verified": ("nc basis verified", "nc_basis_verified"),
+        "nc_numeric_is_upper_bound": ("nc numeric is upper bound", "nc_numeric_is_upper_bound"),
+        "throw_basis_verified": ("throw basis verified", "throw_basis_verified"),
+        "source_sha256": ("source sha256", "source_sha256"),
     }
 
     supported_fields = tuple(column_aliases)
@@ -72,11 +78,14 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
             "source_document": mapped(row, mapping, "source_document")
             or context.source_document,
             "source_page": mapped(row, mapping, "source_page"),
+            "source_sha256": mapped(row, mapping, "source_sha256"),
             "source_row": row_number,
         }
         for field in (
             "airflow_cfm", "neck_velocity_fpm", "pressure_drop_inwg", "throw_ft",
             "nc_level", "sound_lwa_dba", "verification_status",
+            "throw_data_complete", "nc_basis_verified", "throw_basis_verified",
+            "nc_numeric_is_upper_bound",
         ):
             value = mapped(row, mapping, field)
             if value is not None:
@@ -93,16 +102,44 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
 
     def validate(self, record: CanonicalEquipment) -> list[ValidationIssue]:
         issues: list[ValidationIssue] = []
-        if record.values.get("category") != "diffuser":
+        values = record.values
+        if values.get("category") != "diffuser":
             issues.append(ValidationIssue(
                 field="category", severity=IssueSeverity.WARNING,
                 message="Al-Andalosia adapter expects category 'diffuser'",
             ))
-        airflow = record.values.get("airflow_cfm")
-        if isinstance(airflow, (int, float)) and airflow <= 0:
+        for field, strictly_positive in (
+            ("airflow_cfm", True),
+            ("neck_velocity_fpm", True),
+            ("pressure_drop_inwg", False),
+            ("throw_ft", False),
+            ("sound_lwa_dba", False),
+        ):
+            raw = values.get(field)
+            if raw is None:
+                continue
+            try:
+                number = float(raw)
+            except (TypeError, ValueError, OverflowError):
+                number = math.nan
+            valid = (
+                not isinstance(raw, bool)
+                and math.isfinite(number)
+                and (number > 0 if strictly_positive else number >= 0)
+            )
+            if not valid:
+                requirement = "finite and positive" if strictly_positive else "finite and non-negative"
+                issues.append(ValidationIssue(
+                    field=field, severity=IssueSeverity.ERROR,
+                    message=f"diffuser {field} must be {requirement}, got {raw!r}",
+                ))
+        digest = values.get("source_sha256")
+        if digest is not None and (
+                not isinstance(digest, str) or len(digest) != 64
+                or any(char not in "0123456789abcdef" for char in digest)):
             issues.append(ValidationIssue(
-                field="airflow_cfm", severity=IssueSeverity.ERROR,
-                message=f"diffuser airflow must be positive, got {airflow}",
+                field="source_sha256", severity=IssueSeverity.ERROR,
+                message="source SHA-256 must be a lowercase 64-character hexadecimal digest",
             ))
         return issues
 
@@ -126,6 +163,12 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
                 "lwa": point.sound_power_lwa_db_a,
                 "page": point.printed_page,
                 "status": point.verification_status,
+                "source_document": point.source_document,
+                "source_sha256": point.source_sha256,
+                "throw_data_complete": point.throw_data_complete,
+                "nc_basis_verified": point.nc_basis_verified,
+                "nc_numeric_is_upper_bound": point.nc_numeric_is_upper_bound,
+                "throw_basis_verified": point.throw_basis_verified,
             })
         return rows
 
@@ -152,6 +195,10 @@ def diffuser_catalog_entry(
         "version": version,
         "table_prefix": table_prefix,
         "adapter_id": AlAndalosiaAdapter.adapter_id,
+        "source_document": "diffuser.pdf",
+        "source_sha256": (
+            "c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09"
+        ),
     }
 
 

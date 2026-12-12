@@ -764,14 +764,8 @@ class PlanView(QWidget):
         return self.room.geometry.contains_point(x, y)
 
     def validate_diffuser_positions(self, positions_m) -> LayoutValidationResult:
-        result = validate_diffuser_layout(
-            self.room.geometry, positions_m,
-            wall_clearance_m=DEFAULT_WALL_CLEARANCE_M,
-            min_spacing_m=self.min_spacing_m,
-            face_half_extent_m=self.face_half_extent_m,
-        )
-        if not result.valid:
-            return result
+        # Report a direct supply/return collision before secondary wall or
+        # diffuser-spacing constraints, so the user sees the actionable cause.
         for index, (x_m, y_m) in enumerate(positions_m):
             for ret in self.room.returns:
                 if math.dist((x_m, y_m), (ret.x_m, ret.y_m)) < (
@@ -782,7 +776,12 @@ class PlanView(QWidget):
                         f"{self.min_spacing_m:.3f} m minimum spacing to "
                         f"return {ret.tag}.",
                         invalid_diffuser_index=index)
-        return result
+        return validate_diffuser_layout(
+            self.room.geometry, positions_m,
+            wall_clearance_m=DEFAULT_WALL_CLEARANCE_M,
+            min_spacing_m=self.min_spacing_m,
+            face_half_extent_m=self.face_half_extent_m,
+        )
 
     def validate_return_positions(self) -> list[str]:
         errors = []

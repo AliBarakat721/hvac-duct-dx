@@ -50,7 +50,7 @@ of copyrighted handbook or manufacturer tables.
    distance and band/rounding information. A colour-coded NC band is not a
    numeric sound-power value.
 
-## Pressure policy implemented in Phase 4
+## Shared pressure policy implemented in Legacy and Phase 4
 
 - hard_limit: an explicit project/engineer limit is mandatory. A candidate
   passes only when a verified pressure value exists in the requested basis
@@ -63,27 +63,49 @@ of copyrighted handbook or manufacturer tables.
 - Basis is explicit: total and static are not interchangeable. Static
   pressure is usable only when the record carries a static value and explicit
   verified-basis flag. No conversion is guessed.
-- There is no universal ASHRAE diffuser pressure cap. The old default
-  0.20 in.w.g. is retained only as a legacy compatibility input until the
-  legacy UI/API can be migrated; it is not documented as an ASHRAE limit.
+- There is no universal ASHRAE diffuser pressure cap. The undocumented
+  0.20 in.w.g. default has been removed from Legacy supply and return selector
+  APIs. New UI projects default to `unspecified`; the pressure target is
+  enabled only for hard-limit or preference mode. Existing project files
+  without a mode default to `hard_limit` to preserve their previously saved
+  explicit 0.20 in.w.g. setting.
+- The shared resolver is used by Legacy and Phase 4. Legacy retains a
+  non-compliant candidate for diagnosis in non-strict mode, but sets
+  `pressure_ok=False` and the engineering-compliance gate fails; Phase 4
+  removes hard-limit failures from the selectable candidate set. Both engines
+  therefore agree on the pressure pass/fail decision even though their
+  diagnostic candidate lists differ.
+- The Legacy return-CCD selector uses the same pressure policy and printed-CFM
+  interpolation. The UI persists the pressure mode per project and includes
+  it in the cached-selection fingerprint.
+- A printed circular NC `<20` is treated as a conservative 20.0 upper bound
+  (with an explicit provenance flag) in both engines; it is not represented as
+  a measured NC of exactly 20.
 
 ## Project data status and limits
 
 The current Al-Andalosia normalized records label the catalog pressure field
-as total pressure and retain printed page references and verification status.
-Those points are transcribed and still require manufacturer confirmation.
-The application must not elevate them to verified manufacturer data merely
-because they are parsed into Python records.
+as total pressure, carry printed page references, source PDF SHA-256, and
+explicit NC/throw verification flags. They remain transcribed rather than
+supplier-verified. The Legacy and Phase 4 engines now interpolate against the
+same manufacturer-printed CFM axis; NC uses the worse adjacent catalog
+endpoint. The original geometric-area-derived square airflow remains available
+as an audit field, not as the operating-curve x-axis.
 
 The Phase 4 selection service continues to fail closed on unverified operating
 points. This is intentional. Test fixtures with verified fields exercise the
 selection policy but are not production catalog data.
 
-The Legacy calculator still exposes its historical 0.20 in.w.g. default and
-its non-strict warning/ranking behavior for compatibility. It is not yet
-migrated to the new explicit request contract; do not assume Legacy and Phase 4
-have identical pressure decision semantics until that adapter migration and
-cross-engine characterization tests are completed.
+Legacy and Phase 4 now share the explicit pressure request contract and
+cross-engine pressure decision tests. Legacy uses the shared resolver in
+supply and return selection, and project UI/cache state carries the selected
+mode. Legacy can still retain a hard-limit failure as a diagnostic fallback in
+non-strict mode, but it cannot report that candidate as pressure-compliant.
+The catalog defines minimum/maximum throw at 200/100 FPM but does not provide
+T50 (50 FPM) data. Legacy's T50/L result is therefore a provisional proxy only,
+and its engineering-compliance gate stays false until the manufacturer supplies
+or validates the missing terminal-velocity basis. 3SCD directional evidence is
+additionally incomplete.
 
 ## Sources consulted online
 
@@ -91,6 +113,15 @@ cross-engine characterization tests are completed.
 - Price Industries Air Distribution Engineering Guide (above): https://priceindustries.com/wp-content/uploads/Assets/literature/engineering-design-guides/air-distribution-engineering-guide.pdf
 - Titus Diffusers Catalog 2025 (above): https://www.titus-hvac.com/file/13193/Diffusers_Catalog_2025.pdf
 - ASHRAE Standards titles/purposes/scopes: https://www.ashrae.org/technical-resources/standards-and-guidelines/titles-purposes-and-scopes
+
+## Manufacturer source identity
+
+The Al-Andalosia diffuser source used by the normalized catalog is identified
+by SHA-256 `c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09`.
+The PDF binary is not committed to the repository pending redistribution-rights
+confirmation; `extracted/catalog_diffuser.txt` and the source hash remain in
+repo for traceability. No static-pressure measurements are present in this
+source table.
 
 ## Remaining engineering approval
 

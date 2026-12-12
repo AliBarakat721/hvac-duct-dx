@@ -23,6 +23,7 @@ from .pressure_policy import (
     PressureBasis,
     PressureLimitMode,
     assess_pressure,
+    resolve_pressure_limit_mode,
 )
 
 
@@ -49,6 +50,21 @@ class DiffuserCatalogRegistry:
         if not catalog.catalog_id.strip() or not catalog.version.strip():
             raise ValueError("catalog_id and version must be non-empty")
         key = (catalog.catalog_id, catalog.version)
+        if catalog.source_sha256 is not None:
+            digest = catalog.source_sha256
+            if (len(digest) != 64
+                    or any(char not in "0123456789abcdef" for char in digest)):
+                raise ValueError("catalog source_sha256 must be a lowercase SHA-256 digest")
+            mismatched = [
+                str(record.get("model_id") or "unknown")
+                for record in catalog.records
+                if record.get("source_sha256") not in (None, digest)
+            ]
+            if mismatched:
+                raise ValueError(
+                    "catalog records do not match the registered source SHA-256: "
+                    + ", ".join(mismatched[:5])
+                )
         if key in self._catalogs and not replace_existing:
             raise ValueError(f"diffuser catalog {catalog.catalog_id}:{catalog.version} already exists")
         self._catalogs[key] = catalog
@@ -89,7 +105,8 @@ def default_diffuser_registry() -> DiffuserCatalogRegistry:
     records = tuple(point.__dict__ for point in operating_points())
     return DiffuserCatalogRegistry((DiffuserCatalog(
         catalog_id="al_andalosia_diffusers", manufacturer="Al-Andalosia", version="1",
-        records=records, source_file="diffuser_catalog_records.py",
+        records=records, source_file="diffuser.pdf",
+        source_sha256="c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09",
     ),))
 
 
@@ -129,6 +146,8 @@ def _operating_point_quality_issues(
         if record.get("nc_basis_verified") is not True:
             issues.append("the catalog NC basis is not verified for automatic filtering")
     if request.required_throw_ft is not None:
+        if record.get("throw_data_complete") is False:
+            issues.append("full directional throw data is incomplete")
         throw = _number(record.get("throw_max_ft"))
         if throw is None:
             issues.append("catalog throw is missing or invalid")
@@ -140,7 +159,12 @@ def _operating_point_quality_issues(
             and not math.isclose(raw_ak, calculator_ak, rel_tol=0.0, abs_tol=1e-9)):
         issues.append("catalog AK conflicts with legacy metadata and must be reconciled")
     family = str(record.get("family") or "")
-    if family in {"3SCD", "4SCD"} and record.get("directional_flow_cfm_each") is None:
+    if family == "3SCD":
+        issues.append(
+            "directional airflow: 3SCD side-b airflow is not published; "
+            "full three-way distribution is unverified"
+        )
+    elif family == "4SCD" and record.get("directional_flow_cfm_each") is None:
         issues.append("directional airflow data required for this square diffuser are missing")
     return tuple(issues)
 
@@ -182,6 +206,23 @@ def _operating_point_at_flow(
                     if low_value is not None and high_value is not None else None
                 )
             point["airflow_cfm"] = target_cfm
+            point["verification_status"] = (
+                "verified"
+                if low.get("verification_status") == "verified"
+                and high.get("verification_status") == "verified"
+                else "unverified_interpolated_bracket"
+            )
+            for evidence_flag in (
+                "nc_basis_verified", "throw_basis_verified",
+                "throw_data_complete", "static_pressure_basis_verified",
+            ):
+                point[evidence_flag] = (
+                    low.get(evidence_flag) is True
+                    and high.get(evidence_flag) is True
+                )
+            if low.get("source_sha256") != high.get("source_sha256"):
+                point["source_sha256"] = None
+                point["verification_status"] = "unverified_mixed_sources"
             # NC is not linearly interpolated: it is logarithmic/acoustic and
             # vendor ratings are reported as bands. Use the worse (higher)
             # verified endpoint as a conservative screening value.
@@ -191,7 +232,20 @@ def _operating_point_at_flow(
                 max(low_nc, high_nc)
                 if low_nc is not None and high_nc is not None else None
             )
-            point["nc_label"] = high.get("nc_label", low.get("nc_label"))
+            if low_nc is not None and high_nc is not None:
+                if low_nc > high_nc:
+                    nc_source = low
+                elif high_nc > low_nc:
+                    nc_source = high
+                else:
+                    nc_source = low if low.get("nc_numeric_is_upper_bound") else high
+                point["nc_label"] = nc_source.get("nc_label")
+                point["nc_numeric_is_upper_bound"] = (
+                    nc_source.get("nc_numeric_is_upper_bound") is True
+                )
+            else:
+                point["nc_label"] = high.get("nc_label", low.get("nc_label"))
+                point["nc_numeric_is_upper_bound"] = False
             point["nc_interpolation_policy"] = "maximum_verified_bracket_endpoint"
             point["static_pressure_basis_verified"] = (
                 low.get("static_pressure_basis_verified") is True
@@ -247,11 +301,10 @@ class DiffuserSelectionService:
             )
             return self._rejected(request, status, invalid)
 
-        pressure_mode = request.pressure_limit_mode or (
-            PressureLimitMode.HARD_LIMIT.value
-            if request.max_pressure_drop_inwg is not None
-            else PressureLimitMode.UNSPECIFIED.value
-        )
+        pressure_mode = resolve_pressure_limit_mode(
+            request.pressure_limit_mode,
+            request.max_pressure_drop_inwg,
+        ).value
         request_system_id = request.metadata.get("system_id")
         if expected_system_id is not None and (
                 str(request_system_id or "").strip() != str(expected_system_id).strip()):
@@ -319,6 +372,20 @@ class DiffuserSelectionService:
                         for source_point in source_points
                         for issue in _operating_point_quality_issues(source_point, request)
                     )
+                    source_hashes = {
+                        str(source_point.get("source_sha256") or "")
+                        for source_point in source_points
+                    }
+                    if len(source_points) > 1 and len(source_hashes) > 1:
+                        quality_issues += (
+                            "interpolation bracket mixes different source documents",
+                        )
+                    if catalog.source_sha256 and any(
+                            point.get("source_sha256") != catalog.source_sha256
+                            for point in source_points):
+                        quality_issues += (
+                            "operating point does not match the registered catalog source SHA-256",
+                        )
                     if quality_issues:
                         model = str(record.get("model_id") or "unknown model")
                         quality_rejections.add(

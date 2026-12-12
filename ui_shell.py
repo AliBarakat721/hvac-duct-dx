@@ -2421,7 +2421,10 @@ def _diffuser_selection_matches_inputs(app, item):
         application=selection.get("app_key", "office_priv"),
         max_nc=(float(selection.get("max_nc", 0) or 0)
                 if float(selection.get("max_nc", 0) or 0) > 0 else None),
-        max_dp_inwg=float(selection.get("max_dp", 0.20) or 0.20))
+        max_dp_inwg=(
+            float(selection["max_dp"]) if selection.get("max_dp") is not None
+            else None),
+        pressure_limit_mode=selection.get("pressure_limit_mode"))
     return selection_signatures_match(saved_signature, expected_signature)
 
 
@@ -2563,13 +2566,24 @@ def _build_diffuser_page(app):
     app.diff_max_nc.setRange(0, 60); app.diff_max_nc.setValue(0)
     app.diff_max_nc.setSuffix(" dB")
     app.diff_max_nc.setSpecialValueText("auto")
+    app.diff_pressure_mode = QComboBox()
+    app.diff_pressure_mode.addItem("No pressure limit", "unspecified")
+    app.diff_pressure_mode.addItem("Hard maximum", "hard_limit")
+    app.diff_pressure_mode.addItem("Soft preference", "preference")
+    # Preserve the historical Legacy default for new projects. Users can
+    # explicitly switch to unspecified or preference without a hidden P4 cap.
+    app.diff_pressure_mode.setCurrentIndex(
+        app.diff_pressure_mode.findData("hard_limit"))
     app.diff_max_dp = QDoubleSpinBox()
-    app.diff_max_dp.setRange(0.01, 1.0); app.diff_max_dp.setValue(0.20)
+    app.diff_max_dp.setRange(0.0, 1.0); app.diff_max_dp.setValue(0.20)
     app.diff_max_dp.setSingleStep(0.01); app.diff_max_dp.setDecimals(2)
-    app.diff_max_dp.setSuffix(" in.wg")
+    app.diff_max_dp.setSuffix(" in.w.g. total")
+    app.diff_max_dp.setEnabled(True)
     ll.addWidget(_row("Max NC", app.diff_max_nc,
                       "0 = derive from application."))
-    ll.addWidget(_row("Max \u0394P", app.diff_max_dp))
+    ll.addWidget(_row("Pressure policy", app.diff_pressure_mode))
+    ll.addWidget(_row("Pressure target", app.diff_max_dp,
+                      "Uses catalog total-pressure loss only; excludes duct and fitting losses."))
     lv.addWidget(grp_lim)
 
     grp_vcd = QGroupBox("Optional Supply-Branch VCD")
@@ -2609,6 +2623,14 @@ def _build_diffuser_page(app):
         w.valueChanged.connect(lambda *_: app._mark_project_dirty())
         w.valueChanged.connect(lambda *_: app._invalidate_diffuser_fallback())
         w.valueChanged.connect(lambda _: _schedule_diffuser_calc(app))
+    app.diff_pressure_mode.currentIndexChanged.connect(
+        lambda *_: (
+            app.diff_max_dp.setEnabled(
+                app.diff_pressure_mode.currentData() != "unspecified"),
+            app._mark_project_dirty(),
+            app._invalidate_diffuser_fallback(),
+            _schedule_diffuser_calc(app),
+        ))
     app.diff_app_combo.currentTextChanged.connect(
         lambda *_: app._mark_project_dirty())
     app.diff_type_combo.currentTextChanged.connect(

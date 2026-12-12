@@ -36,6 +36,15 @@ class FakeWidget:
     def currentText(self):
         return self._value
 
+    def currentData(self):
+        return self._value
+
+    def findData(self, value):
+        return 0 if value == self._value else -1
+
+    def setCurrentIndex(self, index):
+        self._value = "hard_limit" if index == 0 else self._value
+
     def setEnabled(self, enabled):
         self.enabled = enabled
 
@@ -188,6 +197,7 @@ def test_switching_system_uses_explicit_defaults_and_restores_signal_states():
     app.diff_height = FakeWidget(77)
     app.diff_max_nc = FakeWidget(45)
     app.diff_max_dp = FakeWidget(0.65)
+    app.diff_pressure_mode = FakeWidget("hard_limit")
     app.diff_return_cfm = FakeWidget(0)
     app.diff_vcd_width_mm = FakeWidget(12)
     app.diff_vcd_height_mm = FakeWidget(24)

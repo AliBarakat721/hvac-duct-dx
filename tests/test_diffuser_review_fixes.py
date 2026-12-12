@@ -1,5 +1,6 @@
 """Regression tests for the G02 diffuser-selection review findings."""
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -26,6 +27,16 @@ from ui_shell import (
     format_fallback_status,
 )
 
+# Synthetic, explicitly verified NC/throw fixture for layout-algorithm tests.
+# Production Al-Andalosia square NC bands and throw endpoints remain unverified.
+TEST_VERIFIED_4SCD = [
+    replace(model, nc=tuple(25.0 for _ in model.v),
+            t50=tuple(6.0 for _ in model.v),
+            t50_back=tuple(6.0 for _ in model.v),
+            nc_basis_verified=True, throw_basis_verified=True)
+    for model in ANDALOSIA_SUPPLY_4SCD
+]
+
 FT = 1 / 3.28084
 CFM = 444.0
 SENSIBLE = 9000.0
@@ -40,7 +51,7 @@ def geometry():
 
 def _ranked(geometry, top=24):
     return rank_options(
-        CFM, application="retail", catalog=ANDALOSIA_SUPPLY_4SCD,
+        CFM, application="retail", catalog=TEST_VERIFIED_4SCD,
         max_dp_inwg=0.20, room=room_layout_from_geometry(geometry),
         sensible_load_btuh=SENSIBLE, top=top)
 
@@ -185,7 +196,12 @@ def test_orientation_records_are_available_to_page_and_report(geometry):
 
 def test_is_fully_compliant_requires_every_criterion(geometry):
     ranked = _ranked(geometry)
-    good = next(o for o in ranked if o.adpi_ok and not o.warnings)
+    good = next(o for o in ranked if o.adpi_ok)
+    # Simulate a separately vendor-verified throw curve for this predicate test.
+    good.throw_basis_verified = True
+    good.throw_data_complete = True
+    good.nc_basis_verified = True
+    good.warnings.clear()
     assert is_fully_compliant(good, configured_nc=good.nc_estimated)
     assert not is_fully_compliant(good, configured_nc=good.nc_estimated - 1)
     good.pressure_ok, saved = False, good.pressure_ok
