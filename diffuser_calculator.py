@@ -1021,7 +1021,8 @@ def _with_load(room: RoomLayout | None, sensible_btuh: float | None
 
 
 _RULE_PREFIXES = (
-    ("Neck velocity", "R-CATALOG-RANGE"), ("ΔP ", "R-DP"),
+    ("Neck velocity", "R-CATALOG-RANGE"),
+    ("Airflow ", "R-CATALOG-RANGE"), ("ΔP ", "R-DP"),
     ("Noise NC", "R-NC"), ("Supply ΔT", "R-TABLE4"),
     ("T50/L", "R-TL-BAND"), ("Only ", "R-MIN-QTY"),
     ("Potential jet interaction", "R-JET-COLLISION"),
@@ -2502,7 +2503,7 @@ def is_fully_compliant(selection: "DiffuserSelection",
         and selection.nc_estimated <= configured_nc
         and not any("CFM/diffuser exceeds Table 4" in warning
                     for warning in selection.warnings)
-        and not any(warning.startswith("Neck velocity ")
+        and not any(warning.startswith(("Neck velocity ", "Airflow "))
                     for warning in selection.warnings))
 
 
