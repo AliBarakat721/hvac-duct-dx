@@ -115,6 +115,16 @@ def evaluate_selected_diffuser_screening(
         airflow_value = float(airflow_per_diffuser_cfm)
     except (TypeError, ValueError):
         airflow_value = float("nan")
+    room_dimensions_output = None
+    if room_dimensions_m is not None:
+        if isinstance(room_dimensions_m, Sequence) and not isinstance(
+            room_dimensions_m, (str, bytes)
+        ):
+            room_dimensions_output = list(room_dimensions_m)
+        else:
+            warnings.append(
+                "Room dimensions are incomplete or invalid; room-span comparison was omitted."
+            )
     result: dict[str, Any] = {
         "model_id": model_id,
         "family": family,
@@ -123,7 +133,7 @@ def evaluate_selected_diffuser_screening(
         "orientation": candidate.get("orientation"),
         "airflow_per_diffuser_cfm": airflow_value,
         "mounting_height_m": mounting_height_m,
-        "room_dimensions_m": list(room_dimensions_m) if room_dimensions_m else None,
+        "room_dimensions_m": room_dimensions_output,
         "area_basis": None,
         "source": "ASHRAE_Fundamentals_2025_Ch20_Table1",
         "verification_status": "generic_standard_reference_not_product_verified",
