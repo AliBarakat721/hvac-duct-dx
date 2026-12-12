@@ -315,6 +315,28 @@ def validate_operating_points(
         if point_id in ids:
             issues.append(CatalogValidationIssue(point.model_id, "velocity", "duplicate operating point"))
         ids.add(point_id)
+        if not point.source_document:
+            issues.append(CatalogValidationIssue(
+                point.model_id, "source_document", "missing source document"))
+        if (len(point.source_sha256) != 64
+                or any(char not in "0123456789abcdef" for char in point.source_sha256)):
+            issues.append(CatalogValidationIssue(
+                point.model_id, "source_sha256", "must be a lowercase SHA-256 digest"))
+        if not point.nc_basis_verified:
+            issues.append(CatalogValidationIssue(
+                point.model_id, "nc_basis_verified",
+                "manufacturer NC basis has not been independently confirmed",
+                severity="WARNING"))
+        if not point.throw_basis_verified:
+            issues.append(CatalogValidationIssue(
+                point.model_id, "throw_basis_verified",
+                "published throw endpoints are not confirmed as T50/T100 ratings",
+                severity="WARNING"))
+        if not point.throw_data_complete:
+            issues.append(CatalogValidationIssue(
+                point.model_id, "throw_data_complete",
+                "full directional throw evidence is incomplete",
+                severity="WARNING"))
         if point.airflow_cfm <= 0:
             issues.append(CatalogValidationIssue(point.model_id, "airflow_cfm", "must be positive"))
         if point.neck_velocity_fpm <= 0:
