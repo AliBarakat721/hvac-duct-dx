@@ -2573,7 +2573,6 @@ def _build_diffuser_page(app):
     app.diff_max_dp = QDoubleSpinBox()
     app.diff_max_dp.setRange(0.0, 1.0); app.diff_max_dp.setValue(0.20)
     app.diff_max_dp.setSingleStep(0.01); app.diff_max_dp.setDecimals(2)
-    app.diff_max_dp.setSpecialValueText("not applied")
     app.diff_max_dp.setSuffix(" in.w.g. total")
     app.diff_max_dp.setEnabled(False)
     ll.addWidget(_row("Max NC", app.diff_max_nc,
