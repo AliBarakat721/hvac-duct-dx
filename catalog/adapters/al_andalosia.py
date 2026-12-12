@@ -163,6 +163,10 @@ def diffuser_catalog_entry(
         "version": version,
         "table_prefix": table_prefix,
         "adapter_id": AlAndalosiaAdapter.adapter_id,
+        "source_document": "diffuser.pdf",
+        "source_sha256": (
+            "c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09"
+        ),
     }
 
 
