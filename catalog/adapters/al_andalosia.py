@@ -44,6 +44,7 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
         "verification_status": ("verification status", "status"),
         "throw_data_complete": ("throw data complete", "throw_data_complete"),
         "nc_basis_verified": ("nc basis verified", "nc_basis_verified"),
+        "nc_numeric_is_upper_bound": ("nc numeric is upper bound", "nc_numeric_is_upper_bound"),
         "throw_basis_verified": ("throw basis verified", "throw_basis_verified"),
         "source_sha256": ("source sha256", "source_sha256"),
     }
@@ -83,6 +84,7 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
             "airflow_cfm", "neck_velocity_fpm", "pressure_drop_inwg", "throw_ft",
             "nc_level", "sound_lwa_dba", "verification_status",
             "throw_data_complete", "nc_basis_verified", "throw_basis_verified",
+            "nc_numeric_is_upper_bound",
         ):
             value = mapped(row, mapping, field)
             if value is not None:
@@ -136,6 +138,7 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
                 "source_sha256": point.source_sha256,
                 "throw_data_complete": point.throw_data_complete,
                 "nc_basis_verified": point.nc_basis_verified,
+                "nc_numeric_is_upper_bound": point.nc_numeric_is_upper_bound,
                 "throw_basis_verified": point.throw_basis_verified,
             })
         return rows
