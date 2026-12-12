@@ -135,3 +135,57 @@ def test_pressure_assessment_requires_limit_for_enforced_modes():
             basis="total",
             mode="hard_limit",
         )
+
+
+@pytest.mark.parametrize(
+    ("mode", "basis", "limit", "expected"),
+    [
+        ("unspecified", "total", None, True),
+        ("hard_limit", "total", 0.10, True),
+        ("hard_limit", "total", 0.09, False),
+        ("preference", "total", 0.09, True),
+        ("hard_limit", "static", 0.10, False),
+        ("preference", "static", 0.10, True),
+    ],
+)
+def test_legacy_and_phase4_share_pressure_compliance_decisions(
+        mode, basis, limit, expected):
+    from diffuser_calculator import DiffuserModel, rank_options
+
+    model = DiffuserModel(
+        model="TEST-CCD", kind="round", size_label='6"',
+        neck_dia_inch=6, neck_area_ft2=0.20,
+        v=(200.0, 300.0), cfm=(100.0, 150.0),
+        pt=(0.10, 0.15), t100=(5.0, 7.0),
+        t50=(10.0, 14.0), t50_back=(10.0, 14.0),
+        nc=(20.0, 25.0),
+    )
+    legacy_options = rank_options(
+        100.0, catalog=[model], max_dp_inwg=limit,
+        pressure_basis=basis, pressure_limit_mode=mode, top=1,
+    )
+    assert legacy_options
+    legacy = legacy_options[0]
+
+    phase4_record = {
+        "model_id": "TEST-CCD", "family": "test-supply",
+        "neck_size": '6"', "airflow_cfm": 100.0,
+        "total_pressure_inwg": 0.10, "nc_numeric": 20.0,
+        "throw_max_ft": 10.0, "verification_status": "verified",
+    }
+    phase4 = _service({}).select(_request(
+        room_airflow_cfm=100.0,
+        equipment_airflow_cfm=100.0,
+        max_pressure_drop_inwg=limit,
+        pressure_basis=basis,
+        pressure_limit_mode=mode,
+    ))
+    # The same pressure policy is used in both engines. Legacy may retain a
+    # non-compliant candidate for diagnosis, but its approval flag must match
+    # Phase 4's automatic-selection eligibility.
+    assert legacy.pressure_ok is expected
+    assert (phase4.status is DiffuserSelectionStatus.SELECTED) is expected
+    if expected:
+        assert legacy.pressure_assessment.compliant is (
+            phase4.candidate["pressure_assessment"]["compliant"]
+        )
