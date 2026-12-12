@@ -281,3 +281,25 @@ def test_catalog_registry_rejects_records_from_a_different_source_hash():
             records=({"model_id": "M-1", "source_sha256": "b" * 64},),
             source_file="source.pdf", source_sha256="a" * 64,
         ),))
+
+
+
+def test_pressure_mode_is_part_of_legacy_selection_cache_signature():
+    from diffuser_calculator import selection_input_signature
+
+    common = (
+        400.0, 2000.0,
+        {"vertices": [[0.0, 0.0], [5.0, 0.0], [5.0, 5.0], [0.0, 5.0]],
+         "height_m": 3.0},
+        "Circular (CCD)", "office_priv", None,
+    )
+    unspecified = selection_input_signature(
+        *common, max_dp_inwg=None, pressure_limit_mode="unspecified")
+    hard = selection_input_signature(
+        *common, max_dp_inwg=0.20, pressure_limit_mode="hard_limit")
+    preference = selection_input_signature(
+        *common, max_dp_inwg=0.20, pressure_limit_mode="preference")
+    assert unspecified["pressure_limit_mode"] == "unspecified"
+    assert hard["pressure_limit_mode"] == "hard_limit"
+    assert preference["pressure_limit_mode"] == "preference"
+    assert len({str(unspecified), str(hard), str(preference)}) == 3
