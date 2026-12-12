@@ -186,6 +186,25 @@ def _operating_point_at_flow(
                     if low_value is not None and high_value is not None else None
                 )
             point["airflow_cfm"] = target_cfm
+            # Evidence flags are conjunctive: interpolation cannot promote an
+            # unverified endpoint or mix different source documents.
+            point["verification_status"] = (
+                "verified"
+                if low.get("verification_status") == "verified"
+                and high.get("verification_status") == "verified"
+                else "unverified_interpolated_bracket"
+            )
+            for evidence_flag in (
+                "nc_basis_verified", "throw_basis_verified",
+                "throw_data_complete", "static_pressure_basis_verified",
+            ):
+                point[evidence_flag] = (
+                    low.get(evidence_flag) is True
+                    and high.get(evidence_flag) is True
+                )
+            if low.get("source_sha256") != high.get("source_sha256"):
+                point["source_sha256"] = None
+                point["verification_status"] = "unverified_mixed_sources"
             # NC is not linearly interpolated: it is logarithmic/acoustic and
             # vendor ratings are reported as bands. Use the worse (higher)
             # verified endpoint as a conservative screening value.
