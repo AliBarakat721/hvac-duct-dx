@@ -3,7 +3,7 @@ Circular supply/return performance is on printed pp.6-7, 4SCD on p.11,
 and 3SCD on p.14. The calculator arrays remain a legacy representation;
 see diffuser_catalog_records.py for source-traceable normalized records.
 Square diffusers: band 0=<=20, 1=<=30, 2=<=40, 3=>40 NC (catalog colour code, 8 dB room attenuation).
-The printed 18x18 square AK differs from the stored metadata value; AK is not
+The printed 18x18 square AK anomaly (0.13) is preserved as printed; AK is not
 used in diffuser calculations, which use geometric face area."""
 CEILING_TABLE = {8: (800, 20), 10: (2000, 26), 12: (3000, 30),
                  14: (5000, 30), 16: (6400, 30)}
