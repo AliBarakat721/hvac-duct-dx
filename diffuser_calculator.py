@@ -1170,6 +1170,7 @@ class ReturnDiffuserResult:
     nc: float
     nc_label: str
     warnings: tuple[str, ...] = ()
+    pressure_basis: str = "catalog total-pressure loss; system losses not included"
     pressure_assessment: PressureAssessment | None = None
 
 
