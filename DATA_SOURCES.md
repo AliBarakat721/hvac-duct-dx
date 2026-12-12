@@ -19,8 +19,12 @@ to those sources.
   `rooftop_loader.py` and is retained under its current name so the loader and
   source-provenance record continue to identify the same input.
 - `extracted/smacna_duct_design.txt` and `extracted/catalog_diffuser.txt` are
-  cited by engineering documentation. `extracted/slices/ashrae_ch57.txt` is
-  named as the source for catalog data in `catalog_data.py`.
+  cited by engineering documentation. The Al-Andalosia `diffuser.pdf` source
+  is identified by SHA-256
+  `c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09`; its
+  binary is intentionally not committed pending redistribution-rights
+  confirmation. `extracted/slices/ashrae_ch57.txt` is named as the source for
+  catalog data in `catalog_data.py`.
 - The user-supplied ASHRAE Duct Fitting Database v4.0.0 (`ashrae_duct.sqlite`,
   accompanying `.TBL`/drawing archive, and exported CSV tables) is accessed
   through `duct_design.fitting.database`. It is installed locally by
