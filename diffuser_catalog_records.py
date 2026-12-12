@@ -107,6 +107,7 @@ _4SCD_SIDE_CFM = {
 # They are not replaced with geometric-area × velocity values; the difference
 # is retained as an audit signal because the table's AK definition is unclear.
 _SQUARE_VENDOR_CFM = _data.SQUARE_VENDOR_CFM
+_SQUARE3_SIDE_A_CFM = _data.SQUARE3_SIDE_A_CFM
 
 # AK values from the printed 4SCD table. The 18x18 entry visibly reads 0.13;
 # that anomalous raw value is preserved rather than silently changed to 1.13.
@@ -208,7 +209,11 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                     side_flow = (
                         float(_4SCD_SIDE_CFM[size][index])
                         if family == "4SCD" and size in _4SCD_SIDE_CFM
-                        else None
+                        else (
+                            float(_SQUARE3_SIDE_A_CFM[size][index])
+                            if family == "3SCD" and direction == "a"
+                            else None
+                        )
                     )
                     band = int(row[band_key][index])
                     nc_label = ("≤20", "≤30", "≤40", ">40")[band]
