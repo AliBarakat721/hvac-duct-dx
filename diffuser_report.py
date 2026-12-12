@@ -409,7 +409,9 @@ def _solve_system_diffuser(item: dict[str, Any],
         or item.get("app_key") or default_app)
     max_nc = ds.get("max_nc")
     max_nc = float(max_nc) if max_nc not in (None, 0) else None
-    max_dp = float(ds.get("max_dp", 0.20) or 0.20)
+    max_dp = (
+        float(ds["max_dp"]) if ds.get("max_dp") is not None else None
+    )
     ceiling_height = float(
         ds.get("room_h_ft") or item.get("room_h_ft") or 10.0)
     try:
@@ -418,6 +420,7 @@ def _solve_system_diffuser(item: dict[str, Any],
         returned = select_return_diffusers(
             return_cfm, application=app_key, max_nc=max_nc,
             max_dp=max_dp, ceiling_height_ft=ceiling_height,
+            pressure_limit_mode=pressure_mode,
             floor_area_ft2=_return_floor_area_ft2(item, ds))
     except ValueError as exc:
         result["return_error"] = str(exc)
