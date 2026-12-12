@@ -379,6 +379,12 @@ class DiffuserSelectionService:
                         quality_issues += (
                             "interpolation bracket mixes different source documents",
                         )
+                    if catalog.source_sha256 and any(
+                            point.get("source_sha256") != catalog.source_sha256
+                            for point in source_points):
+                        quality_issues += (
+                            "operating point does not match the registered catalog source SHA-256",
+                        )
                     if quality_issues:
                         model = str(record.get("model_id") or "unknown model")
                         quality_rejections.add(
