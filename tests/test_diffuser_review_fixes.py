@@ -189,6 +189,7 @@ def test_is_fully_compliant_requires_every_criterion(geometry):
     # Simulate a separately vendor-verified throw curve for this predicate test.
     good.throw_basis_verified = True
     good.throw_data_complete = True
+    good.nc_basis_verified = True
     good.warnings.clear()
     assert is_fully_compliant(good, configured_nc=good.nc_estimated)
     assert not is_fully_compliant(good, configured_nc=good.nc_estimated - 1)
