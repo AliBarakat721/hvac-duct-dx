@@ -1189,8 +1189,9 @@ def return_diffuser_performance(size_in: int, cfm_each: float
     i0, i1 = _bracket_indices(cfm_each, cfm_points)
     velocity = _interp(cfm_each, cfm_points, _cd.RETURN_VELOCITY_FPM)
     pressure = _interp(cfm_each, cfm_points, row["pt"])
-    nc = max(row["nc"][i0], row["nc"][i1])
-    nc_label = "<20" if nc < 20 else f"{nc:.0f}"
+    nc_raw = max(row["nc"][i0], row["nc"][i1])
+    nc = max(20.0, nc_raw)
+    nc_label = "<20" if nc_raw < 20 else f"{nc:.0f}"
     assessment = assess_pressure(
         {"total_pressure_inwg": pressure},
         basis=PressureBasis.TOTAL,
