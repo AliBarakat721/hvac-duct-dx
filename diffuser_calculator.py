@@ -1176,38 +1176,16 @@ class ReturnDiffuserResult:
 
 def return_diffuser_performance(size_in: int, cfm_each: float
                                 ) -> ReturnDiffuserResult:
-    """Calculate return CCD performance on the printed manufacturer CFM axis."""
-    try:
-        row = _cd.RETURN_CCD[size_in]
-    except KeyError as exc:
-        raise ValueError(f"Unsupported return CCD size: {size_in}") from exc
+    """Reject automatic return performance calculation without verified CFM/AK."""
+    if size_in not in _cd.RETURN_CCD:
+        raise ValueError(f"Unsupported return CCD size: {size_in}")
     if not math.isfinite(cfm_each) or cfm_each <= 0:
         raise ValueError("Return diffuser airflow must be finite and positive")
-    cfm_points = _cd.CCD[size_in]["cfm"]
-    if not cfm_points[0] <= cfm_each <= cfm_points[-1]:
-        raise ValueError("Return diffuser airflow is outside catalogue range")
-    i0, i1 = _bracket_indices(cfm_each, cfm_points)
-    velocity = _interp(cfm_each, cfm_points, _cd.RETURN_VELOCITY_FPM)
-    pressure = _interp(cfm_each, cfm_points, row["pt"])
-    nc_raw = max(row["nc"][i0], row["nc"][i1])
-    nc = max(20.0, nc_raw)
-    nc_label = "<20" if nc_raw < 20 else f"{nc:.0f}"
-    assessment = assess_pressure(
-        {"total_pressure_inwg": pressure},
-        basis=PressureBasis.TOTAL,
-        mode=PressureLimitMode.UNSPECIFIED,
+    raise ValueError(
+        "Automatic Return CCD performance is unavailable: Al-Andalosia p.7 "
+        "does not publish a CFM curve or verified effective area (AK). "
+        "Do not infer return airflow from the supply CCD table or gross neck area."
     )
-    return ReturnDiffuserResult(
-        quantity=1,
-        size_in=size_in,
-        cfm_each=cfm_each,
-        velocity_fpm=velocity,
-        pressure_drop_inwg=pressure,
-        nc=nc,
-        nc_label=nc_label,
-        pressure_assessment=assessment,
-    )
-
 
 def select_return_diffusers(
         total_return_cfm: float, application: str = "office_priv",
@@ -1225,104 +1203,11 @@ def select_return_diffusers(
     """
     if not math.isfinite(total_return_cfm) or total_return_cfm <= 0:
         raise ValueError("Total return airflow must be finite and positive")
-    resolved_mode = resolve_pressure_limit_mode(pressure_limit_mode, max_dp)
-    nc_limit = (
-        APPLICATION_NC.get(application, 35) if max_nc is None else max_nc)
-    if not math.isfinite(nc_limit) or nc_limit < 0:
-        raise ValueError("Maximum return diffuser NC must be finite and non-negative")
-    _, table4_cap, _, _ = ceiling_limits(ceiling_height_ft)
-    maximum_each = max(
-        _cd.CCD[size]["cfm"][-1] for size in _cd.RETURN_CCD
+    raise ValueError(
+        "Automatic Return CCD selection is unavailable: Al-Andalosia p.7 "
+        "does not publish a CFM curve or verified effective area (AK). "
+        "Do not infer return airflow from the supply CCD table or gross neck area."
     )
-    minimum_quantity = max(1, math.ceil(total_return_cfm / maximum_each))
-    if floor_area_ft2 is not None:
-        if (isinstance(floor_area_ft2, bool) or not math.isfinite(floor_area_ft2)
-                or floor_area_ft2 < 0):
-            raise ValueError("Return floor area must be finite and non-negative")
-        if (isinstance(max_area_per_return_ft2, bool)
-                or not math.isfinite(max_area_per_return_ft2)
-                or max_area_per_return_ft2 <= 0):
-            raise ValueError(
-                "max_area_per_return_ft2 must be finite and greater than zero")
-        minimum_quantity = max(
-            minimum_quantity,
-            math.ceil(floor_area_ft2 / max_area_per_return_ft2 - 1e-9))
-    minimum_each = min(
-        _cd.CCD[size]["cfm"][0] for size in _cd.RETURN_CCD
-    )
-    max_quantity = max(minimum_quantity, int(total_return_cfm / minimum_each))
-    candidates = []
-    pressure_rejections: list[str] = []
-    for quantity in range(minimum_quantity, max_quantity + 1):
-        cfm_each = total_return_cfm / quantity
-        for size_in, row in _cd.RETURN_CCD.items():
-            cfm_points = _cd.CCD[size_in]["cfm"]
-            if not (cfm_points[0] <= cfm_each <= cfm_points[-1]):
-                continue
-            i0, i1 = _bracket_indices(cfm_each, cfm_points)
-            velocity = _interp(cfm_each, cfm_points, _cd.RETURN_VELOCITY_FPM)
-            pressure = _interp(cfm_each, cfm_points, row["pt"])
-            nc_raw = max(row["nc"][i0], row["nc"][i1])
-            nc = max(20.0, nc_raw)
-            nc_label = "<20" if nc_raw < 20 else f"{nc:.0f}"
-            assessment = assess_pressure(
-                {"total_pressure_inwg": pressure},
-                basis=pressure_basis, mode=resolved_mode, limit_inwg=max_dp,
-            )
-            if assessment.rejection_reason:
-                pressure_rejections.append(
-                    f"{size_in}-inch return CCD at {cfm_each:.0f} CFM: "
-                    f"{assessment.rejection_reason}"
-                )
-                continue
-            if nc <= nc_limit:
-                candidates.append((
-                    quantity, assessment.ranking_value, nc, nc_label, row["area"],
-                    size_in, cfm_each, velocity, pressure, assessment,
-                ))
-    if not candidates:
-        reasons = (
-            "; ".join(pressure_rejections[:4])
-            if pressure_rejections else
-            "no return CCD meets the requested airflow, NC, and catalog velocity range"
-        )
-        raise ValueError("No return CCD selection meets the requested criteria: " + reasons)
-    quantity, _, nc, nc_label, _, size_in, cfm_each, velocity, pressure, assessment = min(candidates)
-    warnings = []
-    if cfm_each > table4_cap:
-        warnings.append(
-            f"Return airflow {cfm_each:.0f} CFM per diffuser exceeds the "
-            f"Table 4 supply-only reference of {table4_cap} CFM; review required."
-        )
-    if assessment.warning:
-        warnings.append(assessment.warning)
-    return ReturnDiffuserResult(
-        quantity=quantity,
-        size_in=size_in,
-        cfm_each=cfm_each,
-        velocity_fpm=velocity,
-        pressure_drop_inwg=pressure,
-        nc=nc,
-        nc_label=nc_label,
-        warnings=tuple(warnings),
-        pressure_assessment=assessment,
-    )
-
-
-@dataclass(frozen=True)
-class VCDSelection:
-    nominal_width_mm: int | None
-    nominal_height_mm: int | None
-    casing_width_mm: float
-    casing_height_mm: float
-    face_width_mm: float
-    face_height_mm: float
-    damper_count: int
-    per_damper_width_mm: float
-    blade_count: int | None
-    drive_arm_x_mm: int | None
-    custom_size: bool
-    warnings: tuple[str, ...]
 
 
 def _round_vcd_dimension_up(dimension_mm: float) -> int | None:
