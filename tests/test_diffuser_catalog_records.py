@@ -177,7 +177,7 @@ def test_extracted_manufacturer_source_contains_transcribed_3scd_and_nc_rows():
     source = " ".join(source_path.read_text(encoding="utf-8").split())
     source = source.replace("–", "-")
     assert "CFM each side - a 42 63 84 105 126 147 168 189" in source
-    assert "The NC levels shown are based on sound power level" in source
+    assert "NC : Noise Criteria are based on sound power level" in source
     assert "AK= 0.13" in source
 
 
