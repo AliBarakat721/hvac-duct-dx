@@ -17,7 +17,7 @@ The third-party copies are transcription references only. No record is marked `m
 
 ### Return CCD airflow provenance
 
-The p.7 return table has no printed CFM column. The previous normalized records incorrectly borrowed supply CCD CFM values by array index. This mixed two different performance curves and was removed.
+The p.7 return table has no printed CFM column or verified effective-area/AK field. The previous normalized records incorrectly borrowed supply CCD CFM values by array index. This mixed two different performance curves and was removed.
 
 The return record now derives airflow transparently:
 
@@ -52,8 +52,8 @@ Request the latest controlled Square and Circular PDFs, original Intertek report
 
 ## Tests added
 
-- Return CCD uses its own area and return velocity, not supply CFM.
-- Derived return airflow is explicitly identified as derived.
+- Return CCD no longer borrows supply CFM.
+- Missing CFM is explicit because the required effective-area/AK basis is not verified.
 - NaN and infinity are rejected by catalog validation.
 - Flow-balance checks reject non-finite values and invalid tolerances.
 
