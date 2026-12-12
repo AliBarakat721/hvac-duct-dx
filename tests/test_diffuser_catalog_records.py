@@ -138,6 +138,8 @@ def test_source_pdf_hash_and_incomplete_three_way_directional_data_are_explicit(
         "c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09"
     }
     assert all(row.source_document == "diffuser.pdf" for row in records)
+    assert all(not row.throw_basis_verified for row in records)
+    assert all(not row.nc_basis_verified for row in records)
     three_way = [row for row in records if row.family == "3SCD"]
     assert three_way
     assert all(not row.throw_data_complete for row in three_way)
