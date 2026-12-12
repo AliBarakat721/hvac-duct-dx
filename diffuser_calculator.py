@@ -1169,23 +1169,31 @@ class ReturnDiffuserResult:
     nc: float
     nc_label: str
     warnings: tuple[str, ...] = ()
+    pressure_assessment: PressureAssessment | None = None
 
 
 def return_diffuser_performance(size_in: int, cfm_each: float
                                 ) -> ReturnDiffuserResult:
-    """Calculate return CCD velocity, pressure, and NC without throw."""
+    """Calculate return CCD performance on the printed manufacturer CFM axis."""
     try:
         row = _cd.RETURN_CCD[size_in]
     except KeyError as exc:
         raise ValueError(f"Unsupported return CCD size: {size_in}") from exc
     if not math.isfinite(cfm_each) or cfm_each <= 0:
         raise ValueError("Return diffuser airflow must be finite and positive")
-    velocity = cfm_each / row["area"]
-    if not _cd.RETURN_VELOCITY_FPM[0] <= velocity <= _cd.RETURN_VELOCITY_FPM[-1]:
-        raise ValueError("Return diffuser velocity is outside catalogue range")
-    pressure = _interp(velocity, _cd.RETURN_VELOCITY_FPM, row["pt"])
-    nc = _interp(velocity, _cd.RETURN_VELOCITY_FPM, row["nc"])
+    cfm_points = _cd.CCD[size_in]["cfm"]
+    if not cfm_points[0] <= cfm_each <= cfm_points[-1]:
+        raise ValueError("Return diffuser airflow is outside catalogue range")
+    i0, i1 = _bracket_indices(cfm_each, cfm_points)
+    velocity = _interp(cfm_each, cfm_points, _cd.RETURN_VELOCITY_FPM)
+    pressure = _interp(cfm_each, cfm_points, row["pt"])
+    nc = max(row["nc"][i0], row["nc"][i1])
     nc_label = "<20" if nc < 20 else f"{nc:.0f}"
+    assessment = assess_pressure(
+        {"total_pressure_inwg": pressure},
+        basis=PressureBasis.TOTAL,
+        mode=PressureLimitMode.UNSPECIFIED,
+    )
     return ReturnDiffuserResult(
         quantity=1,
         size_in=size_in,
@@ -1194,6 +1202,7 @@ def return_diffuser_performance(size_in: int, cfm_each: float
         pressure_drop_inwg=pressure,
         nc=nc,
         nc_label=nc_label,
+        pressure_assessment=assessment,
     )
 
 
@@ -1287,6 +1296,7 @@ def select_return_diffusers(
         nc=nc,
         nc_label="<20" if nc < 20 else f"{nc:.0f}",
         warnings=tuple(warnings),
+        pressure_assessment=assessment,
     )
 
 
