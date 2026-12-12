@@ -244,3 +244,30 @@ def test_phase4_blocks_three_way_family_without_directional_airflow_evidence():
     assert any("directional airflow" in reason
                or "directional throw" in reason
                for reason in result.rejection_reasons)
+
+
+
+def test_interpolation_cannot_promote_unverified_endpoint_or_mixed_sources():
+    from diffuser_selection.service import _operating_point_at_flow
+
+    low = {
+        "model_id": "M-1", "airflow_cfm": 100.0,
+        "total_pressure_inwg": 0.10, "nc_numeric": 20.0,
+        "verification_status": "verified",
+        "nc_basis_verified": True, "throw_basis_verified": True,
+        "throw_data_complete": True, "source_sha256": "a" * 64,
+    }
+    high = {
+        **low, "airflow_cfm": 200.0, "total_pressure_inwg": 0.20,
+        "verification_status": "transcribed_needs_vendor_confirmation",
+        "nc_basis_verified": False, "throw_basis_verified": False,
+    }
+    interpolated, *_ = _operating_point_at_flow((low, high), 150.0)
+    assert interpolated["verification_status"] == "unverified_interpolated_bracket"
+    assert interpolated["nc_basis_verified"] is False
+    assert interpolated["throw_basis_verified"] is False
+
+    mixed = {**high, "source_sha256": "b" * 64}
+    interpolated_mixed, *_ = _operating_point_at_flow((low, mixed), 150.0)
+    assert interpolated_mixed["verification_status"] == "unverified_mixed_sources"
+    assert interpolated_mixed["source_sha256"] is None
