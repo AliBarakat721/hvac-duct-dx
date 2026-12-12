@@ -8,6 +8,7 @@ status. It deliberately does not treat absent vendor values as measured data.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Iterable
 
 import catalog_data as _data
@@ -24,7 +25,7 @@ class DiffuserOperatingPoint:
     neck_shape: str
     neck_size: str
     throw_direction: str
-    airflow_cfm: float
+    airflow_cfm: float | None
     calculator_airflow_cfm: float | None
     neck_velocity_fpm: float
     total_pressure_inwg: float
@@ -40,6 +41,7 @@ class DiffuserOperatingPoint:
     directional_flow_cfm_each: float | None = None
     catalog_ak_raw_ft2: float | None = None
     calculator_ak_ft2: float | None = None
+    airflow_basis: str = "catalog_table_reported"
 
 
 @dataclass(frozen=True)
@@ -170,8 +172,10 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                 face_shape="circular", face_size=f'{size} in diameter',
                 neck_shape="circular", neck_size=f'{size} in diameter',
                 throw_direction="return-no-throw-data",
-                airflow_cfm=float(_data.CCD[size]["cfm"][index]),
-                calculator_airflow_cfm=float(_data.CCD[size]["cfm"][index]),
+                # p.7 has no CFM or verified AK column. Neck area is not AK;
+                # do not derive airflow from gross area × velocity.
+                airflow_cfm=None,
+                calculator_airflow_cfm=None,
                 neck_velocity_fpm=float(velocity),
                 total_pressure_inwg=float(row["pt"][index]),
                 throw_min_ft=None, throw_max_ft=None,
@@ -179,7 +183,9 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                 sound_power_lwa_db_a=None,
                 acoustic_basis="Catalog NC column; room attenuation basis unresolved",
                 printed_page=7, verification_status="transcribed_needs_vendor_confirmation",
-                notes="Return table does not provide throw. Airflow is calculated from tabulated neck area and velocity.",
+                notes=("Return table provides no throw or printed CFM column. Airflow is unavailable "
+                       "because the required effective-area/AK basis is not established."),
+                airflow_basis="not_published_no_verified_ak",
             ))
 
     # Square/rectangular ceiling-diffuser performance tables use shared velocity
@@ -312,14 +318,35 @@ def validate_operating_points(
         if point_id in ids:
             issues.append(CatalogValidationIssue(point.model_id, "velocity", "duplicate operating point"))
         ids.add(point_id)
-        if point.airflow_cfm <= 0:
+        for field_name, value in (
+            ("neck_velocity_fpm", point.neck_velocity_fpm),
+            ("total_pressure_inwg", point.total_pressure_inwg),
+            ("calculator_airflow_cfm", point.calculator_airflow_cfm),
+            ("throw_min_ft", point.throw_min_ft),
+            ("throw_max_ft", point.throw_max_ft),
+            ("catalog_ak_raw_ft2", point.catalog_ak_raw_ft2),
+            ("calculator_ak_ft2", point.calculator_ak_ft2),
+            ("nc_numeric", point.nc_numeric),
+        ):
+            if value is not None and not math.isfinite(float(value)):
+                issues.append(CatalogValidationIssue(point.model_id, field_name, "must be finite"))
+        if point.airflow_cfm is None:
+            if point.airflow_basis != "not_published_no_verified_ak":
+                issues.append(CatalogValidationIssue(
+                    point.model_id, "airflow_cfm",
+                    "missing airflow must have an explicit unsupported-basis status"))
+        elif not math.isfinite(float(point.airflow_cfm)):
+            issues.append(CatalogValidationIssue(point.model_id, "airflow_cfm", "must be finite"))
+        elif point.airflow_cfm <= 0:
             issues.append(CatalogValidationIssue(point.model_id, "airflow_cfm", "must be positive"))
-        if point.neck_velocity_fpm <= 0:
+        if math.isfinite(float(point.neck_velocity_fpm)) and point.neck_velocity_fpm <= 0:
             issues.append(CatalogValidationIssue(point.model_id, "neck_velocity_fpm", "must be positive"))
-        if point.total_pressure_inwg < 0:
+        if math.isfinite(float(point.total_pressure_inwg)) and point.total_pressure_inwg < 0:
             issues.append(CatalogValidationIssue(point.model_id, "total_pressure_inwg", "must be non-negative"))
         if point.throw_min_ft is not None and point.throw_max_ft is not None:
-            if point.throw_min_ft < 0 or point.throw_max_ft < point.throw_min_ft:
+            if (math.isfinite(float(point.throw_min_ft))
+                    and math.isfinite(float(point.throw_max_ft))
+                    and (point.throw_min_ft < 0 or point.throw_max_ft < point.throw_min_ft)):
                 issues.append(CatalogValidationIssue(point.model_id, "throw", "invalid throw range"))
 
     for (model_id, _direction), group in groups.items():
@@ -328,7 +355,12 @@ def validate_operating_points(
         if any(right <= left for left, right in zip(velocities, velocities[1:])):
             issues.append(CatalogValidationIssue(model_id, "neck_velocity_fpm", "must be strictly increasing and unique"))
         flows = [item.airflow_cfm for item in ordered]
-        if any(right <= left for left, right in zip(flows, flows[1:])):
+        if any(value is None for value in flows):
+            if not all(value is None for value in flows):
+                issues.append(CatalogValidationIssue(
+                    model_id, "airflow_cfm",
+                    "airflow is missing for only part of this operating curve"))
+        elif any(right <= left for left, right in zip(flows, flows[1:])):
             issues.append(CatalogValidationIssue(model_id, "airflow_cfm", "must be strictly increasing"))
         pressures = [item.total_pressure_inwg for item in ordered]
         if any(right < left for left, right in zip(pressures, pressures[1:])):
@@ -381,6 +413,11 @@ def cfm_balance_issue(
 ) -> str | None:
     """Return a diagnostic when available directional flow does not reconcile."""
     flows = tuple(float(value) for value in directional_flows_cfm)
+    if (not math.isfinite(float(total_cfm))
+            or not math.isfinite(float(tolerance_cfm))
+            or tolerance_cfm < 0
+            or any(not math.isfinite(value) for value in flows)):
+        return "total, directional flows, and tolerance must be finite; tolerance must be non-negative"
     if total_cfm <= 0 or not flows or any(value < 0 for value in flows):
         return "total and directional flows must be positive/non-negative values"
     delta = abs(sum(flows) - total_cfm)

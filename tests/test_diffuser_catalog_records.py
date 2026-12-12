@@ -19,7 +19,7 @@ def test_supported_diffuser_data_normalizes_with_provenance_and_geometry():
     assert all(record.printed_page > 0 for record in records)
     assert all(record.verification_status for record in records)
     assert all(record.face_shape and record.neck_shape for record in records)
-    assert all(record.airflow_cfm > 0 and record.neck_velocity_fpm > 0 for record in records)
+    assert all((record.airflow_cfm is None or record.airflow_cfm > 0) and record.neck_velocity_fpm > 0 for record in records)
 
 
 def test_current_vendor_tables_have_ordered_operating_points_and_explicit_audit_warnings():
@@ -90,6 +90,32 @@ def test_18_in_square_ak_printed_mismatch_is_exposed_as_a_warning():
         issue.field == "AK" and issue.severity == "WARNING"
         for issue in validate_operating_points((row,))
     )
+
+
+
+def test_return_ccd_does_not_invent_cfm_without_verified_effective_area():
+    records = operating_points()
+    return_rows = [row for row in records if row.family == "CCD-return"]
+    assert return_rows
+    assert all(row.airflow_cfm is None for row in return_rows)
+    assert all(row.calculator_airflow_cfm is None for row in return_rows)
+    assert all(row.airflow_basis == "not_published_no_verified_ak" for row in return_rows)
+    assert all("effective-area/AK basis is not established" in row.notes for row in return_rows)
+
+
+def test_catalog_validator_rejects_non_finite_operating_values():
+    row = next(item for item in operating_points() if item.model_id == "CCD-6" and item.neck_velocity_fpm == 300)
+    issues = validate_operating_points((
+        replace(row, airflow_cfm=float("nan")),
+        replace(row, neck_velocity_fpm=float("inf")),
+    ))
+    assert any(issue.field == "airflow_cfm" and "finite" in issue.message for issue in issues)
+    assert any(issue.field == "neck_velocity_fpm" and "finite" in issue.message for issue in issues)
+
+
+def test_flow_balance_rejects_non_finite_inputs_and_invalid_tolerance():
+    assert "finite" in cfm_balance_issue(100, (50, float("nan")))
+    assert "tolerance" in cfm_balance_issue(100, (50, 50), tolerance_cfm=-1)
 
 
 def test_performance_exposes_clamping_warning_beyond_catalog_range():
