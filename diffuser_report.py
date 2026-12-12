@@ -438,7 +438,8 @@ def _solve_system_diffuser(item: dict[str, Any],
             "cfm_each": returned.cfm_each,
             "velocity_fpm": returned.velocity_fpm,
             "dp_inwg": returned.pressure_drop_inwg,
-            "pressure_basis": (
+            "pressure_basis": returned.pressure_basis,
+            "pressure_policy_basis": (
                 returned.pressure_assessment.basis.value
                 if returned.pressure_assessment else "total"),
             "pressure_limit_mode": (
