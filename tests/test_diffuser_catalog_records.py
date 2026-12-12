@@ -99,3 +99,51 @@ def test_performance_exposes_clamping_warning_beyond_catalog_range():
     assert result.warning is not None
     assert "outside catalog table" in result.warning
     assert "not extrapolated" in result.warning
+
+
+
+def test_legacy_curves_use_vendor_printed_cfm_axis_like_phase4():
+    from diffuser_calculator import performance
+
+    records = operating_points()
+    models = {
+        model.model: model
+        for family in ("ccd", "square", "square3")
+        for model in get_catalog(family)
+    }
+    relevant = [
+        row for row in records
+        if row.family in {"CCD-supply", "4SCD", "3SCD"}
+    ]
+    assert relevant
+    for row in relevant:
+        model = models[row.model_id]
+        result = performance(model, row.airflow_cfm)
+        assert result.pt == row.total_pressure_inwg
+        assert result.v_fpm == row.neck_velocity_fpm
+
+
+def test_legacy_nc_interpolation_uses_worse_catalog_bracket_endpoint():
+    from diffuser_calculator import performance
+
+    model = next(item for item in get_catalog("ccd") if item.model == "CCD-6")
+    midpoint = (model.cfm[0] + model.cfm[1]) / 2
+    result = performance(model, midpoint)
+    assert result.nc == max(model.nc[0], model.nc[1])
+
+
+def test_source_pdf_hash_and_incomplete_three_way_directional_data_are_explicit():
+    records = operating_points()
+    assert {row.source_sha256 for row in records} == {
+        "c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09"
+    }
+    assert all(row.source_document == "diffuser.pdf" for row in records)
+    assert all(not row.throw_basis_verified for row in records)
+    assert all(
+        row.nc_basis_verified == (row.family in {"CCD-supply", "CCD-return"})
+        for row in records
+    )
+    three_way = [row for row in records if row.family == "3SCD"]
+    assert three_way
+    assert all(not row.throw_data_complete for row in three_way)
+    assert all(row.directional_flow_cfm_each is None for row in three_way)
