@@ -45,6 +45,7 @@ class DiffuserOperatingPoint:
     throw_data_complete: bool = True
     nc_basis_verified: bool = False
     throw_basis_verified: bool = False
+    nc_numeric_is_upper_bound: bool = False
 
 
 @dataclass(frozen=True)
@@ -122,9 +123,11 @@ _SQUARE_ACOUSTIC_NOTE = (
 )
 
 
-def _nc_value_label(value: float) -> tuple[str, float | None]:
+def _nc_value_label(value: float) -> tuple[str, float]:
     if value < 20:
-        return "<20", None
+        # Treat the printed "<20" rating as a conservative numeric upper bound
+        # for screening, not as a measured NC of exactly 20.
+        return "<20", 20.0
     return f"{value:g}", float(value)
 
 
@@ -155,6 +158,7 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                 sound_power_lwa_db_a=None,
                 acoustic_basis="NC based on 10 dB room attenuation at 10 ft; source p.3",
                 nc_basis_verified=True,
+                nc_numeric_is_upper_bound=(nc_label == "<20"),
                 printed_page=6, verification_status="transcribed_needs_vendor_confirmation",
                 notes=_THROW_NOTE,
             ))
@@ -177,6 +181,7 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                 sound_power_lwa_db_a=None,
                 acoustic_basis="NC based on 10 dB room attenuation at 10 ft; source p.3",
                 nc_basis_verified=True,
+                nc_numeric_is_upper_bound=(nc_label == "<20"),
                 printed_page=7, verification_status="transcribed_needs_vendor_confirmation",
                 notes="Return table does not provide throw. Airflow is calculated from tabulated neck area and velocity.",
             ))
