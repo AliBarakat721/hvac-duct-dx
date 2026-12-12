@@ -20,6 +20,8 @@ from room_geometry import RoomGeometry
 # It does not promote production catalog records to verified status.
 TEST_VERIFIED_4SCD = [
     replace(model, nc=tuple(25.0 for _ in model.v),
+            t50=tuple(6.0 for _ in model.v),
+            t50_back=tuple(6.0 for _ in model.v),
             nc_basis_verified=True, throw_basis_verified=True)
     for model in ANDALOSIA_SUPPLY_4SCD
 ]
