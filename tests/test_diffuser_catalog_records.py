@@ -92,6 +92,33 @@ def test_18_in_square_ak_printed_mismatch_is_exposed_as_a_warning():
     )
 
 
+
+def test_return_ccd_airflow_uses_its_own_area_and_velocity_not_supply_curve():
+    records = operating_points()
+    row6 = next(row for row in records if row.model_id == "RETURN-CCD-6" and row.neck_velocity_fpm == 300)
+    row12 = next(row for row in records if row.model_id == "RETURN-CCD-12" and row.neck_velocity_fpm == 300)
+    assert row6.airflow_cfm == 0.196 * 300
+    assert row6.airflow_basis == "derived_catalog_area_times_velocity"
+    assert row6.calculator_airflow_cfm is None
+    assert row12.airflow_cfm == 0.785 * 300
+    assert "not a vendor-printed CFM value" in row12.notes
+
+
+def test_catalog_validator_rejects_non_finite_operating_values():
+    row = next(item for item in operating_points() if item.model_id == "CCD-6" and item.neck_velocity_fpm == 300)
+    issues = validate_operating_points((
+        replace(row, airflow_cfm=float("nan")),
+        replace(row, neck_velocity_fpm=float("inf")),
+    ))
+    assert any(issue.field == "airflow_cfm" and "finite" in issue.message for issue in issues)
+    assert any(issue.field == "neck_velocity_fpm" and "finite" in issue.message for issue in issues)
+
+
+def test_flow_balance_rejects_non_finite_inputs_and_invalid_tolerance():
+    assert "finite" in cfm_balance_issue(100, (50, float("nan")))
+    assert "tolerance" in cfm_balance_issue(100, (50, 50), tolerance_cfm=-1)
+
+
 def test_performance_exposes_clamping_warning_beyond_catalog_range():
     diffuser = next(item for item in get_catalog("ccd") if item.neck_dia_inch == 10)
     result = performance(diffuser, diffuser.cfm[-1] * 1.1)
