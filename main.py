@@ -3470,7 +3470,7 @@ class App(QMainWindow):
                     widget.setValue(settings[key])
             finally:
                 widget.blockSignals(False)
-        mode = settings.get("diffuser_pressure_mode", "hard_limit")
+        mode = settings.get("diffuser_pressure_mode") or "hard_limit"
         self.diff_pressure_mode.blockSignals(True)
         try:
             index = self.diff_pressure_mode.findData(mode)
