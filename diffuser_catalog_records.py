@@ -429,8 +429,21 @@ def validate_operating_points(
             ))
         if point.directional_flow_cfm_each is None:
             continue
+        if point.family == "3SCD":
+            if point.throw_direction != "a":
+                issues.append(CatalogValidationIssue(
+                    point.model_id, "directional_flow_cfm_each",
+                    "3SCD side-b airflow is not published"))
+            else:
+                issues.append(CatalogValidationIssue(
+                    point.model_id, "directional_flow_cfm_each",
+                    "3SCD side-a flow is transcribed; side-b is absent so total directional balance cannot be verified",
+                    severity="WARNING"))
+            continue
         if point.family != "4SCD":
-            issues.append(CatalogValidationIssue(point.model_id, "directional_flow_cfm_each", "unexpected directional flow for non-4SCD record"))
+            issues.append(CatalogValidationIssue(
+                point.model_id, "directional_flow_cfm_each",
+                "unexpected directional flow for non-square directional diffuser"))
             continue
         difference = abs(4 * point.directional_flow_cfm_each - point.airflow_cfm)
         if 0 < difference <= 5:
