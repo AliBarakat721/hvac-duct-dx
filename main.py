@@ -631,13 +631,15 @@ class DiffuserLayoutWorker(QThread):
             ranked = rank_options(
                 s["cfm"], application=s["app_key"], catalog=catalog,
                 max_nc=s["max_nc"], max_dp_inwg=s["max_dp"], room=room,
-                sensible_load_btuh=s["sensible_load_btuh"], top=24)
+                sensible_load_btuh=s["sensible_load_btuh"],
+                pressure_limit_mode=s.get("pressure_limit_mode"), top=24)
             if self.isInterruptionRequested():
                 return
             layout = select_layout_for_geometry(
                 geometry, s["cfm"], application=s["app_key"], catalog=catalog,
                 max_nc=s["max_nc"], max_dp_inwg=s["max_dp"],
                 sensible_load_btuh=s["sensible_load_btuh"],
+                pressure_limit_mode=s.get("pressure_limit_mode"),
                 selected_option_index=s["selected_option_index"],
                 selected_option_key=s.get("selected_option_key"),
                 cancel_check=self.isInterruptionRequested)
@@ -671,7 +673,8 @@ class DiffuserLayoutWorker(QThread):
                 quantity_options = rank_options(
                     s["cfm"], application=s["app_key"], catalog=[quantity_model],
                     max_nc=s["max_nc"], max_dp_inwg=s["max_dp"], room=room,
-                    sensible_load_btuh=s["sensible_load_btuh"], top=24)
+                    sensible_load_btuh=s["sensible_load_btuh"],
+                    pressure_limit_mode=s.get("pressure_limit_mode"), top=24)
                 if self.isInterruptionRequested():
                     return
                 quantity_option_keys = [
@@ -7068,7 +7071,8 @@ class App(QMainWindow):
             "app_key": app_key,
             "type_label": self.diff_type_combo.currentText(),
             "max_nc": max_nc_value if max_nc_value > 0 else None,
-            "max_dp": self.diff_max_dp.value(),
+            "max_dp": max_dp,
+            "pressure_limit_mode": pressure_mode,
             "selected_option_index": selected_index,
             "selected_option_key": selected_key,
         }
@@ -7079,7 +7083,7 @@ class App(QMainWindow):
              "height_m": geometry.height_m},
             snapshot["type_label"], snapshot["app_key"],
             snapshot["max_nc"], snapshot["max_dp"], selected_index,
-            selected_key)
+            selected_key, pressure_mode)
         self._cancel_diffuser_worker()
         previous = getattr(self, "_diffuser_worker", None)
         if previous is not None and previous.isRunning():
@@ -7213,7 +7217,11 @@ class App(QMainWindow):
         catalog = get_catalog(type_label)
         max_nc_val = self.diff_max_nc.value()
         max_nc = max_nc_val if max_nc_val > 0 else None
-        max_dp = self.diff_max_dp.value()
+        pressure_mode = self.diff_pressure_mode.currentData()
+        max_dp = (
+            None if pressure_mode == "unspecified"
+            else float(self.diff_max_dp.value())
+        )
         return_cfm = self.diff_return_cfm.value()
         item["return_cfm"] = return_cfm
 
@@ -7250,6 +7258,7 @@ class App(QMainWindow):
             return_selection = select_return_diffusers(
                 return_cfm, application=app_key, max_nc=max_nc,
                 max_dp=max_dp, ceiling_height_ft=h_ft,
+                pressure_limit_mode=pressure_mode,
                 floor_area_ft2=(
                     m2_to_ft2(geometry.area_m2) if geometry.is_valid
                     else None))
@@ -7269,6 +7278,11 @@ class App(QMainWindow):
                 "dp_inwg": return_selection.pressure_drop_inwg,
                 "nc": return_selection.nc,
                 "nc_label": return_selection.nc_label,
+                "pressure_basis": return_selection.pressure_assessment.basis.value,
+                "pressure_limit_mode": return_selection.pressure_assessment.mode.value,
+                "pressure_limit_inwg": return_selection.pressure_assessment.limit_inwg,
+                "pressure_comparable": return_selection.pressure_assessment.comparable,
+                "pressure_compliant": return_selection.pressure_assessment.compliant,
                 "cfm": return_cfm,
                 "warnings": list(return_selection.warnings),
             }
@@ -7301,7 +7315,8 @@ class App(QMainWindow):
                     cfm, application=app_key, catalog=catalog,
                     max_nc=max_nc, max_dp_inwg=max_dp,
                     room=room_layout_from_geometry(geometry),
-                    sensible_load_btuh=sensible_load_btuh, top=8))
+                    sensible_load_btuh=sensible_load_btuh,
+                    pressure_limit_mode=pressure_mode, top=8))
             if precomputed is not None:
                 self._diffuser_quantity_option_keys = set(
                     precomputed.get("quantity_option_keys", []))
@@ -7479,7 +7494,8 @@ class App(QMainWindow):
                 room=room_layout_from_geometry(geometry),
                 application=app_key, catalog=evaluation_catalog,
                 max_nc=max_nc,
-                max_dp_inwg=max_dp, sensible_load_btuh=sensible_load_btuh)
+                max_dp_inwg=max_dp, sensible_load_btuh=sensible_load_btuh,
+                pressure_limit_mode=pressure_mode)
             configured_nc = (
                 max_nc if max_nc is not None and max_nc > 0
                 else APPLICATION_NC.get(app_key, 35))
@@ -7521,6 +7537,7 @@ class App(QMainWindow):
                 geometry, cfm, application=app_key, catalog=catalog,
                 max_nc=max_nc, max_dp_inwg=max_dp,
                 sensible_load_btuh=sensible_load_btuh,
+                pressure_limit_mode=pressure_mode,
                 selected_option_index=selected_option_index,
                 selected_option_key=selected_option_key)
             failure_kind = layout.failure_kind
@@ -7968,7 +7985,10 @@ class App(QMainWindow):
                 type_label=selection.get("type_label", ""),
                 application=selection.get("app_key", "office_priv"),
                 max_nc=(float(selection.get("max_nc") or 0) or None),
-                max_dp_inwg=float(selection.get("max_dp", 0.20) or 0.20))
+                max_dp_inwg=(
+                    float(selection["max_dp"]) if selection.get("max_dp") is not None
+                    else None),
+                pressure_limit_mode=selection.get("pressure_limit_mode"))
             if not selection_signatures_match(
                     selection.get("input_signature"), expected_signature):
                 reason = "Fallback inputs are stale; recalculate before accepting."
