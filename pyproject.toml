@@ -74,6 +74,7 @@ include = [
   "catalog*",
   "room_engineering*",
   "diffuser_selection*",
+  "air_distribution*",
   "symbols*",
   "integration*",
   "hvac_icons*",

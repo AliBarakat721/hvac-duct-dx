@@ -344,6 +344,23 @@ def test_selection_without_physical_placements_is_explicitly_unverified():
     assert result.placement_quantity_status == "unverified"
     assert result.to_dict()["physical_placement_count"] == 0
     assert result.to_dict()["placement_quantity_status"] == "unverified"
+    screening = result.diffuser_result.candidate["air_distribution_screening"]
+    assert screening["status"] == "screened"
+    assert screening["area_basis"] == "neck"
+    assert screening["quantity"] == result.diffuser_result.quantity
+    assert screening["ao_m2"] > 0
+    assert screening["room_span_m"] == pytest.approx(5.0)
+    assert screening["throw_to_room_span_ratio_by_terminal_velocity_fpm"]["100.0"] > 0
+    assert screening["airflow_per_diffuser_cfm"] == pytest.approx(
+        result.diffuser_result.airflow_per_diffuser_cfm)
+    assert screening["throw_zone3_ft_by_terminal_velocity_fpm"]["100.0"] > 0
+    alternatives = result.diffuser_result.candidate[
+        "air_distribution_screening_alternatives"]
+    assert alternatives
+    assert any(
+        option["screening"]["status"] == "screened"
+        for option in alternatives
+    )
 
 
 def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeypatch):
@@ -414,6 +431,8 @@ def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeyp
     assert selection["calculation_source"] == "P4"
     assert selection["status"] == "p4_catalog_selected"
     assert len(selection["p4_room_results"]) == 2
+    assert "ASHRAE Zone 3 screening" in app.metrics_text
+    assert "evaluated options" in app.metrics_text
     assert set(app._p4_state["diffuser_results"]) == {
         allocation.project_room_id for allocation in allocations
     }

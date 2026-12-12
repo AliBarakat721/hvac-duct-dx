@@ -6807,14 +6807,57 @@ class App(QMainWindow):
         nc_values = {result.diffuser_result.nc_numeric for result in results}
         model_summary = next(iter(models)) if len(models) == 1 else "Multiple P4 selections"
         size_summary = next(iter(sizes)) if len(sizes) == 1 else "Multiple sizes"
-        room_lines = [
-            f"{result.project_room_id}: {result.diffuser_result.quantity} × "
-            f"{result.diffuser_result.model_id} at "
-            f"{result.allocated_room_airflow_cfm:,.0f} allocated CFM; "
-            f"catalog ΔP {result.diffuser_result.pressure_drop_inwg if result.diffuser_result.pressure_drop_inwg is not None else '—'} "
-            f"in.wg; NC {result.diffuser_result.nc_numeric if result.diffuser_result.nc_numeric is not None else '—'}"
-            for result in results
-        ]
+        room_lines = []
+        for room_result in results:
+            selected = room_result.diffuser_result
+            line = (
+                f"{room_result.project_room_id}: {selected.quantity} × "
+                f"{selected.model_id} at "
+                f"{room_result.allocated_room_airflow_cfm:,.0f} allocated CFM "
+                f"({selected.airflow_per_diffuser_cfm:,.0f} CFM each); "
+                f"catalog ΔP {selected.pressure_drop_inwg if selected.pressure_drop_inwg is not None else '—'} "
+                f"in.wg; NC {selected.nc_numeric if selected.nc_numeric is not None else '—'}"
+            )
+            screening = selected.candidate.get("air_distribution_screening", {})
+            if screening.get("status") == "screened":
+                throws_ft = screening.get("throw_zone3_ft_by_terminal_velocity_fpm", {})
+                if screening.get("mounting_height_m") is not None:
+                    line += f"; mounting height {screening['mounting_height_m']:.2f} m"
+                if screening.get("room_span_m") is not None:
+                    line += f"; room bounding span {screening['room_span_m']:.2f} m"
+                line += (
+                    f"; ASHRAE Zone 3 screening T50/T100/T150 = "
+                    f"{throws_ft.get('50.0', float('nan')):.1f}/"
+                    f"{throws_ft.get('100.0', float('nan')):.1f}/"
+                    f"{throws_ft.get('150.0', float('nan')):.1f} ft"
+                )
+                if screening.get("catalog_height_airflow_status") == "above_transcribed_limit":
+                    line += "; ceiling-height airflow exceeds unverified catalog page-5 advisory"
+            else:
+                line += f"; ASHRAE screening: {screening.get('status', 'unavailable')}"
+            alternatives = selected.candidate.get(
+                "air_distribution_screening_alternatives", [])
+            alternative_labels = []
+            for alternative in alternatives[:3]:
+                alternative_screen = alternative.get("screening", {})
+                if alternative_screen.get("status") == "screened":
+                    t100 = alternative_screen.get(
+                        "throw_zone3_ft_by_terminal_velocity_fpm", {}).get("100.0")
+                    if t100 is not None:
+                        alternative_labels.append(
+                            f"{alternative.get('model_id')} "
+                            f"({alternative.get('quantity')} ×, "
+                            f"{alternative.get('airflow_per_diffuser_cfm', 0):.0f} CFM each, "
+                            f"T100 {t100:.1f} ft)"
+                        )
+                else:
+                    alternative_labels.append(
+                        f"{alternative.get('model_id')} "
+                        f"({alternative_screen.get('status', 'unavailable')})"
+                    )
+            if alternative_labels:
+                line += "; evaluated options: " + ", ".join(alternative_labels)
+            room_lines.append(line)
         item = self.cart[sys_name]
         item["diffuser_selection"] = {
             "success": True,
@@ -6831,10 +6874,14 @@ class App(QMainWindow):
             "t50_ft": 0.0,
             "positions": [],
             "warnings": [
-                "P4 catalog selection does not calculate spatial placement, throw, "
-                "or ADPI; complete and verify diffuser placement separately."
+                "P4 includes generic ASHRAE Zone 3 throw screening only; actual jet trajectory, "
+                "spatial placement, and ADPI still require separate validation."
             ] + [warning for result in results
-                 for warning in result.diffuser_result.warnings],
+                 for warning in (
+                     result.diffuser_result.warnings
+                     + tuple(result.diffuser_result.candidate.get(
+                         "air_distribution_screening", {}).get("warnings", ()))
+                 )],
             "errors": [],
             "p4_room_results": [result.to_dict() for result in results],
             "room_w_ft": float(self.diff_width.value()),
@@ -6850,7 +6897,7 @@ class App(QMainWindow):
         self.diff_metrics_lbl.setText(
             "<b>P4 allocation-based diffuser selection</b><br>"
             + "<br>".join(room_lines)
-            + "<br><b>Spatial layout, throw and ADPI are not calculated by P4.</b>")
+            + "<br><b>ASHRAE throw values are screening estimates only; actual jet trajectory, spatial layout and ADPI are not calculated.</b>")
         self._populate_diffuser_candidate_choices([], 0)
         for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
             button = getattr(self, name, None)
