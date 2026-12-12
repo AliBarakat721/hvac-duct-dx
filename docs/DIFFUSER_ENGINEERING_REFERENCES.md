@@ -78,6 +78,9 @@ of copyrighted handbook or manufacturer tables.
 - The Legacy return-CCD selector uses the same pressure policy and printed-CFM
   interpolation. The UI persists the pressure mode per project and includes
   it in the cached-selection fingerprint.
+- A printed circular NC `<20` is treated as a conservative 20.0 upper bound
+  (with an explicit provenance flag) in both engines; it is not represented as
+  a measured NC of exactly 20.
 
 ## Project data status and limits
 
