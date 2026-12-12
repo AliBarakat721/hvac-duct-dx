@@ -371,18 +371,27 @@ def validate_operating_points(
             ("throw_max_ft", point.throw_max_ft, False),
             ("nc_numeric", point.nc_numeric, False),
         )
+        finite_values: dict[str, float] = {}
         for field_name, value, strictly_positive in numeric_fields:
             if value is None:
                 continue
-            if (isinstance(value, bool) or not math.isfinite(float(value))
-                    or (value <= 0 if strictly_positive else value < 0)):
+            try:
+                numeric_value = float(value)
+            except (TypeError, ValueError, OverflowError):
+                numeric_value = math.nan
+            valid = (
+                not isinstance(value, bool)
+                and math.isfinite(numeric_value)
+                and (numeric_value > 0 if strictly_positive else numeric_value >= 0)
+            )
+            if not valid:
                 qualifier = "finite and positive" if strictly_positive else "finite and non-negative"
                 issues.append(CatalogValidationIssue(
                     point.model_id, field_name, f"must be {qualifier}"))
-        if (point.throw_min_ft is not None and point.throw_max_ft is not None
-                and math.isfinite(float(point.throw_min_ft))
-                and math.isfinite(float(point.throw_max_ft))
-                and point.throw_max_ft < point.throw_min_ft):
+            else:
+                finite_values[field_name] = numeric_value
+        if ("throw_min_ft" in finite_values and "throw_max_ft" in finite_values
+                and finite_values["throw_max_ft"] < finite_values["throw_min_ft"]):
             issues.append(CatalogValidationIssue(point.model_id, "throw", "invalid throw range"))
         if isinstance(point.printed_page, bool) or point.printed_page < 1:
             issues.append(CatalogValidationIssue(
