@@ -6793,7 +6793,19 @@ class App(QMainWindow):
                 raise ValueError(
                     f"No P4 diffuser family maps to {self.diff_type_combo.currentText()!r}.")
             max_nc_value = float(self.diff_max_nc.value())
-            max_nc = max_nc_value if max_nc_value > 0 else None
+            from diffuser_calculator import APPLICATION_NC
+            app_map = {
+                "Office (Private)": "office_priv", "Office (Open Plan)": "office_open",
+                "Conference / Meeting": "conference", "Classroom": "classroom",
+                "Hospital / Clinic": "hospital", "Residential": "residential",
+                "Retail / Showroom": "retail", "Industrial": "industrial",
+                "Server Room": "server_room",
+            }
+            app_key = app_map.get(self.diff_app_combo.currentText(), "office_priv")
+            max_nc = (
+                max_nc_value if max_nc_value > 0
+                else APPLICATION_NC.get(app_key, 35)
+            )
             from integration.p4_dependency_coordinator import invalidate_for_diffuser_change
 
             for allocation in target_allocations:
