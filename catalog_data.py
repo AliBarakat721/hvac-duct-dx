@@ -142,8 +142,10 @@ CCD={6: {'area': 0.196,
              (46, 52),
              (51, 58)]}}
 
-# Return round ceiling diffuser catalogue (p.7). The "<20" catalogue entries
-# are represented as 19 for numeric limit checks and formatted as "<20".
+# Return round ceiling diffuser catalogue (p.7). The "<20" values are encoded
+# as 19 only for legacy compatibility; 19 is a sentinel, not a measured NC 19.
+# The normalized audit records map this sentinel to nc_numeric=None. Do not use
+# the legacy sentinel as an exact acoustic value in new selection logic.
 RETURN_VELOCITY_FPM = [300, 400, 500, 600, 700, 800, 1000, 1200, 1400, 1600]
 RETURN_CCD = {
     6: {
