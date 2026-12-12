@@ -121,10 +121,6 @@ def evaluate_selected_diffuser_screening(
             room_dimensions_m, (str, bytes)
         ):
             room_dimensions_output = list(room_dimensions_m)
-        else:
-            warnings.append(
-                "Room dimensions are incomplete or invalid; room-span comparison was omitted."
-            )
     result: dict[str, Any] = {
         "model_id": model_id,
         "family": family,
