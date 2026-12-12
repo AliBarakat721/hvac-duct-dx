@@ -39,6 +39,12 @@ class FakeWidget:
     def currentData(self):
         return self._value
 
+    def findData(self, value):
+        return 0 if value == self._value else -1
+
+    def setCurrentIndex(self, index):
+        self._value = "hard_limit" if index == 0 else self._value
+
     def setEnabled(self, enabled):
         self.enabled = enabled
 
