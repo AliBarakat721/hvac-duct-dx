@@ -236,7 +236,12 @@ def evaluate_candidate(
 ) -> CandidateEvaluation:
     """Evaluate one Phase 1 selection result against a requirement."""
     policy = policy or SelectionPolicy()
-    quantity = max(1, int(requirement.quantity or 1))
+    quantity_is_valid = (
+        isinstance(requirement.quantity, int)
+        and not isinstance(requirement.quantity, bool)
+        and requirement.quantity >= 1
+    )
+    quantity = requirement.quantity if quantity_is_valid else 1
 
     # Effective per-unit requirement: margins are applied once, here.
     base_total = _positive(requirement.required_total_capacity_btuh) or 0.0
@@ -296,6 +301,10 @@ def evaluate_candidate(
     warnings: list[str] = []
     failures: list[str] = []
     statuses: set[CompatibilityStatus] = set()
+
+    if not quantity_is_valid:
+        statuses.add(CompatibilityStatus.INVALID_REQUIREMENT)
+        failures.append("requirement quantity must be a positive integer")
 
     if requirement.status is not RequirementStatus.VALID:
         statuses.add(CompatibilityStatus.INVALID_REQUIREMENT)

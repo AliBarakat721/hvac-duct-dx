@@ -118,6 +118,41 @@ class SelectionPolicy:
         default_factory=lambda: dict(DEFAULT_APPLICATION_CATEGORIES)
     )
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.version, str) or not self.version.strip():
+            raise ValueError("selection policy version must be a non-empty string")
+        margins = (
+            "capacity_margin_percent", self.capacity_margin_percent,
+            "sensible_margin_percent", self.sensible_margin_percent,
+            "airflow_margin_percent", self.airflow_margin_percent,
+            "heating_margin_percent", self.heating_margin_percent,
+        )
+        for field_name, value in zip(margins[::2], margins[1::2]):
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(float(value)) or value < 0):
+                raise ValueError(f"{field_name} must be finite and non-negative")
+        for field_name, value in (
+            ("max_oversize_ratio", self.max_oversize_ratio),
+            ("preferred_oversize_ratio", self.preferred_oversize_ratio),
+        ):
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(float(value)) or value < 1):
+                raise ValueError(f"{field_name} must be finite and at least 1")
+        if self.preferred_oversize_ratio > self.max_oversize_ratio:
+            raise ValueError("preferred_oversize_ratio cannot exceed max_oversize_ratio")
+        for field_name in ("require_sensible", "require_heating", "require_airflow",
+                           "report_missing_optional"):
+            if not isinstance(getattr(self, field_name), bool):
+                raise ValueError(f"{field_name} must be boolean")
+        if not isinstance(self.application_categories, Mapping):
+            raise ValueError("application_categories must be a mapping")
+        for category_key, categories in self.application_categories.items():
+            if not isinstance(category_key, str) or not category_key.strip():
+                raise ValueError("application category keys must be non-empty strings")
+            if (not isinstance(categories, (tuple, list))
+                    or any(not isinstance(item, str) or not item.strip() for item in categories)):
+                raise ValueError("each application category value must be a sequence of non-empty strings")
+
     def categories_for(self, application: str) -> tuple[str, ...]:
         return tuple(
             self.application_categories.get(
@@ -364,8 +399,8 @@ def _first_number(source: Mapping[str, Any], keys: tuple[str, ...]) -> float:
 
 
 def _optional_number(source: Mapping[str, Any], *keys: str) -> float | None:
-    value = _first_number(source, keys)
-    return value if value else None
+    value, state, _, _ = _parse_input_number(source, keys)
+    return value if state == "extracted" else None
 
 
 def _require_room_ready_for_calculation(
@@ -522,12 +557,32 @@ def requirement_from_room(
                 f"sensible load {sensible:,.0f} exceeds total load {total:,.0f}",
             )
         )
-    if quantity < 1:
-        issues.append(RequirementIssue("quantity", "quantity must be at least 1"))
-    if required_esp_inwg is not None and required_esp_inwg < 0:
-        issues.append(RequirementIssue("required_esp_inwg", "ESP must not be negative"))
-    if max_sound_dba is not None and max_sound_dba < 0:
-        issues.append(RequirementIssue("max_sound_dba", "sound limit must not be negative"))
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1:
+        issues.append(RequirementIssue("quantity", "quantity must be a positive integer"))
+
+    def validate_optional_constraint(
+        field_name: str, value: float | None, *, strictly_positive: bool = False,
+    ) -> float | None:
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            issues.append(RequirementIssue(field_name, f"{field_name} must be a finite number"))
+            return None
+        number = float(value)
+        if not math.isfinite(number):
+            issues.append(RequirementIssue(field_name, f"{field_name} must be finite"))
+            return None
+        if number < 0 or (strictly_positive and number <= 0):
+            qualifier = "positive" if strictly_positive else "non-negative"
+            issues.append(RequirementIssue(field_name, f"{field_name} must be {qualifier}"))
+            return None
+        return number
+
+    required_esp_inwg = validate_optional_constraint(
+        "required_esp_inwg", required_esp_inwg, strictly_positive=True,
+    )
+    max_sound_dba = validate_optional_constraint("max_sound_dba", max_sound_dba)
+    voltage_v = validate_optional_constraint("voltage_v", voltage_v, strictly_positive=True)
     resolved_application = application or source.application or APPLICATION_DUCT_SPLIT
     if resolved_application not in policy.application_categories:
         issues.append(

@@ -243,3 +243,57 @@ def test_mapping_requirement_records_original_units_for_each_input():
     assert requirement.provenance["input_units"] == {
         "total": "kw", "sensible": "kw", "heating": "kw", "airflow": "m3/h",
     }
+
+
+def test_optional_zero_design_temperature_is_preserved():
+    source = RoomEngineeringInput.from_mapping({
+        **_room(),
+        "design_indoor_db_c": 0.0,
+        "design_indoor_wb_c": 0,
+        "design_outdoor_db_c": 0,
+    })
+    assert source.design_indoor_db_c == 0.0
+    assert source.design_indoor_wb_c == 0.0
+    assert source.design_outdoor_db_c == 0.0
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("required_esp_inwg", float("nan")),
+        ("required_esp_inwg", float("inf")),
+        ("max_sound_dba", float("nan")),
+        ("max_sound_dba", float("-inf")),
+        ("voltage_v", float("nan")),
+        ("voltage_v", True),
+        ("required_esp_inwg", True),
+    ],
+)
+def test_optional_engineering_constraints_reject_non_finite_or_boolean_values(field, value):
+    requirement = requirement_from_room(_room(), **{field: value})
+    assert requirement.status is RequirementStatus.INVALID
+    assert any(issue.field == field for issue in requirement.issues)
+    assert getattr(requirement, field) is None
+
+
+@pytest.mark.parametrize("quantity", [True, 1.5, "2", 0, -1])
+def test_quantity_requires_positive_integer(quantity):
+    requirement = requirement_from_room(_room(), quantity=quantity)
+    assert requirement.status is RequirementStatus.INVALID
+    assert any(issue.field == "quantity" for issue in requirement.issues)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"capacity_margin_percent": float("nan")},
+        {"airflow_margin_percent": float("inf")},
+        {"max_oversize_ratio": 0.9},
+        {"preferred_oversize_ratio": 1.6},
+        {"require_airflow": 1},
+        {"application_categories": {"diffuser": "not-a-sequence"}},
+    ],
+)
+def test_selection_policy_rejects_invalid_policy_values(kwargs):
+    with pytest.raises(ValueError):
+        SelectionPolicy(**kwargs)
