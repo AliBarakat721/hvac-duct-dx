@@ -1156,6 +1156,7 @@ class App(QMainWindow):
             "diffuser_type": self.diff_type_combo.currentText(),
             "diffuser_max_nc": float(self.diff_max_nc.value()),
             "diffuser_max_dp_inwg": float(self.diff_max_dp.value()),
+            "diffuser_pressure_mode": str(self.diff_pressure_mode.currentData()),
             "energy_hours_per_year": int(self.hours_per_year.value()),
             "energy_tariff": self.tariff.text(),
             "energy_currency": self.currency_sym.text(),
@@ -3424,6 +3425,11 @@ class App(QMainWindow):
             if widget.findText(settings[key]) < 0:
                 raise ProjectFileError(
                     f"Unsupported project setting {key}: {settings[key]!r}.")
+        pressure_mode = settings.get("diffuser_pressure_mode")
+        if pressure_mode is not None and pressure_mode not in {
+                "unspecified", "hard_limit", "preference"}:
+            raise ProjectFileError(
+                f"Unsupported project setting diffuser_pressure_mode: {pressure_mode!r}.")
         for key, widget in (
                 ("diffuser_max_nc", self.diff_max_nc),
                 ("diffuser_max_dp_inwg", self.diff_max_dp),
@@ -3462,6 +3468,17 @@ class App(QMainWindow):
                     widget.setValue(settings[key])
             finally:
                 widget.blockSignals(False)
+        mode = settings.get("diffuser_pressure_mode") or "hard_limit"
+        self.diff_pressure_mode.blockSignals(True)
+        try:
+            index = self.diff_pressure_mode.findData(mode)
+            if index < 0:
+                raise ProjectFileError(
+                    f"Unsupported diffuser pressure mode: {mode!r}.")
+            self.diff_pressure_mode.setCurrentIndex(index)
+            self.diff_max_dp.setEnabled(mode != "unspecified")
+        finally:
+            self.diff_pressure_mode.blockSignals(False)
 
     def _validate_project_selection_inputs(self, inputs):
         for key, widget in (
@@ -6401,6 +6418,7 @@ class App(QMainWindow):
             self.diff_height,
             self.diff_max_nc,
             self.diff_max_dp,
+            self.diff_pressure_mode,
             self.diff_return_cfm,
             self.diff_vcd_width_mm,
             self.diff_vcd_height_mm,
@@ -6446,6 +6464,17 @@ class App(QMainWindow):
             self.diff_max_nc.setValue(float(ds.get("max_nc") or 0.0))
             self.diff_max_dp.setValue(float(
                 ds.get("max_dp") if ds.get("max_dp") is not None else 0.20))
+            saved_pressure_mode = ds.get("pressure_limit_mode")
+            if saved_pressure_mode is None:
+                saved_pressure_mode = (
+                    "hard_limit" if ds.get("max_dp") is not None
+                    else "unspecified"
+                )
+            pressure_mode_index = self.diff_pressure_mode.findData(saved_pressure_mode)
+            self.diff_pressure_mode.setCurrentIndex(
+                pressure_mode_index if pressure_mode_index >= 0
+                else self.diff_pressure_mode.findData("hard_limit"))
+            self.diff_max_dp.setEnabled(saved_pressure_mode != "unspecified")
         finally:
             for widget, was_blocked in previous_signal_states:
                 widget.blockSignals(was_blocked)
@@ -6757,7 +6786,24 @@ class App(QMainWindow):
                 raise ValueError(
                     f"No P4 diffuser family maps to {self.diff_type_combo.currentText()!r}.")
             max_nc_value = float(self.diff_max_nc.value())
-            max_nc = max_nc_value if max_nc_value > 0 else None
+            from diffuser_calculator import APPLICATION_NC
+            app_map = {
+                "Office (Private)": "office_priv", "Office (Open Plan)": "office_open",
+                "Conference / Meeting": "conference", "Classroom": "classroom",
+                "Hospital / Clinic": "hospital", "Residential": "residential",
+                "Retail / Showroom": "retail", "Industrial": "industrial",
+                "Server Room": "server_room",
+            }
+            app_key = app_map.get(self.diff_app_combo.currentText(), "office_priv")
+            max_nc = (
+                max_nc_value if max_nc_value > 0
+                else APPLICATION_NC.get(app_key, 35)
+            )
+            pressure_mode = self.diff_pressure_mode.currentData()
+            pressure_limit = (
+                None if pressure_mode == "unspecified"
+                else float(self.diff_max_dp.value())
+            )
             from integration.p4_dependency_coordinator import invalidate_for_diffuser_change
 
             for allocation in target_allocations:
@@ -6786,7 +6832,9 @@ class App(QMainWindow):
                         allocation.room_required_airflow_cfm),
                     family=family,
                     max_nc=max_nc,
-                    max_pressure_drop_inwg=float(self.diff_max_dp.value()),
+                    max_pressure_drop_inwg=pressure_limit,
+                    pressure_basis="total",
+                    pressure_limit_mode=pressure_mode,
                 ))
         except (KeyError, TypeError, ValueError, IndexError, RuntimeError) as exc:
             self._show_p4_diffuser_error(sys_name, str(exc))
@@ -6889,7 +6937,8 @@ class App(QMainWindow):
             "room_h_ft": float(self.diff_height.value()),
             "type_label": self.diff_type_combo.currentText(),
             "max_nc": max_nc,
-            "max_dp": float(self.diff_max_dp.value()),
+            "max_dp": pressure_limit,
+            "pressure_limit_mode": pressure_mode,
         }
         self.diff_model_name.setText(
             f"P4 catalog selection: {total_quantity} diffuser(s) across "
