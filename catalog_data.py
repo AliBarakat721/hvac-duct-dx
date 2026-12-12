@@ -3,13 +3,26 @@ Circular supply/return performance is on printed pp.6-7, 4SCD on p.11,
 and 3SCD on p.14. The calculator arrays remain a legacy representation;
 see diffuser_catalog_records.py for source-traceable normalized records.
 Square diffusers: band 0=<=20, 1=<=30, 2=<=40, 3=>40 NC (catalog colour code, 8 dB room attenuation).
-The printed 18x18 square AK differs from the stored metadata value; AK is not
-used in diffuser calculations, which use geometric face area."""
+The printed 18x18 square AK (0.13) differs from legacy metadata (1.13); both
+are retained for audit, and neither is used in diffuser calculations, which use
+geometric face area."""
 CEILING_TABLE = {8: (800, 20), 10: (2000, 26), 12: (3000, 30),
                  14: (5000, 30), 16: (6400, 30)}
 VEL8=[200, 300, 400, 500, 600, 700, 800, 900]
 PT8=[0.019, 0.039, 0.067, 0.1, 0.14, 0.19, 0.24, 0.3]
 VC=[300, 400, 500, 600, 700, 800, 1000, 1200, 1400, 1600]
+# Manufacturer-printed total airflow CFM for square ceiling diffuser tables.
+# Keep separate from calculator_airflow_cfm (= geometric neck area × velocity):
+# the source table's rounded CFM values are not always identical.
+SQUARE_VENDOR_CFM = {
+    6: (50, 75, 100, 125, 150, 175, 200, 225),
+    9: (112, 168, 224, 280, 336, 392, 448, 504),
+    12: (200, 300, 400, 500, 600, 700, 800, 900),
+    15: (312, 468, 624, 780, 936, 1092, 1248, 1404),
+    18: (450, 675, 900, 1125, 1350, 1575, 1800, 2025),
+    21: (612, 918, 1224, 1530, 1836, 2142, 2448, 2754),
+    24: (800, 1200, 1600, 2000, 2400, 2800, 3200, 3600),
+}
 SQUARE={6: {'area': 0.25,
      'band3': [0, 0, 0, 1, 1, 2, 2, 3],
      'band4': [0, 0, 0, 1, 1, 2, 2, 3],
