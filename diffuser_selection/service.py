@@ -161,7 +161,8 @@ def _operating_point_quality_issues(
     family = str(record.get("family") or "")
     if family == "3SCD":
         issues.append(
-            "3SCD side-b airflow is not published; full three-way distribution is unverified"
+            "directional airflow: 3SCD side-b airflow is not published; "
+            "full three-way distribution is unverified"
         )
     elif family == "4SCD" and record.get("directional_flow_cfm_each") is None:
         issues.append("directional airflow data required for this square diffuser are missing")
