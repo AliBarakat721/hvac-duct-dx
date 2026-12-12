@@ -87,8 +87,8 @@ def solve(name, cfm, room, application, type_key, delta_t=None,
         ft_to_m(room.room_h_ft))
     layout = select_layout_for_geometry(
         geometry, cfm, application=application,
-        catalog=get_catalog(TYPES[type_key]), max_dp_inwg=0.20,
-        delta_t_f=delta_t)
+        catalog=get_catalog(TYPES[type_key]), max_dp_inwg=None,
+        pressure_limit_mode="unspecified", delta_t_f=delta_t)
     if not layout.success or layout.performance is None:
         return {
             "system": name,
