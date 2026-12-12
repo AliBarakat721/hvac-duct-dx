@@ -152,4 +152,15 @@ def test_source_pdf_hash_and_incomplete_three_way_directional_data_are_explicit(
     three_way = [row for row in records if row.family == "3SCD"]
     assert three_way
     assert all(not row.throw_data_complete for row in three_way)
-    assert all(row.directional_flow_cfm_each is None for row in three_way)
+    assert all(
+        row.directional_flow_cfm_each is not None
+        if row.throw_direction == "a"
+        else row.directional_flow_cfm_each is None
+        for row in three_way
+    )
+    three_way_9_300_a = next(
+        row for row in three_way
+        if row.model_id == "3SCD-9" and row.neck_velocity_fpm == 300
+        and row.throw_direction == "a"
+    )
+    assert three_way_9_300_a.directional_flow_cfm_each == 63
