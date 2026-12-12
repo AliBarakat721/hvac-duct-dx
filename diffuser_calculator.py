@@ -787,6 +787,7 @@ class DiffuserModel:
     band: tuple[int, ...] | None = None      # colour band (square)
     directional_throw_complete: bool = True
     throw_basis_verified: bool = False
+    nc_basis_verified: bool = False
 
     @property
     def cfm_min(self) -> float: return self.cfm[0]
@@ -813,7 +814,8 @@ def _build() -> tuple[list[DiffuserModel], list[DiffuserModel], list[DiffuserMod
             f"CCD-{s}", "round", f'{s}"', s, d["area"], tuple(_cd.VC),
             tuple(d["cfm"]), tuple(d["pt"]),
             tuple(float(a) for a, _ in d["th"]), tuple(float(b) for _, b in d["th"]),
-            tuple(float(b) for _, b in d["th"]), nc=tuple(d["nc"])))
+            tuple(float(b) for _, b in d["th"]), nc=tuple(d["nc"]),
+            nc_basis_verified=True))
     for s, d in sorted(_cd.SQUARE.items()):
         cfm = tuple(float(c) for c in _cd.SQUARE_VENDOR_CFM[s])
         neck_area = d["area"]
@@ -1124,6 +1126,7 @@ class DiffuserSelection:
     rationale: dict[str, object] = field(default_factory=dict)
     throw_data_complete: bool = True
     throw_basis_verified: bool = False
+    nc_basis_verified: bool = False
 
 
 def ceiling_limits(height_ft: float) -> tuple[int, float, float, list[str]]:
@@ -1586,7 +1589,12 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
             viol.append(f"ΔP {p.pt:.3f} > limit {limit:.2f} in.w.g.")
     elif pressure_assessment.warning:
         viol.append(pressure_assessment.warning)
-    if evaluated_nc > max_nc:
+    if max_nc is not None and d.nc is None:
+        viol.append(
+            "NC basis unverified: square diffuser provides a colour-coded NC "
+            "band, not a numeric NC value for this requested limit."
+        )
+    elif max_nc is not None and evaluated_nc > max_nc:
         viol.append(f"Noise NC {evaluated_label} above limit {max_nc:.0f}")
     if q > cfm_cap:
         viol.append(f"{q:.0f} CFM/diffuser exceeds Table 4 limit ({cfm_cap:.0f})")
@@ -1650,6 +1658,7 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         pressure_assessment=pressure_assessment,
         throw_data_complete=d.directional_throw_complete,
         throw_basis_verified=d.throw_basis_verified,
+        nc_basis_verified=d.nc_basis_verified,
         rationale={"catalog_nc": round(p.nc, 1), "room_nc_limit": float(max_nc),
                    "listener_distance_ft": listener_distance_ft,
                    "listener_distance_correction_db": correction_db,
@@ -1978,11 +1987,13 @@ def evaluate_layout(total_cfm: float,
 def _selection_rank_key(sel: DiffuserSelection) -> tuple:
     """Prefer catalog-valid, throw-screened options before acoustic ties."""
     catalog_warning = any(
-        warning.startswith("Neck velocity ") for warning in sel.warnings)
+        warning.startswith(("Neck velocity ", "Airflow "))
+        for warning in sel.warnings)
     table4_airflow_warning = any(
         "CFM/diffuser exceeds Table 4" in warning for warning in sel.warnings)
     acoustic_warning = any(
-        warning.startswith("Noise NC ") for warning in sel.warnings)
+        warning.startswith(("Noise NC ", "NC basis unverified"))
+        for warning in sel.warnings)
     lo, hi = PREFERRED_NECK_FPM
     outside_preferred_neck_band = not lo <= sel.neck_velocity_fpm <= hi
     return (
@@ -2068,6 +2079,7 @@ def _selection_rationale(sel: DiffuserSelection) -> dict[str, object]:
             "Catalog total-pressure loss; duct and fitting losses are excluded."),
         "throw_basis_verified": sel.throw_basis_verified,
         "throw_data_complete": sel.throw_data_complete,
+        "nc_basis_verified": sel.nc_basis_verified,
 
         "jet_collision_screening": (
             "Potential overlap flagged; direction and occupied-zone velocity not verified"
@@ -2476,6 +2488,7 @@ def is_fully_compliant(selection: "DiffuserSelection",
         and bool(selection.pressure_ok)
         and bool(selection.throw_data_complete)
         and bool(selection.throw_basis_verified)
+        and bool(selection.nc_basis_verified)
         and selection.nc_estimated <= configured_nc
         and not any("CFM/diffuser exceeds Table 4" in warning
                     for warning in selection.warnings)
