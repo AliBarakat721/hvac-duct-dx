@@ -7438,6 +7438,7 @@ class App(QMainWindow):
                     key: previous_selection[key]
                     for key in (
                         "app_key", "type_label", "max_nc", "max_dp",
+                        "pressure_limit_mode",
                         "room_w_ft", "room_l_ft", "room_h_ft",
                     )
                     if key in previous_selection
@@ -7464,7 +7465,7 @@ class App(QMainWindow):
         input_signature = selection_input_signature(
             cfm, sensible_load_btuh, geometry_signature, type_label,
             app_key, max_nc, max_dp, selected_option_index,
-            selected_option_key)
+            selected_option_key, pressure_mode)
         self.diff_apply_fallback_btn.setEnabled(False)
         cached_layout = None
         saved_diffusers = (cad_room.get("diffusers", []) or []
@@ -7630,6 +7631,7 @@ class App(QMainWindow):
                 "selected_option_index": selected_option_index,
                 "selected_option_key": selected_option_key,
                 "max_nc": max_nc_val, "max_dp": max_dp,
+                "pressure_limit_mode": pressure_mode,
                 "is_cad": cad_room is not None,
                 "fallback_available": fallback,
                 "fallback_accepted": False,
@@ -7764,6 +7766,7 @@ class App(QMainWindow):
             "room_w_ft": w_ft, "room_l_ft": l_ft, "room_h_ft": h_ft,
             "app_key": app_key, "type_label": type_label,
             "max_nc": max_nc_val, "max_dp": max_dp,
+            "pressure_limit_mode": pressure_mode,
             "warnings": list(layout.warnings), "errors": [],
             "geometry_signature": geometry_signature,
             "wall_clearance_ok": layout.wall_clearance_ok,
@@ -8460,7 +8463,16 @@ class App(QMainWindow):
         app_key = selection.get("app_key", "office_priv")
         type_label = selection.get("type_label", "Circular")
         max_nc = selection.get("max_nc") or None
-        max_dp = float(selection.get("max_dp", 0.20) or 0.20)
+        pressure_mode = selection.get("pressure_limit_mode")
+        if pressure_mode is None:
+            pressure_mode = (
+                "hard_limit" if selection.get("max_dp") is not None
+                else "unspecified"
+            )
+        max_dp = (
+            float(selection["max_dp"]) if selection.get("max_dp") is not None
+            else None
+        )
         sensible_load = float(item.get("sensible_btu", 0) or 0)
         sensible_load_btuh = sensible_load if sensible_load > 0 else None
 
@@ -8481,7 +8493,8 @@ class App(QMainWindow):
             options = rank_options(
                 cfm, application=app_key, catalog=get_catalog(type_label),
                 max_nc=max_nc, max_dp_inwg=max_dp, room=room_layout,
-                sensible_load_btuh=sensible_load_btuh, top=24)
+                sensible_load_btuh=sensible_load_btuh,
+                pressure_limit_mode=pressure_mode, top=24)
             if not options:
                 return None
             return options[resolve_option_index(
@@ -8496,6 +8509,7 @@ class App(QMainWindow):
                 return select_return_diffusers(
                     return_cfm, application=app_key, max_nc=max_nc,
                     max_dp=max_dp, ceiling_height_ft=room_layout.room_h_ft,
+                    pressure_limit_mode=pressure_mode,
                     floor_area_ft2=room_layout.floor_area_ft2)
             except ValueError:
                 return None
