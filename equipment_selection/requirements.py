@@ -364,8 +364,8 @@ def _first_number(source: Mapping[str, Any], keys: tuple[str, ...]) -> float:
 
 
 def _optional_number(source: Mapping[str, Any], *keys: str) -> float | None:
-    value = _first_number(source, keys)
-    return value if value else None
+    value, state, _, _ = _parse_input_number(source, keys)
+    return value if state == "extracted" else None
 
 
 def _require_room_ready_for_calculation(
@@ -522,12 +522,27 @@ def requirement_from_room(
                 f"sensible load {sensible:,.0f} exceeds total load {total:,.0f}",
             )
         )
-    if quantity < 1:
-        issues.append(RequirementIssue("quantity", "quantity must be at least 1"))
-    if required_esp_inwg is not None and required_esp_inwg < 0:
-        issues.append(RequirementIssue("required_esp_inwg", "ESP must not be negative"))
-    if max_sound_dba is not None and max_sound_dba < 0:
-        issues.append(RequirementIssue("max_sound_dba", "sound limit must not be negative"))
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1:
+        issues.append(RequirementIssue("quantity", "quantity must be a positive integer"))
+
+    def validate_optional_constraint(field_name: str, value: float | None) -> float | None:
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            issues.append(RequirementIssue(field_name, f"{field_name} must be a finite number"))
+            return None
+        number = float(value)
+        if not math.isfinite(number):
+            issues.append(RequirementIssue(field_name, f"{field_name} must be finite"))
+            return None
+        if number < 0:
+            issues.append(RequirementIssue(field_name, f"{field_name} must not be negative"))
+            return None
+        return number
+
+    required_esp_inwg = validate_optional_constraint("required_esp_inwg", required_esp_inwg)
+    max_sound_dba = validate_optional_constraint("max_sound_dba", max_sound_dba)
+    voltage_v = validate_optional_constraint("voltage_v", voltage_v)
     resolved_application = application or source.application or APPLICATION_DUCT_SPLIT
     if resolved_application not in policy.application_categories:
         issues.append(
