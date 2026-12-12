@@ -6874,7 +6874,7 @@ class App(QMainWindow):
             "room_h_ft": float(self.diff_height.value()),
             "type_label": self.diff_type_combo.currentText(),
             "max_nc": max_nc,
-            "max_dp": max_dp,
+            "max_dp": pressure_limit,
             "pressure_limit_mode": pressure_mode,
         }
         self.diff_model_name.setText(
