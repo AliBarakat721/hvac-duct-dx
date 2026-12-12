@@ -20,6 +20,10 @@ from dataclasses import dataclass, field, replace
 from typing import Callable, Literal
 
 import catalog_data as _cd
+from diffuser_selection.pressure_policy import (
+    PressureAssessment, PressureBasis, PressureLimitMode,
+    assess_pressure, resolve_pressure_limit_mode,
+)
 from room_geometry import RoomGeometry
 
 logger = logging.getLogger(__name__)
@@ -244,9 +248,10 @@ def selection_input_signature(
         total_cfm: float, sensible_load_btuh: float | None,
         geometry_signature: dict[str, object], type_label: str,
         application: str, max_nc: float | None,
-        max_dp_inwg: float,
+        max_dp_inwg: float | None,
         selected_option_index: int | None = None,
-        selected_option_key: str | None = None) -> dict[str, object]:
+        selected_option_key: str | None = None,
+        pressure_limit_mode: PressureLimitMode | str | None = None) -> dict[str, object]:
     """Stable inputs required to safely reuse a cached diffuser selection.
 
     The returned mapping always contains the *same* keys, including the
@@ -269,7 +274,10 @@ def selection_input_signature(
         "type_label": str(type_label),
         "application": str(application),
         "max_nc": float(max_nc) if max_nc is not None else None,
-        "max_dp_inwg": float(max_dp_inwg),
+        "max_dp_inwg": (
+            float(max_dp_inwg) if max_dp_inwg is not None else None),
+        "pressure_limit_mode": resolve_pressure_limit_mode(
+            pressure_limit_mode, max_dp_inwg).value,
         "selected_option_key": (
             str(selected_option_key) if selected_option_key else None),
         "selected_option_index": (
@@ -282,7 +290,9 @@ def selection_signature_from_stored(
         total_cfm: float, sensible_load_btuh: float | None,
         geometry_signature: dict[str, object], type_label: str,
         application: str, max_nc: float | None,
-        max_dp_inwg: float) -> dict[str, object]:
+        max_dp_inwg: float | None,
+        pressure_limit_mode: PressureLimitMode | str | None = None
+        ) -> dict[str, object]:
     """Rebuild the signature that a stored selection was written with.
 
     Readers must go through this helper instead of calling
@@ -295,7 +305,9 @@ def selection_signature_from_stored(
         total_cfm, sensible_load_btuh, geometry_signature, type_label,
         application, max_nc, max_dp_inwg,
         selection.get("selected_option_index"),
-        selection.get("selected_option_key"))
+        selection.get("selected_option_key"),
+        pressure_limit_mode if pressure_limit_mode is not None
+        else selection.get("pressure_limit_mode"))
 
 
 def selection_signatures_match(saved: object, current: dict[str, object]) -> bool:
@@ -773,6 +785,9 @@ class DiffuserModel:
     t50_back: tuple[float, ...]     # 3-way back-side throw (= t50 otherwise)
     nc: tuple[float, ...] | None = None      # numeric NC (round)
     band: tuple[int, ...] | None = None      # colour band (square)
+    directional_throw_complete: bool = True
+    throw_basis_verified: bool = False
+    nc_basis_verified: bool = False
 
     @property
     def cfm_min(self) -> float: return self.cfm[0]
@@ -799,9 +814,10 @@ def _build() -> tuple[list[DiffuserModel], list[DiffuserModel], list[DiffuserMod
             f"CCD-{s}", "round", f'{s}"', s, d["area"], tuple(_cd.VC),
             tuple(d["cfm"]), tuple(d["pt"]),
             tuple(float(a) for a, _ in d["th"]), tuple(float(b) for _, b in d["th"]),
-            tuple(float(b) for _, b in d["th"]), nc=tuple(d["nc"])))
+            tuple(float(b) for _, b in d["th"]), nc=tuple(d["nc"]),
+            nc_basis_verified=True))
     for s, d in sorted(_cd.SQUARE.items()):
-        cfm = tuple(float(c) for c in d["cfm"])
+        cfm = tuple(float(c) for c in _cd.SQUARE_VENDOR_CFM[s])
         neck_area = d["area"]
         s4.append(DiffuserModel(
             f"4SCD-{s}", "square", f'{s}×{s}"', s, neck_area, tuple(_cd.VEL8), cfm,
@@ -811,8 +827,9 @@ def _build() -> tuple[list[DiffuserModel], list[DiffuserModel], list[DiffuserMod
         s3.append(DiffuserModel(
             f"3SCD-{s}", "square3", f'{s}×{s}"', s, neck_area, tuple(_cd.VEL8), cfm,
             tuple(_cd.PT8), tuple(float(a) for a, _ in d["tha"]),
-            tuple(float(b) for _, b in d["tha"]), tuple(float(b) for _, b in d["thb"]),
-            band=tuple(d["band3"])))
+            tuple(float(b) for _, b in d["tha"]),
+            tuple(float(b) for _, b in d["thb"]),
+            band=tuple(d["band3"]), directional_throw_complete=False))
     return ccd, s4, s3
 
 
@@ -835,33 +852,56 @@ class Perf:
     pt: float
     t100: float
     t50: float
-    t50_back: float
+    t50_back: float | None
     nc: float
     nc_label: str
     in_range: bool
     warning: str | None = None
 
 
+def _bracket_indices(value: float, points: Sequence[float]) -> tuple[int, int]:
+    """Return the catalog bracket for an airflow value."""
+    if value <= points[0]:
+        return 0, 0
+    if value >= points[-1]:
+        last = len(points) - 1
+        return last, last
+    for index in range(len(points) - 1):
+        if points[index] <= value <= points[index + 1]:
+            return index, index + 1
+    last = len(points) - 1
+    return last, last
+
+
 def performance(d: DiffuserModel, q_each: float) -> Perf:
-    """Interpolate the catalog table at the actual airflow (CFM)."""
-    v = q_each / d.neck_area_ft2
-    # tabulated CFM uses the same area, so interpolate on velocity
-    pt = _interp(v, d.v, d.pt)
-    t100 = _interp(v, d.v, d.t100)
-    t50 = _interp(v, d.v, d.t50)
-    t50b = _interp(v, d.v, d.t50_back)
+    """Interpolate manufacturer performance against its printed airflow axis.
+
+    Manufacturer CFM is the independent variable. Geometric neck area is not
+    substituted for the manufacturer's effective area (AK), so q/neck_area
+    must not be used to reconstruct the printed neck velocity. NC is screened
+    conservatively using the worse endpoint of the airflow bracket, matching
+    the Phase 4 policy.
+    """
+    i0, i1 = _bracket_indices(q_each, d.cfm)
+    v = _interp(q_each, d.cfm, d.v)
+    pt = _interp(q_each, d.cfm, d.pt)
+    t100 = _interp(q_each, d.cfm, d.t100)
+    t50 = _interp(q_each, d.cfm, d.t50)
+    t50b = (
+        _interp(q_each, d.cfm, d.t50_back)
+        if d.t50_back is not None else None
+    )
     if d.nc is not None:
-        nc = _interp(v, d.v, d.nc)
+        nc = max(d.nc[i0], d.nc[i1])
         label = "<20" if nc < 20 else f"{nc:.0f}"
         nc_out = max(nc, 20.0) if nc < 20 else nc
     else:
-        i = max(0, min(len(d.v) - 2, sum(1 for x in d.v if x <= v) - 1))
-        b = max(d.band[i], d.band[i + 1]) if v > d.v[0] else d.band[0]
-        nc_out, label = BAND_NC[b], BAND_LABEL[b]
-    ok = d.v[0] <= v <= d.v[-1]
+        band = max(d.band[i0], d.band[i1])
+        nc_out, label = BAND_NC[band], BAND_LABEL[band]
+    ok = d.cfm[0] <= q_each <= d.cfm[-1]
     warning = None if ok else (
-        f"Neck velocity {v:.0f} FPM outside catalog table "
-        f"({d.v[0]:.0f}-{d.v[-1]:.0f}); endpoint values are clamped, "
+        f"Airflow {q_each:.0f} CFM outside catalog table "
+        f"({d.cfm[0]:.0f}-{d.cfm[-1]:.0f}); endpoint values are clamped, "
         "not extrapolated."
     )
     return Perf(v, pt, t100, t50, t50b, nc_out, label, ok, warning)
@@ -985,6 +1025,8 @@ _RULE_PREFIXES = (
     ("Noise NC", "R-NC"), ("Supply ΔT", "R-TABLE4"),
     ("T50/L", "R-TL-BAND"), ("Only ", "R-MIN-QTY"),
     ("Potential jet interaction", "R-JET-COLLISION"),
+    ("Throw data incomplete", "R-THROW-DATA"),
+    ("Throw basis unverified", "R-THROW-DATA"),
 )
 
 
@@ -1080,7 +1122,11 @@ class DiffuserSelection:
     max_nc_limit: float | None = None
     pressure_ok: bool = True
     max_dp_limit_inwg: float | None = None
+    pressure_assessment: PressureAssessment | None = None
     rationale: dict[str, object] = field(default_factory=dict)
+    throw_data_complete: bool = True
+    throw_basis_verified: bool = False
+    nc_basis_verified: bool = False
 
 
 def ceiling_limits(height_ft: float) -> tuple[int, float, float, list[str]]:
@@ -1123,23 +1169,31 @@ class ReturnDiffuserResult:
     nc: float
     nc_label: str
     warnings: tuple[str, ...] = ()
+    pressure_assessment: PressureAssessment | None = None
 
 
 def return_diffuser_performance(size_in: int, cfm_each: float
                                 ) -> ReturnDiffuserResult:
-    """Calculate return CCD velocity, pressure, and NC without throw."""
+    """Calculate return CCD performance on the printed manufacturer CFM axis."""
     try:
         row = _cd.RETURN_CCD[size_in]
     except KeyError as exc:
         raise ValueError(f"Unsupported return CCD size: {size_in}") from exc
     if not math.isfinite(cfm_each) or cfm_each <= 0:
         raise ValueError("Return diffuser airflow must be finite and positive")
-    velocity = cfm_each / row["area"]
-    if not _cd.RETURN_VELOCITY_FPM[0] <= velocity <= _cd.RETURN_VELOCITY_FPM[-1]:
-        raise ValueError("Return diffuser velocity is outside catalogue range")
-    pressure = _interp(velocity, _cd.RETURN_VELOCITY_FPM, row["pt"])
-    nc = _interp(velocity, _cd.RETURN_VELOCITY_FPM, row["nc"])
+    cfm_points = _cd.CCD[size_in]["cfm"]
+    if not cfm_points[0] <= cfm_each <= cfm_points[-1]:
+        raise ValueError("Return diffuser airflow is outside catalogue range")
+    i0, i1 = _bracket_indices(cfm_each, cfm_points)
+    velocity = _interp(cfm_each, cfm_points, _cd.RETURN_VELOCITY_FPM)
+    pressure = _interp(cfm_each, cfm_points, row["pt"])
+    nc = max(row["nc"][i0], row["nc"][i1])
     nc_label = "<20" if nc < 20 else f"{nc:.0f}"
+    assessment = assess_pressure(
+        {"total_pressure_inwg": pressure},
+        basis=PressureBasis.TOTAL,
+        mode=PressureLimitMode.UNSPECIFIED,
+    )
     return ReturnDiffuserResult(
         quantity=1,
         size_in=size_in,
@@ -1148,32 +1202,33 @@ def return_diffuser_performance(size_in: int, cfm_each: float
         pressure_drop_inwg=pressure,
         nc=nc,
         nc_label=nc_label,
+        pressure_assessment=assessment,
     )
 
 
 def select_return_diffusers(
         total_return_cfm: float, application: str = "office_priv",
-        max_nc: float | None = None, max_dp: float = 0.20,
+        max_nc: float | None = None, max_dp: float | None = None,
         ceiling_height_ft: float = 10.0,
         floor_area_ft2: float | None = None,
-        max_area_per_return_ft2: float = MAX_AREA_PER_DIFFUSER_FT2
+        max_area_per_return_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
+        pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
+        pressure_limit_mode: PressureLimitMode | str | None = None
         ) -> ReturnDiffuserResult:
-    """Choose the fewest return CCDs meeting neck velocity, NC, and pressure limits.
+    """Select return CCDs using the same explicit pressure policy as supply.
 
-    When ``floor_area_ft2`` is given, at least one return is used per
-    ``max_area_per_return_ft2`` of floor area.
+    The return catalog is interpolated on its printed CFM axis. An omitted
+    pressure limit does not create the historical 0.20 in.w.g. cap.
     """
     if not math.isfinite(total_return_cfm) or total_return_cfm <= 0:
         raise ValueError("Total return airflow must be finite and positive")
-    if not math.isfinite(max_dp) or max_dp < 0:
-        raise ValueError("Maximum return diffuser pressure must be finite and non-negative")
+    resolved_mode = resolve_pressure_limit_mode(pressure_limit_mode, max_dp)
     nc_limit = (
         APPLICATION_NC.get(application, 35) if max_nc is None else max_nc)
     if not math.isfinite(nc_limit) or nc_limit < 0:
         raise ValueError("Maximum return diffuser NC must be finite and non-negative")
     _, table4_cap, _, _ = ceiling_limits(ceiling_height_ft)
-    maximum_each = _cd.RETURN_VELOCITY_FPM[-1] * max(
-        row["area"] for row in _cd.RETURN_CCD.values())
+    maximum_each = max(row["cfm"][-1] for row in _cd.RETURN_CCD.values())
     minimum_quantity = max(1, math.ceil(total_return_cfm / maximum_each))
     if floor_area_ft2 is not None:
         if (isinstance(floor_area_ft2, bool) or not math.isfinite(floor_area_ft2)
@@ -1187,33 +1242,51 @@ def select_return_diffusers(
         minimum_quantity = max(
             minimum_quantity,
             math.ceil(floor_area_ft2 / max_area_per_return_ft2 - 1e-9))
-    minimum_each = _cd.RETURN_VELOCITY_FPM[0] * min(
-        row["area"] for row in _cd.RETURN_CCD.values())
+    minimum_each = min(row["cfm"][0] for row in _cd.RETURN_CCD.values())
     max_quantity = max(minimum_quantity, int(total_return_cfm / minimum_each))
     candidates = []
+    pressure_rejections: list[str] = []
     for quantity in range(minimum_quantity, max_quantity + 1):
         cfm_each = total_return_cfm / quantity
         for size_in, row in _cd.RETURN_CCD.items():
-            velocity = cfm_each / row["area"]
-            if not (_cd.RETURN_VELOCITY_FPM[0] <= velocity
-                    <= _cd.RETURN_VELOCITY_FPM[-1]):
+            cfm_points = _cd.CCD[size_in]["cfm"]
+            if not (cfm_points[0] <= cfm_each <= cfm_points[-1]):
                 continue
-            pressure = _interp(velocity, _cd.RETURN_VELOCITY_FPM, row["pt"])
-            nc = _interp(velocity, _cd.RETURN_VELOCITY_FPM, row["nc"])
-            if nc <= nc_limit and pressure <= max_dp:
+            i0, i1 = _bracket_indices(cfm_each, cfm_points)
+            velocity = _interp(cfm_each, cfm_points, _cd.RETURN_VELOCITY_FPM)
+            pressure = _interp(cfm_each, cfm_points, row["pt"])
+            nc = max(row["nc"][i0], row["nc"][i1])
+            assessment = assess_pressure(
+                {"total_pressure_inwg": pressure},
+                basis=pressure_basis, mode=resolved_mode, limit_inwg=max_dp,
+            )
+            if assessment.rejection_reason:
+                pressure_rejections.append(
+                    f"{size_in}-inch return CCD at {cfm_each:.0f} CFM: "
+                    f"{assessment.rejection_reason}"
+                )
+                continue
+            if nc <= nc_limit:
                 candidates.append((
-                    quantity, pressure, nc, row["area"], size_in,
-                    cfm_each, velocity))
+                    quantity, assessment.ranking_value, nc, row["area"],
+                    size_in, cfm_each, velocity, pressure, assessment,
+                ))
     if not candidates:
-        raise ValueError(
-            "No return CCD selection meets NC, pressure, and catalogue velocity limits")
-    quantity, pressure, nc, _, size_in, cfm_each, velocity = min(candidates)
-    warnings = ()
-    if cfm_each > table4_cap:
-        warnings = (
-            (f"Return airflow {cfm_each:.0f} CFM per diffuser exceeds the "
-             f"Table 4 supply-only reference of {table4_cap} CFM; review required."),
+        reasons = (
+            "; ".join(pressure_rejections[:4])
+            if pressure_rejections else
+            "no return CCD meets the requested airflow, NC, and catalog velocity range"
         )
+        raise ValueError("No return CCD selection meets the requested criteria: " + reasons)
+    quantity, _, nc, _, size_in, cfm_each, velocity, pressure, assessment = min(candidates)
+    warnings = []
+    if cfm_each > table4_cap:
+        warnings.append(
+            f"Return airflow {cfm_each:.0f} CFM per diffuser exceeds the "
+            f"Table 4 supply-only reference of {table4_cap} CFM; review required."
+        )
+    if assessment.warning:
+        warnings.append(assessment.warning)
     return ReturnDiffuserResult(
         quantity=quantity,
         size_in=size_in,
@@ -1222,7 +1295,8 @@ def select_return_diffusers(
         pressure_drop_inwg=pressure,
         nc=nc,
         nc_label="<20" if nc < 20 else f"{nc:.0f}",
-        warnings=warnings,
+        warnings=tuple(warnings),
+        pressure_assessment=assessment,
     )
 
 
@@ -1484,24 +1558,53 @@ def listener_distance_correction_db(listener_distance_ft: float | None) -> tuple
 
 
 def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | None,
-              max_nc: float, max_dp: float, cfm_cap: float,
+              max_nc: float, max_dp: float | None, cfm_cap: float,
               min_qty: int, delta_t_f: float | None = None,
               include_tl_screening: bool = True,
               listener_distance_ft: float | None = None,
               max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
-              min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
+              min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
+              pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
+              pressure_limit_mode: PressureLimitMode | str | None = None
               ) -> DiffuserSelection:
     q = total_cfm / n
     p = performance(d, q)
     correction_db, correction_status = listener_distance_correction_db(listener_distance_ft)
     evaluated_nc = max(0.0, p.nc + correction_db)
     evaluated_label = f"{evaluated_nc:.0f}" if evaluated_nc >= 20 else "<20"
+    resolved_pressure_mode = resolve_pressure_limit_mode(pressure_limit_mode, max_dp)
+    pressure_assessment = assess_pressure(
+        {"total_pressure_inwg": p.pt}, basis=pressure_basis,
+        mode=resolved_pressure_mode, limit_inwg=max_dp,
+    )
     viol: list[str] = []
     if p.warning:
         viol.append(p.warning)
-    if p.pt > max_dp:
-        viol.append(f"ΔP {p.pt:.3f} > limit {max_dp:.2f} in.wg")
-    if evaluated_nc > max_nc:
+    if not d.directional_throw_complete:
+        viol.append(
+            "Throw data incomplete: 3SCD source provides side-a airflow only; "
+            "the second throw range is not explicitly direction-labelled and "
+            "side-b airflow is absent. Full directional coverage is unverified."
+        )
+    if not d.throw_basis_verified:
+        viol.append(
+            "Throw basis unverified: catalog min/max throw endpoints are not "
+            "validated as T100/T50 terminal-velocity ratings; T50/L is screening only."
+        )
+    if pressure_assessment.rejection_reason:
+        if pressure_assessment.value_inwg is None:
+            viol.append(f"ΔP unavailable: {pressure_assessment.rejection_reason}")
+        else:
+            limit = pressure_assessment.limit_inwg
+            viol.append(f"ΔP {p.pt:.3f} > limit {limit:.2f} in.w.g.")
+    elif pressure_assessment.warning:
+        viol.append(pressure_assessment.warning)
+    if max_nc is not None and d.nc is None:
+        viol.append(
+            "NC basis unverified: square diffuser provides a colour-coded NC "
+            "band, not a numeric NC value for this requested limit."
+        )
+    elif max_nc is not None and evaluated_nc > max_nc:
         viol.append(f"Noise NC {evaluated_label} above limit {max_nc:.0f}")
     if q > cfm_cap:
         viol.append(f"{q:.0f} CFM/diffuser exceeds Table 4 limit ({cfm_cap:.0f})")
@@ -1544,7 +1647,8 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         + 45.0 * n
         + 0.25 * evaluated_nc
         + _neck_velocity_penalty(p.v_fpm)
-        + 40.0 * p.pt
+        + (40.0 * pressure_assessment.ranking_value
+           if math.isfinite(pressure_assessment.ranking_value) else 0.0)
         + 6.0 * (aspect - 1.0)
         - 4.0 * d.neck_dia_inch
     )
@@ -1559,8 +1663,12 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         score=round(score, 2), delta_t_f=delta_t_f,
         delta_t_limit_f=ceiling_limits(room.room_h_ft)[2]
         if room is not None else None, max_nc_limit=max_nc,
-        pressure_ok=p.pt <= max_dp + 1e-9,
+        pressure_ok=pressure_assessment.compliant is not False,
         max_dp_limit_inwg=max_dp,
+        pressure_assessment=pressure_assessment,
+        throw_data_complete=d.directional_throw_complete,
+        throw_basis_verified=d.throw_basis_verified,
+        nc_basis_verified=d.nc_basis_verified,
         rationale={"catalog_nc": round(p.nc, 1), "room_nc_limit": float(max_nc),
                    "listener_distance_ft": listener_distance_ft,
                    "listener_distance_correction_db": correction_db,
@@ -1664,8 +1772,12 @@ def evaluate_layout(total_cfm: float,
                     top: int | object = _ARG_UNSET,
                     total_load_btuh: float | None | object = _ARG_UNSET,
                     sensible_load_btuh: float | None | object = _ARG_UNSET,
+                    pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
+                    pressure_limit_mode: PressureLimitMode | str | None = None,
                     max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
-                    min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
+                    min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
+                    pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
+                    pressure_limit_mode: PressureLimitMode | str | None = None
                     ) -> tuple[DiffuserSelection, list[DiffuserSelection]]:
     """Evaluate a fixed layout using ``(total_cfm, positions_ft, room, ...)``.
 
@@ -1684,6 +1796,8 @@ def evaluate_layout(total_cfm: float,
         "top": top,
         "total_load_btuh": total_load_btuh,
         "sensible_load_btuh": sensible_load_btuh,
+        "pressure_basis": pressure_basis,
+        "pressure_limit_mode": pressure_limit_mode,
     }
     if args and isinstance(args[0], str):
         if len(args) > 2:
@@ -1713,12 +1827,14 @@ def evaluate_layout(total_cfm: float,
         "application": "office_priv",
         "catalog": ANDALOSIA_SUPPLY_CCD,
         "max_nc": None,
-        "max_dp_inwg": 0.20,
+        "max_dp_inwg": None,
         "listener_distance_ft": None,
         "delta_t_f": None,
         "top": 5,
         "total_load_btuh": None,
         "sensible_load_btuh": None,
+        "pressure_basis": PressureBasis.TOTAL,
+        "pressure_limit_mode": None,
     }
     values = {
         name: default if value is _ARG_UNSET else value
@@ -1736,6 +1852,8 @@ def evaluate_layout(total_cfm: float,
     top = values["top"]
     total_load_btuh = values["total_load_btuh"]
     sensible_load_btuh = values["sensible_load_btuh"]
+    pressure_basis = values["pressure_basis"]
+    pressure_limit_mode = values["pressure_limit_mode"]
     if positions_ft is None:
         raise TypeError("evaluate_layout requires positions_ft")
     if room is None:
@@ -1793,7 +1911,9 @@ def evaluate_layout(total_cfm: float,
             include_tl_screening=False,
             listener_distance_ft=listener_distance_ft,
             max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
-            min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
+            min_area_per_diffuser_ft2=min_area_per_diffuser_ft2,
+            pressure_basis=pressure_basis,
+            pressure_limit_mode=pressure_limit_mode)
         p = performance(model, total_cfm / len(positions_ft))
         band = _band(model.kind, room)
         r_hi, r_lo, adpi_ok, char_l = _t50_l_ratios(
@@ -1839,12 +1959,18 @@ def evaluate_layout(total_cfm: float,
             undershoot = max(0.0, lo_b - r_lo)
             overshoot = max(0.0, r_hi - hi_b)
             adpi_penalty = 800.0 + 250.0 * (undershoot + overshoot)
+        pressure_score = (
+            40.0 * sel.pressure_assessment.ranking_value
+            if sel.pressure_assessment is not None
+            and math.isfinite(sel.pressure_assessment.ranking_value)
+            else 0.0
+        )
         sel.score = round(
             adpi_penalty
             + 45.0 * sel.qty
             + 0.25 * p.nc
             + _neck_velocity_penalty(p.v_fpm)
-            + 40.0 * p.pt
+            + pressure_score
             + 6.0 * (aspect - 1.0)
             - 4.0 * model.neck_dia_inch,
             2)
@@ -1871,11 +1997,13 @@ def evaluate_layout(total_cfm: float,
 def _selection_rank_key(sel: DiffuserSelection) -> tuple:
     """Prefer catalog-valid, throw-screened options before acoustic ties."""
     catalog_warning = any(
-        warning.startswith("Neck velocity ") for warning in sel.warnings)
+        warning.startswith(("Neck velocity ", "Airflow "))
+        for warning in sel.warnings)
     table4_airflow_warning = any(
         "CFM/diffuser exceeds Table 4" in warning for warning in sel.warnings)
     acoustic_warning = any(
-        warning.startswith("Noise NC ") for warning in sel.warnings)
+        warning.startswith(("Noise NC ", "NC basis unverified"))
+        for warning in sel.warnings)
     lo, hi = PREFERRED_NECK_FPM
     outside_preferred_neck_band = not lo <= sel.neck_velocity_fpm <= hi
     return (
@@ -1885,6 +2013,8 @@ def _selection_rank_key(sel: DiffuserSelection) -> tuple:
         acoustic_warning,
         not sel.pressure_ok,
         sel.qty,
+        (sel.pressure_assessment.ranking_value
+         if sel.pressure_assessment is not None else float("inf")),
         outside_preferred_neck_band,
         -sel.neck_area_ft2,
         _hard_warning_count(sel.warnings),
@@ -1929,7 +2059,38 @@ def _selection_rationale(sel: DiffuserSelection) -> dict[str, object]:
             if rule_statuses.get("R-NC-BASIS") == "unresolved"
             else "Acoustic screening"),
         "pressure_ok": pressure_ok,
-        "pressure_basis": "catalog total-pressure loss; system losses not included",
+        "pressure_basis": (
+            sel.pressure_assessment.basis.value
+            if sel.pressure_assessment is not None else "total"),
+        "pressure_limit_mode": (
+            sel.pressure_assessment.mode.value
+            if sel.pressure_assessment is not None else "unspecified"),
+        "pressure_value_inwg": (
+            sel.pressure_assessment.value_inwg
+            if sel.pressure_assessment is not None else sel.pressure_drop_inwg),
+        "pressure_limit_inwg": (
+            sel.pressure_assessment.limit_inwg
+            if sel.pressure_assessment is not None else None),
+        "pressure_comparable": (
+            sel.pressure_assessment.comparable
+            if sel.pressure_assessment is not None else False),
+        "pressure_decision": (
+            "PREFERENCE_EXCEEDED" if sel.pressure_assessment is not None
+            and sel.pressure_assessment.mode is PressureLimitMode.PREFERENCE
+            and sel.pressure_assessment.warning
+            else "PREFERENCE_MET" if sel.pressure_assessment is not None
+            and sel.pressure_assessment.mode is PressureLimitMode.PREFERENCE
+            else "PASS" if sel.pressure_assessment is not None
+            and sel.pressure_assessment.compliant is True
+            else "FAIL" if sel.pressure_assessment is not None
+            and sel.pressure_assessment.compliant is False
+            else "NOT_APPLICABLE"),
+        "pressure_basis_note": (
+            "Catalog total-pressure loss; duct and fitting losses are excluded."),
+        "throw_basis_verified": sel.throw_basis_verified,
+        "throw_data_complete": sel.throw_data_complete,
+        "nc_basis_verified": sel.nc_basis_verified,
+
         "jet_collision_screening": (
             "Potential overlap flagged; direction and occupied-zone velocity not verified"
             if jet_collision_flagged
@@ -2191,7 +2352,7 @@ def _alternative_polygon_layouts(
 
 def rank_options(total_cfm: float, application: str = "office_priv",
                  catalog: list[DiffuserModel] = ANDALOSIA_SUPPLY_CCD,
-                 max_nc: float | None = None, max_dp_inwg: float = 0.20,
+                 max_nc: float | None = None, max_dp_inwg: float | None = None,
                  room: RoomLayout | None = None, delta_t_f: float | None = None,
                  max_qty: int = 24, top: int = 8,
                  total_load_btuh: float | None = None,
@@ -2199,7 +2360,9 @@ def rank_options(total_cfm: float, application: str = "office_priv",
                  strict: bool = False,
                  listener_distance_ft: float | None = None,
                  max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
-                 min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
+                 min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
+                 pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
+                 pressure_limit_mode: PressureLimitMode | str | None = None
                  ) -> list[DiffuserSelection]:
     """All catalog candidates, best first (strict=True drops any candidate that violates a rule).  Candidates with warnings=[] pass every rule.
 
@@ -2258,10 +2421,14 @@ def rank_options(total_cfm: float, application: str = "office_priv",
             v = q / d.neck_area_ft2
             if v < d.v[0] * 0.75 or v > d.v[-1] * 1.25:
                 continue
-            c = _evaluate(d, n, total_cfm, room, max_nc, max_dp_inwg,
-                          cfm_cap, qty_lo, listener_distance_ft=listener_distance_ft,
-                          max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
-                          min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
+            c = _evaluate(
+                d, n, total_cfm, room, max_nc, max_dp_inwg,
+                cfm_cap, qty_lo, listener_distance_ft=listener_distance_ft,
+                max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
+                min_area_per_diffuser_ft2=min_area_per_diffuser_ft2,
+                pressure_basis=pressure_basis,
+                pressure_limit_mode=pressure_limit_mode,
+            )
             c.warnings = c.warnings + extra
             c.delta_t_f = delta_t_f
             c.delta_t_limit_f = float(dt_max)
@@ -2286,14 +2453,16 @@ def rank_options(total_cfm: float, application: str = "office_priv",
 
 def select_diffuser(total_cfm: float, application: str = "office_priv",
                     catalog: list[DiffuserModel] = ANDALOSIA_SUPPLY_CCD,
-                    max_nc: float | None = None, max_dp_inwg: float = 0.20,
+                    max_nc: float | None = None, max_dp_inwg: float | None = None,
                     room: RoomLayout | None = None,
                     delta_t_f: float | None = None,
                     total_load_btuh: float | None = None,
                     sensible_load_btuh: float | None = None,
                     strict: bool = False,
                     max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
-                    min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2
+                    min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
+                    pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
+                    pressure_limit_mode: PressureLimitMode | str | None = None
                     ) -> DiffuserSelection:
     """Best option.  If nothing satisfies every rule the least-bad one is returned
     with the violated rules listed in .warnings (never silent)."""
@@ -2307,7 +2476,9 @@ def select_diffuser(total_cfm: float, application: str = "office_priv",
                         total_load_btuh=total_load_btuh,
                         sensible_load_btuh=sensible_load_btuh, strict=strict,
                         max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
-                        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
+                        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2,
+                        pressure_basis=pressure_basis,
+                        pressure_limit_mode=pressure_limit_mode)
     if not opts:
         raise RuntimeError("No catalog diffuser can handle this airflow"
                            + (" without violating a selection rule." if strict else "."))
@@ -2325,6 +2496,9 @@ def is_fully_compliant(selection: "DiffuserSelection",
     return (
         bool(selection.adpi_ok)
         and bool(selection.pressure_ok)
+        and bool(selection.throw_data_complete)
+        and bool(selection.throw_basis_verified)
+        and bool(selection.nc_basis_verified)
         and selection.nc_estimated <= configured_nc
         and not any("CFM/diffuser exceeds Table 4" in warning
                     for warning in selection.warnings)
@@ -2379,7 +2553,7 @@ def select_layout_for_geometry(
         geometry: RoomGeometry, total_cfm: float,
         application: str = "office_priv",
         catalog: list[DiffuserModel] | None = None,
-        max_nc: float | None = None, max_dp_inwg: float = 0.20,
+        max_nc: float | None = None, max_dp_inwg: float | None = None,
         delta_t_f: float | None = None,
         min_wall_clearance_m: float = 0.30,
         min_spacing_m: float = 0.60,
@@ -2390,7 +2564,9 @@ def select_layout_for_geometry(
         max_area_per_diffuser_ft2: float = MAX_AREA_PER_DIFFUSER_FT2,
         min_area_per_diffuser_ft2: float = MIN_AREA_PER_DIFFUSER_FT2,
         selected_option_key: str | None = None,
-        cancel_check: Callable[[], bool] | None = None
+        cancel_check: Callable[[], bool] | None = None,
+        pressure_basis: PressureBasis | str = PressureBasis.TOTAL,
+        pressure_limit_mode: PressureLimitMode | str | None = None
         ) -> DiffuserLayoutResult:
     """Select, place, and evaluate one complete layout for actual geometry.
 
@@ -2445,7 +2621,9 @@ def select_layout_for_geometry(
         sensible_load_btuh=sensible_load,
         listener_distance_ft=listener_distance_ft,
         max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
-        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
+        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2,
+        pressure_basis=pressure_basis,
+        pressure_limit_mode=pressure_limit_mode)
     if not options:
         return DiffuserLayoutResult(
             False, geometry, 0, required_cfm=total_cfm,
@@ -2469,7 +2647,9 @@ def select_layout_for_geometry(
                 sensible_load_btuh=sensible_load,
                 listener_distance_ft=listener_distance_ft,
                 max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
-                min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
+                min_area_per_diffuser_ft2=min_area_per_diffuser_ft2,
+                pressure_basis=pressure_basis,
+                pressure_limit_mode=pressure_limit_mode)
             chosen_option = next(
                 (candidate for candidate in expanded_options
                  if option_key(candidate) == selected_option_key),
@@ -2539,7 +2719,9 @@ def select_layout_for_geometry(
                 max_dp_inwg=max_dp_inwg, delta_t_f=delta_t_f, top=1,
                 sensible_load_btuh=sensible_load,
                 max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
-                min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
+                min_area_per_diffuser_ft2=min_area_per_diffuser_ft2,
+                pressure_basis=pressure_basis,
+                pressure_limit_mode=pressure_limit_mode)
         except (RuntimeError, ValueError) as exc:
             placement_errors.append(str(exc))
             continue
@@ -2599,7 +2781,9 @@ def select_layout_for_geometry(
                         delta_t_f=delta_t_f, top=1,
                         sensible_load_btuh=sensible_load,
                         max_area_per_diffuser_ft2=max_area_per_diffuser_ft2,
-                        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2)
+                        min_area_per_diffuser_ft2=min_area_per_diffuser_ft2,
+                        pressure_basis=pressure_basis,
+                        pressure_limit_mode=pressure_limit_mode)
                 except (RuntimeError, ValueError) as exc:
                     placement_errors.append(str(exc))
                     continue
@@ -2666,7 +2850,8 @@ def select_layout_for_geometry(
     ]
     if not fully_compliant:
         any_noise_compliant = any(
-            candidate[0].nc_estimated <= configured_nc
+            candidate[0].nc_basis_verified
+            and candidate[0].nc_estimated <= configured_nc
             for candidate in feasible_layouts)
         acoustic_failure = not any_noise_compliant
         alternatives = []
@@ -2683,7 +2868,7 @@ def select_layout_for_geometry(
             reason = (
                 f"The selected candidate ({selection.model} "
                 f"{selection.size_label} × {selection.qty}) does not meet all "
-                "T50/L, Table 4, pressure, and acoustic screening criteria; "
+                "T50/L, throw-basis verification, Table 4, pressure, and acoustic screening criteria; "
                 f"compliant alternatives exist, e.g. {alternatives[0]}.")
         elif acoustic_failure:
             reason = (
@@ -2692,8 +2877,8 @@ def select_layout_for_geometry(
                 "available.")
         else:
             reason = (
-                "No candidate meets all T50/L, Table 4, pressure, and "
-                "acoustic screening criteria.")
+                "No candidate meets all T50/L, throw-basis verification, "
+                "Table 4, pressure, and acoustic screening criteria.")
         status = (
             "no_acoustically_compliant_option"
             if acoustic_failure else "no_fully_compliant_option"
