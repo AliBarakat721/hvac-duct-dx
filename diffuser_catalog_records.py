@@ -153,7 +153,8 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                 throw_min_ft=float(throw_min), throw_max_ft=float(throw_max),
                 nc_label=nc_label, nc_numeric=nc_numeric,
                 sound_power_lwa_db_a=None,
-                acoustic_basis="Catalog NC column; room attenuation basis unresolved",
+                acoustic_basis="NC based on 10 dB room attenuation at 10 ft; source p.3",
+                nc_basis_verified=True,
                 printed_page=6, verification_status="transcribed_needs_vendor_confirmation",
                 notes=_THROW_NOTE,
             ))
@@ -174,7 +175,8 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                 throw_min_ft=None, throw_max_ft=None,
                 nc_label=nc_label, nc_numeric=nc_numeric,
                 sound_power_lwa_db_a=None,
-                acoustic_basis="Catalog NC column; room attenuation basis unresolved",
+                acoustic_basis="NC based on 10 dB room attenuation at 10 ft; source p.3",
+                nc_basis_verified=True,
                 printed_page=7, verification_status="transcribed_needs_vendor_confirmation",
                 notes="Return table does not provide throw. Airflow is calculated from tabulated neck area and velocity.",
             ))
