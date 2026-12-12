@@ -179,3 +179,16 @@ def test_extracted_manufacturer_source_contains_transcribed_3scd_and_nc_rows():
     assert "CFM each side - a 42 63 84 105 126 147 168 189" in source
     assert "The NC levels shown are based on sound power level" in source
     assert "AK= 0.13" in source
+
+
+def test_catalog_validator_rejects_non_finite_and_malformed_numeric_values():
+    row = next(item for item in operating_points()
+               if item.model_id == "CCD-6" and item.neck_velocity_fpm == 300)
+    for field, value in (
+        ("airflow_cfm", float("nan")),
+        ("neck_velocity_fpm", float("inf")),
+        ("total_pressure_inwg", float("-inf")),
+        ("nc_numeric", "not-a-number"),
+    ):
+        issues = validate_operating_points((replace(row, **{field: value}),))
+        assert any(issue.field == field for issue in issues), field
