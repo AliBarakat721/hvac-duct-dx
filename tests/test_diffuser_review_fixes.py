@@ -1,5 +1,6 @@
 """Regression tests for the G02 diffuser-selection review findings."""
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -26,6 +27,14 @@ from ui_shell import (
     format_fallback_status,
 )
 
+# Synthetic, explicitly verified NC/throw fixture for layout-algorithm tests.
+# Production Al-Andalosia square NC bands and throw endpoints remain unverified.
+TEST_VERIFIED_4SCD = [
+    replace(model, nc=tuple(25.0 for _ in model.v),
+            nc_basis_verified=True, throw_basis_verified=True)
+    for model in ANDALOSIA_SUPPLY_4SCD
+]
+
 FT = 1 / 3.28084
 CFM = 444.0
 SENSIBLE = 9000.0
@@ -40,7 +49,7 @@ def geometry():
 
 def _ranked(geometry, top=24):
     return rank_options(
-        CFM, application="retail", catalog=ANDALOSIA_SUPPLY_4SCD,
+        CFM, application="retail", catalog=TEST_VERIFIED_4SCD,
         max_dp_inwg=0.20, room=room_layout_from_geometry(geometry),
         sensible_load_btuh=SENSIBLE, top=top)
 
