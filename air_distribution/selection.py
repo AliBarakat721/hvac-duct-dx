@@ -169,23 +169,49 @@ def evaluate_selected_diffuser_screening(
     result["area_basis"] = "neck"
 
     throws: dict[str, float] = {}
-    for target_fpm in target_velocities_fpm:
-        if isinstance(target_fpm, bool) or not math.isfinite(float(target_fpm)) or target_fpm <= 0:
+    if not isinstance(target_velocities_fpm, Sequence) or isinstance(
+        target_velocities_fpm, (str, bytes)
+    ):
+        raise ValueError("target_velocities_fpm must be a sequence of finite positive numbers")
+    normalized_targets: list[float] = []
+    for raw_target in target_velocities_fpm:
+        if isinstance(raw_target, bool):
             raise ValueError("target velocities must be finite and positive")
+        try:
+            target_fpm = float(raw_target)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("target velocities must be finite and positive") from exc
+        if not math.isfinite(target_fpm) or target_fpm <= 0:
+            raise ValueError("target velocities must be finite and positive")
+        normalized_targets.append(target_fpm)
+    if not normalized_targets:
+        raise ValueError("at least one target velocity is required")
+    for target_fpm in normalized_targets:
         calculation = calculate_throw(
             airflow_cfm=airflow_value,
             effective_outlet_area_m2=area_m2,
-            target_velocity_m_s=float(target_fpm) * 0.00508,
+            target_velocity_m_s=target_fpm * 0.00508,
             family=jet_family,
         )
-        throws[str(float(target_fpm))] = calculation.throw_m
-    room_span = (
-        max(float(value) for value in room_dimensions_m[:2])
-        if room_dimensions_m and len(room_dimensions_m) >= 2
-        and all(value is not None and math.isfinite(float(value)) and float(value) > 0
-                for value in room_dimensions_m[:2])
-        else None
-    )
+        throws[str(target_fpm)] = calculation.throw_m
+
+    room_span = None
+    if room_dimensions_m is not None:
+        try:
+            if (
+                not isinstance(room_dimensions_m, Sequence)
+                or isinstance(room_dimensions_m, (str, bytes))
+                or len(room_dimensions_m) < 2
+            ):
+                raise ValueError
+            room_xy = tuple(float(value) for value in room_dimensions_m[:2])
+            if any(not math.isfinite(value) or value <= 0 for value in room_xy):
+                raise ValueError
+            room_span = max(room_xy)
+        except (TypeError, ValueError, OverflowError):
+            warnings.append(
+                "Room dimensions are incomplete or invalid; room-span comparison was omitted."
+            )
     throw_ft = {key: value / 0.3048 for key, value in throws.items()}
     result.update({
         "status": "screened",
