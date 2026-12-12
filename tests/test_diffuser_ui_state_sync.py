@@ -188,6 +188,7 @@ def test_switching_system_uses_explicit_defaults_and_restores_signal_states():
     app.diff_height = FakeWidget(77)
     app.diff_max_nc = FakeWidget(45)
     app.diff_max_dp = FakeWidget(0.65)
+    app.diff_pressure_mode = SimpleNamespace(currentData=lambda: "hard_limit")
     app.diff_return_cfm = FakeWidget(0)
     app.diff_vcd_width_mm = FakeWidget(12)
     app.diff_vcd_height_mm = FakeWidget(24)
