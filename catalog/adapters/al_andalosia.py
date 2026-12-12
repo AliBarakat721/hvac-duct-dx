@@ -12,6 +12,7 @@ and audited like every other catalog.
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Mapping
 
 from ..normalization import canonical_inch
@@ -101,16 +102,44 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
 
     def validate(self, record: CanonicalEquipment) -> list[ValidationIssue]:
         issues: list[ValidationIssue] = []
-        if record.values.get("category") != "diffuser":
+        values = record.values
+        if values.get("category") != "diffuser":
             issues.append(ValidationIssue(
                 field="category", severity=IssueSeverity.WARNING,
                 message="Al-Andalosia adapter expects category 'diffuser'",
             ))
-        airflow = record.values.get("airflow_cfm")
-        if isinstance(airflow, (int, float)) and airflow <= 0:
+        for field, strictly_positive in (
+            ("airflow_cfm", True),
+            ("neck_velocity_fpm", True),
+            ("pressure_drop_inwg", False),
+            ("throw_ft", False),
+            ("sound_lwa_dba", False),
+        ):
+            raw = values.get(field)
+            if raw is None:
+                continue
+            try:
+                number = float(raw)
+            except (TypeError, ValueError, OverflowError):
+                number = math.nan
+            valid = (
+                not isinstance(raw, bool)
+                and math.isfinite(number)
+                and (number > 0 if strictly_positive else number >= 0)
+            )
+            if not valid:
+                requirement = "finite and positive" if strictly_positive else "finite and non-negative"
+                issues.append(ValidationIssue(
+                    field=field, severity=IssueSeverity.ERROR,
+                    message=f"diffuser {field} must be {requirement}, got {raw!r}",
+                ))
+        digest = values.get("source_sha256")
+        if digest is not None and (
+                not isinstance(digest, str) or len(digest) != 64
+                or any(char not in "0123456789abcdef" for char in digest)):
             issues.append(ValidationIssue(
-                field="airflow_cfm", severity=IssueSeverity.ERROR,
-                message=f"diffuser airflow must be positive, got {airflow}",
+                field="source_sha256", severity=IssueSeverity.ERROR,
+                message="source SHA-256 must be a lowercase 64-character hexadecimal digest",
             ))
         return issues
 
