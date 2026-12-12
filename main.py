@@ -7156,7 +7156,6 @@ class App(QMainWindow):
             None if pressure_mode == "unspecified"
             else float(self.diff_max_dp.value())
         )
-        return_max_dp = max_dp if max_dp is not None else 0.20
         return_cfm = self.diff_return_cfm.value()
         item["return_cfm"] = return_cfm
 
@@ -7192,7 +7191,8 @@ class App(QMainWindow):
         try:
             return_selection = select_return_diffusers(
                 return_cfm, application=app_key, max_nc=max_nc,
-                max_dp=return_max_dp, ceiling_height_ft=h_ft,
+                max_dp=max_dp, ceiling_height_ft=h_ft,
+                pressure_limit_mode=pressure_mode,
                 floor_area_ft2=(
                     m2_to_ft2(geometry.area_m2) if geometry.is_valid
                     else None))
@@ -8427,7 +8427,8 @@ class App(QMainWindow):
             try:
                 return select_return_diffusers(
                     return_cfm, application=app_key, max_nc=max_nc,
-                    max_dp=return_max_dp, ceiling_height_ft=room_layout.room_h_ft,
+                    max_dp=max_dp, ceiling_height_ft=room_layout.room_h_ft,
+                    pressure_limit_mode=pressure_mode,
                     floor_area_ft2=room_layout.floor_area_ft2)
             except ValueError:
                 return None
