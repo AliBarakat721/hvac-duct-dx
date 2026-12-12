@@ -40,6 +40,9 @@ class DiffuserOperatingPoint:
     directional_flow_cfm_each: float | None = None
     catalog_ak_raw_ft2: float | None = None
     calculator_ak_ft2: float | None = None
+    source_document: str = "diffuser.pdf"
+    source_sha256: str = "c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09"
+    throw_data_complete: bool = True
 
 
 @dataclass(frozen=True)
@@ -100,15 +103,7 @@ _4SCD_SIDE_CFM = {
 # Total-flow entries as printed in the 4SCD and 3SCD tables (pp.11 and 14).
 # They are not replaced with geometric-area × velocity values; the difference
 # is retained as an audit signal because the table's AK definition is unclear.
-_SQUARE_VENDOR_CFM = {
-    6: (50, 75, 100, 125, 150, 175, 200, 225),
-    9: (112, 168, 224, 280, 336, 392, 448, 504),
-    12: (200, 300, 400, 500, 600, 700, 800, 900),
-    15: (312, 468, 624, 780, 936, 1092, 1248, 1404),
-    18: (450, 675, 900, 1125, 1350, 1575, 1800, 2025),
-    21: (612, 918, 1224, 1530, 1836, 2142, 2448, 2754),
-    24: (800, 1200, 1600, 2000, 2400, 2800, 3200, 3600),
-}
+_SQUARE_VENDOR_CFM = _data.SQUARE_VENDOR_CFM
 
 # AK values from the printed 4SCD table. The 18x18 entry visibly reads 0.13;
 # that anomalous raw value is preserved rather than silently changed to 1.13.
@@ -196,10 +191,7 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                 if family == "4SCD":
                     directions = (("each-of-4-sides", throws, 4),)
                 else:
-                    directions = (
-                        ("a", row["tha"][index], 2),
-                        ("b", row["thb"][index], 1),
-                    )
+                    directions = (("a", row["tha"][index], 2),)
                 for direction, direction_throw, side_count in directions:
                     side_flow = (
                         float(_4SCD_SIDE_CFM[size][index])
@@ -212,7 +204,11 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                     if side_flow is None and family == "4SCD":
                         note += " Per-side airflow was not transcribed for this size."
                     if family == "3SCD":
-                        note += " Directional airflow by side is not available in the current data model."
+                        note += (
+                            " The source table reports direction-a throw only; "
+                            "direction-b throw and per-side airflow are absent. "
+                            "Full three-way coverage is therefore unverified."
+                        )
                     if family == "4SCD" and side_flow is not None:
                         delta = abs(side_flow * side_count - total_cfm)
                         if delta > 5:
