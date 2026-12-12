@@ -825,7 +825,7 @@ def _build() -> tuple[list[DiffuserModel], list[DiffuserModel], list[DiffuserMod
             f"3SCD-{s}", "square3", f'{s}×{s}"', s, neck_area, tuple(_cd.VEL8), cfm,
             tuple(_cd.PT8), tuple(float(a) for a, _ in d["tha"]),
             tuple(float(b) for _, b in d["tha"]),
-            tuple(float(b) for _, b in d["tha"]),
+            tuple(float(b) for _, b in d["thb"]),
             band=tuple(d["band3"]), directional_throw_complete=False))
     return ccd, s4, s3
 
@@ -1566,8 +1566,9 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         viol.append(p.warning)
     if not d.directional_throw_complete:
         viol.append(
-            "Throw data incomplete: manufacturer source provides only direction-a "
-            "throw for 3SCD; full directional coverage is unverified."
+            "Throw data incomplete: 3SCD source provides side-a airflow only; "
+            "the second throw range is not explicitly direction-labelled and "
+            "side-b airflow is absent. Full directional coverage is unverified."
         )
     if pressure_assessment.rejection_reason:
         if pressure_assessment.value_inwg is None:
