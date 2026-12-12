@@ -404,6 +404,7 @@ def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeyp
     }
     app.diff_sys_combo = SimpleNamespace(currentText=lambda: "SYS-1")
     app.diff_type_combo = SimpleNamespace(currentText=lambda: "Circular (CCD)")
+    app.diff_app_combo = SimpleNamespace(currentText=lambda: "Office (Private)")
     app.diff_max_nc = SimpleNamespace(value=lambda: 0)
     app.diff_max_dp = SimpleNamespace(value=lambda: 0.5)
     app.diff_pressure_mode = SimpleNamespace(currentData=lambda: "hard_limit")
