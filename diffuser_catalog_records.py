@@ -8,6 +8,7 @@ status. It deliberately does not treat absent vendor values as measured data.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Iterable
 
 import catalog_data as _data
@@ -358,15 +359,34 @@ def validate_operating_points(
                 point.model_id, "throw_data_complete",
                 "full directional throw evidence is incomplete",
                 severity="WARNING"))
-        if point.airflow_cfm <= 0:
-            issues.append(CatalogValidationIssue(point.model_id, "airflow_cfm", "must be positive"))
-        if point.neck_velocity_fpm <= 0:
-            issues.append(CatalogValidationIssue(point.model_id, "neck_velocity_fpm", "must be positive"))
-        if point.total_pressure_inwg < 0:
-            issues.append(CatalogValidationIssue(point.model_id, "total_pressure_inwg", "must be non-negative"))
-        if point.throw_min_ft is not None and point.throw_max_ft is not None:
-            if point.throw_min_ft < 0 or point.throw_max_ft < point.throw_min_ft:
-                issues.append(CatalogValidationIssue(point.model_id, "throw", "invalid throw range"))
+        numeric_fields = (
+            ("airflow_cfm", point.airflow_cfm, True),
+            ("neck_velocity_fpm", point.neck_velocity_fpm, True),
+            ("total_pressure_inwg", point.total_pressure_inwg, False),
+            ("calculator_airflow_cfm", point.calculator_airflow_cfm, True),
+            ("directional_flow_cfm_each", point.directional_flow_cfm_each, False),
+            ("catalog_ak_raw_ft2", point.catalog_ak_raw_ft2, True),
+            ("calculator_ak_ft2", point.calculator_ak_ft2, True),
+            ("throw_min_ft", point.throw_min_ft, False),
+            ("throw_max_ft", point.throw_max_ft, False),
+            ("nc_numeric", point.nc_numeric, False),
+        )
+        for field_name, value, strictly_positive in numeric_fields:
+            if value is None:
+                continue
+            if (isinstance(value, bool) or not math.isfinite(float(value))
+                    or (value <= 0 if strictly_positive else value < 0)):
+                qualifier = "finite and positive" if strictly_positive else "finite and non-negative"
+                issues.append(CatalogValidationIssue(
+                    point.model_id, field_name, f"must be {qualifier}"))
+        if (point.throw_min_ft is not None and point.throw_max_ft is not None
+                and math.isfinite(float(point.throw_min_ft))
+                and math.isfinite(float(point.throw_max_ft))
+                and point.throw_max_ft < point.throw_min_ft):
+            issues.append(CatalogValidationIssue(point.model_id, "throw", "invalid throw range"))
+        if isinstance(point.printed_page, bool) or point.printed_page < 1:
+            issues.append(CatalogValidationIssue(
+                point.model_id, "printed_page", "must be a positive printed page number"))
 
     for (model_id, _direction), group in groups.items():
         ordered = sorted(group, key=lambda item: item.neck_velocity_fpm)
