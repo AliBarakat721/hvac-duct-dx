@@ -344,6 +344,15 @@ def validate_operating_points(
                 point.model_id, "throw_basis_verified",
                 "published throw endpoints are not confirmed as T50/T100 ratings",
                 severity="WARNING"))
+        if point.nc_numeric_is_upper_bound and (
+                point.nc_label != "<20" or point.nc_numeric != 20.0):
+            issues.append(CatalogValidationIssue(
+                point.model_id, "nc_numeric_is_upper_bound",
+                "a <20 upper bound must be represented as numeric 20.0"))
+        if point.nc_label == "<20" and not point.nc_numeric_is_upper_bound:
+            issues.append(CatalogValidationIssue(
+                point.model_id, "nc_numeric_is_upper_bound",
+                "printed <20 NC must retain the conservative 20.0 upper-bound flag"))
         if not point.throw_data_complete:
             issues.append(CatalogValidationIssue(
                 point.model_id, "throw_data_complete",
