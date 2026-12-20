@@ -8397,7 +8397,6 @@ class App(QMainWindow):
                 m_to_ft,
                 option_key,
                 rank_options,
-                resolve_option_index,
                 select_return_diffusers,
             )
             from room_designer import RoomDesignerDialog
