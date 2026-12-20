@@ -112,6 +112,13 @@ def resolve_room_designer_throw(spec: object, *, mounting_height_m: float) -> Th
     screening = {
         **screening,
         "method": "ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+        "equation": "X = Kc3 * Qo / (Vx * sqrt(Ao))",
+        "equation_units": {
+            "Qo": "m3/s",
+            "Vx": "m/s",
+            "Ao": "m2",
+            "X": "m",
+        },
         "target_velocity_fpm": 50.0,
         "throw_m": throw_m,
         "throw_ft": throw_m / 0.3048,
