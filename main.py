@@ -7310,17 +7310,16 @@ class App(QMainWindow):
         if cad_room is not None:
             saved_diffusers = cad_room.get("diffusers", []) or []
             face_half_extent_m = None
+            detected_identity_error = (
+                "Saved diffuser layout has no matching selected diffuser "
+                "identity; choose a candidate again before applying."
+                if saved_diffusers and selected_option_index < 0 else None
+            )
             if saved_diffusers and geometry.is_valid:
                 selected_candidate = (
                     ranked_candidates[selected_option_index]
                     if ranked_candidates and 0 <= selected_option_index < len(ranked_candidates)
                     else None)
-                if selected_option_index < 0:
-                    detected_identity_error = (
-                        "Saved diffuser layout has no matching selected diffuser "
-                        "identity; choose a candidate again before applying it.")
-                else:
-                    detected_identity_error = None
                 if selected_candidate is not None:
                     face_half_extent_m = diffuser_face_half_extent_m(
                         selected_candidate)
