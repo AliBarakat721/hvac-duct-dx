@@ -7883,7 +7883,7 @@ class App(QMainWindow):
             f"<b>CFM / unit:</b> {sel.cfm_per_unit:,.0f} CFM &nbsp;|&nbsp; "
             f"<b>Neck Velocity:</b> {sel.neck_velocity_fpm:,.0f} FPM &nbsp;|&nbsp; "
             f"<b>ΔP:</b> {sel.pressure_drop_inwg:.4f} in.wg &nbsp;|&nbsp; "
-            f"<b>Sound:</b> NC {sel.nc_estimated:.0f} dB<br>"
+            f"<b>Sound:</b> NC {sel.nc_label or f'{sel.nc_estimated:.0f}'}<br>"
             f"<b>Throw (T100-T50):</b> {sel.throw_t100_ft:.1f} – "
             f"{sel.throw_t50_ft:.1f} ft &nbsp;|&nbsp; "
             f"<b>ACH:</b> {room_ach:.1f} &nbsp;|&nbsp; "
