@@ -2136,8 +2136,14 @@ class RoomDesignerDialog(QDialog):
         self._invalidate_layout_if_geometry_changed()
 
         if self.active_spec is None and self.n_target_provider is not None:
-            spec = self.n_target_provider(
-                room_layout_from_cad(self.room.to_dict()))
+            try:
+                spec = self.n_target_provider(
+                    room_layout_from_cad(self.room.to_dict()))
+            except (TypeError, ValueError, RuntimeError) as exc:
+                QMessageBox.warning(
+                    self, "Diffuser selection failed",
+                    f"The selected diffuser could not be revalidated: {exc}")
+                return
             self._apply_diffuser_spec(spec)
             self.plan.face_half_extent_m = self.face_half_extent_m
 
@@ -2589,6 +2595,16 @@ class RoomDesignerDialog(QDialog):
         if self.active_spec is not None:
             messages.append(
                 "Engineering status: PRELIMINARY — this layout is not an engineering approval."
+            )
+        screening = self.active_throw_calculation
+        if screening.get("method"):
+            messages.append(
+                "Throw screening: "
+                f"{screening.get('method')} | "
+                f"Kc3={screening.get('kc3', 'manufacturer basis')} | "
+                f"Ao={screening.get('ao_m2', '—')} m² "
+                f"({screening.get('ao_basis', '—')}) | "
+                f"50 fpm Throw={screening.get('throw_m', '—')} m."
             )
         messages.extend(self.pattern_warnings)
         messages.extend(self.return_warnings)
