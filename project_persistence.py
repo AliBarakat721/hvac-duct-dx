@@ -186,11 +186,12 @@ def _require_object(value: Any, label: str) -> dict:
 
 def _finite_number(value: Any) -> bool:
     """Return whether value is a real finite number (booleans are not numbers here)."""
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(float(value))
-    )
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (OverflowError, ValueError):
+        return False
 
 
 def _validate_point(point: Any, label: str) -> None:
@@ -211,6 +212,10 @@ def _validate_room(room: Any, label: str) -> None:
     if room is None:
         return
     room = _require_object(room, label)
+    if "walls" in room and not isinstance(room["walls"], list):
+        raise ProjectFileError(f"{label}.walls must be an array.")
+    if "vertices" in room and not isinstance(room["vertices"], list):
+        raise ProjectFileError(f"{label}.vertices must be an array.")
     has_walls = isinstance(room.get("walls"), list)
     has_vertices = isinstance(room.get("vertices"), list)
     if not (has_walls or has_vertices):
