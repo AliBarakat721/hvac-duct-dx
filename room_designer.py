@@ -2564,6 +2564,8 @@ class RoomDesignerDialog(QDialog):
         )
         self.btn_apply.setEnabled(not blockers)
         self.btn_apply.setToolTip(
+            "Create a valid closed room boundary with at least three walls before saving."
+            if not geometry_valid else
             "Save this layout as PRELIMINARY; it is not engineering approval."
             if not blockers else
             "Cannot save layout: " + " ".join(blockers))
