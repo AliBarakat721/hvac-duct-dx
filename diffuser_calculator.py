@@ -2001,8 +2001,15 @@ def _selection_rationale(sel: DiffuserSelection) -> dict[str, object]:
             else "No geometric T50-envelope overlap flagged; collision not verified"),
         "t50_l_screening_pass": sel.adpi_ok,
         "table4_airflow_compliant": table4_ok,
-        "verification_status": "ASHRAE-aligned screening; ADPI not verified",
-        "t50_l_basis": "T0.25/L cooling screening; catalog T50 used as ~50 fpm proxy",
+        "verification_status": (
+            "ADPI verified against documented product/project evidence"
+            if sel.adpi_verified
+            else "ASHRAE-aligned screening; ADPI not verified"
+        ),
+        "t50_l_basis": (
+            "ASHRAE T0.25/L cooling screening; vendor throw terminal-velocity "
+            "basis unresolved; no T50 equivalence asserted"
+        ),
         "terminal_velocity_status": rule_statuses.get(
             "R-TERMINAL-VELOCITY", "unclassified"),
         "rule_statuses": rule_statuses,
@@ -2404,6 +2411,7 @@ def is_fully_compliant(selection: "DiffuserSelection",
         and bool(selection.throw_data_complete)
         and bool(selection.throw_basis_verified)
         and bool(selection.nc_basis_verified)
+        and str(selection.verification_status).strip().casefold() == "verified"
         and selection.nc_estimated <= configured_nc
         and not any("CFM/diffuser exceeds Table 4" in warning
                     for warning in selection.warnings)
