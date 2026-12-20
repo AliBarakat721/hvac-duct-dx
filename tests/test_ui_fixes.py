@@ -77,6 +77,41 @@ def test_room_designer_action_buttons_follow_room_state(qapp):
     finally:
         dialog.done(0)
 
+def test_room_designer_shows_unresolved_return_notice_and_blocks_dxf_export(qapp):
+    from room_designer import RoomDesignerDialog, Wall
+
+    def unavailable_return_spec(_layout):
+        raise ValueError("Automatic Return CCD selection is unavailable")
+
+    dialog = RoomDesignerDialog(
+        room_data={
+            "name": "Return unavailable",
+            "height": 2.8,
+            "wall_thickness": 0.2,
+            "walls": [
+                {"length": 4.0, "angle": 0.0},
+                {"length": 4.0, "angle": 90.0},
+                {"length": 4.0, "angle": 180.0},
+                {"length": 4.0, "angle": 270.0},
+            ],
+            "openings": [],
+            "diffusers": [],
+            "returns": [],
+            "dampers": [],
+            "indoor_units": [],
+        },
+        return_spec_provider=unavailable_return_spec,
+    )
+    try:
+        assert not dialog.btn_export_dxf.isEnabled()
+        assert "Automatic return diffuser selection is unavailable" in dialog.lbl_warn.text()
+        result = dialog.get_result_data()
+        assert result["return_layout_status"] == "UNRESOLVED"
+        assert result["return_notices"]
+    finally:
+        dialog.done(0)
+
+
 def test_sidebar_toggle_button_menu_shortcut_and_preference(qapp):
     import main
     from PySide6.QtCore import QSettings, Qt
