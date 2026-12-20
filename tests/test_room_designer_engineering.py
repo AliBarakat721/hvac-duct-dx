@@ -31,6 +31,10 @@ def test_round_diffuser_uses_generic_ashrae_zone3_throw_not_unverified_vendor_t5
     assert decision.metadata["method"] == (
         "ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5"
     )
+    assert decision.metadata["equation"] == (
+        "X = Kc3 * Qo / (Vx * sqrt(Ao))"
+    )
+    assert decision.metadata["equation_units"]["Ao"] == "m2"
     assert decision.metadata["kc3"] == pytest.approx(1.1)
     assert decision.metadata["ao_basis"] == "neck"
     assert decision.metadata["zone4_50fpm_reduction_applied"] is False
