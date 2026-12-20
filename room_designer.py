@@ -63,7 +63,6 @@ from diffuser_calculator import (
     MIN_AREA_PER_DIFFUSER_FT2,
     RoomLayout,
     diffuser_face_half_extent_m,
-    ft_to_m,
     m2_to_ft2,
     m_to_ft,
     orient_supply_diffusers,
@@ -172,6 +171,9 @@ class DiffuserPlacement:
     geometry_revision: int | None = None
     stale: bool = False
     stale_reason: str | None = None
+    throw_basis: str = "legacy_unverified"
+    diffuser_option_key: str = ""
+    diffuser_operating_point_signature: str = ""
 
 
 @dataclass
@@ -236,6 +238,8 @@ class Room:
     next_diffuser_tag_number: int = 1
     layout_stale: bool = False
     layout_validation_errors: list[str] = field(default_factory=list)
+    engineering_status: str = "PRELIMINARY"
+    air_distribution_screening: dict[str, object] = field(default_factory=dict)
     dampers: list = field(default_factory=list)
     indoor_units: list = field(default_factory=list)
     _geometry_cache: RoomGeometry | None = field(
@@ -359,7 +363,11 @@ class Room:
             ],
             "diffusers": [
                 {"id": d.id, "tag": d.tag, "x_m": d.x_m, "y_m": d.y_m,
-                 "throw_t50_m": d.throw_t50_m, "pattern": d.pattern,
+                 "throw_t50_m": d.throw_t50_m, "throw_50fpm_m": d.throw_t50_m,
+                 "throw_basis": d.throw_basis,
+                 "diffuser_option_key": d.diffuser_option_key,
+                 "diffuser_operating_point_signature": d.diffuser_operating_point_signature,
+                 "pattern": d.pattern,
                  "blank_side_deg": d.blank_side_deg,
                  "canonical_room_id": d.canonical_room_id or self.canonical_room_id,
                  "geometry_revision": (
@@ -392,6 +400,8 @@ class Room:
             ],
             "layout_stale": self.layout_stale,
             "layout_validation_errors": list(self.layout_validation_errors),
+            "engineering_status": self.engineering_status,
+            "air_distribution_screening": dict(self.air_distribution_screening),
         }
         return data
 
@@ -409,6 +419,9 @@ class Room:
             layout_stale=bool(d.get("layout_stale", False)),
             layout_validation_errors=list(
                 d.get("layout_validation_errors", [])),
+            engineering_status=str(d.get("engineering_status", "PRELIMINARY")),
+            air_distribution_screening=dict(
+                d.get("air_distribution_screening", {}) or {}),
         )
         if r.canonical_room_id:
             for kind in ("diffusers", "returns"):
@@ -435,7 +448,11 @@ class Room:
                 tag=df.get("tag", f"D{index + 1}"),
                 x_m=float(df["x_m"]),
                 y_m=float(df["y_m"]),
-                throw_t50_m=float(df.get("throw_t50_m", 2.4)),
+                throw_t50_m=float(df.get("throw_50fpm_m", df.get("throw_t50_m", 2.4))),
+                throw_basis=str(df.get("throw_basis", "legacy_unverified")),
+                diffuser_option_key=str(df.get("diffuser_option_key") or ""),
+                diffuser_operating_point_signature=str(
+                    df.get("diffuser_operating_point_signature") or ""),
                 id=str(df.get("id") or uuid.uuid4().hex),
                 pattern=str(df.get("pattern") or ""),
                 blank_side_deg=(
@@ -569,7 +586,10 @@ class PlanView(QWidget):
         self._drag_component_changed = False
         self._drag_component_error = None
         self.last_component_placement_error = ""
-        self.active_throw_m = 2.4
+        self.active_throw_m = None
+        self.active_throw_basis = "legacy_unverified"
+        self.active_option_key = ""
+        self.active_operating_point_signature = ""
         self.face_half_extent_m = None
         self.min_spacing_m = DEFAULT_MIN_SPACING_M
         self.setCursor(Qt.ArrowCursor)
@@ -804,9 +824,23 @@ class PlanView(QWidget):
         proposed.append(candidate)
         result = self.validate_diffuser_positions(proposed)
         if result.valid:
+            if (self.active_throw_m is None
+                    or not math.isfinite(float(self.active_throw_m))
+                    or self.active_throw_m <= 0):
+                return LayoutValidationResult(
+                    False, "throw_unavailable",
+                    "Select a diffuser with a verified T50 or supported ASHRAE Zone 3 throw before placing supply diffusers.")
             tag = self.room.next_diffuser_tag()
             self.room.diffusers.append(
-                DiffuserPlacement(tag, *candidate, self.active_throw_m))
+                DiffuserPlacement(
+                    tag, *candidate, self.active_throw_m,
+                    throw_basis=self.active_throw_basis,
+                    diffuser_option_key=self.active_option_key,
+                    diffuser_operating_point_signature=(
+                        self.active_operating_point_signature
+                    ),
+                    canonical_room_id=self.room.canonical_room_id,
+                    geometry_revision=self.room.geometry_revision))
         return result
 
     def delete_diffuser(self, index: int) -> bool:
@@ -1747,7 +1781,11 @@ class RoomDesignerDialog(QDialog):
         self.return_spec_provider = return_spec_provider
         self.max_area_per_diffuser_ft2 = float(max_area_per_diffuser_ft2)
         self.min_area_per_diffuser_ft2 = float(min_area_per_diffuser_ft2)
-        self.active_throw_m = 2.4
+        self.active_throw_m = None
+        self.active_throw_basis = "legacy_unverified"
+        self.active_option_key = ""
+        self.active_operating_point_signature = ""
+        self.active_throw_calculation: dict[str, object] = {}
         self.face_half_extent_m = None
         self.active_spec = None
         self.pattern_warnings: list[str] = []
@@ -1766,8 +1804,6 @@ class RoomDesignerDialog(QDialog):
             if system_name:
                 self.room.name = system_name
 
-        if self.room.diffusers:
-            self.active_throw_m = self.room.diffusers[0].throw_t50_m
         if self.n_target_provider is not None and self.room.geometry.is_valid:
             self._apply_diffuser_spec(self.n_target_provider(
                 room_layout_from_cad(self.room.to_dict())))
@@ -1824,15 +1860,99 @@ class RoomDesignerDialog(QDialog):
 
     def _apply_diffuser_spec(self, spec):
         if spec is None:
+            self.active_spec = None
+            self.active_throw_m = None
+            self.active_throw_basis = "legacy_unverified"
+            self.active_option_key = ""
+            self.active_operating_point_signature = ""
+            self.active_throw_calculation = {}
+            self.face_half_extent_m = None
+            self.room.air_distribution_screening = {}
+            self.room.engineering_status = "PRELIMINARY"
+            if hasattr(self, "plan"):
+                self.plan.active_throw_m = None
+                self.plan.active_throw_basis = "legacy_unverified"
+                self.plan.active_option_key = ""
+                self.plan.active_operating_point_signature = ""
+                self.plan.face_half_extent_m = None
             return
-        if hasattr(spec, "throw_t50_ft") and hasattr(spec, "size_label"):
-            self.active_throw_m = ft_to_m(float(spec.throw_t50_ft))
-            self.face_half_extent_m = diffuser_face_half_extent_m(spec)
-            self.active_spec = spec
-        else:
+        if not (hasattr(spec, "throw_t50_ft") and hasattr(spec, "size_label")
+                and hasattr(spec, "kind") and hasattr(spec, "cfm_per_unit")
+                and hasattr(spec, "qty") and hasattr(spec, "model")):
             logging.getLogger(__name__).warning(
                 "Ignoring diffuser specification with unexpected type: %s",
                 type(spec).__name__)
+            self.active_spec = None
+            self.active_throw_m = None
+            self.active_throw_basis = "legacy_unverified"
+            self.active_option_key = ""
+            self.active_operating_point_signature = ""
+            self.active_throw_calculation = {}
+            self.face_half_extent_m = None
+            self.room.air_distribution_screening = {}
+            self.room.engineering_status = "PRELIMINARY"
+            if hasattr(self, "plan"):
+                self.plan.active_throw_m = None
+                self.plan.active_throw_basis = "legacy_unverified"
+                self.plan.active_option_key = ""
+                self.plan.active_operating_point_signature = ""
+                self.plan.face_half_extent_m = None
+            return
+
+        from room_designer_engineering import resolve_room_designer_throw
+
+        decision = resolve_room_designer_throw(
+            spec, mounting_height_m=float(self.room.height))
+        self.active_spec = spec
+        self.active_throw_m = decision.throw_m
+        self.active_throw_calculation = {
+            "status": decision.status,
+            "throw_m": decision.throw_m,
+            "warnings": list(decision.warnings),
+            **dict(decision.metadata),
+        }
+        from diffuser_calculator import option_key
+        self.active_option_key = option_key(spec)
+        self.active_throw_basis = str(
+            decision.metadata.get("method") or decision.status
+        )
+        if self.active_throw_m is not None:
+            self.active_operating_point_signature = (
+                f"{self.active_option_key}|CFM={float(spec.cfm_per_unit):.6f}"
+                f"|THROW={float(self.active_throw_m):.6f}"
+                f"|BASIS={self.active_throw_basis}"
+                f"|HEIGHT={float(self.room.height):.6f}"
+            )
+        else:
+            self.active_operating_point_signature = ""
+        for placement in self.room.diffusers:
+            if (
+                placement.diffuser_option_key != self.active_option_key
+                or placement.diffuser_operating_point_signature
+                != self.active_operating_point_signature
+                or placement.canonical_room_id != self.room.canonical_room_id
+                or placement.geometry_revision != self.room.geometry_revision
+            ):
+                placement.stale = True
+                placement.stale_reason = (
+                    "Selected diffuser identity or operating point changed; "
+                    "re-run supply placement."
+                )
+        if any(placement.stale for placement in self.room.diffusers):
+            self.room.layout_stale = True
+            if hasattr(self, "layout_stale"):
+                self.layout_stale = True
+        self.room.air_distribution_screening = dict(self.active_throw_calculation)
+        self.room.engineering_status = "PRELIMINARY"
+        self.face_half_extent_m = diffuser_face_half_extent_m(spec)
+        if hasattr(self, "plan"):
+            self.plan.active_throw_m = self.active_throw_m
+            self.plan.active_throw_basis = self.active_throw_basis
+            self.plan.active_option_key = self.active_option_key
+            self.plan.active_operating_point_signature = (
+                self.active_operating_point_signature
+            )
+            self.plan.face_half_extent_m = self.face_half_extent_m
 
     def _geometry_signature(self):
         geometry = self.room.geometry
@@ -1978,7 +2098,7 @@ class RoomDesignerDialog(QDialog):
         self.lbl_warn.setStyleSheet("color:#e74c3c; font-weight:bold;")
         ll.addWidget(self.lbl_warn)
 
-        self.btn_apply = QPushButton("Apply to HVAC Project")
+        self.btn_apply = QPushButton("Save Preliminary Draft")
         icons.set_button(self.btn_apply, "apply", role="on_primary")
         self.btn_apply.setStyleSheet("background-color: #059669; color: white; font-weight: bold; padding: 10px; font-size: 13px;")
         self.btn_apply.clicked.connect(self.accept)
@@ -1989,6 +2109,12 @@ class RoomDesignerDialog(QDialog):
         right_layout.setContentsMargins(0, 0, 0, 0)
 
         self.plan = PlanView(on_change_callback=self.on_canvas_modified)
+        self.plan.active_throw_m = self.active_throw_m
+        self.plan.active_throw_basis = self.active_throw_basis
+        self.plan.active_option_key = self.active_option_key
+        self.plan.active_operating_point_signature = (
+            self.active_operating_point_signature
+        )
         self.plan.face_half_extent_m = self.face_half_extent_m
         self.plan.min_spacing_m = DEFAULT_MIN_SPACING_M
         self.plan.polygon_drawn.connect(self.on_free_polygon_finished)
@@ -2070,20 +2196,45 @@ class RoomDesignerDialog(QDialog):
             return
         self._invalidate_layout_if_geometry_changed()
 
-        n_target = self.n_target
-        if n_target is None:
-            if self.n_target_provider is not None:
+        if self.active_spec is None and self.n_target_provider is not None:
+            try:
                 spec = self.n_target_provider(
                     room_layout_from_cad(self.room.to_dict()))
-                if hasattr(spec, "qty"):
-                    self._apply_diffuser_spec(spec)
-                    self.plan.face_half_extent_m = self.face_half_extent_m
-                    n_target = int(spec.qty)
-                else:
-                    n_target = spec
-            if n_target is None:
-                n_target = self._area_based_diffuser_count()
-        active_throw = self.active_throw_m
+            except (TypeError, ValueError, RuntimeError) as exc:
+                QMessageBox.warning(
+                    self, "Diffuser selection failed",
+                    f"The selected diffuser could not be revalidated: {exc}")
+                return
+            self._apply_diffuser_spec(spec)
+            self.plan.face_half_extent_m = self.face_half_extent_m
+
+        if self.active_spec is None or self.active_throw_m is None:
+            QMessageBox.warning(
+                self, "Diffuser selection required",
+                "Auto Distribution requires a valid diffuser candidate and a "
+                "documented manufacturer T50 or supported ASHRAE Zone 3 "
+                "50 fpm estimate. Area-based diffuser counts are not an "
+                "engineering substitute. Select a supported diffuser first.")
+            return
+
+        selected_quantity = getattr(self.active_spec, "qty", None)
+        if (isinstance(selected_quantity, bool)
+                or not isinstance(selected_quantity, int)
+                or selected_quantity < 1):
+            QMessageBox.warning(
+                self, "Invalid diffuser quantity",
+                "The selected diffuser candidate does not contain a valid "
+                "positive quantity. Re-run Diffuser Selection.")
+            return
+        if self.n_target is not None and int(self.n_target) != selected_quantity:
+            QMessageBox.warning(
+                self, "Selection quantity changed",
+                "The requested layout quantity differs from the selected "
+                "diffuser candidate. Re-run Diffuser Selection instead of "
+                "silently changing the selected candidate.")
+            return
+        n_target = selected_quantity
+        active_throw = float(self.active_throw_m)
         placement = place_diffusers_in_geometry(
             self.room.geometry, n_target, min_wall_clearance_m=0.30,
             min_spacing_m=0.60, throw_t50_m=active_throw,
@@ -2098,13 +2249,24 @@ class RoomDesignerDialog(QDialog):
                 + "\n".join(placement.errors))
             return
         self.room.diffusers = [
-            DiffuserPlacement(f"D{i + 1}", x, y, active_throw)
+            DiffuserPlacement(
+                f"D{i + 1}", x, y, active_throw,
+                throw_basis=self.active_throw_basis,
+                diffuser_option_key=self.active_option_key,
+                diffuser_operating_point_signature=(
+                    self.active_operating_point_signature
+                ),
+                canonical_room_id=self.room.canonical_room_id,
+                geometry_revision=self.room.geometry_revision)
             for i, (x, y) in enumerate(placement.positions_m)
         ]
         self._place_returns()
         self._refresh_diffuser_patterns()
-        self.layout_stale = False
         self.layout_validation_errors = []
+        self.layout_stale = bool(self.return_warnings)
+        self.room.layout_stale = self.layout_stale
+        self.room.layout_validation_errors = list(self.layout_validation_errors)
+        self.room.engineering_status = "PRELIMINARY"
         self.on_canvas_modified()
         self.plan.update()
 
@@ -2115,27 +2277,64 @@ class RoomDesignerDialog(QDialog):
         return max(1, min(needed, density_cap, 24))
 
     def _place_returns(self):
-        self.room.returns = []
+        previous_returns = list(self.room.returns)
         self.return_warnings = []
+
+        def preserve_previous_as_stale(reason):
+            self.room.returns = previous_returns
+            for placement in self.room.returns:
+                placement.stale = True
+                placement.stale_reason = str(reason)
+            self.return_warnings = [str(reason)]
+
         if self.return_spec_provider is None:
+            if previous_returns:
+                preserve_previous_as_stale(
+                    "No return diffuser selection provider is available; "
+                    "the previous return layout is retained as STALE.")
             return
-        spec = self.return_spec_provider(
-            room_layout_from_cad(self.room.to_dict()))
-        if spec is None or not hasattr(spec, "quantity"):
+        try:
+            spec = self.return_spec_provider(
+                room_layout_from_cad(self.room.to_dict()))
+        except (TypeError, ValueError, RuntimeError) as exc:
+            preserve_previous_as_stale(
+                f"Return diffuser specification could not be recalculated: {exc}")
             return
+        if spec is None:
+            if previous_returns:
+                preserve_previous_as_stale(
+                    "No current return diffuser specification is available; "
+                    "the previous return layout is retained as STALE.")
+            return
+        quantity = getattr(spec, "quantity", None)
+        size_in = getattr(spec, "size_in", None)
+        if (isinstance(quantity, bool) or not isinstance(quantity, int)
+                or quantity < 1 or isinstance(size_in, bool)
+                or not isinstance(size_in, int) or size_in <= 0):
+            preserve_previous_as_stale(
+                "Return diffuser specification is incomplete; the previous "
+                "return layout was retained as STALE.")
+            return
+        if self.active_throw_m is None:
+            preserve_previous_as_stale(
+                "Return placement requires a valid supply throw estimate; "
+                "the previous return layout was retained as STALE.")
+            return
+
         result = place_return_diffusers(
-            self.room.geometry, int(spec.quantity),
+            self.room.geometry, quantity,
             [(d.x_m, d.y_m) for d in self.room.diffusers],
             min_wall_clearance_m=DEFAULT_WALL_CLEARANCE_M,
             min_spacing_m=DEFAULT_MIN_SPACING_M,
-            face_half_extent_m=return_face_half_extent_m(spec.size_in),
+            face_half_extent_m=return_face_half_extent_m(size_in),
             supply_throw_t50_m=self.active_throw_m)
         if not result.success:
-            self.return_warnings = list(result.errors)
+            preserve_previous_as_stale(
+                "Return diffuser re-placement failed: " + "; ".join(result.errors))
             return
         self.room.returns = [
             ReturnPlacement(
-                f"R{i + 1}", x, y, int(spec.size_in),
+                f"R{i + 1}", x, y, size_in,
                 airflow_cfm=float(getattr(spec, "cfm_each", 0.0) or 0.0),
                 canonical_room_id=self.room.canonical_room_id,
                 geometry_revision=self.room.geometry_revision,
@@ -2143,6 +2342,84 @@ class RoomDesignerDialog(QDialog):
             for i, (x, y) in enumerate(result.positions_m)
         ]
         self.return_warnings = list(result.warnings)
+
+    def _return_layout_validation_errors(self) -> list[str]:
+        """Validate saved returns against the current return selection and room."""
+        errors: list[str] = []
+        if self.return_spec_provider is None:
+            if self.room.returns:
+                errors.append(
+                    "Return diffusers exist but no current return-selection provider is available."
+                )
+        else:
+            try:
+                spec = self.return_spec_provider(
+                    room_layout_from_cad(self.room.to_dict()))
+            except (TypeError, ValueError, RuntimeError) as exc:
+                errors.append(f"Current return selection could not be validated: {exc}")
+                spec = None
+            if spec is None:
+                if self.room.returns:
+                    errors.append(
+                        "The saved return layout has no current return specification."
+                    )
+            else:
+                raw_quantity = getattr(spec, "quantity", None)
+                raw_size_in = getattr(spec, "size_in", None)
+                raw_cfm_each = getattr(spec, "cfm_each", None)
+                try:
+                    if isinstance(raw_quantity, bool) or isinstance(raw_size_in, bool):
+                        raise ValueError("Boolean return size or quantity is invalid.")
+                    quantity = int(raw_quantity)
+                    size_in = int(raw_size_in)
+                    cfm_each = float(raw_cfm_each)
+                except (TypeError, ValueError, OverflowError):
+                    quantity, size_in, cfm_each = -1, -1, float("nan")
+                if (
+                    quantity < 0
+                    or size_in < 0
+                    or not math.isfinite(cfm_each)
+                    or (quantity > 0 and (size_in <= 0 or cfm_each <= 0))
+                ):
+                    errors.append("The current return diffuser specification is invalid.")
+                elif len(self.room.returns) != quantity:
+                    errors.append(
+                        f"Return quantity mismatch: {quantity} required, "
+                        f"{len(self.room.returns)} currently placed."
+                    )
+                for placement in self.room.returns:
+                    if placement.stale:
+                        errors.append(
+                            f"Return {placement.tag} is STALE: "
+                            f"{placement.stale_reason or 'revalidation required'}"
+                        )
+                    if placement.geometry_revision != self.room.geometry_revision:
+                        errors.append(
+                            f"Return {placement.tag} belongs to an older room geometry revision."
+                        )
+                    if placement.canonical_room_id != self.room.canonical_room_id:
+                        errors.append(
+                            f"Return {placement.tag} belongs to a different canonical room."
+                        )
+                    if placement.size_in != size_in:
+                        errors.append(
+                            f"Return {placement.tag} size does not match the current selection."
+                        )
+                    tolerance = max(0.5, abs(cfm_each) * 0.01)
+                    if abs(float(placement.airflow_cfm) - cfm_each) > tolerance:
+                        errors.append(
+                            f"Return {placement.tag} airflow does not match the current selection."
+                        )
+        if hasattr(self, "plan"):
+            errors.extend(self.plan.validate_return_positions())
+            if self.room.diffusers:
+                supply_validation = self.plan.validate_diffuser_positions(
+                    [(diffuser.x_m, diffuser.y_m)
+                     for diffuser in self.room.diffusers]
+                )
+                if not supply_validation.valid:
+                    errors.append(supply_validation.reason)
+        return list(dict.fromkeys(errors))
 
     def _refresh_diffuser_patterns(self):
         self.pattern_warnings = []
@@ -2418,11 +2695,30 @@ class RoomDesignerDialog(QDialog):
             "Export the current room geometry and HVAC placements to DXF." if geometry_valid
             else "Create a valid closed room boundary with at least three walls before exporting."
         )
-        self.btn_apply.setEnabled(geometry_valid)
-        self.btn_apply.setToolTip(
-            "Apply this validated room layout to the HVAC project." if geometry_valid
-            else "Create a valid closed room boundary with at least three walls before applying."
+        from room_designer_engineering import room_layout_apply_blockers
+
+        blockers = room_layout_apply_blockers(
+            geometry_valid=geometry_valid,
+            layout_stale=self.layout_stale,
+            validation_errors=self.layout_validation_errors,
+            active_spec=self.active_spec,
+            active_option_key=self.active_option_key,
+            active_operating_point_signature=self.active_operating_point_signature,
+            active_throw_m=self.active_throw_m,
+            supply_count=len(self.room.diffusers),
+            placements=(*self.room.diffusers, *self.room.returns),
+            return_warnings=(
+                *self.return_warnings,
+                *self._return_layout_validation_errors(),
+            ),
         )
+        self.btn_apply.setEnabled(not blockers)
+        self.btn_apply.setToolTip(
+            "Create a valid closed room boundary with at least three walls before saving."
+            if not geometry_valid else
+            "Save this layout as PRELIMINARY; it is not engineering approval."
+            if not blockers else
+            "Cannot save layout: " + " ".join(blockers))
 
     def refresh_metrics(self):
         r = self.room
@@ -2443,8 +2739,29 @@ class RoomDesignerDialog(QDialog):
         )
         messages = r.validate()
         messages.extend(self.layout_validation_errors)
+        if self.active_throw_calculation:
+            messages.extend(
+                warning for warning in self.active_throw_calculation.get("warnings", [])
+                if warning not in messages
+            )
+        if self.active_spec is not None:
+            messages.append(
+                "Engineering status: PRELIMINARY — this layout is not an engineering approval."
+            )
+        screening = self.active_throw_calculation
+        if screening.get("method"):
+            messages.append(
+                "Throw screening: "
+                f"{screening.get('method')} | "
+                f"Kc3={screening.get('kc3', 'manufacturer basis')} | "
+                f"Ao={screening.get('ao_m2', '—')} m² "
+                f"({screening.get('ao_basis', '—')}) | "
+                f"50 fpm Throw={screening.get('throw_m', '—')} m."
+            )
         messages.extend(self.pattern_warnings)
         messages.extend(self.return_warnings)
+        messages.extend(self._return_layout_validation_errors())
+        messages = list(dict.fromkeys(messages))
         if self.layout_stale:
             messages.append(
                 "Diffuser layout is stale or not fully verified; recalculate "
@@ -2464,6 +2781,25 @@ class RoomDesignerDialog(QDialog):
         room_dict["layout_stale"] = self.layout_stale
         room_dict["layout_validation_errors"] = list(
             self.layout_validation_errors)
+        room_dict["engineering_status"] = "PRELIMINARY"
+        room_dict["air_distribution_screening"] = dict(
+            self.active_throw_calculation or self.room.air_distribution_screening)
+        from room_designer_engineering import room_layout_apply_blockers
+        apply_blockers = room_layout_apply_blockers(
+            geometry_valid=self.room.geometry.is_valid,
+            layout_stale=self.layout_stale,
+            validation_errors=self.layout_validation_errors,
+            active_spec=self.active_spec,
+            active_option_key=self.active_option_key,
+            active_operating_point_signature=self.active_operating_point_signature,
+            active_throw_m=self.active_throw_m,
+            supply_count=len(self.room.diffusers),
+            placements=(*self.room.diffusers, *self.room.returns),
+            return_warnings=(
+                *self.return_warnings,
+                *self._return_layout_validation_errors(),
+            ),
+        )
         return {
             "room_dict": room_dict,
             "area_sqft": self.room.area_sqft(),
@@ -2476,6 +2812,12 @@ class RoomDesignerDialog(QDialog):
             "geometry_errors": self.room.geometry.validate(),
             "layout_stale": self.layout_stale,
             "layout_validation_errors": list(self.layout_validation_errors),
+            "engineering_status": "PRELIMINARY",
+            "selected_diffuser_option_key": self.active_option_key,
+            "selected_operating_point_signature": self.active_operating_point_signature,
+            "air_distribution_screening": dict(
+                self.active_throw_calculation or self.room.air_distribution_screening),
+            "apply_blockers": list(apply_blockers),
             "diffusers": [
                 {
                     "id": d.id,
@@ -2485,7 +2827,13 @@ class RoomDesignerDialog(QDialog):
                     "x_ft": m_to_ft(d.x_m),
                     "y_ft": m_to_ft(d.y_m),
                     "throw_t50_m": d.throw_t50_m,
+                    "throw_50fpm_m": d.throw_t50_m,
                     "throw_t50_ft": m_to_ft(d.throw_t50_m),
+                    "throw_basis": d.throw_basis,
+                    "diffuser_option_key": d.diffuser_option_key,
+                    "diffuser_operating_point_signature": (
+                        d.diffuser_operating_point_signature
+                    ),
                     "pattern": d.pattern,
                     "blank_side_deg": d.blank_side_deg,
                     "canonical_room_id": d.canonical_room_id or self.room.canonical_room_id,
