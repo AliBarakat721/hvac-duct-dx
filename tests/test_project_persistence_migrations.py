@@ -332,3 +332,50 @@ def test_save_rejects_non_finite_room_geometry_before_touching_existing_file(tmp
     assert path.read_bytes() == previous
     assert load_project(path)["metadata"]["project_name"] == "Valid"
     assert not list(tmp_path.glob(".*.tmp"))
+
+
+def test_room_engineering_rejects_non_finite_engineering_values():
+    document = create_project_document({}, _settings())
+    document["engineering_data"] = {
+        "room_engineering": {
+            "contract": "room-engineering/v1",
+            "rooms": [{
+                "room_id": "ROOM-1",
+                "room_name": "Office 101",
+                "area_m2": {
+                    "value": float("nan"),
+                    "unit": "m2",
+                    "source": "user",
+                },
+            }],
+            "validation_messages": [],
+        }
+    }
+
+    with pytest.raises(ProjectFileError, match="area_m2.value must be finite"):
+        project_persistence.validate_project_document(document)
+
+
+def test_unified_room_registry_rejects_non_finite_canonical_polygon():
+    document = create_project_document({}, _settings())
+    document["engineering_data"] = {
+        "unified_room_registry": {
+            "contract": "project-room-registry/v1",
+            "rooms": [{
+                "project_room_id": "ROOM-1",
+                "system_id": "SYS-1",
+                "name": "Office 101",
+                "exterior_polygon_m": [
+                    [0.0, 0.0],
+                    [4.0, 0.0],
+                    [float("inf"), 3.0],
+                ],
+            }],
+        }
+    }
+
+    with pytest.raises(
+        ProjectFileError,
+        match="exterior_polygon_m\\[2\\]",
+    ):
+        project_persistence.validate_project_document(document)
