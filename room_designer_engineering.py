@@ -144,6 +144,7 @@ def room_layout_apply_blockers(
     validation_errors: list[str] | tuple[str, ...],
     active_spec: object | None,
     active_option_key: str | None,
+    active_operating_point_signature: str | None,
     active_throw_m: float | None,
     supply_count: int,
     placements: list[object] | tuple[object, ...],
@@ -171,6 +172,12 @@ def room_layout_apply_blockers(
         for item in supply_placements
     ):
         blockers.append("Placed supply diffusers do not match the currently selected diffuser candidate.")
+    if any(
+        getattr(item, "diffuser_operating_point_signature", None)
+        != active_operating_point_signature
+        for item in supply_placements
+    ):
+        blockers.append("Placed supply diffusers do not match the current airflow/throw operating point.")
     if layout_stale:
         blockers.append("The current diffuser layout is stale.")
     blockers.extend(str(item) for item in validation_errors if str(item).strip())
