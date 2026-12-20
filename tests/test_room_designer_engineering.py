@@ -160,7 +160,6 @@ def test_apply_gate_blocks_when_no_verified_or_generic_throw_is_available():
 
 
 def test_apply_gate_blocks_legacy_placements_without_throw_provenance():
-    legacy_supply = SimpleNamespace(stale=False, throw_basis="legacy_unverified")
     blockers = room_layout_apply_blockers(
         geometry_valid=True,
         layout_stale=False,
@@ -215,3 +214,33 @@ def test_room_persistence_keeps_engineering_status_and_throw_basis():
     assert restored.diffusers[0].diffuser_operating_point_signature == (
         'TEST-round|12"|2|CFM=500.000|THROW=3.200|ASHRAE'
     )
+
+
+
+def test_apply_gate_blocks_when_same_candidate_has_a_changed_airflow_operating_point():
+    active_key = 'TEST-round|12"|2'
+    supply = SimpleNamespace(
+        stale=False,
+        throw_basis="ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+        diffuser_option_key=active_key,
+        diffuser_operating_point_signature=(
+            'TEST-round|12"|2|CFM=400.000|THROW=2.800|ASHRAE'
+        ),
+    )
+
+    blockers = room_layout_apply_blockers(
+        geometry_valid=True,
+        layout_stale=False,
+        validation_errors=(),
+        active_spec=_spec(airflow=500.0),
+        active_option_key=active_key,
+        active_operating_point_signature=(
+            'TEST-round|12"|2|CFM=500.000|THROW=3.200|ASHRAE'
+        ),
+        active_throw_m=3.2,
+        supply_count=1,
+        placements=(supply,),
+        return_warnings=(),
+    )
+
+    assert "Placed supply diffusers do not match the current airflow/throw operating point." in blockers
