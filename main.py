@@ -8827,6 +8827,15 @@ class App(QMainWindow):
                 "layout_notices": list(res.get("return_notices", [])),
                 "layout_errors": list(res.get("return_validation_errors", [])),
             })
+            return_notice_text = "; ".join(
+                str(message) for message in res.get("return_notices", [])
+                if str(message).strip()
+            )
+            if return_notice_text:
+                existing_warning = str(expected_return.get("placement_warning") or "")
+                expected_return["placement_warning"] = "; ".join(
+                    value for value in (existing_warning, return_notice_text) if value
+                )
             item["return_diffuser_selection"] = expected_return
             layout_validation_errors = list(
                 res.get("layout_validation_errors", []))
