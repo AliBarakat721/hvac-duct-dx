@@ -269,7 +269,7 @@ def test_v8_positive_unverified_esp_is_preserved_but_not_upgraded(tmp_path):
         (lambda room: room.update(height=float("inf")), "height must be a finite positive"),
         (lambda room: room["walls"][0].update(length=float("-inf")), "length must be finite and positive"),
         (lambda room: room["walls"][0].update(angle=float("nan")), "angle must be finite"),
-        (lambda room: room.update(vertices=[[0.0, 0.0], [1.0, float("inf")], [1.0, 1.0]]), r"vertices\[1\]"),
+        (lambda room: room.update(vertices=[[0.0, 0.0], [1.0, float("inf")], [1.0, 1.0]]), "vertices[1]"),
         (lambda room: room.update(diffusers=[{"x_m": float("nan"), "y_m": 1.0}]), "diffusers[0] coordinates"),
         (lambda room: room.update(diffusers=[{"x_m": 1.0, "y_m": float("-inf")}]), "diffusers[0] coordinates"),
         (lambda room: room.update(indoor_units=[{"indoor_unit_id": "IU-1", "x_m": 1.0, "y_m": float("inf")}]), "indoor_units[0] coordinates"),
