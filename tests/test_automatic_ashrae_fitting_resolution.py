@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from duct_design.fitting.ashrae_database.auto_resolver import (
+    FittingResolutionRule,
+    resolve_fitting_schedule,
+)
+from duct_design.fitting.ashrae_database.models import (
+    AshraeEvaluation,
+    AshraeFitting,
+    AshraeInput,
+)
+from duct_design.fitting.ashrae_database.repository import AshraeFittingDatabase
+from duct_design.fitting.models import FittingType, ReferenceVelocity
+
+
+class _FakeDatabase(AshraeFittingDatabase):
+    def __init__(self, *, version: str = "4.0.0", pressure: float | None = None):
+        self.version = version
+        self.sha256 = "b27461a5757f9a8ef72dbf6c69ccb6399fa7e7bddb6fdd810d77080c9ad3879d"
+        self._pressure = pressure
+
+    def fitting_inputs(self, key: str):
+        assert key == "CR3-1"
+        return [
+            AshraeInput("W", "Width", "(W, in.)", None, 12, None, 1, 100, None, None),
+            AshraeInput("H", "Height", "(H, in.)", None, 12, None, 1, 100, None, None),
+            AshraeInput("Q", "Flow Rate", "(Q, cfm)", None, 1500, None, 10, 9999999, None, None),
+        ]
+
+    def evaluate(self, key: str, values, *, imperial: bool = True):
+        assert key == "CR3-1"
+        assert set(values) == {"W", "H", "Q"}
+        return AshraeEvaluation(
+            fitting=AshraeFitting("CR3-1", "Without Vanes", "Elbow", None, ("Rectangular", "Elbow")),
+            inputs=dict(values),
+            outputs={"Co": 0.5, **({"Po": self._pressure} if self._pressure is not None else {})},
+            units={"Co": "(Co)", **({"Po": "(in. wg)"} if self._pressure is not None else {})},
+            coefficient_variable="Co",
+            coefficient_value=0.5,
+            pressure_loss_variable="Po" if self._pressure is not None else None,
+            pressure_loss_value=self._pressure,
+            source_version=self.version,
+            input_units={"W": "(W, in.)", "H": "(H, in.)", "Q": "(Q, cfm)"},
+            unit_system="IP",
+            source_sha256=self.sha256,
+        )
+
+
+def _schedule(*, fitting_type: str = "ELBOW_90_RECTANGULAR", segment_id: str | None = "S"):
+    return SimpleNamespace(
+        fitting_id="N:S:ELBOW:1",
+        network_id="N",
+        fitting_type=fitting_type,
+        segment_id=segment_id,
+        connected_segment_ids=("S", "S2") if segment_id is None else ("S",),
+        inlet_width_in=12.0,
+        inlet_height_in=12.0,
+        outlet_width_in=12.0,
+        outlet_height_in=12.0,
+        location_m=(1.0, 2.0),
+    )
+
+
+def _network():
+    return SimpleNamespace(
+        network_id="N",
+        segments=(
+            SimpleNamespace(segment_id="S", airflow_cfm=1500.0, width_in=12.0, height_in=12.0),
+            SimpleNamespace(segment_id="S2", airflow_cfm=750.0, width_in=8.0, height_in=8.0),
+        ),
+    )
+
+
+def _rule(**overrides):
+    values = {
+        "fitting_type": "ELBOW_90_RECTANGULAR",
+        "ashrae_key": "CR3-1",
+        "coefficient_variable": "Co",
+        "engine_fitting_type": FittingType.ELBOW_90_RECTANGULAR,
+        "reference_velocity": ReferenceVelocity.INLET,
+        "input_bindings": {"W": "inlet_width_in", "H": "inlet_height_in", "Q": "airflow_cfm"},
+        "geometry_bindings": {
+            "inlet_width_in": "inlet_width_in",
+            "inlet_height_in": "inlet_height_in",
+        },
+    }
+    values.update(overrides)
+    return FittingResolutionRule(**values)
+
+
+def test_resolver_evaluates_explicit_inputs_and_calculates_loss():
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": _rule()}, air_density_kg_m3=1.2,
+    )[0]
+
+    assert result.status == "RESOLVED_PROVISIONAL"
+    assert result.coefficient_k == 0.5
+    assert result.pressure_loss_pa is not None and result.pressure_loss_pa > 0
+    assert dict(result.input_values) == {"H": 12.0, "Q": 1500.0, "W": 12.0}
+    assert result.fitting_input is not None
+    assert result.fitting_input.coefficient.source_database_sha256 == _FakeDatabase().sha256
+
+
+def test_resolver_rejects_missing_required_database_input_instead_of_using_default():
+    rule = _rule(input_bindings={"W": "inlet_width_in", "H": "inlet_height_in"})
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "Q" in result.message
+    assert result.fitting_input is None
+
+
+def test_resolver_rejects_tee_until_main_and_branch_losses_are_separate():
+    item = _schedule(fitting_type="RECTANGULAR_TEE", segment_id=None)
+    result = resolve_fitting_schedule(
+        (item,), (_network(),), _FakeDatabase(),
+        {"RECTANGULAR_TEE": _rule(fitting_type="RECTANGULAR_TEE")},
+        air_density_kg_m3=1.2,
+    )[0]
+
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "main-path and branch-path" in result.message
+
+
+def test_resolver_rejects_database_version_mismatch():
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(version="5.0.0"),
+        {"ELBOW_90_RECTANGULAR": _rule()}, air_density_kg_m3=1.2,
+    )[0]
+
+    assert result.status == "SOURCE_VERSION_MISMATCH"
+    assert result.fitting_input is None
+
+
+def test_resolver_rejects_ashrae_pressure_output_mismatch():
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(pressure=999.0),
+        {"ELBOW_90_RECTANGULAR": _rule()}, air_density_kg_m3=1.2,
+    )[0]
+
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "does not reproduce the ASHRAE Po output" in result.message
+    assert result.fitting_input is None
