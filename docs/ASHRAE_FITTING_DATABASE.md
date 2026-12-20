@@ -8,13 +8,14 @@ lifecycles, provenance, and update rules.
 
 ## Install the source database locally
 
-The maintainer has confirmed the required redistribution/use rights for the
-supplied source. The runtime checks the package resource path
-`duct_design/fitting/ashrae_database/data/ashrae_duct.sqlite` first, then the
-legacy source-tree and user-data locations. The SQLite binary is still installed
-from the supplied ZIP in this branch; it must be copied into the package resource
-folder before a wheel can be considered self-contained. Until then, place the
-file in the user data directory or set:
+The supplied SQLite database and its SHA-256 manifest are committed
+under `duct_design/fitting/ashrae_database/data/` and included in the wheel
+through `pyproject.toml` package-data. The runtime checks an explicit
+`HVAC_DX_ASHRAE_FITTING_DB` override first and uses it strictly; if that
+configured file is missing, initialization fails instead of silently selecting
+a different database. Without an override, the packaged resource is used, with
+legacy source-tree and user-data locations retained as fallbacks. Set the
+override only when intentionally selecting another database:
 
 ```bash
 export HVAC_DX_ASHRAE_FITTING_DB="$HOME/.local/share/hvac-duct-dx/ashrae_duct.sqlite"
