@@ -1934,6 +1934,10 @@ class RoomDesignerDialog(QDialog):
                     "Selected diffuser identity or operating point changed; "
                     "re-run supply placement."
                 )
+        if any(placement.stale for placement in self.room.diffusers):
+            self.room.layout_stale = True
+            if hasattr(self, "layout_stale"):
+                self.layout_stale = True
         self.room.air_distribution_screening = dict(self.active_throw_calculation)
         self.room.engineering_status = "PRELIMINARY"
         self.face_half_extent_m = diffuser_face_half_extent_m(spec)
