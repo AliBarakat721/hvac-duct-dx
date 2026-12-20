@@ -143,6 +143,7 @@ def room_layout_apply_blockers(
     layout_stale: bool,
     validation_errors: list[str] | tuple[str, ...],
     active_spec: object | None,
+    active_option_key: str | None,
     active_throw_m: float | None,
     supply_count: int,
     placements: list[object] | tuple[object, ...],
@@ -158,6 +159,18 @@ def room_layout_apply_blockers(
         blockers.append("No valid manufacturer or ASHRAE 50 fpm throw is available.")
     if isinstance(supply_count, bool) or supply_count < 1:
         blockers.append("At least one supply diffuser must be placed.")
+    supply_placements = [item for item in placements if hasattr(item, "throw_basis")]
+    if len(supply_placements) != supply_count:
+        blockers.append("The placed supply diffuser count does not match the saved layout count.")
+    if supply_count > 0 and not isinstance(active_option_key, str):
+        blockers.append("No stable selected diffuser identity is available.")
+    elif supply_count > 0 and not active_option_key.strip():
+        blockers.append("No stable selected diffuser identity is available.")
+    if any(
+        getattr(item, "diffuser_option_key", None) != active_option_key
+        for item in supply_placements
+    ):
+        blockers.append("Placed supply diffusers do not match the currently selected diffuser candidate.")
     if layout_stale:
         blockers.append("The current diffuser layout is stale.")
     blockers.extend(str(item) for item in validation_errors if str(item).strip())
