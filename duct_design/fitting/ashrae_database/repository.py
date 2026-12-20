@@ -308,6 +308,7 @@ class AshraeFittingDatabase:
                 for spec in specs
             },
             unit_system="IP" if imperial else "SI",
+            source_sha256=self.sha256,
         )
 
     def _table_value(
