@@ -1860,8 +1860,13 @@ class RoomDesignerDialog(QDialog):
                 type(spec).__name__)
             self.active_spec = None
             self.active_throw_m = None
+            self.active_throw_basis = "legacy_unverified"
             self.active_throw_calculation = {}
             self.face_half_extent_m = None
+            if hasattr(self, "plan"):
+                self.plan.active_throw_m = None
+                self.plan.active_throw_basis = "legacy_unverified"
+                self.plan.face_half_extent_m = None
             return
 
         from room_designer_engineering import resolve_room_designer_throw
