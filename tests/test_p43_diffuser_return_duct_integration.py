@@ -378,9 +378,9 @@ def test_preliminary_phase4_candidate_is_visible_but_dependency_remains_stale():
         records=(
             {
                 "model_id": "PRELIM-CCD-6", "family": "CCD-supply",
-                "neck_size": "6 in diameter", "airflow_cfm": 400,
-                "total_pressure_inwg": 0.10, "throw_max_ft": 20,
-                "nc_numeric": 25,
+                "neck_size": "6 in diameter", "airflow_cfm": 300,
+                "total_pressure_inwg": 0.08, "throw_max_ft": 18,
+                "nc_numeric": 24,
                 "verification_status": "transcribed_needs_vendor_confirmation",
                 "nc_basis_verified": False, "throw_basis_verified": False,
             },
