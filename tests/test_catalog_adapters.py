@@ -156,6 +156,9 @@ def test_al_andalosia_adapter_preserves_raw_side_flow_anomaly_in_canonical_recor
     record = adapter.build_record(
         row, mapping, _context(default_category="diffuser"), row_number=1
     )
+    assert record.extensions["al_andalosia:directional_flow_cfm_each"] == 159
+    assert record.extensions["al_andalosia:directional_flow_cfm_each_expected"] == 195
+    assert record.extensions["al_andalosia:directional_flow_balance_ok"] is False
     issues = adapter.validate(record)
     assert any(
         issue.field == "directional_flow_cfm_each"
