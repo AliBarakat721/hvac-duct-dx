@@ -286,8 +286,9 @@ def test_room_geometry_rejects_non_finite_or_non_positive_values(
     }
     mutate(room)
 
-    with pytest.raises(ProjectFileError, match=expected_message):
+    with pytest.raises(ProjectFileError) as exc_info:
         project_persistence._validate_room(room, "cart[0].room")
+    assert expected_message in str(exc_info.value)
 
 
 def test_room_geometry_accepts_finite_coordinates_and_dimensions():
