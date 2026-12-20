@@ -151,6 +151,7 @@ def room_layout_apply_blockers(
     return_warnings: list[str] | tuple[str, ...],
 ) -> tuple[str, ...]:
     """Return hard blockers for saving a Room Designer layout as a draft."""
+    placements = tuple(placements)
     blockers: list[str] = []
     if not geometry_valid:
         blockers.append("Room geometry is invalid.")
@@ -163,10 +164,15 @@ def room_layout_apply_blockers(
     supply_placements = [item for item in placements if hasattr(item, "throw_basis")]
     if len(supply_placements) != supply_count:
         blockers.append("The placed supply diffuser count does not match the saved layout count.")
-    if supply_count > 0 and not isinstance(active_option_key, str):
+    if supply_count > 0 and (
+        not isinstance(active_option_key, str) or not active_option_key.strip()
+    ):
         blockers.append("No stable selected diffuser identity is available.")
-    elif supply_count > 0 and not active_option_key.strip():
-        blockers.append("No stable selected diffuser identity is available.")
+    if supply_count > 0 and (
+        not isinstance(active_operating_point_signature, str)
+        or not active_operating_point_signature.strip()
+    ):
+        blockers.append("No current diffuser operating-point signature is available.")
     if any(
         getattr(item, "diffuser_option_key", None) != active_option_key
         for item in supply_placements
