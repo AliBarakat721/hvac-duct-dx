@@ -7252,8 +7252,15 @@ class App(QMainWindow):
         if hasattr(self, "diff_access_door_result_lbl"):
             self._update_return_accessories(item, return_cfm)
 
-        selected_option_index = int(
-            previous_selection.get("selected_option_index", 0) or 0)
+        saved_option_index = previous_selection.get("selected_option_index")
+        try:
+            selected_option_index = (
+                int(saved_option_index)
+                if saved_option_index is not None
+                and not isinstance(saved_option_index, bool) else -1
+            )
+        except (TypeError, ValueError, OverflowError):
+            selected_option_index = -1
         selected_option_key = previous_selection.get("selected_option_key")
         saved_layout_errors = list(
             (cad_room or {}).get("layout_validation_errors", []))
@@ -8436,8 +8443,15 @@ class App(QMainWindow):
         sensible_load_btuh = sensible_load if sensible_load > 0 else None
 
         selected_option_key = selection.get("selected_option_key")
-        selected_option_index = int(
-            selection.get("selected_option_index", 0) or 0)
+        saved_option_index = selection.get("selected_option_index")
+        try:
+            selected_option_index = (
+                int(saved_option_index)
+                if saved_option_index is not None
+                and not isinstance(saved_option_index, bool) else -1
+            )
+        except (TypeError, ValueError, OverflowError):
+            selected_option_index = -1
 
         def recommended_diffuser_count(room_layout):
             """Spec for the candidate chosen on the Diffuser page.
@@ -8466,8 +8480,9 @@ class App(QMainWindow):
                     # substitute a newly ranked candidate when it disappears.
                     return None
                 return selected_candidate
-            return options[resolve_option_index(
-                options, None, selected_option_index)]
+            if not 0 <= selected_option_index < len(options):
+                return None
+            return options[selected_option_index]
 
         return_cfm = float(self.diff_return_cfm.value() or 0.0)
 
