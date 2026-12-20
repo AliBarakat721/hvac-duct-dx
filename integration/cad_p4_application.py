@@ -499,6 +499,10 @@ def recalculate_p4_network(
             raise CadP4ApplicationError(
                 "Pass either explicit fittings or routed_cad_package, not both."
             )
+        if fittings is None and saved_fittings:
+            raise CadP4ApplicationError(
+                "Saved explicit fitting inputs exist. Pass fittings=() explicitly to replace them with the routed CAD fitting schedule."
+            )
         effective_fittings = ()
     effective_fan_boundary = (
         fan_boundary if fan_boundary is not None else saved_fan_boundary
