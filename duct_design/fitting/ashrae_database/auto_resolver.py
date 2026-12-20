@@ -128,7 +128,7 @@ def resolve_fitting_schedule(
         if "TEE" in str(item.fitting_type).upper():
             results.append(AutomaticFittingResolution(
                 fitting_id, "INSUFFICIENT_DATA",
-                "The current schedule represents a tee as one junction, not separate main-path and branch loss elements; both paths must be modelled before calculating tee losses.",
+                "The current schedule represents a tee as one junction; separate main-path and branch-path loss elements are required before calculating tee losses.",
             ))
             continue
         rule = rules.get(str(item.fitting_type))
