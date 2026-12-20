@@ -6149,10 +6149,23 @@ class App(QMainWindow):
                     f"{option.qty} × {option.cfm_per_unit:,.0f} CFM",
                     option_key(option),
                 )
-            safe_index = max(0, min(int(selected_index or 0), combo.count() - 1))
+            requested_index = (
+                None if selected_index is None else int(selected_index)
+            )
+            if (requested_index is None or requested_index < 0
+                    or requested_index >= combo.count()):
+                combo.setCurrentIndex(-1)
+                combo.setEnabled(True)
+                if hasattr(self, "diff_quantity_label"):
+                    self.diff_quantity_label.setText("Quantity: —")
+                for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
+                    button = getattr(self, name, None)
+                    if button is not None:
+                        button.setEnabled(False)
+                return
             combo.setEnabled(combo.count() > 1)
-            combo.setCurrentIndex(safe_index)
-            selected = self._diffuser_candidate_options[safe_index]
+            combo.setCurrentIndex(requested_index)
+            selected = self._diffuser_candidate_options[requested_index]
             if hasattr(self, "diff_quantity_label"):
                 self.diff_quantity_label.setText(f"Quantity: {selected.qty}")
             quantity_keys = getattr(self, "_diffuser_quantity_option_keys", set())
@@ -7265,14 +7278,32 @@ class App(QMainWindow):
                        for option in ranked_candidates):
                     ranked_candidates.append(selected_candidate)
             if ranked_candidates:
-                selected_option_index = resolve_option_index(
-                    ranked_candidates, selected_option_key,
-                    selected_option_index)
-                selected_option_key = option_key(
-                    ranked_candidates[selected_option_index])
-                self._populate_diffuser_candidate_choices(
-                    ranked_candidates, selected_option_index)
+                if selected_option_key:
+                    selected_option_index = next(
+                        (index for index, option in enumerate(ranked_candidates)
+                         if option_key(option) == selected_option_key),
+                        -1,
+                    )
+                elif 0 <= selected_option_index < len(ranked_candidates):
+                    # Legacy projects without a stable key may retain a valid
+                    # saved index, but an out-of-range index is not index zero.
+                    selected_option_index = selected_option_index
+                else:
+                    selected_option_index = -1
+
+                if selected_option_index < 0:
+                    self._populate_diffuser_candidate_choices(
+                        ranked_candidates, None)
+                    self.status.setText(
+                        "Saved diffuser selection is STALE. Choose a candidate "
+                        "again; no replacement was selected automatically.")
+                else:
+                    selected_option_key = option_key(
+                        ranked_candidates[selected_option_index])
+                    self._populate_diffuser_candidate_choices(
+                        ranked_candidates, selected_option_index)
             else:
+                selected_option_index = -1
                 self._populate_diffuser_candidate_choices([], 0)
         else:
             self._populate_diffuser_candidate_choices([], 0)
@@ -7283,13 +7314,21 @@ class App(QMainWindow):
                 selected_candidate = (
                     ranked_candidates[selected_option_index]
                     if ranked_candidates and 0 <= selected_option_index < len(ranked_candidates)
-                    else (ranked_candidates[0] if ranked_candidates else None))
+                    else None)
+                if selected_option_index < 0:
+                    detected_identity_error = (
+                        "Saved diffuser layout has no matching selected diffuser "
+                        "identity; choose a candidate again before applying it.")
+                else:
+                    detected_identity_error = None
                 if selected_candidate is not None:
                     face_half_extent_m = diffuser_face_half_extent_m(
                         selected_candidate)
 
             if saved_diffusers:
                 detected_layout_errors = []
+                if detected_identity_error:
+                    detected_layout_errors.append(detected_identity_error)
                 if not geometry.is_valid:
                     detected_layout_errors.append(
                         "Saved diffuser layout cannot be verified because "
