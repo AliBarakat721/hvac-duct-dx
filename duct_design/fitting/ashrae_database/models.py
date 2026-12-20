@@ -71,9 +71,11 @@ def default_database_path() -> Path | None:
     override = os.environ.get("HVAC_DX_ASHRAE_FITTING_DB")
     if override:
         candidates.append(Path(override).expanduser())
+    package_data = Path(__file__).resolve().parent / "data" / "ashrae_duct.sqlite"
     root = Path(__file__).resolve().parents[3]
     candidates.extend((
-        root / "data" / "ashrae_duct.sqlite",
+        package_data,
+        root / "data" / "ashrae_duct.sqlite",  # legacy source-tree install
         Path.home() / ".local" / "share" / "hvac-duct-dx" / "ashrae_duct.sqlite",
     ))
     return next((p.resolve() for p in candidates if p.is_file()), None)
