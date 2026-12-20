@@ -8686,6 +8686,7 @@ class App(QMainWindow):
                 and not geometry_changed
                 and not item["cad_room_data"]["layout_stale"]
                 and not item["cad_room_data"]["layout_validation_errors"]
+                and res.get("return_layout_status") in {"VALIDATED", "NOT_REQUIRED"}
             )
             previous_indoor = {
                 row.get("indoor_unit_id"): row
@@ -8822,6 +8823,9 @@ class App(QMainWindow):
                 "placement_status": return_status["status"],
                 "placed_quantity": return_status["placed_quantity"],
                 "placement_warning": return_status["warning"],
+                "layout_status": res.get("return_layout_status", "UNRESOLVED"),
+                "layout_notices": list(res.get("return_notices", [])),
+                "layout_errors": list(res.get("return_validation_errors", [])),
             })
             item["return_diffuser_selection"] = expected_return
             layout_validation_errors = list(
