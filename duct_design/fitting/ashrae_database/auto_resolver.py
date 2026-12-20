@@ -332,6 +332,45 @@ def resolve_fitting_schedule(
                 raise AutomaticFittingResolutionError(
                     f"{item.fitting_type} requires explicit geometry: " + ", ".join(missing_geometry) + "."
                 )
+            if str(item.fitting_type) == "ELBOW_90_RECTANGULAR":
+                if not isclose(_finite(geometry.angle_deg, "Elbow angle"), 90.0, rel_tol=0.0, abs_tol=1e-6):
+                    raise AutomaticFittingResolutionError(
+                        "ELBOW_90_RECTANGULAR requires an actual 90-degree fitting angle."
+                    )
+                # Geometry used by the loss engine must describe the same
+                # inlet that supplies the reference airflow, not a rule-only
+                # dimension that silently overrides the routed network.
+                for geometry_field, segment_field in (
+                    ("inlet_width_in", "width_in"),
+                    ("inlet_height_in", "height_in"),
+                ):
+                    physical_value = _finite(
+                        getattr(segment, segment_field, None),
+                        f"Reference segment {segment_field}",
+                    )
+                    geometry_value = _finite(
+                        getattr(geometry, geometry_field, None),
+                        f"Fitting {geometry_field}",
+                    )
+                    if not isclose(geometry_value, physical_value, rel_tol=1e-6, abs_tol=1e-6):
+                        raise AutomaticFittingResolutionError(
+                            f"Fitting {geometry_field}={geometry_value:g} does not match "
+                            f"reference segment {segment_field}={physical_value:g}."
+                        )
+                for dimension_field in (
+                    "inlet_width_in", "inlet_height_in",
+                    "outlet_width_in", "outlet_height_in",
+                ):
+                    scheduled_value = getattr(item, dimension_field, None)
+                    geometry_value = getattr(geometry, dimension_field, None)
+                    if scheduled_value is not None and geometry_value is not None and not isclose(
+                        _finite(geometry_value, f"Fitting {dimension_field}"),
+                        _finite(scheduled_value, f"Schedule {dimension_field}"),
+                        rel_tol=1e-6, abs_tol=1e-6,
+                    ):
+                        raise AutomaticFittingResolutionError(
+                            f"Fitting {dimension_field} does not match the routed fitting schedule."
+                        )
             for spec in specs:
                 semantic = _semantic_input_value(spec.variable, spec.prompt, geometry, segment)
                 if semantic is not None:
