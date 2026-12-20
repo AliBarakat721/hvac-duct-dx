@@ -91,18 +91,29 @@ def _validate_construction_compatibility(
         )
     ).casefold()
     vane_count = geometry.turning_vane_count
-    if re.search(r"\bwithout\s+vanes\b", description):
-        if vane_count is not None and vane_count != 0:
+    without_vanes = bool(re.search(r"\bwithout\s+vanes\b", description))
+    with_vanes = bool(re.search(r"\bwith\s+vanes\b", description))
+    if fitting_family == "ELBOW_90_RECTANGULAR":
+        if vane_count is None:
             raise AutomaticFittingResolutionError(
-                "Construction mismatch: the selected ASHRAE record is 'Without Vanes', "
-                "but turning_vane_count is greater than zero."
+                "Construction evidence is incomplete: an explicit turning_vane_count "
+                "is required for the reviewed rectangular elbow rule."
             )
-    elif re.search(r"\bwith\s+vanes\b", description):
-        if vane_count is None or vane_count <= 0:
+        if not (without_vanes or with_vanes):
             raise AutomaticFittingResolutionError(
-                "Construction mismatch: the selected ASHRAE record is 'With Vanes'; "
-                "an explicit positive turning_vane_count is required."
+                "Construction evidence is incomplete: the selected ASHRAE record does "
+                "not explicitly identify its turning-vane construction."
             )
+    if without_vanes and vane_count != 0:
+        raise AutomaticFittingResolutionError(
+            "Construction mismatch: the selected ASHRAE record is 'Without Vanes', "
+            "but turning_vane_count is greater than zero."
+        )
+    if with_vanes and vane_count <= 0:
+        raise AutomaticFittingResolutionError(
+            "Construction mismatch: the selected ASHRAE record is 'With Vanes'; "
+            "an explicit positive turning_vane_count is required."
+        )
 
     if geometry.flow_direction is not None:
         direction = geometry.flow_direction.strip().upper()
