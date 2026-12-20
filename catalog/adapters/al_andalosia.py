@@ -82,7 +82,6 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
         values: dict[str, Any] = {
             "equipment_id": mapped(row, mapping, "equipment_id")
             or derive_equipment_id(context.catalog_id, model, row_number),
-            "family": mapped(row, mapping, "family"),
             "manufacturer": context.default_manufacturer or self.manufacturer,
             "model": model,
             "category": mapped(row, mapping, "category")
@@ -90,21 +89,28 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
             "source_document": mapped(row, mapping, "source_document")
             or context.source_document,
             "source_page": mapped(row, mapping, "source_page"),
-            "source_sha256": mapped(row, mapping, "source_sha256"),
             "source_row": row_number,
         }
         for field in (
             "airflow_cfm", "neck_velocity_fpm", "pressure_drop_inwg", "throw_ft",
             "nc_level", "sound_lwa_dba", "verification_status",
-            "throw_data_complete", "nc_basis_verified", "throw_basis_verified",
-            "nc_numeric_is_upper_bound", "directional_flow_cfm_each",
-            "directional_flow_cfm_each_expected", "directional_flow_balance_ok",
-            "catalog_ak_raw_ft2", "calculator_ak_ft2", "throw_min_ft",
-            "throw_max_ft", "nc_numeric",
         ):
             value = mapped(row, mapping, field)
             if value is not None:
                 values[field] = value
+
+        extension_fields = (
+            "family", "source_sha256", "throw_data_complete",
+            "nc_basis_verified", "throw_basis_verified", "nc_numeric_is_upper_bound",
+            "directional_flow_cfm_each", "directional_flow_cfm_each_expected",
+            "directional_flow_balance_ok", "catalog_ak_raw_ft2",
+            "calculator_ak_ft2", "throw_min_ft", "throw_max_ft", "nc_numeric",
+        )
+        extensions = {}
+        for field in extension_fields:
+            value = mapped(row, mapping, field)
+            if value is not None:
+                extensions[f"al_andalosia:{field}"] = value
 
         original: dict[str, Any] = {}
         for field in ("neck_size_in", "face_size_in"):
@@ -113,7 +119,7 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
                 values[field] = canonical_inch(raw)
                 original[field] = raw
 
-        return CanonicalEquipment(values=values, extensions={}, original=original)
+        return CanonicalEquipment(values=values, extensions=extensions, original=original)
 
     def validate(self, record: CanonicalEquipment) -> list[ValidationIssue]:
         issues: list[ValidationIssue] = []
@@ -148,7 +154,9 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
                     field=field, severity=IssueSeverity.ERROR,
                     message=f"diffuser {field} must be {requirement}, got {raw!r}",
                 ))
-        balance_flag = values.get("directional_flow_balance_ok")
+        balance_flag = record.extensions.get(
+            "al_andalosia:directional_flow_balance_ok"
+        )
         if balance_flag is not None and not isinstance(balance_flag, bool):
             issues.append(ValidationIssue(
                 field="directional_flow_balance_ok", severity=IssueSeverity.ERROR,
@@ -162,7 +170,7 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
                     "retain raw manufacturer value and require vendor confirmation"
                 ),
             ))
-        digest = values.get("source_sha256")
+        digest = record.extensions.get("al_andalosia:source_sha256")
         if digest is not None and (
                 not isinstance(digest, str) or len(digest) != 64
                 or any(char not in "0123456789abcdef" for char in digest)):
