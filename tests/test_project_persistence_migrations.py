@@ -260,3 +260,75 @@ def test_v8_positive_unverified_esp_is_preserved_but_not_upgraded(tmp_path):
     assert equipment["esp"] == pytest.approx(0.18)
     assert equipment["esp_provenance"] == "LEGACY_UNVERIFIED"
     assert restored["selection_inputs"]["esp_source_kind"] == "MISSING"
+
+
+@pytest.mark.parametrize(
+    "mutate, expected_message",
+    [
+        (lambda room: room.update(height=float("nan")), "height must be a finite positive"),
+        (lambda room: room.update(height=float("inf")), "height must be a finite positive"),
+        (lambda room: room["walls"][0].update(length=float("-inf")), "length must be finite and positive"),
+        (lambda room: room["walls"][0].update(angle=float("nan")), "angle must be finite"),
+        (lambda room: room.update(vertices=[[0.0, 0.0], [1.0, float("inf")], [1.0, 1.0]]), "vertices[1]"),
+        (lambda room: room.update(diffusers=[{"x_m": float("nan"), "y_m": 1.0}]), "diffusers[0] coordinates"),
+        (lambda room: room.update(diffusers=[{"x_m": 1.0, "y_m": float("-inf")}]), "diffusers[0] coordinates"),
+        (lambda room: room.update(indoor_units=[{"indoor_unit_id": "IU-1", "x_m": 1.0, "y_m": float("inf")}]), "indoor_units[0] coordinates"),
+        (lambda room: room.update(origin=[0.0, float("nan")]), "origin"),
+    ],
+)
+def test_room_geometry_rejects_non_finite_or_non_positive_values(
+    mutate, expected_message
+):
+    room = {
+        "walls": [{"length": 4.0, "angle": 0.0}],
+        "height": 2.8,
+        "origin": [0.0, 0.0],
+    }
+    mutate(room)
+
+    with pytest.raises(ProjectFileError, match=expected_message):
+        project_persistence._validate_room(room, "cart[0].room")
+
+
+def test_room_geometry_accepts_finite_coordinates_and_dimensions():
+    room = {
+        "walls": [
+            {"length": 4.0, "angle": 0.0},
+            {"length": 3.0, "angle": 90.0},
+        ],
+        "height": 2.8,
+        "origin": [0.0, 0.0],
+        "diffusers": [{"x_m": 1.2, "y_m": 2.1}],
+        "indoor_units": [
+            {"indoor_unit_id": "IU-1", "x_m": 0.5, "y_m": 0.5}
+        ],
+    }
+
+    project_persistence._validate_room(room, "cart[0].room")
+
+
+def test_save_rejects_non_finite_room_geometry_before_touching_existing_file(tmp_path):
+    path = tmp_path / "finite-geometry.ductdx"
+    document = create_project_document({}, _settings(), project_name="Valid")
+    save_project(path, document)
+    previous = path.read_bytes()
+
+    invalid = create_project_document({}, _settings(), project_name="Invalid")
+    invalid["cart"] = [{
+        "system_name": "SYS-1",
+        "equipment": _cart_equipment(None, "UNAVAILABLE"),
+        "room": {
+            "walls": [{"length": 4.0, "angle": float("nan")}],
+            "height": 2.8,
+            "origin": [0.0, 0.0],
+        },
+        "diffuser_selection_snapshot": None,
+        "layout": {"state": "not_present", "validation_errors": []},
+    }]
+
+    with pytest.raises(ProjectFileError, match="angle must be finite"):
+        save_project(path, invalid)
+
+    assert path.read_bytes() == previous
+    assert load_project(path)["metadata"]["project_name"] == "Valid"
+    assert not list(tmp_path.glob(".*.tmp"))
