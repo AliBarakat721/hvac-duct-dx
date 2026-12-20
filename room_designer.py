@@ -2572,6 +2572,15 @@ class RoomDesignerDialog(QDialog):
         )
         messages = r.validate()
         messages.extend(self.layout_validation_errors)
+        if self.active_throw_calculation:
+            messages.extend(
+                warning for warning in self.active_throw_calculation.get("warnings", [])
+                if warning not in messages
+            )
+        if self.active_spec is not None:
+            messages.append(
+                "Engineering status: PRELIMINARY — this layout is not an engineering approval."
+            )
         messages.extend(self.pattern_warnings)
         messages.extend(self.return_warnings)
         if self.layout_stale:
