@@ -141,3 +141,32 @@ def test_apply_gate_blocks_legacy_placements_without_throw_provenance():
     )
 
     assert "One or more supply diffusers have no traceable throw basis." in blockers
+
+
+
+def test_room_persistence_keeps_engineering_status_and_throw_basis():
+    from room_designer import DiffuserPlacement, Room
+
+    room = Room(
+        engineering_status="PRELIMINARY",
+        air_distribution_screening={
+            "method": "ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+            "kc3": 1.1,
+            "ao_basis": "neck",
+            "throw_m": 3.2,
+        },
+    )
+    room.diffusers = [
+        DiffuserPlacement(
+            "D1", 1.0, 1.0, 3.2,
+            throw_basis="ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+        )
+    ]
+
+    restored = Room.from_dict(room.to_dict())
+
+    assert restored.engineering_status == "PRELIMINARY"
+    assert restored.air_distribution_screening["kc3"] == pytest.approx(1.1)
+    assert restored.diffusers[0].throw_basis == (
+        "ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5"
+    )
