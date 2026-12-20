@@ -178,6 +178,22 @@ def export_room_dxf(path: str | Path, room, *, face_half_extent_m: float | None 
     msp = doc.modelspace()
     _write_walls_and_openings(msp, data, geometry)
 
+    engineering_status = str(data.get("engineering_status") or "PRELIMINARY").upper()
+    if engineering_status != "APPROVED":
+        if "ROOM_STATUS" not in doc.layers:
+            doc.layers.add("ROOM_STATUS")
+        xs = [point[0] for point in geometry.vertices]
+        ys = [point[1] for point in geometry.vertices]
+        status_text = f"{engineering_status} - NOT FOR CONSTRUCTION"
+        return_status = str(data.get("return_layout_status") or "").upper()
+        if return_status in {"UNRESOLVED", "INVALID", "STALE"}:
+            status_text += f" | RETURN LAYOUT {return_status}"
+        msp.add_text(status_text, dxfattribs={
+            "layer": "ROOM_STATUS",
+            "height": 0.24,
+            "insert": ((min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0),
+        })
+
     for diffuser in data.get("diffusers", []) or []:
         half_m = _finite(_value(diffuser, "face_half_extent_m", default_half),
                          "diffuser face half extent")
