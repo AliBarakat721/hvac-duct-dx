@@ -2007,7 +2007,7 @@ class RoomDesignerDialog(QDialog):
         self.lbl_warn.setStyleSheet("color:#e74c3c; font-weight:bold;")
         ll.addWidget(self.lbl_warn)
 
-        self.btn_apply = QPushButton("Apply to HVAC Project")
+        self.btn_apply = QPushButton("Save Preliminary Draft")
         icons.set_button(self.btn_apply, "apply", role="on_primary")
         self.btn_apply.setStyleSheet("background-color: #059669; color: white; font-weight: bold; padding: 10px; font-size: 13px;")
         self.btn_apply.clicked.connect(self.accept)
@@ -2174,8 +2174,7 @@ class RoomDesignerDialog(QDialog):
             for placement in self.room.returns:
                 placement.stale = True
                 placement.stale_reason = str(reason)
-            if previous_returns:
-                self.return_warnings = [str(reason)]
+            self.return_warnings = [str(reason)]
 
         if self.return_spec_provider is None:
             return
