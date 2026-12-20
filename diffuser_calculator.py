@@ -1117,6 +1117,7 @@ class DiffuserSelection:
     adpi_ratio: float = 0.0          # worst case  T50 / L_min
     adpi_ratio_min: float = 0.0      # weakest     T50 / L_max
     adpi_ok: bool = True
+    adpi_verified: bool = False
     score: float = 0.0
     delta_t_f: float | None = None
     delta_t_limit_f: float | None = None
@@ -2004,7 +2005,7 @@ def _selection_rationale(sel: DiffuserSelection) -> dict[str, object]:
         "rule_statuses": rule_statuses,
         "unresolved_or_unimplemented_rules": unresolved_rules,
         "engineering_decision_rules": engineering_decisions,
-        "adpi_verified": False,
+        "adpi_verified": bool(sel.adpi_verified),
         "source_refs": [
             "ASHRAE HVAC Applications 2015 Ch.57 pp.57.5-57.6",
             "ASHRAE HVAC Applications 2015 Ch.48 p.48.3",
@@ -2389,12 +2390,13 @@ def is_fully_compliant(selection: "DiffuserSelection",
                        configured_nc: float) -> bool:
     """Single definition of "fully compliant" used by every selection path.
 
-    A candidate is compliant only when T50/L screening, catalog total
-    pressure, the configured NC limit, Table 4 CFM-per-diffuser and the
-    catalog neck-velocity range all pass.
+    A candidate is compliant only when the required operating-point data,
+    pressure, NC and airflow criteria pass AND ADPI itself is verified.
+    T50/L screening is not an ADPI measurement or verification.
     """
     return (
         bool(selection.adpi_ok)
+        and bool(selection.adpi_verified)
         and bool(selection.pressure_ok)
         and bool(selection.throw_data_complete)
         and bool(selection.throw_basis_verified)
