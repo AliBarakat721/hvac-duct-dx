@@ -129,7 +129,6 @@ def _is_preliminary_quality_issue(issue: str) -> bool:
         "verification_status=",
         "the catalog NC basis is not verified",
         "the catalog throw definition is not verified",
-        "ADPI/comfort performance is not verified",
     ))
 
 
@@ -142,10 +141,6 @@ def _operating_point_quality_issues(
     if status != "verified":
         issues.append(
             f"verification_status={status or 'missing'!r} is not approved for automatic selection"
-        )
-    if record.get("adpi_verified") is not True:
-        issues.append(
-            "ADPI/comfort performance is not verified; preliminary comparison only"
         )
     flow = _number(record.get("airflow_cfm"))
     if flow is None or flow <= 0:
