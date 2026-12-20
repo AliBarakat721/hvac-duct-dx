@@ -2337,6 +2337,66 @@ class RoomDesignerDialog(QDialog):
         ]
         self.return_warnings = list(result.warnings)
 
+    def _return_layout_validation_errors(self) -> list[str]:
+        """Validate saved returns against the current return selection and room."""
+        errors: list[str] = []
+        if self.return_spec_provider is None:
+            if self.room.returns:
+                errors.append(
+                    "Return diffusers exist but no current return-selection provider is available."
+                )
+        else:
+            try:
+                spec = self.return_spec_provider(
+                    room_layout_from_cad(self.room.to_dict()))
+            except (TypeError, ValueError, RuntimeError) as exc:
+                errors.append(f"Current return selection could not be validated: {exc}")
+                spec = None
+            if spec is None:
+                if self.room.returns:
+                    errors.append(
+                        "The saved return layout has no current return specification."
+                    )
+            else:
+                quantity = getattr(spec, "quantity", None)
+                size_in = getattr(spec, "size_in", None)
+                cfm_each = getattr(spec, "cfm_each", None)
+                try:
+                    quantity = int(quantity)
+                    size_in = int(size_in)
+                    cfm_each = float(cfm_each)
+                except (TypeError, ValueError, OverflowError):
+                    quantity, size_in, cfm_each = 0, 0, 0.0
+                if quantity < 0 or size_in < 0 or not math.isfinite(cfm_each):
+                    errors.append("The current return diffuser specification is invalid.")
+                elif len(self.room.returns) != quantity:
+                    errors.append(
+                        f"Return quantity mismatch: {quantity} required, "
+                        f"{len(self.room.returns)} currently placed."
+                    )
+                for placement in self.room.returns:
+                    if placement.stale:
+                        errors.append(
+                            f"Return {placement.tag} is STALE: "
+                            f"{placement.stale_reason or 'revalidation required'}"
+                        )
+                    if placement.geometry_revision != self.room.geometry_revision:
+                        errors.append(
+                            f"Return {placement.tag} belongs to an older room geometry revision."
+                        )
+                    if placement.size_in != size_in:
+                        errors.append(
+                            f"Return {placement.tag} size does not match the current selection."
+                        )
+                    tolerance = max(0.5, abs(cfm_each) * 0.01)
+                    if abs(float(placement.airflow_cfm) - cfm_each) > tolerance:
+                        errors.append(
+                            f"Return {placement.tag} airflow does not match the current selection."
+                        )
+        if hasattr(self, "plan"):
+            errors.extend(self.plan.validate_return_positions())
+        return list(dict.fromkeys(errors))
+
     def _refresh_diffuser_patterns(self):
         self.pattern_warnings = []
         spec = self.active_spec
@@ -2623,7 +2683,10 @@ class RoomDesignerDialog(QDialog):
             active_throw_m=self.active_throw_m,
             supply_count=len(self.room.diffusers),
             placements=(*self.room.diffusers, *self.room.returns),
-            return_warnings=self.return_warnings,
+            return_warnings=(
+                *self.return_warnings,
+                *self._return_layout_validation_errors(),
+            ),
         )
         self.btn_apply.setEnabled(not blockers)
         self.btn_apply.setToolTip(
@@ -2706,7 +2769,10 @@ class RoomDesignerDialog(QDialog):
             active_throw_m=self.active_throw_m,
             supply_count=len(self.room.diffusers),
             placements=(*self.room.diffusers, *self.room.returns),
-            return_warnings=self.return_warnings,
+            return_warnings=(
+                *self.return_warnings,
+                *self._return_layout_validation_errors(),
+            ),
         )
         return {
             "room_dict": room_dict,
