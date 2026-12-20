@@ -63,7 +63,6 @@ from diffuser_calculator import (
     MIN_AREA_PER_DIFFUSER_FT2,
     RoomLayout,
     diffuser_face_half_extent_m,
-    ft_to_m,
     m2_to_ft2,
     m_to_ft,
     orient_supply_diffusers,
