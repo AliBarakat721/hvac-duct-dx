@@ -2493,6 +2493,7 @@ def is_fully_compliant(selection: "DiffuserSelection",
         and bool(selection.throw_data_complete)
         and bool(selection.throw_basis_verified)
         and bool(selection.nc_basis_verified)
+        and not bool(selection.nc_is_upper_bound)
         and str(selection.verification_status).strip().casefold() == "verified"
         and selection.nc_estimated <= configured_nc
         and not any("CFM/diffuser exceeds Table 4" in warning
