@@ -363,6 +363,51 @@ def test_selection_without_physical_placements_is_explicitly_unverified():
     )
 
 
+def test_preliminary_phase4_candidate_is_visible_but_dependency_remains_stale():
+    from diffuser_selection import DiffuserCatalogRegistry, DiffuserSelectionService
+    from integration.duct_network_integration import run_room_diffuser_selection
+
+    _, ctx, room_a, _, allocations = _setup()
+    catalog = DiffuserCatalog(
+        catalog_id="preliminary_vendor",
+        manufacturer="Vendor",
+        version="2026",
+        records=(
+            {
+                "model_id": "PRELIM-CCD-6", "family": "CCD-supply",
+                "neck_size": "6 in diameter", "airflow_cfm": 400,
+                "total_pressure_inwg": 0.10, "throw_max_ft": 20,
+                "nc_numeric": 25,
+                "verification_status": "transcribed_needs_vendor_confirmation",
+                "nc_basis_verified": False, "throw_basis_verified": False,
+            },
+            {
+                "model_id": "PRELIM-CCD-6", "family": "CCD-supply",
+                "neck_size": "6 in diameter", "airflow_cfm": 500,
+                "total_pressure_inwg": 0.12, "throw_max_ft": 22,
+                "nc_numeric": 26,
+                "verification_status": "transcribed_needs_vendor_confirmation",
+                "nc_basis_verified": False, "throw_basis_verified": False,
+            },
+        ),
+    )
+    service = DiffuserSelectionService(DiffuserCatalogRegistry((catalog,)))
+
+    result = run_room_diffuser_selection(
+        ctx, allocations[0], all_allocations=allocations,
+        family="CCD-supply", diffuser_service=service,
+    )
+
+    assert result.diffuser_result.status is DiffuserSelectionStatus.PRELIMINARY
+    assert result.diffuser_result.selected is False
+    assert result.diffuser_result.candidate["engineering_approval"] == "NOT_APPROVED"
+    assert result.dependency_status == "PRELIMINARY"
+    assert result.stale_reason
+    assert ctx.project_room_service.dependency_state(room_a.room_id)[
+        "diffuser"]["status"] == "STALE"
+    assert ctx.unified_dependencies["diffuser"]["status"] == "STALE"
+
+
 def test_main_dispatches_p4_allocations_without_starting_legacy_selector(monkeypatch):
     import main
     import integration.duct_network_integration as duct_network_integration
