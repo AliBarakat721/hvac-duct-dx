@@ -1651,7 +1651,8 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
                    "listener_distance_ft": listener_distance_ft,
                    "listener_distance_correction_db": correction_db,
                    "listener_distance_status": correction_status,
-                   "evaluated_nc": round(evaluated_nc, 1)})
+                   "evaluated_nc": round(evaluated_nc, 1),
+                   "nc_is_upper_bound": p.nc_is_upper_bound})
 
 
 def _distance_to_segment(x: float, y: float, a: tuple[float, float],
