@@ -8391,7 +8391,8 @@ class App(QMainWindow):
         app_key = selection.get("app_key", "office_priv")
         type_label = selection.get("type_label", "Circular")
         max_nc = selection.get("max_nc") or None
-        max_dp = float(selection.get("max_dp", 0.20) or 0.20)
+        max_dp_value = selection.get("max_dp", 0.20)
+        max_dp = float(0.20 if max_dp_value is None else max_dp_value)
         sensible_load = float(item.get("sensible_btu", 0) or 0)
         sensible_load_btuh = sensible_load if sensible_load > 0 else None
 
@@ -8415,8 +8416,19 @@ class App(QMainWindow):
                 sensible_load_btuh=sensible_load_btuh, top=24)
             if not options:
                 return None
+            if selected_option_key:
+                selected_candidate = next(
+                    (option for option in options
+                     if option_key(option) == selected_option_key),
+                    None,
+                )
+                if selected_candidate is None:
+                    # A saved key is an identity contract. Never silently
+                    # substitute a newly ranked candidate when it disappears.
+                    return None
+                return selected_candidate
             return options[resolve_option_index(
-                options, selected_option_key, selected_option_index)]
+                options, None, selected_option_index)]
 
         return_cfm = float(self.diff_return_cfm.value() or 0.0)
 
@@ -8439,6 +8451,13 @@ class App(QMainWindow):
 
         if dlg.exec():
             res = dlg.get_result_data()
+            if res.get("apply_blockers"):
+                QMessageBox.warning(
+                    self, "Room layout is not ready",
+                    "The Room Designer did not pass its save gates:\\n"
+                    + "\\n".join(str(reason) for reason in res["apply_blockers"])
+                )
+                return
             geometry_changed = False
             previous_room_data = item.get("cad_room_data") or {}
             if canonical_room is not None:
