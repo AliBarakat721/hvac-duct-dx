@@ -42,8 +42,11 @@ def resolve_room_designer_throw(spec: object, *, mounting_height_m: float) -> Th
         return ThrowDecision(None, "invalid_mounting_height", {}, (
             "A finite positive ceiling/mounting height is required.",))
 
-    if (getattr(spec, "throw_basis_verified", False) is True
-            and str(getattr(spec, "verification_status", "")).strip().casefold() == "verified"):
+    if (
+        getattr(spec, "throw_basis_verified", False) is True
+        and getattr(spec, "throw_data_complete", False) is True
+        and str(getattr(spec, "verification_status", "")).strip().casefold() == "verified"
+    ):
         throw_ft = _positive(getattr(spec, "throw_t50_ft", None))
         if throw_ft is not None:
             return ThrowDecision(
