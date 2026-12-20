@@ -248,3 +248,14 @@ def test_assignment_state_is_separate_from_compliance():
     assert diffuser_progress_text([fallback]) == (
         "1/1 assigned · 0 compliant · 1 need review")
     assert diffuser_progress_text([None, compliant]).startswith("1/2 assigned")
+
+
+
+def test_ashrae_t025_conversion_is_not_treated_as_catalog_t50():
+    from catalog_data import DIFFUSER_RULES
+
+    note = DIFFUSER_RULES["R-TL-BAND"]["terminal_velocity_note"].casefold()
+
+    assert "unit conversion only" in note
+    assert "does not verify" in note
+    assert "no t50 equivalence" in note
