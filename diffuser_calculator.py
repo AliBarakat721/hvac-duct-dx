@@ -949,11 +949,7 @@ def performance(d: DiffuserModel, q_each: float) -> Perf:
         if index < len(d.operating_point_warnings):
             data_quality_warnings.extend(d.operating_point_warnings[index])
     data_quality_warnings = list(dict.fromkeys(data_quality_warnings))
-    nc_is_upper_bound = any(
-        index < len(d.operating_point_nc_upper_bounds)
-        and d.operating_point_nc_upper_bounds[index]
-        for index in {i0, i1}
-    )
+    nc_is_upper_bound = False
     v = _interp(q_each, d.cfm, d.v)
     pt = _interp(q_each, d.cfm, d.pt)
     t100 = _interp(q_each, d.cfm, d.t100)
@@ -964,6 +960,19 @@ def performance(d: DiffuserModel, q_each: float) -> Perf:
     )
     if d.nc is not None:
         nc = max(d.nc[i0], d.nc[i1])
+        if d.nc[i0] > d.nc[i1]:
+            nc_index = i0
+        elif d.nc[i1] > d.nc[i0]:
+            nc_index = i1
+        else:
+            nc_index = (
+                i0 if i0 < len(d.operating_point_nc_upper_bounds)
+                and d.operating_point_nc_upper_bounds[i0] else i1
+            )
+        nc_is_upper_bound = (
+            nc_index < len(d.operating_point_nc_upper_bounds)
+            and d.operating_point_nc_upper_bounds[nc_index]
+        )
         label = f"<{nc:.0f}" if nc_is_upper_bound else ("<20" if nc < 20 else f"{nc:.0f}")
         nc_out = max(nc, 20.0) if nc < 20 else nc
     else:
