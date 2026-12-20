@@ -248,20 +248,61 @@ def test_resolver_rejects_numeric_binding_for_integer_geometry_field():
     assert result.fitting_input is None
 
 
-def test_resolver_accepts_typed_geometry_literals_without_numeric_coercion():
-    rule = _rule(geometry_literals={
-        "turning_vane_count": 2,
-        "flow_direction": "STRAIGHT",
-    })
+def test_resolver_accepts_typed_geometry_literals_compatible_with_ashrae_construction():
+    # CR3-1 is explicitly described as "Without Vanes"; zero is compatible.
+    rule = _rule(geometry_literals={"turning_vane_count": 0})
     result = resolve_fitting_schedule(
         (_schedule(),), (_network(),), _FakeDatabase(),
         {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
     )[0]
     assert result.status == "RESOLVED_PROVISIONAL"
     assert result.fitting_input is not None
-    assert result.fitting_input.geometry.turning_vane_count == 2
+    assert result.fitting_input.geometry.turning_vane_count == 0
     assert type(result.fitting_input.geometry.turning_vane_count) is int
-    assert result.fitting_input.geometry.flow_direction == "STRAIGHT"
+
+
+def test_resolver_rejects_turning_vanes_for_ashrae_record_without_vanes():
+    rule = _rule(geometry_literals={"turning_vane_count": 2})
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "Without Vanes" in result.message
+    assert result.fitting_input is None
+
+
+def test_resolver_rejects_flow_direction_for_single_path_elbow():
+    rule = _rule(geometry_literals={"flow_direction": "STRAIGHT"})
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "not applicable to ELBOW_90_RECTANGULAR" in result.message
+    assert result.fitting_input is None
+
+
+def test_resolver_rejects_unknown_flow_direction_value():
+    rule = _rule(geometry_literals={"flow_direction": "SIDEWAYS"})
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "flow_direction must be" in result.message
+    assert result.fitting_input is None
+
+
+def test_resolver_rejects_engine_fitting_type_mismatch():
+    rule = _rule(engine_fitting_type=FittingType.TEE_BRANCH)
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "matching engine fitting type" in result.message
+    assert result.fitting_input is None
 
 
 def test_resolver_requires_exact_source_checksum_pin():
