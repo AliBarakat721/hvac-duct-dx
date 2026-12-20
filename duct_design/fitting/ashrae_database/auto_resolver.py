@@ -11,6 +11,7 @@ from math import isfinite
 from typing import Any, Mapping, Sequence
 
 from duct_design.fitting.ashrae_database.repository import AshraeFittingDatabase
+from duct_design.fitting.ashrae_database.models import AshraeDatabaseError
 from duct_design.fitting.ashrae_database.bridge import fitting_input_from_evaluation
 from duct_design.fitting.engine import calculate_fitting_loss
 from duct_design.fitting.models import FittingGeometry, FittingInput, FittingType, ReferenceVelocity
@@ -177,8 +178,16 @@ def resolve_fitting_schedule(
             loss = calculate_fitting_loss(fitting_input)
             results.append(AutomaticFittingResolution(
                 fitting_id=fitting_id,
-                status="RESOLVED_PROVISIONAL",
-                message="ASHRAE coefficient evaluated and local loss calculated; coefficient remains provisional.",
+                status=(
+                    "RESOLVED_PROVISIONAL"
+                    if loss.applicability_status.value == "PROVISIONAL"
+                    else "RESOLVED_REVIEW_REQUIRED"
+                ),
+                message=(
+                    "ASHRAE coefficient evaluated and local loss calculated; coefficient remains provisional."
+                    if loss.applicability_status.value == "PROVISIONAL"
+                    else "ASHRAE coefficient evaluated; engineering review is required before design approval."
+                ),
                 ashrae_key=rule.ashrae_key,
                 input_values=tuple(sorted(values.items())),
                 input_units=tuple(sorted((spec.variable, spec.ip_unit) for spec in specs)),
@@ -189,14 +198,9 @@ def resolve_fitting_schedule(
                 applicability_status=loss.applicability_status.value,
                 fitting_input=fitting_input,
             ))
-        except (AutomaticFittingResolutionError, ValueError, KeyError) as exc:
+        except (AshraeDatabaseError, AutomaticFittingResolutionError, ValueError, KeyError) as exc:
             results.append(AutomaticFittingResolution(
                 fitting_id, "INSUFFICIENT_DATA", str(exc), ashrae_key=rule.ashrae_key,
-            ))
-        except Exception as exc:
-            results.append(AutomaticFittingResolution(
-                fitting_id, "SOURCE_EVALUATION_REJECTED",
-                f"{type(exc).__name__}: {exc}", ashrae_key=rule.ashrae_key,
             ))
     return tuple(results)
 
