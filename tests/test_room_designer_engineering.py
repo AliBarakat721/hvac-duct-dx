@@ -67,6 +67,7 @@ def test_three_way_square_fails_closed_without_product_kc3():
 def test_supplier_verified_t50_takes_precedence_over_generic_estimate():
     spec = _spec()
     spec.throw_basis_verified = True
+    spec.throw_data_complete = True
     spec.verification_status = "verified"
 
     decision = resolve_room_designer_throw(spec, mounting_height_m=2.8)
@@ -74,6 +75,20 @@ def test_supplier_verified_t50_takes_precedence_over_generic_estimate():
     assert decision.status == "manufacturer_verified_t50"
     assert decision.throw_m == pytest.approx(12.0 * 0.3048)
     assert decision.metadata["method"] == "manufacturer_catalog_T50"
+
+
+def test_verified_label_with_incomplete_throw_data_does_not_use_manufacturer_t50():
+    spec = _spec()
+    spec.throw_basis_verified = True
+    spec.throw_data_complete = False
+    spec.verification_status = "verified"
+
+    decision = resolve_room_designer_throw(spec, mounting_height_m=2.8)
+
+    assert decision.status == "preliminary_ashrae_zone3"
+    assert decision.metadata["method"] == (
+        "ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5"
+    )
 
 
 def test_invalid_mounting_height_fails_closed():
