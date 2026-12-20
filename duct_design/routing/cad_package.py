@@ -9,7 +9,7 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Mapping, Sequence
 
 from shapely.geometry import LineString
 
@@ -49,10 +49,24 @@ class FittingScheduleEntry:
 class RoutedCadPackage:
     geometry: ProjectCadGeometry
     fitting_schedule: tuple[FittingScheduleEntry, ...]
+    fitting_resolutions: tuple[Any, ...] = ()
 
     @property
     def is_complete(self) -> bool:
         return bool(self.geometry.entities)
+
+    @property
+    def fitting_inputs(self) -> tuple[Any, ...]:
+        """Return all resolved engine inputs, refusing partial/failed schedules."""
+        if not self.fitting_schedule:
+            return ()
+        if len(self.fitting_resolutions) != len(self.fitting_schedule):
+            raise ValueError("Fitting schedule has not been resolved against an ASHRAE database.")
+        unresolved = [item for item in self.fitting_resolutions if item.fitting_input is None]
+        if unresolved:
+            details = "; ".join(f"{item.fitting_id}: {item.status} - {item.message}" for item in unresolved)
+            raise ValueError("Fitting schedule is not fully calculable: " + details)
+        return tuple(item.fitting_input for item in self.fitting_resolutions if item.fitting_input is not None)
 
 
 def _segment_dimensions(segment: object) -> tuple[float | None, float | None]:
@@ -145,6 +159,9 @@ def build_routed_cad_package(
     networks: Sequence[DuctNetworkExportSnapshot],
     *,
     outline_resolution: int = 2,
+    ashrae_database: Any | None = None,
+    fitting_resolution_rules: Mapping[str, Any] | None = None,
+    air_density_kg_m3: float | None = None,
 ) -> RoutedCadPackage:
     """Build traceable centerlines, width envelopes, and a topology fitting schedule.
 
@@ -152,6 +169,9 @@ def build_routed_cad_package(
     Junction overlap is retained as a schematic representation. The fitting
     schedule identifies elbows, tees, and size transitions, but does not
     invent fitting lengths, radii, turning vanes, dampers, or loss coefficients.
+    When an ASHRAE database, reviewed rules, and air density are supplied, each
+    schedule entry is resolved. The returned package refuses to expose a partial
+    fitting-input list through its fitting_inputs property.
     """
     if not isinstance(result, ProjectRoutingResult):
         raise TypeError("result must be a ProjectRoutingResult.")
@@ -342,9 +362,25 @@ def build_routed_cad_package(
         unavailable=(),
         findings=(),
     )
+    ordered_schedule = tuple(sorted(schedule, key=lambda item: item.fitting_id))
+    resolution_args = (ashrae_database, fitting_resolution_rules, air_density_kg_m3)
+    if any(value is not None for value in resolution_args) and not all(
+        value is not None for value in resolution_args
+    ):
+        raise ValueError(
+            "ASHRAE auto-resolution requires database, fitting_resolution_rules, and air_density_kg_m3 together."
+        )
+    resolutions: tuple[Any, ...] = ()
+    if ashrae_database is not None:
+        from duct_design.fitting.ashrae_database.auto_resolver import resolve_fitting_schedule
+        resolutions = resolve_fitting_schedule(
+            ordered_schedule, networks, ashrae_database, fitting_resolution_rules,
+            air_density_kg_m3=air_density_kg_m3,
+        )
     return RoutedCadPackage(
         geometry=geometry,
-        fitting_schedule=tuple(sorted(schedule, key=lambda item: item.fitting_id)),
+        fitting_schedule=ordered_schedule,
+        fitting_resolutions=resolutions,
     )
 
 
