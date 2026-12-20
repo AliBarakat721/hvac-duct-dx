@@ -828,8 +828,12 @@ class DiffuserCandidateComparisonDialog(QDialog):
             if nc_limit is None:
                 nc_limit = rationale.get("room_nc_limit")
             nc_ok = (
-                nc_limit is None
-                or candidate.nc_estimated <= float(nc_limit) + 1e-9)
+                not candidate.nc_is_upper_bound
+                and (
+                    nc_limit is None
+                    or candidate.nc_estimated <= float(nc_limit) + 1e-9
+                )
+            )
             table4_warnings = [
                 warning for warning in warnings
                 if "Table 4" in warning or warning.startswith("Supply ΔT ")
@@ -854,7 +858,8 @@ class DiffuserCandidateComparisonDialog(QDialog):
                 f"{candidate.cfm_per_unit:,.0f}",
                 f"{candidate.neck_velocity_fpm:,.0f}",
                 f"{candidate.pressure_drop_inwg:.3f} ({'Pass' if candidate.pressure_ok else 'Review'})",
-                f"{candidate.nc_estimated:.0f} ({'Pass' if nc_ok else 'Review'})",
+                f"{candidate.nc_label or f'{candidate.nc_estimated:.0f}'} "
+                f"({'Pass' if nc_ok else 'Review'})",
                 (f"{candidate.adpi_ratio_min:.2f}–{candidate.adpi_ratio:.2f} "
                  f"({'Pass' if candidate.adpi_ok else 'Review'}; band {band[0]}–{band[1]})"),
                 table4_status,
@@ -6886,7 +6891,8 @@ class App(QMainWindow):
                 f"{room_result.allocated_room_airflow_cfm:,.0f} allocated CFM "
                 f"({selected.airflow_per_diffuser_cfm:,.0f} CFM each); "
                 f"catalog ΔP {selected.pressure_drop_inwg if selected.pressure_drop_inwg is not None else '—'} "
-                f"in.wg; NC {selected.nc_numeric if selected.nc_numeric is not None else '—'}"
+                f"in.wg; NC "
+                f"{('<' + format(selected.nc_numeric, '.0f')) if selected.candidate.get('nc_numeric_is_upper_bound') and selected.nc_numeric is not None else (selected.nc_numeric if selected.nc_numeric is not None else '—')}"
             )
             screening = selected.candidate.get("air_distribution_screening", {})
             if screening.get("status") == "screened":
@@ -7818,6 +7824,7 @@ class App(QMainWindow):
             "qty": layout.placed_quantity, "cfm_each": sel.cfm_per_unit,
             "v_fpm": sel.neck_velocity_fpm,
             "dp_inwg": sel.pressure_drop_inwg, "nc": sel.nc_estimated,
+             "nc_label": sel.nc_label, "nc_is_upper_bound": sel.nc_is_upper_bound,
             "pressure_ok": sel.pressure_ok,
             "t50_ft": sel.throw_t50_ft, "t100_ft": sel.throw_t100_ft,
             "spacing_max_ft": sel.spacing_max_ft, "ach": room_ach,
@@ -9101,7 +9108,8 @@ class App(QMainWindow):
                     f"{ds.get('cfm_each', 0):,.0f}" if is_valid else "---",
                     f"{ds.get('v_fpm', 0):,.0f}" if is_valid else "---",
                     f"{ds.get('dp_inwg', 0):.4f}" if is_valid else "---",
-                    f"NC {ds.get('nc', 0):.0f}" if is_valid else "---",
+                    f"NC {ds.get('nc_label') or f\"{ds.get('nc', 0):.0f}\"}"
+                     if is_valid else "---",
                     f"{ds.get('t50_ft', 0):.1f}" if is_valid else "---",
                     f"{ds.get('ach', 0):.1f}" if is_valid else "---",
                     ("Within screening band" if ds.get("adpi_ok") else
