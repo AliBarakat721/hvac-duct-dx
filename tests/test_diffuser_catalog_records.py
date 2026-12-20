@@ -192,3 +192,46 @@ def test_catalog_validator_rejects_non_finite_and_malformed_numeric_values():
     ):
         issues = validate_operating_points((replace(row, **{field: value}),))
         assert any(issue.field == field for issue in issues), field
+
+
+
+def test_4scd_15_in_500_fpm_preserves_printed_159_cfm_side_anomaly():
+    row = next(
+        item for item in operating_points()
+        if item.model_id == "4SCD-15"
+        and item.neck_velocity_fpm == 500
+        and item.throw_direction == "each-of-4-sides"
+    )
+
+    assert row.airflow_cfm == 780
+    assert row.directional_flow_cfm_each == 159
+    assert row.directional_flow_cfm_each_expected == 195
+    assert row.directional_flow_balance_ok is False
+    assert "159 x 4" in row.notes
+    assert any(
+        issue.field == "directional_flow_cfm_each"
+        and issue.severity == "WARNING"
+        for issue in validate_operating_points((row,))
+    )
+
+
+def test_phase4_rejects_4scd_point_with_unreconciled_printed_side_flow():
+    from diffuser_selection.models import DiffuserSelectionRequest
+    from diffuser_selection.service import _operating_point_quality_issues
+
+    row = next(
+        item for item in operating_points()
+        if item.model_id == "4SCD-15"
+        and item.neck_velocity_fpm == 500
+        and item.throw_direction == "each-of-4-sides"
+    )
+    request = DiffuserSelectionRequest(
+        room_id="G01",
+        equipment_id="IDU-G01",
+        room_airflow_cfm=780,
+        equipment_airflow_cfm=780,
+    )
+
+    issues = _operating_point_quality_issues(row.__dict__, request)
+
+    assert any("per-side airflow does not reconcile" in issue for issue in issues)
