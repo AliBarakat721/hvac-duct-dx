@@ -338,4 +338,7 @@ def test_al_andalosia_namespaced_audit_extensions_round_trip_sqlite(tmp_path):
     assert restored[0].extensions["al_andalosia:directional_flow_cfm_each"] == 159
     assert restored[0].extensions["al_andalosia:directional_flow_cfm_each_expected"] == 195
     assert restored[0].extensions["al_andalosia:directional_flow_balance_ok"] is False
-    assert restored[0].extensions["al_andalosia:catalog_ak_raw_ft2"] == 0.13
+    assert (
+        restored[0].extensions["al_andalosia:catalog_ak_raw_ft2"]
+        == row["catalog_ak_raw_ft2"]
+    )
