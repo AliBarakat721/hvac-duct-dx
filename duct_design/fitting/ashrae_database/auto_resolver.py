@@ -133,6 +133,20 @@ def resolve_fitting_schedule(
         if rule.fitting_type != str(item.fitting_type):
             raise AutomaticFittingResolutionError(f"Rule key/type mismatch for {item.fitting_type!r}.")
         segment_id = rule.flow_segment_id or item.segment_id
+        if item.segment_id and segment_id != item.segment_id:
+            results.append(AutomaticFittingResolution(
+                fitting_id, "INSUFFICIENT_DATA",
+                "Resolver rule cannot redirect a segment fitting to another airflow path.",
+                ashrae_key=rule.ashrae_key,
+            ))
+            continue
+        if not item.segment_id and segment_id not in tuple(item.connected_segment_ids):
+            results.append(AutomaticFittingResolution(
+                fitting_id, "INSUFFICIENT_DATA",
+                "Junction reference-flow segment must be one of its connected segments.",
+                ashrae_key=rule.ashrae_key,
+            ))
+            continue
         if not segment_id:
             results.append(AutomaticFittingResolution(
                 fitting_id, "INSUFFICIENT_DATA",
