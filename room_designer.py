@@ -2574,8 +2574,16 @@ class RoomDesignerDialog(QDialog):
             overwrite = True
         try:
             from symbols.room_export import export_room_dxf
+            export_data = self.room.to_dict()
+            export_data["engineering_status"] = "PRELIMINARY"
+            export_data["return_layout_status"] = (
+                "STALE" if self.return_warnings
+                else "UNRESOLVED" if self.return_notices
+                else "VALIDATED" if self.room.returns
+                else "NOT_REQUIRED"
+            )
             result = export_room_dxf(
-                destination, self.room, face_half_extent_m=self.face_half_extent_m,
+                destination, export_data, face_half_extent_m=self.face_half_extent_m,
                 overwrite=overwrite)
         except (OSError, TypeError, ValueError) as exc:
             QMessageBox.critical(self, "DXF export failed", str(exc))
