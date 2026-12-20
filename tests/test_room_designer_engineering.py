@@ -276,6 +276,7 @@ def test_return_layout_is_checked_against_current_quantity_size_and_airflow(monk
             ReturnPlacement(
                 "R1", 1.0, 1.0, 12,
                 airflow_cfm=300.0,
+                canonical_room_id="",
                 geometry_revision=3,
             )
         ],
@@ -300,6 +301,7 @@ def test_return_layout_mismatch_blocks_saving_without_deleting_existing_return(m
     saved_return = ReturnPlacement(
         "R1", 1.0, 1.0, 12,
         airflow_cfm=250.0,
+        canonical_room_id="",
         geometry_revision=3,
     )
     room = SimpleNamespace(
