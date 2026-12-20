@@ -75,10 +75,12 @@ packages, supply `ashrae_database`, reviewed `fitting_resolution_rules`, and
 `air_density_kg_m3` to `build_routed_cad_package()`. The resulting
 `package.fitting_inputs` property returns the complete set only when every
 scheduled fitting has a resolved engine input; otherwise it raises with the
-unresolved fitting IDs and reasons. Pass that complete tuple as `fittings=`.
-The existing fitting engine remains authoritative for dynamic pressure and
-pressure-loss integration; legacy aggregate `fitting_k` is not silently added a
-second time.
+unresolved fitting IDs and reasons. Pass the package as
+`routed_cad_package=package` to `run_integrated_duct_network()`; the integration
+extracts the complete fitting tuple and rejects simultaneous explicit `fittings=`
+inputs to prevent duplication. The existing fitting engine remains authoritative
+for dynamic pressure and pressure-loss integration; legacy aggregate `fitting_k`
+is not silently added a second time.
 
 ## Engineering safeguards and current boundaries
 
