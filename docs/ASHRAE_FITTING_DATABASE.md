@@ -79,9 +79,12 @@ resolved engine input; otherwise it raises with unresolved fitting IDs and
 reasons. Pass the package as
 `routed_cad_package=package` to `run_integrated_duct_network()`; the integration
 extracts the complete fitting tuple and rejects simultaneous explicit `fittings=`
-inputs to prevent duplication. The existing fitting engine remains authoritative
-for dynamic pressure and pressure-loss integration; legacy aggregate `fitting_k`
-is not silently added a second time.
+inputs to prevent duplication. The same package can be passed through
+`recalculate_p4_network(..., routed_cad_package=package)` so the canonical P4
+recalculation persists the resolved typed fitting inputs and provenance. The
+existing fitting engine remains authoritative for dynamic pressure and
+pressure-loss integration; legacy aggregate `fitting_k` is not silently added a
+second time.
 
 ## Engineering safeguards and current boundaries
 
