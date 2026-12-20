@@ -2409,7 +2409,21 @@ class RoomDesignerDialog(QDialog):
                 )
                 if not supply_validation.valid:
                     errors.append(supply_validation.reason)
-        return list(dict.fromkeys(errors))
+        errors = list(dict.fromkeys(errors))
+        if errors:
+            reason = errors[0]
+            for placement in self.room.returns:
+                placement.stale = True
+                placement.stale_reason = reason
+            self.layout_stale = True
+            self.room.layout_stale = True
+            self.layout_validation_errors = list(dict.fromkeys(
+                (*self.layout_validation_errors, *errors)
+            ))
+            self.room.layout_validation_errors = list(
+                self.layout_validation_errors
+            )
+        return errors
 
     def _refresh_diffuser_patterns(self):
         self.pattern_warnings = []
