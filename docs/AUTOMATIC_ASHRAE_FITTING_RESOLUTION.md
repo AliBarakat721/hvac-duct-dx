@@ -16,6 +16,19 @@ output, reference-velocity convention, and explicit input/geometry bindings.
 - A rule must explicitly provide construction details not represented by the
   routed geometry, such as radius ratio, turning-vane arrangement, or
   transition length.
+- For the currently supported rectangular 90-degree elbow, the resolver requires
+  an explicit integer `turning_vane_count` and checks it against the selected
+  ASHRAE record's construction description. A record marked "Without Vanes"
+  accepts only zero vanes; a record marked "With Vanes" requires a positive
+  count. Missing or ambiguous source construction wording is unresolved.
+- `flow_direction` is not an elbow attribute in this resolver. Direction values
+  are meaningful only for separately reviewed junction-path rules; the elbow
+  resolver rejects them even when they are valid enum strings. The engine's
+  allowed values are `CONVERGING`, `DIVERGING`, `STRAIGHT`, and `BRANCH`.
+- The topology family, engine `FittingType`, and reference-velocity basis must
+  agree. The current rectangular-elbow rule permits only the matching
+  `ELBOW_90_RECTANGULAR` engine type and the reviewed inlet/straight-through
+  reference basis.
 - A 2-D route bend does not identify a mitered, smooth-radius, pleated, or
   turning-vane elbow. A rule that lacks those details is rejected.
 - Tee junctions are currently rejected as `INSUFFICIENT_DATA`: the schedule
