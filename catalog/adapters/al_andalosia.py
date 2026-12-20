@@ -48,6 +48,18 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
         "nc_numeric_is_upper_bound": ("nc numeric is upper bound", "nc_numeric_is_upper_bound"),
         "throw_basis_verified": ("throw basis verified", "throw_basis_verified"),
         "source_sha256": ("source sha256", "source_sha256"),
+        "directional_flow_cfm_each": ("directional flow cfm each", "directional_flow_cfm_each"),
+        "directional_flow_cfm_each_expected": (
+            "directional flow cfm each expected", "directional_flow_cfm_each_expected"),
+        "directional_flow_balance_ok": (
+            "directional flow balance ok", "directional_flow_balance_ok"),
+        "catalog_ak_raw_ft2": ("catalog ak raw ft2", "catalog_ak_raw_ft2"),
+        "calculator_ak_ft2": ("calculator ak ft2", "calculator_ak_ft2"),
+        "throw_min_ft": ("throw min ft", "throw_min_ft"),
+        "throw_max_ft": ("throw max ft", "throw_max_ft"),
+        "nc_numeric": ("nc numeric", "nc_numeric"),
+        "nc_numeric_is_upper_bound": (
+            "nc numeric is upper bound", "nc_numeric_is_upper_bound"),
     }
 
     supported_fields = tuple(column_aliases)
@@ -85,7 +97,10 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
             "airflow_cfm", "neck_velocity_fpm", "pressure_drop_inwg", "throw_ft",
             "nc_level", "sound_lwa_dba", "verification_status",
             "throw_data_complete", "nc_basis_verified", "throw_basis_verified",
-            "nc_numeric_is_upper_bound",
+            "nc_numeric_is_upper_bound", "directional_flow_cfm_each",
+            "directional_flow_cfm_each_expected", "directional_flow_balance_ok",
+            "catalog_ak_raw_ft2", "calculator_ak_ft2", "throw_min_ft",
+            "throw_max_ft", "nc_numeric",
         ):
             value = mapped(row, mapping, field)
             if value is not None:
@@ -160,8 +175,19 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
                 "total_pressure_inwg": point.total_pressure_inwg,
                 "throw": point.throw_max_ft,
                 "nc": point.nc_label,
+                "nc_numeric": point.nc_numeric,
+                "nc_numeric_is_upper_bound": point.nc_numeric_is_upper_bound,
                 "lwa": point.sound_power_lwa_db_a,
                 "page": point.printed_page,
+                "directional_flow_cfm_each": point.directional_flow_cfm_each,
+                "directional_flow_cfm_each_expected": (
+                    point.directional_flow_cfm_each_expected
+                ),
+                "directional_flow_balance_ok": point.directional_flow_balance_ok,
+                "catalog_ak_raw_ft2": point.catalog_ak_raw_ft2,
+                "calculator_ak_ft2": point.calculator_ak_ft2,
+                "throw_min_ft": point.throw_min_ft,
+                "throw_max_ft": point.throw_max_ft,
                 "status": point.verification_status,
                 "source_document": point.source_document,
                 "source_sha256": point.source_sha256,
