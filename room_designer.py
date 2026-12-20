@@ -362,7 +362,8 @@ class Room:
             ],
             "diffusers": [
                 {"id": d.id, "tag": d.tag, "x_m": d.x_m, "y_m": d.y_m,
-                 "throw_t50_m": d.throw_t50_m, "throw_basis": d.throw_basis, "pattern": d.pattern,
+                 "throw_t50_m": d.throw_t50_m, "throw_50fpm_m": d.throw_t50_m,
+                 "throw_basis": d.throw_basis, "pattern": d.pattern,
                  "blank_side_deg": d.blank_side_deg,
                  "canonical_room_id": d.canonical_room_id or self.canonical_room_id,
                  "geometry_revision": (
@@ -443,7 +444,7 @@ class Room:
                 tag=df.get("tag", f"D{index + 1}"),
                 x_m=float(df["x_m"]),
                 y_m=float(df["y_m"]),
-                throw_t50_m=float(df.get("throw_t50_m", 2.4)),
+                throw_t50_m=float(df.get("throw_50fpm_m", df.get("throw_t50_m", 2.4))),
                 throw_basis=str(df.get("throw_basis", "legacy_unverified")),
                 id=str(df.get("id") or uuid.uuid4().hex),
                 pattern=str(df.get("pattern") or ""),
@@ -2641,6 +2642,7 @@ class RoomDesignerDialog(QDialog):
                     "x_ft": m_to_ft(d.x_m),
                     "y_ft": m_to_ft(d.y_m),
                     "throw_t50_m": d.throw_t50_m,
+                    "throw_50fpm_m": d.throw_t50_m,
                     "throw_t50_ft": m_to_ft(d.throw_t50_m),
                     "throw_basis": d.throw_basis,
                     "pattern": d.pattern,
