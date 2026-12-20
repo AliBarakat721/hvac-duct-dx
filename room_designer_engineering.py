@@ -165,8 +165,11 @@ def room_layout_apply_blockers(
         blockers.append("One or more diffuser placements are stale.")
     if any(
         hasattr(item, "throw_basis")
-        and str(getattr(item, "throw_basis", "") or "").strip()
-        in {"", "legacy_unverified", "unknown"}
+        and (
+            not isinstance(getattr(item, "throw_basis", None), str)
+            or getattr(item, "throw_basis").strip().casefold()
+            in {"", "legacy_unverified", "unknown", "none"}
+        )
         for item in placements
     ):
         blockers.append("One or more supply diffusers have no traceable throw basis.")
