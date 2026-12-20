@@ -18,11 +18,16 @@ output, reference-velocity convention, and explicit input/geometry bindings.
   transition length.
 - A 2-D route bend does not identify a mitered, smooth-radius, pleated, or
   turning-vane elbow. A rule that lacks those details is rejected.
-- Junctions without a proven reference-flow segment are
-  `INSUFFICIENT_DATA`; main-run and branch flows are never inferred from port
-  ordering or largest-flow heuristics.
-- ASHRAE coefficients retain source version and evaluated inputs/outputs and
-  remain `CATALOG_REFERENCE/PROVISIONAL`.
+- Tee junctions are currently rejected as `INSUFFICIENT_DATA`: the schedule
+  represents one physical tee, while engineering loss modelling needs distinct
+  main-path and branch-path loss elements. Main-run and branch flows are never
+  inferred from port ordering or largest-flow heuristics. Other junctions
+  without a proven reference-flow segment are also rejected.
+- ASHRAE coefficients retain source version, source database SHA-256, and
+  evaluated inputs/outputs and remain `CATALOG_REFERENCE/PROVISIONAL`.
+- When the source provides a pressure-drop output in in.w.g. (`Po`), the resolver
+  compares it with the independently calculated fitting-engine loss. A mismatch
+  rejects the resolution rather than accepting an inconsistent velocity basis.
 - Out-of-range requests, missing equations, unsupported source functions,
   incomplete tables, non-dimensionless outputs, and negative K are rejected.
   No extrapolation or fallback coefficient is permitted.
@@ -66,6 +71,9 @@ rules = {
 
 The caller must verify that explicit radius and coefficient reference velocity
 match the physical fitting. A centerline bend alone cannot establish these.
+Use the resulting `RoutedCadPackage.fitting_inputs` tuple as the `fittings=`
+argument to `run_integrated_duct_network()` only after the package property
+confirms that the entire schedule is calculable.
 
 ## Known source limitations
 
