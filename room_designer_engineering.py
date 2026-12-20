@@ -171,9 +171,6 @@ def room_layout_apply_blockers(
     ):
         blockers.append("One or more supply diffusers have no traceable throw basis.")
     blockers.extend(str(item) for item in return_warnings if str(item).strip())
-    if any(bool(getattr(item, "stale", False)) for item in placements):
-        # Keep the result deterministic and avoid repeating the stale blocker.
-        blockers = list(dict.fromkeys(blockers))
     return tuple(dict.fromkeys(blockers))
 
 
