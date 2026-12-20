@@ -50,3 +50,11 @@ A conversion of 0.25 m/s to approximately 49.2 fpm is only a unit conversion. It
 ## Required supplier confirmation
 
 Request a controlled current PDF and written confirmation of model-specific CFM, AK/effective area definition, static/total pressure basis, directional flow, throw terminal velocity, acoustic assumptions, and the 18×18 AK discrepancy.
+
+
+## Application and database integration
+
+- `diffuser_catalog_records.py` retains the printed manufacturer values and stores derived comparison values separately.
+- `catalog/adapters/al_andalosia.py` maps standard fields into the canonical catalog schema and stores manufacturer-specific audit fields under namespaced `al_andalosia:*` extensions.
+- `catalog/storage.py` persists those extensions in SQLite `extensions_json`; the column is added through the existing additive migration path and survives read/write round trips.
+- Phase 4 rejects an operating point when the 4SCD printed per-side airflow does not reconcile with the printed total. The raw value remains available for audit; the arithmetic comparison is not substituted into the manufacturer data.
