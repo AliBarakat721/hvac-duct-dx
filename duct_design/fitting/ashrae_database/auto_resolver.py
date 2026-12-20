@@ -91,13 +91,13 @@ def _validate_construction_compatibility(
         )
     ).casefold()
     vane_count = geometry.turning_vane_count
-    if re.search(r"\\bwithout\\s+vanes\\b", description):
+    if re.search(r"\bwithout\s+vanes\b", description):
         if vane_count is not None and vane_count != 0:
             raise AutomaticFittingResolutionError(
                 "Construction mismatch: the selected ASHRAE record is 'Without Vanes', "
                 "but turning_vane_count is greater than zero."
             )
-    elif re.search(r"\\bwith\\s+vanes\\b", description):
+    elif re.search(r"\bwith\s+vanes\b", description):
         if vane_count is None or vane_count <= 0:
             raise AutomaticFittingResolutionError(
                 "Construction mismatch: the selected ASHRAE record is 'With Vanes'; "
