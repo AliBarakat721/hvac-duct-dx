@@ -172,6 +172,7 @@ class DiffuserPlacement:
     geometry_revision: int | None = None
     stale: bool = False
     stale_reason: str | None = None
+    throw_basis: str = "legacy_unverified"
 
 
 @dataclass
@@ -361,7 +362,7 @@ class Room:
             ],
             "diffusers": [
                 {"id": d.id, "tag": d.tag, "x_m": d.x_m, "y_m": d.y_m,
-                 "throw_t50_m": d.throw_t50_m, "pattern": d.pattern,
+                 "throw_t50_m": d.throw_t50_m, "throw_basis": d.throw_basis, "pattern": d.pattern,
                  "blank_side_deg": d.blank_side_deg,
                  "canonical_room_id": d.canonical_room_id or self.canonical_room_id,
                  "geometry_revision": (
@@ -443,6 +444,7 @@ class Room:
                 x_m=float(df["x_m"]),
                 y_m=float(df["y_m"]),
                 throw_t50_m=float(df.get("throw_t50_m", 2.4)),
+                throw_basis=str(df.get("throw_basis", "legacy_unverified")),
                 id=str(df.get("id") or uuid.uuid4().hex),
                 pattern=str(df.get("pattern") or ""),
                 blank_side_deg=(
@@ -576,7 +578,8 @@ class PlanView(QWidget):
         self._drag_component_changed = False
         self._drag_component_error = None
         self.last_component_placement_error = ""
-        self.active_throw_m = 2.4
+        self.active_throw_m = None
+        self.active_throw_basis = "legacy_unverified"
         self.face_half_extent_m = None
         self.min_spacing_m = DEFAULT_MIN_SPACING_M
         self.setCursor(Qt.ArrowCursor)
@@ -811,9 +814,17 @@ class PlanView(QWidget):
         proposed.append(candidate)
         result = self.validate_diffuser_positions(proposed)
         if result.valid:
+            if (self.active_throw_m is None
+                    or not math.isfinite(float(self.active_throw_m))
+                    or self.active_throw_m <= 0):
+                return LayoutValidationResult(
+                    False, "throw_unavailable",
+                    "Select a diffuser with a verified T50 or supported ASHRAE Zone 3 throw before placing supply diffusers.")
             tag = self.room.next_diffuser_tag()
             self.room.diffusers.append(
-                DiffuserPlacement(tag, *candidate, self.active_throw_m))
+                DiffuserPlacement(
+                    tag, *candidate, self.active_throw_m,
+                    throw_basis=self.active_throw_basis))
         return result
 
     def delete_diffuser(self, index: int) -> bool:
@@ -1755,6 +1766,7 @@ class RoomDesignerDialog(QDialog):
         self.max_area_per_diffuser_ft2 = float(max_area_per_diffuser_ft2)
         self.min_area_per_diffuser_ft2 = float(min_area_per_diffuser_ft2)
         self.active_throw_m = None
+        self.active_throw_basis = "legacy_unverified"
         self.active_throw_calculation: dict[str, object] = {}
         self.face_half_extent_m = None
         self.active_spec = None
@@ -1832,8 +1844,13 @@ class RoomDesignerDialog(QDialog):
         if spec is None:
             self.active_spec = None
             self.active_throw_m = None
+            self.active_throw_basis = "legacy_unverified"
             self.active_throw_calculation = {}
             self.face_half_extent_m = None
+            if hasattr(self, "plan"):
+                self.plan.active_throw_m = None
+                self.plan.active_throw_basis = "legacy_unverified"
+                self.plan.face_half_extent_m = None
             return
         if not (hasattr(spec, "throw_t50_ft") and hasattr(spec, "size_label")
                 and hasattr(spec, "kind") and hasattr(spec, "cfm_per_unit")
@@ -1859,9 +1876,16 @@ class RoomDesignerDialog(QDialog):
             "warnings": list(decision.warnings),
             **dict(decision.metadata),
         }
+        self.active_throw_basis = str(
+            decision.metadata.get("method") or decision.status
+        )
         self.room.air_distribution_screening = dict(self.active_throw_calculation)
         self.room.engineering_status = "PRELIMINARY"
         self.face_half_extent_m = diffuser_face_half_extent_m(spec)
+        if hasattr(self, "plan"):
+            self.plan.active_throw_m = self.active_throw_m
+            self.plan.active_throw_basis = self.active_throw_basis
+            self.plan.face_half_extent_m = self.face_half_extent_m
 
     def _geometry_signature(self):
         geometry = self.room.geometry
@@ -2018,6 +2042,8 @@ class RoomDesignerDialog(QDialog):
         right_layout.setContentsMargins(0, 0, 0, 0)
 
         self.plan = PlanView(on_change_callback=self.on_canvas_modified)
+        self.plan.active_throw_m = self.active_throw_m
+        self.plan.active_throw_basis = self.active_throw_basis
         self.plan.face_half_extent_m = self.face_half_extent_m
         self.plan.min_spacing_m = DEFAULT_MIN_SPACING_M
         self.plan.polygon_drawn.connect(self.on_free_polygon_finished)
@@ -2146,7 +2172,9 @@ class RoomDesignerDialog(QDialog):
                 + "\n".join(placement.errors))
             return
         self.room.diffusers = [
-            DiffuserPlacement(f"D{i + 1}", x, y, active_throw)
+            DiffuserPlacement(
+                f"D{i + 1}", x, y, active_throw,
+                throw_basis=self.active_throw_basis)
             for i, (x, y) in enumerate(placement.positions_m)
         ]
         self._place_returns()
@@ -2600,6 +2628,7 @@ class RoomDesignerDialog(QDialog):
                     "y_ft": m_to_ft(d.y_m),
                     "throw_t50_m": d.throw_t50_m,
                     "throw_t50_ft": m_to_ft(d.throw_t50_m),
+                    "throw_basis": d.throw_basis,
                     "pattern": d.pattern,
                     "blank_side_deg": d.blank_side_deg,
                     "canonical_room_id": d.canonical_room_id or self.room.canonical_room_id,
