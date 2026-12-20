@@ -7284,6 +7284,10 @@ class App(QMainWindow):
                 if all(option_key(option) != selected_key
                        for option in ranked_candidates):
                     ranked_candidates.append(selected_candidate)
+                if not selected_option_key and selected_option_index < 0:
+                    # A precomputed selected candidate is an explicit identity,
+                    # unlike an implicit fallback to candidate zero.
+                    selected_option_key = selected_key
             if ranked_candidates:
                 if selected_option_key:
                     selected_option_index = next(
