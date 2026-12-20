@@ -128,6 +128,7 @@ def _is_preliminary_quality_issue(issue: str) -> bool:
     return issue.startswith((
         "verification_status=",
         "the catalog NC basis is not verified",
+        "NC value is an upper bound",
         "the catalog throw definition is not verified",
     ))
 
@@ -154,6 +155,11 @@ def _operating_point_quality_issues(
             issues.append("a numeric NC value is required by the requested NC limit")
         if record.get("nc_basis_verified") is not True:
             issues.append("the catalog NC basis is not verified for automatic filtering")
+        if record.get("nc_numeric_is_upper_bound") is True:
+            issues.append(
+                "NC value is an upper bound, not an exact measured value; "
+                "limit compliance is preliminary"
+            )
     if request.required_throw_ft is not None:
         if record.get("throw_data_complete") is False:
             issues.append("full directional throw data is incomplete")
@@ -442,7 +448,10 @@ class DiffuserSelectionService:
                         continue
                     nc = _number(record.get("nc_numeric"))
                     throw_max = _number(record.get("throw_max_ft"))
-                    if request.max_nc is not None and (nc is None or nc > request.max_nc):
+                    nc_is_upper_bound = record.get("nc_numeric_is_upper_bound") is True
+                    if request.max_nc is not None and (
+                        nc is None or (nc > request.max_nc and not nc_is_upper_bound)
+                    ):
                         continue
                     if request.required_throw_ft is not None and (
                             throw_max is None or throw_max < request.required_throw_ft):
