@@ -332,41 +332,30 @@ def build_routed_cad_package(
                         status=status,
                     ))
             elif len(unique) >= 3:
-                run_id = max(
-                    unique,
-                    key=lambda segment_id: (
-                        source_segments[segment_id].airflow_cfm or 0.0,
-                        segment_id,
-                    ),
-                )
-                branch_ids = tuple(item for item in unique if item != run_id)
-                run_size = dimensions[run_id]
-                branch_sizes = tuple(dimensions[item] for item in branch_ids)
-                branch_size = branch_sizes[0]
+                # Topology and airflow magnitude do not prove which physical
+                # ports form the straight-through run and which form the branch.
+                # Preserve the connected segment identities, but do not assign
+                # run/branch dimensions until that relationship is explicit.
+                is_three_port = len(unique) == 3
                 schedule.append(FittingScheduleEntry(
                     fitting_id=f"{routed_network.network_id}:{node_id}:TEE",
                     network_id=routed_network.network_id,
                     fitting_type=(
-                        "RECTANGULAR_TEE" if len(unique) == 3
+                        "RECTANGULAR_TEE" if is_three_port
                         else "UNSUPPORTED_MULTI_PORT_JUNCTION"
                     ),
                     node_id=node_id,
                     segment_id=None,
                     connected_segment_ids=unique,
                     location_m=node_xy[node_id],
-                    inlet_width_in=run_size[0],
-                    inlet_height_in=run_size[1],
-                    outlet_width_in=branch_size[0],
-                    outlet_height_in=branch_size[1],
+                    inlet_width_in=None,
+                    inlet_height_in=None,
+                    outlet_width_in=None,
+                    outlet_height_in=None,
                     status=(
-                        "PRELIMINARY_REQUIRES_BRANCH_ORIENTATION_AND_LOSS_SELECTION"
-                        if (
-                            len(unique) == 3
-                            and source_segments[run_id].airflow_cfm is not None
-                            and all(value is not None for size in (run_size, *branch_sizes) for value in size)
-                            and len(set(branch_sizes)) == 1
-                        )
-                        else "UNSUPPORTED_MULTI_PORT_OR_UNRESOLVED_RUN_OR_BRANCH_SIZES"
+                        "PRELIMINARY_REQUIRES_EXPLICIT_RUN_BRANCH_IDENTIFICATION_AND_LOSS_SELECTION"
+                        if is_three_port
+                        else "UNSUPPORTED_MULTI_PORT_JUNCTION_REQUIRES_MANUAL_REVIEW"
                     ),
                 ))
 
