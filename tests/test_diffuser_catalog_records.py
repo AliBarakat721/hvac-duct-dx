@@ -272,3 +272,21 @@ def test_legacy_engine_preserves_nc_less_than_20_upper_bound():
 
     assert result.nc_is_upper_bound is True
     assert result.nc_label == "<20"
+
+
+
+def test_legacy_full_compliance_gate_rejects_nc_upper_bound_as_exact_evidence():
+    from diffuser_calculator import DiffuserSelection, is_fully_compliant
+
+    selection = DiffuserSelection(
+        model="CCD-6", size_label='6"', qty=1, cfm_per_unit=400,
+        neck_velocity_fpm=500, neck_area_ft2=0.196,
+        throw_t50_ft=10, throw_t100_ft=20, pressure_drop_inwg=0.10,
+        nc_estimated=20, spacing_max_ft=10, wall_offset_ft=2,
+        adpi_ok=True, adpi_verified=True, pressure_ok=True,
+        throw_data_complete=True, throw_basis_verified=True,
+        nc_basis_verified=True, nc_is_upper_bound=True,
+        verification_status="verified",
+    )
+
+    assert is_fully_compliant(selection, configured_nc=35) is False
