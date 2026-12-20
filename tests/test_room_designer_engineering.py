@@ -326,6 +326,7 @@ def test_return_layout_mismatch_blocks_saving_without_deleting_existing_return(m
     assert any("size does not match" in error for error in errors)
     assert any("airflow does not match" in error for error in errors)
     assert room.returns == [saved_return]
+    assert not saved_return.stale
 
 
 
