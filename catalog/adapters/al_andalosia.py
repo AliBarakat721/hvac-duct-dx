@@ -59,8 +59,6 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
         "throw_min_ft": ("throw min ft", "throw_min_ft"),
         "throw_max_ft": ("throw max ft", "throw_max_ft"),
         "nc_numeric": ("nc numeric", "nc_numeric"),
-        "nc_numeric_is_upper_bound": (
-            "nc numeric is upper bound", "nc_numeric_is_upper_bound"),
     }
 
     supported_fields = tuple(column_aliases)
