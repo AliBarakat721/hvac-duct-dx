@@ -6861,6 +6861,12 @@ class App(QMainWindow):
         for result in results:
             record_p4_diffuser_result(self._p4_state, result)
         self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
+        is_preliminary = any(
+            result.dependency_status == "PRELIMINARY"
+            or str(getattr(result.diffuser_result.status, "value", result.diffuser_result.status))
+            == "preliminary"
+            for result in results
+        )
         total_quantity = sum(result.diffuser_result.quantity for result in results)
         total_allocated = sum(result.allocated_room_airflow_cfm for result in results)
         models = {result.diffuser_result.model_id for result in results}
@@ -6925,9 +6931,10 @@ class App(QMainWindow):
         item = self.cart[sys_name]
         item["diffuser_selection"] = {
             "success": True,
-            "status": "p4_catalog_selected",
+            "status": "p4_preliminary" if is_preliminary else "p4_catalog_selected",
             "calculation_source": "P4",
-            "engineering_compliant": None,
+            "engineering_compliant": False if is_preliminary else None,
+            "approval_status": "NOT_APPROVED" if is_preliminary else "PENDING_ENGINEERING_REVIEW",
             "model": model_summary,
             "size": size_summary or "—",
             "qty": total_quantity,
@@ -6937,7 +6944,10 @@ class App(QMainWindow):
             "nc": next(iter(nc_values)) if len(nc_values) == 1 else None,
             "t50_ft": 0.0,
             "positions": [],
-            "warnings": [
+            "warnings": ([
+                "PRELIMINARY - NOT APPROVED: catalog evidence is incomplete or unverified. "
+                "This candidate is for comparison only and is not a confirmed diffuser selection."
+            ] if is_preliminary else []) + [
                 "P4 includes generic ASHRAE Zone 3 throw screening only; actual jet trajectory, "
                 "spatial placement, and ADPI still require separate validation."
             ] + [warning for result in results
@@ -6957,10 +6967,11 @@ class App(QMainWindow):
             "pressure_limit_mode": pressure_mode,
         }
         self.diff_model_name.setText(
-            f"P4 catalog selection: {total_quantity} diffuser(s) across "
-            f"{len(results)} room(s)")
+            f"P4 {'preliminary comparison' if is_preliminary else 'catalog selection'}: "
+            f"{total_quantity} diffuser(s) across {len(results)} room(s)")
         self.diff_metrics_lbl.setText(
-            "<b>P4 allocation-based diffuser selection</b><br>"
+            ("<b>P4 PRELIMINARY comparison - NOT APPROVED</b><br>" if is_preliminary
+             else "<b>P4 allocation-based diffuser selection</b><br>")
             + "<br>".join(room_lines)
             + "<br><b>ASHRAE throw values are screening estimates only; actual jet trajectory, spatial layout and ADPI are not calculated.</b>")
         self._populate_diffuser_candidate_choices([], 0)
@@ -6976,7 +6987,12 @@ class App(QMainWindow):
         self._mark_project_dirty()
         self._render_diffusers_summary_table()
         self.status.setText(
-            f"P4 diffuser selection saved for {sys_name}; spatial layout review remains required.")
+            (
+                f"P4 preliminary candidates displayed for {sys_name}; no selection was approved "
+                "and downstream duct design remains blocked until verification."
+            ) if is_preliminary else
+            f"P4 diffuser selection saved for {sys_name}; spatial layout review remains required."
+        )
         return True, results
 
     def _show_p4_diffuser_error(self, sys_name, message):
