@@ -2402,6 +2402,13 @@ class RoomDesignerDialog(QDialog):
                         )
         if hasattr(self, "plan"):
             errors.extend(self.plan.validate_return_positions())
+            if self.room.diffusers:
+                supply_validation = self.plan.validate_diffuser_positions(
+                    [(diffuser.x_m, diffuser.y_m)
+                     for diffuser in self.room.diffusers]
+                )
+                if not supply_validation.valid:
+                    errors.append(supply_validation.reason)
         return list(dict.fromkeys(errors))
 
     def _refresh_diffuser_patterns(self):
