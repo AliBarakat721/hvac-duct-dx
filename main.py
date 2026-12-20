@@ -9108,7 +9108,7 @@ class App(QMainWindow):
                     f"{ds.get('cfm_each', 0):,.0f}" if is_valid else "---",
                     f"{ds.get('v_fpm', 0):,.0f}" if is_valid else "---",
                     f"{ds.get('dp_inwg', 0):.4f}" if is_valid else "---",
-                    f"NC {ds.get('nc_label') or f\"{ds.get('nc', 0):.0f}\"}"
+                    f"NC {ds.get('nc_label') or format(ds.get('nc', 0), '.0f')}"
                      if is_valid else "---",
                     f"{ds.get('t50_ft', 0):.1f}" if is_valid else "---",
                     f"{ds.get('ach', 0):.1f}" if is_valid else "---",
