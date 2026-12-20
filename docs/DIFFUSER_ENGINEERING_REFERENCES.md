@@ -147,3 +147,6 @@ X = K_{c3}\,\frac{Q}{V_x\sqrt{A_o}}
 where (Q) is airflow per diffuser, (A_o) is the documented outlet/neck area basis, (X) is throw to the selected terminal centerline velocity, and (V_x) is that target velocity. The application evaluates 50, 100, and 150 fpm screening throws. It does not substitute manufacturer AK for neck area and does not label this Zone 3 estimate as ADPI or a manufacturer-certified throw.
 
 Printed `NC <20` remains an upper bound (numeric 20.0 with an explicit flag), not an exact measured NC value. The UI, project data, and reports preserve the bound notation and mark compliance preliminary when the requested limit cannot be established.
+
+
+ASHRAE's Zone 3 discussion also cautions that the 50 fpm terminal point can fall in Zone 4. When the calculated point is in Zone 4, the cited accepted practice is to reduce the calculated throw by 30%. HVAC Duct DX now surfaces this warning for 50 fpm screening results; it does **not** apply the reduction automatically because the Zone 3/Zone 4 boundary is not inferred from the current room model. The engineer must verify applicability before using the throw for layout.
