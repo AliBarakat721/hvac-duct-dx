@@ -253,6 +253,7 @@ def test_return_layout_is_checked_against_current_quantity_size_and_airflow():
     room = SimpleNamespace(
         geometry_revision=3,
         canonical_room_id="",
+        diffusers=[],
         returns=[
             ReturnPlacement(
                 "R1", 1.0, 1.0, 12,
@@ -284,6 +285,7 @@ def test_return_layout_mismatch_blocks_saving_without_deleting_existing_return()
     room = SimpleNamespace(
         geometry_revision=3,
         canonical_room_id="",
+        diffusers=[],
         returns=[saved_return],
         to_dict=lambda: {},
     )
