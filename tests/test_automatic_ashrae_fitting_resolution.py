@@ -16,10 +16,14 @@ from duct_design.fitting.models import FittingType, ReferenceVelocity
 
 
 class _FakeDatabase(AshraeFittingDatabase):
-    def __init__(self, *, version: str = "4.0.0", pressure: float | None = None):
+    def __init__(
+        self, *, version: str = "4.0.0", pressure: float | None = None,
+        label: str = "Without Vanes",
+    ):
         self.version = version
         self.sha256 = "b27461a5757f9a8ef72dbf6c69ccb6399fa7e7bddb6fdd810d77080c9ad3879d"
         self._pressure = pressure
+        self._label = label
 
     def fitting_inputs(self, key: str):
         assert key == "CR3-1"
@@ -35,7 +39,7 @@ class _FakeDatabase(AshraeFittingDatabase):
         assert key == "CR3-1"
         assert set(values) == {"W", "H", "RR", "Theta", "Q"}
         return AshraeEvaluation(
-            fitting=AshraeFitting("CR3-1", "Without Vanes", "Elbow", None, ("Rectangular", "Elbow")),
+            fitting=AshraeFitting("CR3-1", self._label, "Elbow", None, ("Rectangular", "Elbow")),
             inputs=dict(values),
             outputs={"Co": 0.5, **({"Po": self._pressure} if self._pressure is not None else {})},
             units={"Co": "(Co)", **({"Po": "(in. wg)"} if self._pressure is not None else {})},
@@ -271,6 +275,39 @@ def test_resolver_rejects_turning_vanes_for_ashrae_record_without_vanes():
     assert result.status == "INSUFFICIENT_DATA"
     assert "Without Vanes" in result.message
     assert result.fitting_input is None
+
+
+def test_resolver_requires_explicit_vane_count_for_rectangular_elbow():
+    rule = _rule(geometry_literals={})
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "explicit turning_vane_count" in result.message
+    assert result.fitting_input is None
+
+
+def test_resolver_rejects_ambiguous_ashrae_vane_construction_description():
+    rule = _rule(geometry_literals={"turning_vane_count": 0})
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(label="Rectangular Elbow"),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "does not explicitly identify its turning-vane construction" in result.message
+    assert result.fitting_input is None
+
+
+def test_resolver_accepts_positive_vane_count_only_for_with_vanes_record():
+    rule = _rule(geometry_literals={"turning_vane_count": 2})
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(label="With Vanes"),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "RESOLVED_PROVISIONAL"
+    assert result.fitting_input is not None
+    assert result.fitting_input.geometry.turning_vane_count == 2
 
 
 def test_resolver_rejects_flow_direction_for_single_path_elbow():
