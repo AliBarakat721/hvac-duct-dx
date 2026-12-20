@@ -287,6 +287,8 @@ def test_return_layout_mismatch_blocks_saving_without_deleting_existing_return()
     )
     dialog = SimpleNamespace(
         room=room,
+        layout_stale=False,
+        layout_validation_errors=[],
         return_spec_provider=lambda _layout: SimpleNamespace(
             quantity=2, size_in=14, cfm_each=300.0
         ),
