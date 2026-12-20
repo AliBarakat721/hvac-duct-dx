@@ -235,3 +235,22 @@ def test_phase4_rejects_4scd_point_with_unreconciled_printed_side_flow():
     issues = _operating_point_quality_issues(row.__dict__, request)
 
     assert any("per-side airflow does not reconcile" in issue for issue in issues)
+
+
+
+def test_legacy_performance_surfaces_same_al_andalosia_source_anomalies():
+    from diffuser_calculator import ANDALOSIA_SUPPLY_4SCD, performance
+
+    model_15 = next(item for item in ANDALOSIA_SUPPLY_4SCD if item.model == "4SCD-15")
+    point_15 = performance(model_15, 780)
+    assert any(
+        "159" in warning and "780" in warning
+        for warning in point_15.data_quality_warnings
+    )
+
+    model_18 = next(item for item in ANDALOSIA_SUPPLY_4SCD if item.model == "4SCD-18")
+    point_18 = performance(model_18, 450)
+    assert any(
+        "printed AK 0.13 ft²" in warning and "1.13 ft²" in warning
+        for warning in point_18.data_quality_warnings
+    )
