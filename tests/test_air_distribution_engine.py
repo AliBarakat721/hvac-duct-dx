@@ -134,3 +134,22 @@ def test_high_sidewall_linear_kc3_threshold_is_strict(core_height_mm, expected_f
     from air_distribution.engine import high_sidewall_linear_family
 
     assert high_sidewall_linear_family(core_height_mm) is expected_family
+
+
+
+def test_50_fpm_throw_warns_about_possible_zone4_thirty_percent_correction():
+    result = calculate_throw(
+        airflow_cfm=500,
+        effective_outlet_area_m2=0.02,
+        target_velocity_m_s=0.254,
+        family=JetFamily.FOUR_WAY_CEILING,
+    )
+    assert any("Zone 4" in warning and "30%" in warning for warning in result.warnings)
+
+    result_100 = calculate_throw(
+        airflow_cfm=500,
+        effective_outlet_area_m2=0.02,
+        target_velocity_m_s=0.508,
+        family=JetFamily.FOUR_WAY_CEILING,
+    )
+    assert not any("Zone 4" in warning for warning in result_100.warnings)
