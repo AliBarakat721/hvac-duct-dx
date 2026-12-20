@@ -6,8 +6,9 @@ No database defaults are silently substituted for missing project inputs.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isfinite, isclose
+import re
 from typing import Any, Mapping, Sequence
 
 from duct_design.fitting.ashrae_database.repository import AshraeFittingDatabase
@@ -36,6 +37,7 @@ class FittingResolutionRule:
     reference_velocity: ReferenceVelocity
     input_bindings: Mapping[str, str | float]
     geometry_bindings: Mapping[str, str | float]
+    geometry_literals: Mapping[str, int | str | float] = field(default_factory=dict)
     flow_segment_id: str | None = None
     source_version: str = "4.0.0"
     source_sha256: str | None = None
@@ -62,6 +64,32 @@ _SCHEDULE_FIELDS = {
     "outlet_height_in",
 }
 _SEGMENT_FIELDS = {"airflow_cfm", "width_in", "height_in"}
+_NUMERIC_GEOMETRY_FIELDS = {
+    "inlet_width_in", "inlet_height_in", "outlet_width_in", "outlet_height_in",
+    "inlet_diameter_in", "outlet_diameter_in", "branch_width_in",
+    "branch_height_in", "branch_diameter_in", "angle_deg", "radius_in",
+    "transition_length_in",
+}
+_GEOMETRY_LITERAL_TYPES = {"turning_vane_count": int, "flow_direction": str}
+
+def _semantic_input_value(variable: str, prompt: str, geometry: FittingGeometry, segment: Any) -> tuple[str, float] | None:
+    """Identify common ASHRAE physical inputs and their required project values."""
+    variable_token = re.sub(r"[^a-z0-9]+", "", variable.lower())
+    prompt_token = re.sub(r"[^a-z0-9]+", "", prompt.lower())
+    if variable_token in {"q", "flow", "airflow", "cfm"} or any(x in prompt_token for x in ("flowrate", "airflow")):
+        return ("airflow_cfm", _finite(getattr(segment, "airflow_cfm", None), "Segment airflow"))
+    if variable_token == "w" or "width" in prompt_token:
+        return ("inlet_width_in", _finite(geometry.inlet_width_in, "Inlet width"))
+    if variable_token == "h" or "height" in prompt_token:
+        return ("inlet_height_in", _finite(geometry.inlet_height_in, "Inlet height"))
+    if variable_token in {"rr", "radiusratio"} or "radiusratio" in prompt_token:
+        if geometry.radius_in is None or geometry.inlet_width_in is None:
+            raise AutomaticFittingResolutionError("Radius-ratio input requires explicit radius_in and inlet_width_in geometry.")
+        return ("radius_in / inlet_width_in", float(geometry.radius_in) / float(geometry.inlet_width_in))
+    if variable_token in {"theta", "angle"} or "angle" in prompt_token:
+        return ("angle_deg", _finite(geometry.angle_deg, "Fitting angle"))
+    return None
+
 
 
 def _finite(value: Any, label: str) -> float:
@@ -147,7 +175,14 @@ def resolve_fitting_schedule(
                 ashrae_key=rule.ashrae_key,
             ))
             continue
-        if rule.source_sha256 and database.sha256.lower() != rule.source_sha256.lower():
+        if not isinstance(rule.source_sha256, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", rule.source_sha256):
+            results.append(AutomaticFittingResolution(
+                fitting_id, "RULE_SOURCE_CHECKSUM_REQUIRED",
+                "Reviewed resolver rules must pin the exact 64-character ASHRAE database SHA-256.",
+                ashrae_key=rule.ashrae_key,
+            ))
+            continue
+        if database.sha256.lower() != rule.source_sha256.lower():
             results.append(AutomaticFittingResolution(
                 fitting_id, "SOURCE_CHECKSUM_MISMATCH",
                 "Loaded ASHRAE database SHA-256 does not match the resolver rule.",
@@ -199,11 +234,40 @@ def resolve_fitting_schedule(
                         f"ASHRAE input {spec.variable!r} ({spec.prompt}) has no explicit resolver binding."
                     )
                 values[spec.variable] = _binding_value(binding, schedule=item, segment=segment)
-            geometry_values: dict[str, float] = {}
+            geometry_values: dict[str, Any] = {}
+            unsupported_numeric = set(rule.geometry_bindings) - _NUMERIC_GEOMETRY_FIELDS
+            if unsupported_numeric:
+                raise AutomaticFittingResolutionError(
+                    "Numeric geometry bindings are only supported for numeric geometry fields; use geometry_literals for: "
+                    + ", ".join(sorted(unsupported_numeric))
+                )
             for field_name, binding in rule.geometry_bindings.items():
-                if field_name not in FittingGeometry.__dataclass_fields__:
-                    raise AutomaticFittingResolutionError(f"Unsupported FittingGeometry field {field_name!r}.")
                 geometry_values[field_name] = _binding_value(binding, schedule=item, segment=segment)
+            for field_name, literal in rule.geometry_literals.items():
+                expected_type = _GEOMETRY_LITERAL_TYPES.get(field_name)
+                if expected_type is None:
+                    raise AutomaticFittingResolutionError(f"Unsupported typed geometry literal field {field_name!r}.")
+                if expected_type is int:
+                    if isinstance(literal, bool) or not isinstance(literal, int) or literal < 0:
+                        raise AutomaticFittingResolutionError(f"{field_name} must be a non-negative integer literal.")
+                elif not isinstance(literal, str) or not literal.strip():
+                    raise AutomaticFittingResolutionError(f"{field_name} must be a non-empty string literal.")
+                geometry_values[field_name] = literal
+            geometry = FittingGeometry(**geometry_values)
+            if str(item.fitting_type) == "ELBOW_90_RECTANGULAR":
+                required = ("inlet_width_in", "inlet_height_in", "radius_in", "angle_deg")
+                missing_geometry = [name for name in required if getattr(geometry, name) is None]
+                if missing_geometry:
+                    raise AutomaticFittingResolutionError("Rectangular elbow resolution requires explicit " + ", ".join(missing_geometry) + ".")
+            for spec in specs:
+                semantic = _semantic_input_value(spec.variable, spec.prompt, geometry, segment)
+                if semantic is not None:
+                    semantic_name, expected_value = semantic
+                    actual_value = values[spec.variable]
+                    if not isclose(actual_value, expected_value, rel_tol=1e-6, abs_tol=1e-6):
+                        raise AutomaticFittingResolutionError(
+                            f"ASHRAE input {spec.variable} ({semantic_name})={actual_value:g} does not match physical value {expected_value:g}."
+                        )
             evaluation = database.evaluate(rule.ashrae_key, values)
             fitting_input = fitting_input_from_evaluation(
                 evaluation,
@@ -213,7 +277,7 @@ def resolve_fitting_schedule(
                 air_density_kg_m3=density,
                 fitting_type=rule.engine_fitting_type,
                 reference_velocity=rule.reference_velocity,
-                geometry=FittingGeometry(**geometry_values),
+                geometry=geometry,
                 coefficient_variable=rule.coefficient_variable,
             )
             loss = calculate_fitting_loss(fitting_input)
