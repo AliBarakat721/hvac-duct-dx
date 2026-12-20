@@ -123,15 +123,29 @@ def _neck_number(value: Any) -> float | None:
     return float(match.group()) if match else None
 
 
+def _is_preliminary_quality_issue(issue: str) -> bool:
+    """Identify evidence gaps that permit comparison, never automatic approval."""
+    return issue.startswith((
+        "verification_status=",
+        "the catalog NC basis is not verified",
+        "the catalog throw definition is not verified",
+        "ADPI/comfort performance is not verified",
+    ))
+
+
 def _operating_point_quality_issues(
     record: Mapping[str, Any], request: DiffuserSelectionRequest,
 ) -> tuple[str, ...]:
-    """Return fail-closed quality blockers for an automatically used point."""
+    """Return quality issues; some permit PRELIMINARY comparison only."""
     issues: list[str] = []
     status = str(record.get("verification_status") or "").strip().casefold()
     if status != "verified":
         issues.append(
             f"verification_status={status or 'missing'!r} is not approved for automatic selection"
+        )
+    if record.get("adpi_verified") is not True:
+        issues.append(
+            "ADPI/comfort performance is not verified; preliminary comparison only"
         )
     flow = _number(record.get("airflow_cfm"))
     if flow is None or flow <= 0:
@@ -353,6 +367,9 @@ class DiffuserSelectionService:
         candidates: list[
             tuple[tuple[float, ...], DiffuserCatalog, Mapping[str, Any], int, float]
         ] = []
+        preliminary_candidates: list[
+            tuple[tuple[float, ...], DiffuserCatalog, Mapping[str, Any], int, float, tuple[str, ...]]
+        ] = []
         outside_curve = False
         quality_rejections: set[str] = set()
         max_quantity = max(request.quantity, request.max_quantity if request.allow_additional_diffusers else request.quantity)
@@ -387,6 +404,14 @@ class DiffuserSelectionService:
                         for source_point in source_points
                         for issue in _operating_point_quality_issues(source_point, request)
                     )
+                    preliminary_warnings = tuple(dict.fromkeys(
+                        issue for issue in quality_issues
+                        if _is_preliminary_quality_issue(issue)
+                    ))
+                    hard_quality_issues = tuple(
+                        issue for issue in quality_issues
+                        if not _is_preliminary_quality_issue(issue)
+                    )
                     source_hashes = {
                         str(source_point.get("source_sha256") or "")
                         for source_point in source_points
@@ -401,11 +426,11 @@ class DiffuserSelectionService:
                         quality_issues += (
                             "operating point does not match the registered catalog source SHA-256",
                         )
-                    if quality_issues:
+                    if hard_quality_issues:
                         model = str(record.get("model_id") or "unknown model")
                         quality_rejections.add(
                             f"{model} at {per_diffuser:g} CFM: "
-                            + "; ".join(dict.fromkeys(quality_issues))
+                            + "; ".join(dict.fromkeys(hard_quality_issues))
                         )
                         continue
                     pressure_assessment = assess_pressure(
@@ -448,8 +473,110 @@ class DiffuserSelectionService:
                     record["catalog_rated_airflow_cfm"] = catalog_capacity
                     if low_flow != high_flow:
                         record["curve_bracket_cfm"] = [low_flow, high_flow]
-                    candidates.append((score, catalog, record, quantity, catalog_capacity))
+                    candidate_tuple = (score, catalog, record, quantity, catalog_capacity)
+                    if preliminary_warnings:
+                        preliminary_candidates.append(
+                            (*candidate_tuple, preliminary_warnings)
+                        )
+                    else:
+                        candidates.append(candidate_tuple)
                     break
+        if not candidates and preliminary_candidates:
+            ranked_preliminary = sorted(preliminary_candidates, key=lambda item: item[0])
+            _, catalog, record, quantity, catalog_capacity, preliminary_warnings = ranked_preliminary[0]
+            from air_distribution.selection import evaluate_selected_diffuser_screening
+
+            preliminary_screening = evaluate_selected_diffuser_screening(
+                record,
+                airflow_per_diffuser_cfm=request.room_airflow_cfm / quantity,
+                quantity=quantity,
+                room_dimensions_m=request.metadata.get("room_dimensions_m"),
+                mounting_height_m=request.metadata.get("mounting_height_m"),
+            )
+            record = dict(record)
+            record["selection_status"] = DiffuserSelectionStatus.PRELIMINARY.value
+            record["preliminary_warnings"] = list(preliminary_warnings)
+            record["engineering_approval"] = "NOT_APPROVED"
+            record["air_distribution_screening"] = preliminary_screening
+            in_fp = fingerprint({
+                "room_id": request.room_id,
+                "equipment_id": request.equipment_id,
+                "room_airflow_cfm": request.room_airflow_cfm,
+                "equipment_airflow_cfm": request.equipment_airflow_cfm,
+                "diffuser_type": request.diffuser_type,
+                "catalog_id": request.catalog_id,
+                "family": request.family,
+                "quantity": request.quantity,
+                "max_nc": request.max_nc,
+                "max_pressure_drop_inwg": request.max_pressure_drop_inwg,
+                "pressure_basis": request.pressure_basis,
+                "pressure_limit_mode": pressure_mode,
+                "required_throw_ft": request.required_throw_ft,
+                "neck_size": request.neck_size,
+                "allow_additional_diffusers": request.allow_additional_diffusers,
+                "max_quantity": request.max_quantity,
+                "tolerance_cfm": request.tolerance_cfm,
+                "metadata": dict(request.metadata),
+            })
+            out_fp = fingerprint({
+                "status": DiffuserSelectionStatus.PRELIMINARY.value,
+                "catalog_id": catalog.catalog_id,
+                "catalog_version": catalog.version,
+                "model_id": str(record.get("model_id")),
+                "family": str(record.get("family")) if record.get("family") is not None else None,
+                "quantity": quantity,
+                "airflow_per_diffuser_cfm": request.room_airflow_cfm / quantity,
+                "catalog_airflow_cfm": catalog_capacity,
+                "pressure_drop_inwg": _number(record.get("total_pressure_inwg")),
+                "throw_max_ft": _number(record.get("throw_max_ft")),
+                "nc_numeric": _number(record.get("nc_numeric")),
+                "preliminary_warnings": preliminary_warnings,
+            })
+            warnings = (
+                tuple(preliminary_warnings)
+                + tuple(self._warnings(record))
+                + (("Performance values linearly interpolated between catalog airflow points; estimate only.",)
+                   if record.get("curve_bracket_cfm") else ())
+                + ((str(record["pressure_assessment"]["warning"]),)
+                   if record.get("pressure_assessment", {}).get("warning") else ())
+            )
+            return DiffuserSelectionResult(
+                status=DiffuserSelectionStatus.PRELIMINARY,
+                room_id=request.room_id,
+                equipment_id=request.equipment_id,
+                catalog_id=catalog.catalog_id,
+                catalog_version=catalog.version,
+                model_id=str(record.get("model_id")),
+                family=str(record.get("family")) if record.get("family") is not None else None,
+                quantity=quantity,
+                room_airflow_cfm=request.room_airflow_cfm,
+                equipment_airflow_cfm=request.equipment_airflow_cfm,
+                airflow_per_diffuser_cfm=request.room_airflow_cfm / quantity,
+                catalog_airflow_cfm=catalog_capacity,
+                neck_size=record.get("neck_size"),
+                throw_max_ft=_number(record.get("throw_max_ft")),
+                pressure_drop_inwg=_number(record.get("total_pressure_inwg")),
+                nc_numeric=_number(record.get("nc_numeric")),
+                warnings=warnings,
+                provenance={
+                    "catalog_id": catalog.catalog_id,
+                    "catalog_version": catalog.version,
+                    "manufacturer": catalog.manufacturer,
+                    "source_file": catalog.source_file,
+                    "source_sha256": catalog.source_sha256,
+                    "printed_page": record.get("printed_page"),
+                    "verification_status": record.get("verification_status"),
+                    "engineering_approval": "NOT_APPROVED",
+                    "pressure_value_basis": "total",
+                    "pressure_source_field": "total_pressure_inwg",
+                    "pressure_constraint_basis": request.pressure_basis,
+                    "pressure_limit_mode": pressure_mode,
+                },
+                candidate=record,
+                input_fingerprint=in_fp,
+                result_fingerprint=out_fp,
+            )
+
         if not candidates:
             rejected.extend(sorted(quality_rejections)[:8])
             rejected.extend(sorted(pressure_rejections)[:8])
