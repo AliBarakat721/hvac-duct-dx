@@ -320,3 +320,30 @@ def test_return_layout_mismatch_blocks_saving_without_deleting_existing_return()
     assert any("size does not match" in error for error in errors)
     assert any("airflow does not match" in error for error in errors)
     assert room.returns == [saved_return]
+
+
+
+def test_apply_gate_blocks_placed_diffusers_with_different_candidate_key():
+    active_key = 'MODEL-B|12"|2'
+    signature = 'MODEL-B|12"|2|CFM=500.000|THROW=3.200|ASHRAE'
+    old_placement = SimpleNamespace(
+        stale=False,
+        throw_basis="ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+        diffuser_option_key='MODEL-A|12"|2',
+        diffuser_operating_point_signature=signature,
+    )
+
+    blockers = room_layout_apply_blockers(
+        geometry_valid=True,
+        layout_stale=False,
+        validation_errors=(),
+        active_spec=_spec(),
+        active_option_key=active_key,
+        active_operating_point_signature=signature,
+        active_throw_m=3.2,
+        supply_count=1,
+        placements=(old_placement,),
+        return_warnings=(),
+    )
+
+    assert "Placed supply diffusers do not match the currently selected diffuser candidate." in blockers
