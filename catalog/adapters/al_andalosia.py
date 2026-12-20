@@ -30,7 +30,8 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
     column_aliases = {
         "equipment_id": ("equipment id", "equipment_id", "model id"),
         "model": ("model", "model id", "model_id", "diffuser model"),
-        "category": ("category", "product type", "family"),
+        "category": ("category", "product type"),
+        "family": ("family", "diffuser family"),
         "neck_size_in": ("neck size", "neck size in", "neck_size", "neck"),
         "face_size_in": ("face size", "face size in", "face_size", "face"),
         "airflow_cfm": ("airflow cfm", "airflow", "cfm"),
@@ -83,6 +84,7 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
         values: dict[str, Any] = {
             "equipment_id": mapped(row, mapping, "equipment_id")
             or derive_equipment_id(context.catalog_id, model, row_number),
+            "family": mapped(row, mapping, "family"),
             "manufacturer": context.default_manufacturer or self.manufacturer,
             "model": model,
             "category": mapped(row, mapping, "category")
@@ -148,6 +150,20 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
                     field=field, severity=IssueSeverity.ERROR,
                     message=f"diffuser {field} must be {requirement}, got {raw!r}",
                 ))
+        balance_flag = values.get("directional_flow_balance_ok")
+        if balance_flag is not None and not isinstance(balance_flag, bool):
+            issues.append(ValidationIssue(
+                field="directional_flow_balance_ok", severity=IssueSeverity.ERROR,
+                message="directional flow balance status must be boolean",
+            ))
+        if balance_flag is False:
+            issues.append(ValidationIssue(
+                field="directional_flow_cfm_each", severity=IssueSeverity.WARNING,
+                message=(
+                    "printed per-side airflow does not reconcile with total CFM; "
+                    "retain raw manufacturer value and require vendor confirmation"
+                ),
+            ))
         digest = values.get("source_sha256")
         if digest is not None and (
                 not isinstance(digest, str) or len(digest) != 64
@@ -168,6 +184,7 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
             rows.append({
                 "model": point.model_id,
                 "category": "diffuser",
+                "family": point.family,
                 "neck_size": point.neck_size,
                 "face_size": point.face_size,
                 "airflow_cfm": point.airflow_cfm,
