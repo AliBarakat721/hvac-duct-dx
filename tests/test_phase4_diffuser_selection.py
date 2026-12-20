@@ -189,6 +189,34 @@ def test_quality_gate_separates_preliminary_evidence_gaps_from_hard_data_conflic
         assert any(expected in reason for reason in result.rejection_reasons)
 
 
+def test_nc_less_than_20_upper_bound_is_preliminary_not_exact_limit_failure():
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="nc-upper-bound", manufacturer="Al-Andalosia", version="catalog",
+        records=({
+            "model_id": "4SCD-12", "family": "4SCD", "neck_size": "12 in",
+            "airflow_cfm": 400, "total_pressure_inwg": 0.10,
+            "throw_max_ft": 18, "nc_numeric": 20,
+            "nc_numeric_is_upper_bound": True,
+            "nc_basis_verified": False,
+            "throw_basis_verified": False,
+            "verification_status": "transcribed_needs_vendor_confirmation",
+            "directional_flow_cfm_each": 100,
+            "directional_flow_balance_ok": True,
+        },),
+    ),))
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=500, catalog_id="nc-upper-bound",
+        family="4SCD", max_nc=18,
+    ))
+
+    assert result.status is DiffuserSelectionStatus.PRELIMINARY
+    assert result.selected is False
+    assert result.nc_numeric == pytest.approx(20)
+    assert any("upper bound" in warning for warning in result.warnings)
+    assert result.candidate["engineering_approval"] == "NOT_APPROVED"
+
+
 def test_interpolated_nc_uses_worse_verified_bracket_endpoint_for_limit():
     registry = DiffuserCatalogRegistry((DiffuserCatalog(
         catalog_id="acoustic-bracket", manufacturer="Vendor", version="1",
