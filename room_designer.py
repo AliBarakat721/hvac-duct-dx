@@ -838,7 +838,9 @@ class PlanView(QWidget):
                     diffuser_option_key=self.active_option_key,
                     diffuser_operating_point_signature=(
                         self.active_operating_point_signature
-                    )))
+                    ),
+                    canonical_room_id=self.room.canonical_room_id,
+                    geometry_revision=self.room.geometry_revision))
         return result
 
     def delete_diffuser(self, index: int) -> bool:
@@ -1928,6 +1930,8 @@ class RoomDesignerDialog(QDialog):
                 placement.diffuser_option_key != self.active_option_key
                 or placement.diffuser_operating_point_signature
                 != self.active_operating_point_signature
+                or placement.canonical_room_id != self.room.canonical_room_id
+                or placement.geometry_revision != self.room.geometry_revision
             ):
                 placement.stale = True
                 placement.stale_reason = (
@@ -2251,7 +2255,9 @@ class RoomDesignerDialog(QDialog):
                 diffuser_option_key=self.active_option_key,
                 diffuser_operating_point_signature=(
                     self.active_operating_point_signature
-                ))
+                ),
+                canonical_room_id=self.room.canonical_room_id,
+                geometry_revision=self.room.geometry_revision)
             for i, (x, y) in enumerate(placement.positions_m)
         ]
         self._place_returns()
@@ -2390,6 +2396,10 @@ class RoomDesignerDialog(QDialog):
                     if placement.geometry_revision != self.room.geometry_revision:
                         errors.append(
                             f"Return {placement.tag} belongs to an older room geometry revision."
+                        )
+                    if placement.canonical_room_id != self.room.canonical_room_id:
+                        errors.append(
+                            f"Return {placement.tag} belongs to a different canonical room."
                         )
                     if placement.size_in != size_in:
                         errors.append(
