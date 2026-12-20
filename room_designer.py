@@ -1876,7 +1876,7 @@ class RoomDesignerDialog(QDialog):
             return
         if not (hasattr(spec, "throw_t50_ft") and hasattr(spec, "size_label")
                 and hasattr(spec, "kind") and hasattr(spec, "cfm_per_unit")
-                and hasattr(spec, "qty")):
+                and hasattr(spec, "qty") and hasattr(spec, "model")):
             logging.getLogger(__name__).warning(
                 "Ignoring diffuser specification with unexpected type: %s",
                 type(spec).__name__)
@@ -2698,6 +2698,7 @@ class RoomDesignerDialog(QDialog):
             validation_errors=self.layout_validation_errors,
             active_spec=self.active_spec,
             active_option_key=self.active_option_key,
+            active_operating_point_signature=self.active_operating_point_signature,
             active_throw_m=self.active_throw_m,
             supply_count=len(self.room.diffusers),
             placements=(*self.room.diffusers, *self.room.returns),
