@@ -788,6 +788,7 @@ class DiffuserModel:
     directional_throw_complete: bool = True
     throw_basis_verified: bool = False
     nc_basis_verified: bool = False
+    adpi_verified: bool = False
 
     @property
     def cfm_min(self) -> float: return self.cfm[0]
@@ -1117,7 +1118,6 @@ class DiffuserSelection:
     adpi_ratio: float = 0.0          # worst case  T50 / L_min
     adpi_ratio_min: float = 0.0      # weakest     T50 / L_max
     adpi_ok: bool = True
-    adpi_verified: bool = False
     score: float = 0.0
     delta_t_f: float | None = None
     delta_t_limit_f: float | None = None
