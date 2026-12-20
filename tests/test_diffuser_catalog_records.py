@@ -254,3 +254,21 @@ def test_legacy_performance_surfaces_same_al_andalosia_source_anomalies():
         "printed AK 0.13 ft²" in warning and "1.13 ft²" in warning
         for warning in point_18.data_quality_warnings
     )
+
+
+
+def test_legacy_engine_preserves_nc_less_than_20_upper_bound():
+    from diffuser_calculator import ANDALOSIA_SUPPLY_CCD, performance
+
+    model = next(
+        item for item in ANDALOSIA_SUPPLY_CCD
+        if any(item.operating_point_nc_upper_bounds)
+    )
+    index = next(
+        i for i, upper_bound in enumerate(model.operating_point_nc_upper_bounds)
+        if upper_bound
+    )
+    result = performance(model, model.cfm[index])
+
+    assert result.nc_is_upper_bound is True
+    assert result.nc_label == "<20"
