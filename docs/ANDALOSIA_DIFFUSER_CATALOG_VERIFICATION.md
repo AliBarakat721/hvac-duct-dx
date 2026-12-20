@@ -13,6 +13,10 @@
 
 The third-party copies are transcription references only. No record is marked `manufacturer_confirmed`.
 
+The latest Library copy `diffuser(1).pdf` (modified 2026-11-15) was SHA-256 checked against the earlier `diffuser.pdf` copy. Both are byte-identical:
+`c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09`.
+The hash pins the reviewed bytes; it does not establish a controlled manufacturer revision.
+
 ## Corrections implemented
 
 ### Return CCD airflow provenance
