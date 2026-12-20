@@ -78,6 +78,9 @@ rules = {
             "angle_deg": 90.0,
             "radius_in": 18.0,  # must agree with actual selected fitting geometry
         },
+        geometry_literals={
+            "turning_vane_count": 0,  # CR3-1 is the source's "Without Vanes" construction
+        },
     )
 }
 ```
