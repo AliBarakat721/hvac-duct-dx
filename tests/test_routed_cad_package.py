@@ -61,7 +61,16 @@ def test_width_outlines_and_fitting_schedule_are_generated():
     assert len(outlines) == 3
     assert all(item.closed and len(item.points_m) >= 4 for item in outlines)
     assert sum(item.fitting_type == "ELBOW_90_RECTANGULAR" for item in package.fitting_schedule) == 2
-    assert sum(item.fitting_type == "RECTANGULAR_TEE" for item in package.fitting_schedule) == 1
+    tees = [item for item in package.fitting_schedule if item.fitting_type == "RECTANGULAR_TEE"]
+    assert len(tees) == 1
+    assert tees[0].connected_segment_ids == ("B1", "B2", "MAIN")
+    assert tees[0].inlet_width_in is None
+    assert tees[0].inlet_height_in is None
+    assert tees[0].outlet_width_in is None
+    assert tees[0].outlet_height_in is None
+    assert tees[0].status == (
+        "PRELIMINARY_REQUIRES_EXPLICIT_RUN_BRANCH_IDENTIFICATION_AND_LOSS_SELECTION"
+    )
     assert sum(item.fitting_type == "RECTANGULAR_TRANSITION" for item in package.fitting_schedule) == 0
 
 
