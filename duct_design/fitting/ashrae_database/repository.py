@@ -97,6 +97,13 @@ class AshraeFittingDatabase:
                  (SELECT COUNT(DISTINCT d.RowKey2) FROM TblDataPoint d
                   WHERE d.BlockID=b.BlockID) <= 1"""
         )[0])
+        available_tables = {
+            str(row[0]) for row in self._connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        # Drawing is an optional source table: reduced but otherwise valid
+        # database exports and test fixtures may not include it.
         menu_key_orphans = {
             table: int(self._one(
                 f"SELECT COUNT(*) FROM {table} child "
@@ -104,9 +111,11 @@ class AshraeFittingDatabase:
                 "WHERE child.Key IS NOT NULL AND parent.Key IS NULL"
             )[0])
             for table in ("Input", "Output", "Equation", "Drawing", "TblFile", "TblBlock")
+            if table in available_tables
         }
         return {
             "version": self.version,
+            "tables_present": tuple(sorted(available_tables)),
             "sha256": self.sha256,
             "fitting_leaves": leaf_count,
             "fittings_missing_outputs": missing_output,
