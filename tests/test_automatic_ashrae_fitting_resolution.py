@@ -26,12 +26,14 @@ class _FakeDatabase(AshraeFittingDatabase):
         return [
             AshraeInput("W", "Width", "(W, in.)", None, 12, None, 1, 100, None, None),
             AshraeInput("H", "Height", "(H, in.)", None, 12, None, 1, 100, None, None),
+            AshraeInput("RR", "Radius Ratio", "(r/W)", None, 1.5, None, 1, 2, None, None),
+            AshraeInput("Theta", "Angle", "(Theta, deg.)", None, 90, None, 0, 180, None, None),
             AshraeInput("Q", "Flow Rate", "(Q, cfm)", None, 1500, None, 10, 9999999, None, None),
         ]
 
     def evaluate(self, key: str, values, *, imperial: bool = True):
         assert key == "CR3-1"
-        assert set(values) == {"W", "H", "Q"}
+        assert set(values) == {"W", "H", "RR", "Theta", "Q"}
         return AshraeEvaluation(
             fitting=AshraeFitting("CR3-1", "Without Vanes", "Elbow", None, ("Rectangular", "Elbow")),
             inputs=dict(values),
@@ -42,7 +44,10 @@ class _FakeDatabase(AshraeFittingDatabase):
             pressure_loss_variable="Po" if self._pressure is not None else None,
             pressure_loss_value=self._pressure,
             source_version=self.version,
-            input_units={"W": "(W, in.)", "H": "(H, in.)", "Q": "(Q, cfm)"},
+            input_units={
+                "W": "(W, in.)", "H": "(H, in.)", "RR": "(r/W)",
+                "Theta": "(Theta, deg.)", "Q": "(Q, cfm)",
+            },
             unit_system="IP",
             source_sha256=self.sha256,
         )
@@ -80,10 +85,15 @@ def _rule(**overrides):
         "coefficient_variable": "Co",
         "engine_fitting_type": FittingType.ELBOW_90_RECTANGULAR,
         "reference_velocity": ReferenceVelocity.INLET,
-        "input_bindings": {"W": "inlet_width_in", "H": "inlet_height_in", "Q": "airflow_cfm"},
+        "input_bindings": {
+            "W": "inlet_width_in", "H": "inlet_height_in",
+            "RR": 1.5, "Theta": 90.0, "Q": "airflow_cfm",
+        },
         "geometry_bindings": {
             "inlet_width_in": "inlet_width_in",
             "inlet_height_in": "inlet_height_in",
+            "angle_deg": 90.0,
+            "radius_in": 18.0,
         },
     }
     values.update(overrides)
@@ -99,13 +109,18 @@ def test_resolver_evaluates_explicit_inputs_and_calculates_loss():
     assert result.status == "RESOLVED_PROVISIONAL"
     assert result.coefficient_k == 0.5
     assert result.pressure_loss_pa is not None and result.pressure_loss_pa > 0
-    assert dict(result.input_values) == {"H": 12.0, "Q": 1500.0, "W": 12.0}
+    assert dict(result.input_values) == {
+        "H": 12.0, "Q": 1500.0, "RR": 1.5, "Theta": 90.0, "W": 12.0,
+    }
     assert result.fitting_input is not None
     assert result.fitting_input.coefficient.source_database_sha256 == _FakeDatabase().sha256
 
 
 def test_resolver_rejects_missing_required_database_input_instead_of_using_default():
-    rule = _rule(input_bindings={"W": "inlet_width_in", "H": "inlet_height_in"})
+    rule = _rule(input_bindings={
+        "W": "inlet_width_in", "H": "inlet_height_in",
+        "RR": 1.5, "Theta": 90.0,
+    })
     result = resolve_fitting_schedule(
         (_schedule(),), (_network(),), _FakeDatabase(),
         {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
