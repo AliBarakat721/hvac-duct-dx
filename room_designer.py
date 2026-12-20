@@ -2211,6 +2211,10 @@ class RoomDesignerDialog(QDialog):
             self.return_warnings = [str(reason)]
 
         if self.return_spec_provider is None:
+            if previous_returns:
+                preserve_previous_as_stale(
+                    "No return diffuser selection provider is available; "
+                    "the previous return layout is retained as STALE.")
             return
         try:
             spec = self.return_spec_provider(
