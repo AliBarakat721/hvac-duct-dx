@@ -2358,16 +2358,23 @@ class RoomDesignerDialog(QDialog):
                         "The saved return layout has no current return specification."
                     )
             else:
-                quantity = getattr(spec, "quantity", None)
-                size_in = getattr(spec, "size_in", None)
-                cfm_each = getattr(spec, "cfm_each", None)
+                raw_quantity = getattr(spec, "quantity", None)
+                raw_size_in = getattr(spec, "size_in", None)
+                raw_cfm_each = getattr(spec, "cfm_each", None)
                 try:
-                    quantity = int(quantity)
-                    size_in = int(size_in)
-                    cfm_each = float(cfm_each)
+                    if isinstance(raw_quantity, bool) or isinstance(raw_size_in, bool):
+                        raise ValueError("Boolean return size or quantity is invalid.")
+                    quantity = int(raw_quantity)
+                    size_in = int(raw_size_in)
+                    cfm_each = float(raw_cfm_each)
                 except (TypeError, ValueError, OverflowError):
-                    quantity, size_in, cfm_each = 0, 0, 0.0
-                if quantity < 0 or size_in < 0 or not math.isfinite(cfm_each):
+                    quantity, size_in, cfm_each = -1, -1, float("nan")
+                if (
+                    quantity < 0
+                    or size_in < 0
+                    or not math.isfinite(cfm_each)
+                    or (quantity > 0 and (size_in <= 0 or cfm_each <= 0))
+                ):
                     errors.append("The current return diffuser specification is invalid.")
                 elif len(self.room.returns) != quantity:
                     errors.append(
