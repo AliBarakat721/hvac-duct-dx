@@ -745,6 +745,7 @@ def run_integrated_duct_network(
     *,
     system_id: str,
     fittings: tuple[FittingInput, ...] = (),
+    routed_cad_package: Any | None = None,
     fan_boundary: FanBoundaryInput = FanBoundaryInput(),
     allocations: Sequence[AirflowAllocationRecord] = (),
     diffuser_results_by_room: Mapping[str, RoomDiffuserIntegrationResult] = (),
@@ -757,6 +758,23 @@ def run_integrated_duct_network(
     """Validate project relationships, domain ownership, and run authoritative engines."""
     if not isinstance(network, DuctNetwork):
         raise DuctNetworkIntegrationError("A typed DuctNetwork is required.")
+
+    if routed_cad_package is not None:
+        if fittings:
+            raise DuctNetworkIntegrationError(
+                "Pass either explicit fittings or routed_cad_package, not both; refusing duplicate fitting inputs."
+            )
+        try:
+            resolved_fittings = routed_cad_package.fitting_inputs
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise DuctNetworkIntegrationError(
+                f"Routed CAD fitting schedule is not fully resolved: {exc}"
+            ) from exc
+        if not isinstance(resolved_fittings, tuple):
+            raise DuctNetworkIntegrationError(
+                "Routed CAD package fitting_inputs must provide an immutable tuple."
+            )
+        fittings = resolved_fittings
 
     net_type = NetworkType(network.network_type)
     topo_report = validate_network(network)
