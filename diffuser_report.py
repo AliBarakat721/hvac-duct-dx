@@ -300,6 +300,8 @@ def _solve_supply_diffuser(item: dict[str, Any],
             "dp_inwg": sel.pressure_drop_inwg,
             "pressure_ok": sel.pressure_ok,
             "nc": sel.nc_estimated,
+            "nc_label": sel.nc_label,
+            "nc_is_upper_bound": sel.nc_is_upper_bound,
             "t50_ft": sel.throw_t50_ft,
             "ach": calc_ach(cfm, room),
             "adpi_ok": sel.adpi_ok,
@@ -360,6 +362,8 @@ def _solve_supply_diffuser(item: dict[str, Any],
         "dp_inwg":    sel.pressure_drop_inwg,
         "pressure_ok": sel.pressure_ok,
         "nc":         sel.nc_estimated,
+        "nc_label":   sel.nc_label,
+        "nc_is_upper_bound": sel.nc_is_upper_bound,
         "t50_ft":     sel.throw_t50_ft,
         "ach":        calc_ach(cfm, room),
         "adpi_ok":    ok,
@@ -800,7 +804,7 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
         run = p.add_run(
             f"{r['system']}: {r['qty']} × {r['model']} ({r['size']}) — "
             f"{r['cfm_each']:,.0f} CFM each, {r['v_fpm']:,.0f} fpm, "
-            f"ΔP {r['dp_inwg']:.4f} in.wg, NC≈{r['nc']:.0f}, "
+            f"ΔP {r['dp_inwg']:.4f} in.wg, NC {r.get('nc_label') or format(r['nc'], '.0f')}, "
             + return_summary
             + f"Air pattern = {orientation_text}, "
             + f"T50 = {r['t50_ft']:.1f} ft, ACH {r['ach']:.1f}, "
@@ -1046,7 +1050,7 @@ def add_diffuser_sheet_to_excel(wb, cart_items, application="office_priv"):
                        f"({r['size']}) - {r['cfm_each']:,.0f} CFM each, "
                        f"{r['v_fpm']:,.0f} fpm, "
                        f"dP {r['dp_inwg']:.4f} in.wg, "
-                       f"NC~{r['nc']:.0f}, T50 = {r['t50_ft']:.1f} ft")
+                       f"NC {r.get('nc_label') or format(r['nc'], '.0f')}, T50 = {r['t50_ft']:.1f} ft")
                 ).font = Font(bold=True)
         row += 1
         for col, h in enumerate(["#", "X (ft)", "Y (ft)"], start=1):
