@@ -45,6 +45,8 @@ class DiffuserOperatingPoint:
     source_document: str = "diffuser.pdf"
     source_sha256: str = "c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09"
     throw_data_complete: bool = True
+    directional_flow_cfm_each_expected: float | None = None
+    directional_flow_balance_ok: bool | None = None
     nc_basis_verified: bool = False
     throw_basis_verified: bool = False
     nc_numeric_is_upper_bound: bool = False
@@ -99,7 +101,7 @@ _4SCD_SIDE_CFM = {
     6: (13, 19, 25, 32, 38, 44, 50, 57),
     9: (28, 42, 56, 70, 84, 98, 112, 126),
     12: (50, 75, 100, 125, 150, 175, 200, 225),
-    15: (78, 117, 156, 195, 234, 273, 312, 351),
+    15: (78, 117, 156, 159, 235, 273, 312, 351),
     18: (113, 169, 225, 281, 338, 394, 450, 507),
     21: (153, 229, 306, 382, 459, 535, 612, 689),
     24: (200, 300, 400, 500, 600, 700, 800, 900),
@@ -203,13 +205,13 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
             ):
                 throws = row[throw_key][index]
                 if family == "4SCD":
-                    directions = (("each-of-4-sides", throws, 4),)
+                    directions = (("each-of-4-sides", throws),)
                 else:
                     directions = (
-                        ("a", row["tha"][index], 2),
-                        ("b", row["thb"][index], 1),
+                        ("a", row["tha"][index]),
+                        ("b", row["thb"][index]),
                     )
-                for direction, direction_throw, side_count in directions:
+                for direction, direction_throw in directions:
                     side_flow = (
                         float(_4SCD_SIDE_CFM[size][index])
                         if family == "4SCD" and size in _4SCD_SIDE_CFM
@@ -231,10 +233,21 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                             "and side-b airflow is absent. Full three-way performance "
                             "remains unverified."
                         )
-                    if family == "4SCD" and side_flow is not None:
-                        delta = abs(side_flow * side_count - total_cfm)
-                        if delta > 5:
-                            note += f" Vendor total/per-side flow differs by {delta:g} CFM; review source table."
+                    expected_side_flow = (
+                        total_cfm / 4.0 if family == "4SCD" else None
+                    )
+                    flow_balance_ok = (
+                        abs(side_flow * 4 - total_cfm) <= 5.0
+                        if family == "4SCD" and side_flow is not None else None
+                    )
+                    if family == "4SCD" and side_flow is not None and flow_balance_ok is False:
+                        delta = abs(side_flow * 4 - total_cfm)
+                        note += (
+                            f" SOURCE ANOMALY: printed per-side CFM {side_flow:g} x 4 "
+                            f"differs from printed total {total_cfm:g} CFM by {delta:g} CFM; "
+                            f"equal-split arithmetic would be {expected_side_flow:g} CFM/side. "
+                            "Raw vendor value is retained; vendor confirmation required."
+                        )
                     records.append(DiffuserOperatingPoint(
                         model_id=f"{family}-{size}", family=family,
                         face_shape="square", face_size=f'{size} x {size} in',
@@ -267,6 +280,8 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                             if family == "4SCD" and row.get("AK") is not None else None
                         ),
                         throw_data_complete=(family != "3SCD"),
+                        directional_flow_cfm_each_expected=expected_side_flow,
+                        directional_flow_balance_ok=flow_balance_ok,
                     ))
 
     return tuple(records)
@@ -368,6 +383,7 @@ def validate_operating_points(
             ("total_pressure_inwg", point.total_pressure_inwg, False),
             ("calculator_airflow_cfm", point.calculator_airflow_cfm, True),
             ("directional_flow_cfm_each", point.directional_flow_cfm_each, False),
+            ("directional_flow_cfm_each_expected", point.directional_flow_cfm_each_expected, False),
             ("catalog_ak_raw_ft2", point.catalog_ak_raw_ft2, True),
             ("calculator_ak_ft2", point.calculator_ak_ft2, True),
             ("throw_min_ft", point.throw_min_ft, False),
@@ -458,6 +474,15 @@ def validate_operating_points(
                 "unexpected directional flow for non-square directional diffuser"))
             continue
         difference = abs(4 * point.directional_flow_cfm_each - point.airflow_cfm)
+        if difference > 5:
+            issues.append(CatalogValidationIssue(
+                point.model_id, "directional_flow_cfm_each",
+                f"printed per-side CFM {point.directional_flow_cfm_each:g} x 4 differs "
+                f"from printed total {point.airflow_cfm:g} CFM by {difference:g} CFM; "
+                "raw value is preserved and requires vendor confirmation",
+                severity="WARNING",
+            ))
+            continue
         if 0 < difference <= 5:
             issues.append(CatalogValidationIssue(
                 point.model_id, "directional_flow_cfm_each",
