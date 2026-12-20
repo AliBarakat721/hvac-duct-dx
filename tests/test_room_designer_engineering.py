@@ -124,3 +124,20 @@ def test_apply_gate_blocks_when_no_verified_or_generic_throw_is_available():
     )
 
     assert "No valid manufacturer or ASHRAE 50 fpm throw is available." in blockers
+
+
+
+def test_apply_gate_blocks_legacy_placements_without_throw_provenance():
+    legacy_supply = SimpleNamespace(stale=False, throw_basis="legacy_unverified")
+    blockers = room_layout_apply_blockers(
+        geometry_valid=True,
+        layout_stale=False,
+        validation_errors=(),
+        active_spec=_spec(),
+        active_throw_m=2.5,
+        supply_count=1,
+        placements=(legacy_supply,),
+        return_warnings=(),
+    )
+
+    assert "One or more supply diffusers have no traceable throw basis." in blockers
