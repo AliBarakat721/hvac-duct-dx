@@ -2832,11 +2832,13 @@ class RoomDesignerDialog(QDialog):
         room_dict["engineering_status"] = "PRELIMINARY"
         room_dict["return_layout_status"] = (
             "STALE" if self.return_warnings or any(r.stale for r in self.room.returns)
+            else "INVALID" if return_validation_errors
             else "UNRESOLVED" if self.return_notices
             else "VALIDATED" if self.room.returns
             else "NOT_REQUIRED"
         )
         room_dict["return_layout_notices"] = list(self.return_notices)
+        room_dict["return_layout_errors"] = list(return_validation_errors)
         room_dict["air_distribution_screening"] = dict(
             self.active_throw_calculation or self.room.air_distribution_screening)
         from room_designer_engineering import room_layout_apply_blockers
@@ -2859,6 +2861,8 @@ class RoomDesignerDialog(QDialog):
             "room_dict": room_dict,
             "return_layout_status": room_dict["return_layout_status"],
             "return_notices": list(self.return_notices),
+            "return_warnings": list(self.return_warnings),
+            "return_validation_errors": list(return_validation_errors),
             "area_sqft": self.room.area_sqft(),
             "area_m2": self.room.area_m2(),
             "room_w_ft": room_w_ft,
