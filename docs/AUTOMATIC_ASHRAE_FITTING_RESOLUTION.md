@@ -29,6 +29,10 @@ output, reference-velocity convention, and explicit input/geometry bindings.
   agree. The current rectangular-elbow rule permits only the matching
   `ELBOW_90_RECTANGULAR` engine type and the reviewed inlet/straight-through
   reference basis.
+- The rectangular-elbow angle must be exactly 90 degrees within numerical
+  tolerance, and the inlet width/height used by the loss engine must match the
+  selected reference segment and routed schedule. A rule constant cannot
+  override contradictory network geometry.
 - A 2-D route bend does not identify a mitered, smooth-radius, pleated, or
   turning-vane elbow. A rule that lacks those details is rejected.
 - Tee junctions are currently rejected as `INSUFFICIENT_DATA`: the schedule
