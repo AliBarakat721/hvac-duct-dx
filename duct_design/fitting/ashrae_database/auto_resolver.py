@@ -7,7 +7,7 @@ No database defaults are silently substituted for missing project inputs.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import isfinite
+from math import isfinite, isclose
 from typing import Any, Mapping, Sequence
 
 from duct_design.fitting.ashrae_database.repository import AshraeFittingDatabase
@@ -123,6 +123,12 @@ def resolve_fitting_schedule(
         if fitting_id in seen:
             raise AutomaticFittingResolutionError(f"Duplicate fitting schedule ID {fitting_id!r}.")
         seen.add(fitting_id)
+        if "TEE" in str(item.fitting_type).upper():
+            results.append(AutomaticFittingResolution(
+                fitting_id, "INSUFFICIENT_DATA",
+                "The current schedule represents a tee as one junction, not separate main-path and branch loss elements; both paths must be modelled before calculating tee losses.",
+            ))
+            continue
         rule = rules.get(str(item.fitting_type))
         if rule is None:
             results.append(AutomaticFittingResolution(
@@ -190,6 +196,14 @@ def resolve_fitting_schedule(
                 coefficient_variable=rule.coefficient_variable,
             )
             loss = calculate_fitting_loss(fitting_input)
+            if evaluation.pressure_loss_variable == "Po":
+                pressure_unit = str(evaluation.units.get("Po") or "").lower().replace(" ", "")
+                if "wg" in pressure_unit and evaluation.pressure_loss_value is not None:
+                    source_pressure = _finite(evaluation.pressure_loss_value, "ASHRAE pressure-loss output")
+                    if not isclose(loss.pressure_loss_inwg, source_pressure, rel_tol=1e-5, abs_tol=1e-6):
+                        raise AutomaticFittingResolutionError(
+                            "Calculated loss does not reproduce the ASHRAE Po output; reference velocity, geometry, or coefficient mapping is inconsistent."
+                        )
             results.append(AutomaticFittingResolution(
                 fitting_id=fitting_id,
                 status=(
