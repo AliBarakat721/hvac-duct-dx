@@ -78,7 +78,7 @@ def test_room_designer_action_buttons_follow_room_state(qapp):
         dialog.done(0)
 
 def test_room_designer_shows_unresolved_return_notice_and_blocks_dxf_export(qapp):
-    from room_designer import RoomDesignerDialog, Wall
+    from room_designer import RoomDesignerDialog
 
     def unavailable_return_spec(_layout):
         raise ValueError("Automatic Return CCD selection is unavailable")
