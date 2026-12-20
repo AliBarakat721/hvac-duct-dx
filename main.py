@@ -7156,7 +7156,6 @@ class App(QMainWindow):
             m_to_ft,
             option_key,
             rank_options,
-            resolve_option_index,
             room_layout_from_geometry,
             select_layout_for_geometry,
             select_return_diffusers,
