@@ -204,6 +204,7 @@ def test_is_fully_compliant_requires_every_criterion(geometry):
     good.throw_data_complete = True
     good.nc_basis_verified = True
     good.adpi_verified = True
+    good.verification_status = "verified"
     good.warnings.clear()
     assert is_fully_compliant(good, configured_nc=good.nc_estimated)
     assert not is_fully_compliant(good, configured_nc=good.nc_estimated - 1)
@@ -226,6 +227,7 @@ def test_t50_l_screening_without_actual_adpi_verification_is_not_compliant(geome
     candidate.throw_data_complete = True
     candidate.nc_basis_verified = True
     candidate.adpi_verified = False
+    candidate.verification_status = "verified"
     candidate.warnings.clear()
 
     assert not is_fully_compliant(candidate, configured_nc=candidate.nc_estimated)
