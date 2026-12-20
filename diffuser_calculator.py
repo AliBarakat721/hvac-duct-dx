@@ -1564,6 +1564,7 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         throw_data_complete=d.directional_throw_complete,
         throw_basis_verified=d.throw_basis_verified,
         nc_basis_verified=d.nc_basis_verified,
+        adpi_verified=d.adpi_verified,
         rationale={"catalog_nc": round(p.nc, 1), "room_nc_limit": float(max_nc),
                    "listener_distance_ft": listener_distance_ft,
                    "listener_distance_correction_db": correction_db,
