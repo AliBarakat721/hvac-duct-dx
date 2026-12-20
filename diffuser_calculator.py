@@ -790,6 +790,7 @@ class DiffuserModel:
     nc_basis_verified: bool = False
     adpi_verified: bool = False
     verification_status: str = "transcribed_needs_vendor_confirmation"
+    operating_point_warnings: tuple[tuple[str, ...], ...] = ()
 
     @property
     def cfm_min(self) -> float: return self.cfm[0]
@@ -810,6 +811,38 @@ def _interp(x: float, xs: Sequence[float], ys: Sequence[float]) -> float:
 
 
 def _build() -> tuple[list[DiffuserModel], list[DiffuserModel], list[DiffuserModel]]:
+    # Reuse the normalized Al-Andalosia records so Legacy surfaces the same
+    # point-level source anomalies that Phase 4 blocks.
+    from diffuser_catalog_records import operating_points as _catalog_points
+
+    quality_by_model: dict[str, dict[int, tuple[str, ...]]] = {}
+    for point in _catalog_points():
+        if point.family != "4SCD" or point.airflow_cfm is None:
+            continue
+        point_warnings: list[str] = []
+        if point.directional_flow_balance_ok is False:
+            point_warnings.append(
+                point.notes or (
+                    f"{point.model_id}: printed per-side airflow does not reconcile "
+                    "with printed total CFM; supplier confirmation required."
+                )
+            )
+        raw_ak = point.catalog_ak_raw_ft2
+        calculated_ak = point.calculator_ak_ft2
+        if (
+            raw_ak is not None and calculated_ak is not None
+            and abs(raw_ak - calculated_ak) > 0.05
+        ):
+            point_warnings.append(
+                f"Al-Andalosia {point.model_id}: printed AK {raw_ak:.2f} ft² "
+                f"conflicts with calculated comparison {calculated_ak:.2f} ft²; "
+                "raw AK is retained and is not substituted for neck area."
+            )
+        if point_warnings:
+            quality_by_model.setdefault(point.model_id, {})[
+                round(point.airflow_cfm)
+            ] = tuple(point_warnings)
+
     ccd, s4, s3 = [], [], []
     for s, d in sorted(_cd.CCD.items()):
         ccd.append(DiffuserModel(
@@ -825,7 +858,11 @@ def _build() -> tuple[list[DiffuserModel], list[DiffuserModel], list[DiffuserMod
             f"4SCD-{s}", "square", f'{s}×{s}"', s, neck_area, tuple(_cd.VEL8), cfm,
             tuple(_cd.PT8), tuple(float(a) for a, _ in d["th4"]),
             tuple(float(b) for _, b in d["th4"]), tuple(float(b) for _, b in d["th4"]),
-            band=tuple(d["band4"])))
+            band=tuple(d["band4"]),
+            operating_point_warnings=tuple(
+                quality_by_model.get(f"4SCD-{s}", {}).get(round(q), ())
+                for q in cfm
+            )))
         s3.append(DiffuserModel(
             f"3SCD-{s}", "square3", f'{s}×{s}"', s, neck_area, tuple(_cd.VEL8), cfm,
             tuple(_cd.PT8), tuple(float(a) for a, _ in d["tha"]),
@@ -859,6 +896,7 @@ class Perf:
     nc_label: str
     in_range: bool
     warning: str | None = None
+    data_quality_warnings: tuple[str, ...] = ()
 
 
 def _bracket_indices(value: float, points: Sequence[float]) -> tuple[int, int]:
@@ -885,6 +923,11 @@ def performance(d: DiffuserModel, q_each: float) -> Perf:
     the Phase 4 policy.
     """
     i0, i1 = _bracket_indices(q_each, d.cfm)
+    data_quality_warnings: list[str] = []
+    for index in sorted({i0, i1}):
+        if index < len(d.operating_point_warnings):
+            data_quality_warnings.extend(d.operating_point_warnings[index])
+    data_quality_warnings = list(dict.fromkeys(data_quality_warnings))
     v = _interp(q_each, d.cfm, d.v)
     pt = _interp(q_each, d.cfm, d.pt)
     t100 = _interp(q_each, d.cfm, d.t100)
@@ -906,7 +949,10 @@ def performance(d: DiffuserModel, q_each: float) -> Perf:
         f"({d.cfm[0]:.0f}-{d.cfm[-1]:.0f}); endpoint values are clamped, "
         "not extrapolated."
     )
-    return Perf(v, pt, t100, t50, t50b, nc_out, label, ok, warning)
+    return Perf(
+        v, pt, t100, t50, t50b, nc_out, label, ok, warning,
+        tuple(data_quality_warnings),
+    )
 
 
 def calculate_performance(d: DiffuserModel, q_actual: float):
@@ -1476,6 +1522,7 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
     viol: list[str] = []
     if p.warning:
         viol.append(p.warning)
+    viol.extend(p.data_quality_warnings)
     if not d.directional_throw_complete:
         viol.append(
             "Throw data incomplete: 3SCD source provides side-a airflow only; "
@@ -1893,7 +1940,8 @@ def evaluate_layout(total_cfm: float,
 def _selection_rank_key(sel: DiffuserSelection) -> tuple:
     """Prefer catalog-valid, throw-screened options before acoustic ties."""
     catalog_warning = any(
-        warning.startswith(("Neck velocity ", "Airflow "))
+        warning.startswith(("Neck velocity ", "Airflow ", "SOURCE ANOMALY:"))
+        or "printed AK" in warning
         for warning in sel.warnings)
     table4_airflow_warning = any(
         "CFM/diffuser exceeds Table 4" in warning for warning in sel.warnings)
