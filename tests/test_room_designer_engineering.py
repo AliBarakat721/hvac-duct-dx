@@ -262,13 +262,16 @@ def test_apply_gate_blocks_when_same_candidate_has_a_changed_airflow_operating_p
 
 
 
-def test_return_layout_is_checked_against_current_quantity_size_and_airflow():
+def test_return_layout_is_checked_against_current_quantity_size_and_airflow(monkeypatch):
+    import room_designer
     from room_designer import ReturnPlacement, RoomDesignerDialog
+    monkeypatch.setattr(room_designer, "room_layout_from_cad", lambda data: data)
 
     room = SimpleNamespace(
         geometry_revision=3,
         canonical_room_id="",
         diffusers=[],
+        layout_validation_errors=[],
         returns=[
             ReturnPlacement(
                 "R1", 1.0, 1.0, 12,
@@ -289,8 +292,10 @@ def test_return_layout_is_checked_against_current_quantity_size_and_airflow():
     assert RoomDesignerDialog._return_layout_validation_errors(dialog) == []
 
 
-def test_return_layout_mismatch_blocks_saving_without_deleting_existing_return():
+def test_return_layout_mismatch_blocks_saving_without_deleting_existing_return(monkeypatch):
+    import room_designer
     from room_designer import ReturnPlacement, RoomDesignerDialog
+    monkeypatch.setattr(room_designer, "room_layout_from_cad", lambda data: data)
 
     saved_return = ReturnPlacement(
         "R1", 1.0, 1.0, 12,
@@ -301,6 +306,7 @@ def test_return_layout_mismatch_blocks_saving_without_deleting_existing_return()
         geometry_revision=3,
         canonical_room_id="",
         diffusers=[],
+        layout_validation_errors=[],
         returns=[saved_return],
         to_dict=lambda: {},
     )
