@@ -236,6 +236,63 @@ def test_resolver_requires_complete_rectangular_elbow_geometry():
     assert result.fitting_input is None
 
 
+def test_resolver_rejects_non_90_degree_geometry_for_90_degree_topology():
+    rule = _rule(
+        input_bindings={
+            "W": "inlet_width_in", "H": "inlet_height_in",
+            "RR": 1.5, "Theta": 45.0, "Q": "airflow_cfm",
+        },
+        geometry_bindings={
+            "inlet_width_in": "inlet_width_in",
+            "inlet_height_in": "inlet_height_in",
+            "angle_deg": 45.0,
+            "radius_in": 18.0,
+        },
+    )
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "actual 90-degree" in result.message
+    assert result.fitting_input is None
+
+
+def test_resolver_rejects_elbow_geometry_that_disagrees_with_reference_segment():
+    rule = _rule(
+        input_bindings={
+            "W": 10.0, "H": "inlet_height_in",
+            "RR": 1.8, "Theta": 90.0, "Q": "airflow_cfm",
+        },
+        geometry_bindings={
+            "inlet_width_in": 10.0,
+            "inlet_height_in": "inlet_height_in",
+            "angle_deg": 90.0,
+            "radius_in": 18.0,
+        },
+    )
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "does not match reference segment width_in" in result.message
+    assert result.fitting_input is None
+
+
+def test_resolver_rejects_elbow_geometry_that_disagrees_with_routed_schedule():
+    item = _schedule()
+    item.inlet_width_in = 10.0
+    rule = _rule()
+    result = resolve_fitting_schedule(
+        (item,), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "does not match the routed fitting schedule" in result.message
+    assert result.fitting_input is None
+
+
 def test_resolver_rejects_numeric_binding_for_integer_geometry_field():
     rule = _rule(geometry_bindings={
         "inlet_width_in": "inlet_width_in",
