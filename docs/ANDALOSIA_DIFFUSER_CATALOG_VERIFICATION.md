@@ -35,7 +35,7 @@ Legacy arrays retain 19 as a compatibility sentinel for the printed "<20" label.
 |---|---|---|
 | 18×18 AK | Printed copy appears 0.13 ft²; legacy metadata is 1.13 ft² | Preserve both; flag. 1.13 is geometrically plausible but requires supplier confirmation. |
 | Square CFM | Some printed totals differ from legacy area×velocity values | Preserve both; no silent rewrite. |
-| 4SCD side flow | Rounded per-side values may differ from printed total | Preserve both; 5 CFM is an audit tolerance only. |
+| 4SCD side flow | Printed p.11, 15×15 at 500 FPM: total 780 CFM; per-side 159 CFM; 4 × 159 = 636 CFM, a 144 CFM discrepancy. Equal-split arithmetic gives 195 CFM/side, but this is not a vendor correction. | Preserve raw 159 and separately record calculated 195; flag the operating point and block Phase 4 automatic selection until supplier confirmation. The 5 CFM tolerance applies only to ordinary rounding. |
 | Throw definitions | Printed pp.3 and 10 conflict on terminal-velocity definitions; performance tables do not label the throw terminal velocity | Retain as unresolved. Do not certify the current T50 mapping. |
 
 A conversion of 0.25 m/s to approximately 49.2 fpm is only a unit conversion. It does not prove that a supplier's printed throw values were measured at 50 fpm; no T50 equivalence is inferred.
