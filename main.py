@@ -8350,6 +8350,7 @@ class App(QMainWindow):
                 ft_to_m,
                 get_catalog,
                 m_to_ft,
+                option_key,
                 rank_options,
                 resolve_option_index,
                 select_return_diffusers,
