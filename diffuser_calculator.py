@@ -791,6 +791,7 @@ class DiffuserModel:
     adpi_verified: bool = False
     verification_status: str = "transcribed_needs_vendor_confirmation"
     operating_point_warnings: tuple[tuple[str, ...], ...] = ()
+    operating_point_nc_upper_bounds: tuple[bool, ...] = ()
 
     @property
     def cfm_min(self) -> float: return self.cfm[0]
@@ -816,8 +817,15 @@ def _build() -> tuple[list[DiffuserModel], list[DiffuserModel], list[DiffuserMod
     from diffuser_catalog_records import operating_points as _catalog_points
 
     quality_by_model: dict[str, dict[int, tuple[str, ...]]] = {}
+    nc_upper_by_model: dict[str, dict[int, bool]] = {}
     for point in _catalog_points():
-        if point.family != "4SCD" or point.airflow_cfm is None:
+        if point.airflow_cfm is None:
+            continue
+        if point.nc_numeric_is_upper_bound:
+            nc_upper_by_model.setdefault(point.model_id, {})[
+                round(point.airflow_cfm)
+            ] = True
+        if point.family != "4SCD":
             continue
         point_warnings: list[str] = []
         if point.directional_flow_balance_ok is False:
@@ -850,7 +858,11 @@ def _build() -> tuple[list[DiffuserModel], list[DiffuserModel], list[DiffuserMod
             tuple(d["cfm"]), tuple(d["pt"]),
             tuple(float(a) for a, _ in d["th"]), tuple(float(b) for _, b in d["th"]),
             tuple(float(b) for _, b in d["th"]), nc=tuple(d["nc"]),
-            nc_basis_verified=True))
+            nc_basis_verified=True,
+            operating_point_nc_upper_bounds=tuple(
+                nc_upper_by_model.get(f"CCD-{s}", {}).get(round(q), False)
+                for q in d["cfm"]
+            )))
     for s, d in sorted(_cd.SQUARE.items()):
         cfm = tuple(float(c) for c in _cd.SQUARE_VENDOR_CFM[s])
         neck_area = d["area"]
@@ -862,13 +874,21 @@ def _build() -> tuple[list[DiffuserModel], list[DiffuserModel], list[DiffuserMod
             operating_point_warnings=tuple(
                 quality_by_model.get(f"4SCD-{s}", {}).get(round(q), ())
                 for q in cfm
+            ),
+            operating_point_nc_upper_bounds=tuple(
+                nc_upper_by_model.get(f"4SCD-{s}", {}).get(round(q), False)
+                for q in cfm
             )))
         s3.append(DiffuserModel(
             f"3SCD-{s}", "square3", f'{s}×{s}"', s, neck_area, tuple(_cd.VEL8), cfm,
             tuple(_cd.PT8), tuple(float(a) for a, _ in d["tha"]),
             tuple(float(b) for _, b in d["tha"]),
             tuple(float(b) for _, b in d["thb"]),
-            band=tuple(d["band3"]), directional_throw_complete=False))
+            band=tuple(d["band3"]), directional_throw_complete=False,
+            operating_point_nc_upper_bounds=tuple(
+                nc_upper_by_model.get(f"3SCD-{s}", {}).get(round(q), False)
+                for q in cfm
+            )))
     return ccd, s4, s3
 
 
@@ -897,6 +917,7 @@ class Perf:
     in_range: bool
     warning: str | None = None
     data_quality_warnings: tuple[str, ...] = ()
+    nc_is_upper_bound: bool = False
 
 
 def _bracket_indices(value: float, points: Sequence[float]) -> tuple[int, int]:
@@ -928,6 +949,11 @@ def performance(d: DiffuserModel, q_each: float) -> Perf:
         if index < len(d.operating_point_warnings):
             data_quality_warnings.extend(d.operating_point_warnings[index])
     data_quality_warnings = list(dict.fromkeys(data_quality_warnings))
+    nc_is_upper_bound = any(
+        index < len(d.operating_point_nc_upper_bounds)
+        and d.operating_point_nc_upper_bounds[index]
+        for index in {i0, i1}
+    )
     v = _interp(q_each, d.cfm, d.v)
     pt = _interp(q_each, d.cfm, d.pt)
     t100 = _interp(q_each, d.cfm, d.t100)
@@ -938,7 +964,7 @@ def performance(d: DiffuserModel, q_each: float) -> Perf:
     )
     if d.nc is not None:
         nc = max(d.nc[i0], d.nc[i1])
-        label = "<20" if nc < 20 else f"{nc:.0f}"
+        label = f"<{nc:.0f}" if nc_is_upper_bound else ("<20" if nc < 20 else f"{nc:.0f}")
         nc_out = max(nc, 20.0) if nc < 20 else nc
     else:
         band = max(d.band[i0], d.band[i1])
@@ -951,7 +977,7 @@ def performance(d: DiffuserModel, q_each: float) -> Perf:
     )
     return Perf(
         v, pt, t100, t50, t50b, nc_out, label, ok, warning,
-        tuple(data_quality_warnings),
+        tuple(data_quality_warnings), nc_is_upper_bound,
     )
 
 
@@ -1176,6 +1202,7 @@ class DiffuserSelection:
     throw_data_complete: bool = True
     throw_basis_verified: bool = False
     nc_basis_verified: bool = False
+    nc_is_upper_bound: bool = False
 
 
 def ceiling_limits(height_ft: float) -> tuple[int, float, float, list[str]]:
@@ -1547,8 +1574,13 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
             "NC basis unverified: square diffuser provides a colour-coded NC "
             "band, not a numeric NC value for this requested limit."
         )
-    elif max_nc is not None and evaluated_nc > max_nc:
+    elif max_nc is not None and evaluated_nc > max_nc and not p.nc_is_upper_bound:
         viol.append(f"Noise NC {evaluated_label} above limit {max_nc:.0f}")
+    if p.nc_is_upper_bound:
+        viol.append(
+            f"NC is published as {p.nc_label}, an upper bound rather than an exact "
+            "measured value; NC-limit compliance is preliminary."
+        )
     if q > cfm_cap:
         viol.append(f"{q:.0f} CFM/diffuser exceeds Table 4 limit ({cfm_cap:.0f})")
     if n < min_qty:
@@ -1612,6 +1644,7 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         throw_data_complete=d.directional_throw_complete,
         throw_basis_verified=d.throw_basis_verified,
         nc_basis_verified=d.nc_basis_verified,
+        nc_is_upper_bound=p.nc_is_upper_bound,
         adpi_verified=d.adpi_verified,
         verification_status=d.verification_status,
         rationale={"catalog_nc": round(p.nc, 1), "room_nc_limit": float(max_nc),
