@@ -1789,6 +1789,7 @@ class RoomDesignerDialog(QDialog):
         self.active_spec = None
         self.pattern_warnings: list[str] = []
         self.return_warnings: list[str] = []
+        self.return_notices: list[str] = []
         self.layout_validation_errors = list(
             room_data.get("layout_validation_errors", [])
             if isinstance(room_data, dict) else [])
@@ -2278,6 +2279,7 @@ class RoomDesignerDialog(QDialog):
     def _place_returns(self):
         previous_returns = list(self.room.returns)
         self.return_warnings = []
+        self.return_notices = []
 
         def preserve_previous_as_stale(reason):
             self.room.returns = previous_returns
@@ -2291,13 +2293,25 @@ class RoomDesignerDialog(QDialog):
                 preserve_previous_as_stale(
                     "No return diffuser selection provider is available; "
                     "the previous return layout is retained as STALE.")
+            else:
+                self.return_notices = [
+                    "No return diffuser selection provider is available; "
+                    "the return layout remains unresolved."
+                ]
             return
         try:
             spec = self.return_spec_provider(
                 room_layout_from_cad(self.room.to_dict()))
         except (TypeError, ValueError, RuntimeError) as exc:
-            preserve_previous_as_stale(
-                f"Return diffuser specification could not be recalculated: {exc}")
+            if previous_returns:
+                preserve_previous_as_stale(
+                    f"Return diffuser specification could not be recalculated: {exc}")
+            else:
+                self.return_notices = [
+                    "Automatic return diffuser selection is unavailable: "
+                    f"{exc}. The room may be saved as PRELIMINARY, but DXF export "
+                    "is disabled until the return layout is resolved."
+                ]
             return
         if spec is None:
             if previous_returns:
@@ -2345,18 +2359,30 @@ class RoomDesignerDialog(QDialog):
     def _return_layout_validation_errors(self) -> list[str]:
         """Validate saved returns against the current return selection and room."""
         errors: list[str] = []
+        self.return_notices = []
         if self.return_spec_provider is None:
             if self.room.returns:
                 errors.append(
                     "Return diffusers exist but no current return-selection provider is available."
                 )
+            else:
+                self.return_notices = [
+                    "No return diffuser selection provider is available; "
+                    "the return layout remains unresolved."
+                ]
         else:
             try:
                 spec = self.return_spec_provider(
                     room_layout_from_cad(self.room.to_dict()))
             except (TypeError, ValueError, RuntimeError) as exc:
-                errors.append(f"Current return selection could not be validated: {exc}")
                 spec = None
+                if self.room.returns:
+                    errors.append(f"Current return selection could not be validated: {exc}")
+                else:
+                    self.return_notices = [
+                        "Automatic return diffuser selection is unavailable: "
+                        f"{exc}. Save is PRELIMINARY; DXF export remains disabled."
+                    ]
             if spec is None:
                 if self.room.returns:
                     errors.append(
@@ -2519,7 +2545,18 @@ class RoomDesignerDialog(QDialog):
         self.update_ui_from_room()
 
     def export_room_dxf(self):
-        """Export the current room after an explicit overwrite confirmation."""
+        """Export only a current, validated room and HVAC layout."""
+        validation_errors = self._return_layout_validation_errors()
+        if (
+            self.layout_stale or self.return_warnings or self.return_notices
+            or validation_errors
+        ):
+            QMessageBox.warning(
+                self, "DXF export blocked",
+                "The room layout has unresolved or stale return/supply validation. "
+                "Resolve it before exporting."
+            )
+            return None
         path, _ = QFileDialog.getSaveFileName(
             self, "Export Room DXF", f"{self.room.name or 'room'}.dxf",
             "AutoCAD DXF Files (*.dxf)")
@@ -2689,10 +2726,19 @@ class RoomDesignerDialog(QDialog):
             "Distribute diffusers within the current room boundary." if geometry_valid
             else "Create a valid closed room boundary with at least three walls first."
         )
-        self.btn_export_dxf.setEnabled(geometry_valid)
+        return_validation_errors = self._return_layout_validation_errors()
+        export_ready = bool(
+            geometry_valid and not self.layout_stale
+            and not self.return_warnings and not self.return_notices
+            and not return_validation_errors
+        )
+        self.btn_export_dxf.setEnabled(export_ready)
         self.btn_export_dxf.setToolTip(
-            "Export the current room geometry and HVAC placements to DXF." if geometry_valid
-            else "Create a valid closed room boundary with at least three walls before exporting."
+            "Export the validated room geometry and HVAC placements to DXF."
+            if export_ready else
+            "Resolve stale or unavailable return/supply layout validation before DXF export."
+            if geometry_valid else
+            "Create a valid closed room boundary with at least three walls before exporting."
         )
         from room_designer_engineering import room_layout_apply_blockers
 
@@ -2708,7 +2754,7 @@ class RoomDesignerDialog(QDialog):
             placements=(*self.room.diffusers, *self.room.returns),
             return_warnings=(
                 *self.return_warnings,
-                *self._return_layout_validation_errors(),
+                *return_validation_errors,
             ),
         )
         self.btn_apply.setEnabled(not blockers)
@@ -2759,6 +2805,7 @@ class RoomDesignerDialog(QDialog):
             )
         messages.extend(self.pattern_warnings)
         messages.extend(self.return_warnings)
+        messages.extend(self.return_notices)
         messages.extend(self._return_layout_validation_errors())
         messages = list(dict.fromkeys(messages))
         if self.layout_stale:
@@ -2781,6 +2828,13 @@ class RoomDesignerDialog(QDialog):
         room_dict["layout_validation_errors"] = list(
             self.layout_validation_errors)
         room_dict["engineering_status"] = "PRELIMINARY"
+        room_dict["return_layout_status"] = (
+            "STALE" if self.return_warnings or any(r.stale for r in self.room.returns)
+            else "UNRESOLVED" if self.return_notices
+            else "VALIDATED" if self.room.returns
+            else "NOT_REQUIRED"
+        )
+        room_dict["return_layout_notices"] = list(self.return_notices)
         room_dict["air_distribution_screening"] = dict(
             self.active_throw_calculation or self.room.air_distribution_screening)
         from room_designer_engineering import room_layout_apply_blockers
@@ -2801,6 +2855,8 @@ class RoomDesignerDialog(QDialog):
         )
         return {
             "room_dict": room_dict,
+            "return_layout_status": room_dict["return_layout_status"],
+            "return_notices": list(self.return_notices),
             "area_sqft": self.room.area_sqft(),
             "area_m2": self.room.area_m2(),
             "room_w_ft": room_w_ft,
