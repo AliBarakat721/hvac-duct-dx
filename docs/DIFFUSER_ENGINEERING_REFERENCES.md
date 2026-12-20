@@ -132,3 +132,18 @@ manufacturer performance table, pressure basis, acoustic basis, throw terminal
 velocity, effective/free/neck area definition, and applicable test standard.
 A qualified HVAC engineer must approve the applicability to the actual room,
 supply-air temperature, ceiling, obstructions, outlet arrangement and system.
+
+
+## Throw equation and NC interpretation
+
+For supported ceiling outlets, the application uses the ASHRAE Fundamentals Chapter 20 Zone 3 centerline-velocity correlation:
+
+\[
+V_x = K_{c3}\,\frac{Q}{X\sqrt{A_o}}
+\qquad\Longleftrightarrow\qquad
+X = K_{c3}\,\frac{Q}{V_x\sqrt{A_o}}
+\]
+
+where (Q) is airflow per diffuser, (A_o) is the documented outlet/neck area basis, (X) is throw to the selected terminal centerline velocity, and (V_x) is that target velocity. The application evaluates 50, 100, and 150 fpm screening throws. It does not substitute manufacturer AK for neck area and does not label this Zone 3 estimate as ADPI or a manufacturer-certified throw.
+
+Printed `NC <20` remains an upper bound (numeric 20.0 with an explicit flag), not an exact measured NC value. The UI, project data, and reports preserve the bound notation and mark compliance preliminary when the requested limit cannot be established.
