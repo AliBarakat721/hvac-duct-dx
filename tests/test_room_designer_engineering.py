@@ -84,14 +84,24 @@ def test_invalid_mounting_height_fails_closed():
 
 
 def test_apply_gate_requires_geometry_selection_current_layout_and_supply():
+    active_key = 'TEST-round|12"|2'
+    supply = tuple(
+        SimpleNamespace(
+            stale=False,
+            throw_basis="ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+            diffuser_option_key=active_key,
+        )
+        for _ in range(4)
+    )
     blockers = room_layout_apply_blockers(
         geometry_valid=True,
         layout_stale=False,
         validation_errors=(),
         active_spec=_spec(),
+        active_option_key=active_key,
         active_throw_m=2.5,
         supply_count=4,
-        placements=(),
+        placements=supply,
         return_warnings=(),
     )
 
@@ -99,15 +109,25 @@ def test_apply_gate_requires_geometry_selection_current_layout_and_supply():
 
 
 def test_apply_gate_blocks_stale_or_incomplete_design():
+    active_key = 'TEST-round|12"|2'
+    supply = tuple(
+        SimpleNamespace(
+            stale=False,
+            throw_basis="ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+            diffuser_option_key=active_key,
+        )
+        for _ in range(4)
+    )
     stale_return = SimpleNamespace(stale=True)
     blockers = room_layout_apply_blockers(
         geometry_valid=True,
         layout_stale=False,
         validation_errors=(),
         active_spec=_spec(),
+        active_option_key=active_key,
         active_throw_m=2.5,
         supply_count=4,
-        placements=(stale_return,),
+        placements=(*supply, stale_return),
         return_warnings=("Return placement failed.",),
     )
 
@@ -121,6 +141,7 @@ def test_apply_gate_blocks_when_no_verified_or_generic_throw_is_available():
         layout_stale=False,
         validation_errors=(),
         active_spec=_spec(kind="square3"),
+        active_option_key='TEST-square3|12×12"|2',
         active_throw_m=None,
         supply_count=4,
         placements=(),
@@ -138,9 +159,14 @@ def test_apply_gate_blocks_legacy_placements_without_throw_provenance():
         layout_stale=False,
         validation_errors=(),
         active_spec=_spec(),
+        active_option_key='TEST-round|12"|2',
         active_throw_m=2.5,
         supply_count=1,
-        placements=(legacy_supply,),
+        placements=(SimpleNamespace(
+            stale=False,
+            throw_basis="legacy_unverified",
+            diffuser_option_key='TEST-round|12"|2',
+        ),),
         return_warnings=(),
     )
 
@@ -164,6 +190,7 @@ def test_room_persistence_keeps_engineering_status_and_throw_basis():
         DiffuserPlacement(
             "D1", 1.0, 1.0, 3.2,
             throw_basis="ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+            diffuser_option_key='TEST-round|12"|2',
         )
     ]
 
@@ -174,3 +201,4 @@ def test_room_persistence_keeps_engineering_status_and_throw_basis():
     assert restored.diffusers[0].throw_basis == (
         "ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5"
     )
+    assert restored.diffusers[0].diffuser_option_key == 'TEST-round|12"|2'
