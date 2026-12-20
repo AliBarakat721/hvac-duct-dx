@@ -464,6 +464,7 @@ def recalculate_p4_network(
     network_id: str,
     options: DuctDesignOptions | None = None,
     fittings: tuple[FittingInput, ...] | None = None,
+    routed_cad_package: Any | None = None,
     fan_boundary: FanBoundaryInput | None = None,
     cad_drawings: tuple[CadDrawingContext, ...] | None = None,
 ) -> CadP4ApplicationResult:
@@ -493,6 +494,12 @@ def recalculate_p4_network(
     )
     effective_options = options if options is not None else saved_options
     effective_fittings = tuple(fittings) if fittings is not None else saved_fittings
+    if routed_cad_package is not None:
+        if fittings:
+            raise CadP4ApplicationError(
+                "Pass either explicit fittings or routed_cad_package, not both."
+            )
+        effective_fittings = ()
     effective_fan_boundary = (
         fan_boundary if fan_boundary is not None else saved_fan_boundary
     )
@@ -536,6 +543,7 @@ def recalculate_p4_network(
             effective_options,
             system_id=system_id,
             fittings=effective_fittings,
+            routed_cad_package=routed_cad_package,
             fan_boundary=effective_fan_boundary,
             allocations=allocations,
             diffuser_results_by_room=diffuser_results,
