@@ -282,3 +282,18 @@ def test_resolver_rejects_same_version_database_with_different_checksum():
     )[0]
     assert result.status == "SOURCE_CHECKSUM_MISMATCH"
     assert result.fitting_input is None
+
+
+
+def test_resolver_rejects_height_input_that_disagrees_with_fitting_geometry():
+    rule = _rule(input_bindings={
+        "W": "inlet_width_in", "H": 10.0,
+        "RR": 1.5, "Theta": 90.0, "Q": "airflow_cfm",
+    })
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "inlet_height_in" in result.message
+    assert result.fitting_input is None
