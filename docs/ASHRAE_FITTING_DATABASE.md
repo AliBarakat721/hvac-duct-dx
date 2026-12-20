@@ -87,6 +87,22 @@ existing fitting engine remains authoritative for dynamic pressure and
 pressure-loss integration; legacy aggregate `fitting_k` is not silently added a
 second time.
 
+## Automatic resolver rule contract
+
+Automatic routed-fitting rules are source-pinned: every reviewed `FittingResolutionRule`
+must specify the exact 64-character `source_sha256` in addition to `source_version`.
+A same-version database with a different digest is rejected. Numeric `geometry_bindings`
+are reserved for numeric dimensions and angles; typed fields such as `turning_vane_count`
+and `flow_direction` must be supplied through `geometry_literals` with their native
+Python types. The resolver currently enables only fitting families with an explicit
+minimum-geometry contract; other families remain unresolved until their geometry and
+ASHRAE input semantics are reviewed and covered by tests.
+
+For recognized ASHRAE inputs, the resolver reconciles flow rate with the selected
+network segment and dimensions, radius ratio, and angle with the constructed fitting
+geometry before evaluating the coefficient. A mismatch fails closed and does not emit
+a `FittingInput`. These checks complement, rather than replace, the database's own
+input range validation and the fitting engine's applicability checks.
 ## Engineering safeguards and current boundaries
 
 - Database coefficients are tagged `CATALOG_REFERENCE` and `PROVISIONAL`.
