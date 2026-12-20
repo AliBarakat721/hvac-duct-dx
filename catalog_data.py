@@ -302,7 +302,11 @@ ACCESS_DOOR_CATALOG_WARNINGS = (
 DIFFUSER_RULES = {'R-TL-BAND': {'status': 'supported',
                'source': 'ASHRAE HVAC Applications 2015 Ch.57 Table 4 (circular ceiling diffuser, '
                          'T0.25/L vs room load)',
-               'terminal_velocity_note': 'T0.25 m/s ~ 50 fpm, matches catalog T50 column',
+               'terminal_velocity_note': (
+                    '0.25 m/s equals approximately 49.2 fpm as a unit conversion only; '
+                    'this does not verify the catalogue throw terminal-velocity basis. '
+                    'Printed pp.3 and 10 conflict, so no T50 equivalence is asserted.'
+                ),
                'table': [{'load_w_m2': 250,
                           'lo': 0.7,
                           'hi': 1.3,
