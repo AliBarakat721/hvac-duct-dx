@@ -8,9 +8,13 @@ lifecycles, provenance, and update rules.
 
 ## Install the source database locally
 
-The supplied `ashrae_duct.sqlite` is not committed in this repository until
-redistribution rights for its source material are confirmed. Place the file at
-`data/ashrae_duct.sqlite`, or set:
+The maintainer has confirmed the required redistribution/use rights for the
+supplied source. The runtime checks the package resource path
+`duct_design/fitting/ashrae_database/data/ashrae_duct.sqlite` first, then the
+legacy source-tree and user-data locations. The SQLite binary is still installed
+from the supplied ZIP in this branch; it must be copied into the package resource
+folder before a wheel can be considered self-contained. Until then, place the
+file in the user data directory or set:
 
 ```bash
 export HVAC_DX_ASHRAE_FITTING_DB="$HOME/.local/share/hvac-duct-dx/ashrae_duct.sqlite"
@@ -25,7 +29,9 @@ python scripts/install_ashrae_fitting_db.py /path/to/hvac_database_.zip
 
 The installer validates the database and atomically installs it under the
 user data directory. It also writes a sibling `.sha256` checksum manifest.
-The application opens the database read-only, runs SQLite `PRAGMA integrity_check`,
+The application opens the database read-only, records the database SHA-256 on
+each evaluation and resulting fitting coefficient, and runs SQLite
+`PRAGMA integrity_check`,
 requires a non-empty `Version` record, calculates the SHA-256 digest, and verifies
 the manifest when one is present. Manually copied databases without a manifest
 are still checked for SQLite integrity and expose their calculated digest.
@@ -64,9 +70,15 @@ with AshraeFittingDatabase() as database:
 ```
 
 Pass `network_fitting` in the existing `fittings=` argument of
-`EngineeringOrchestrator` or `run_integrated_duct_network()`. The existing
-fitting engine remains authoritative for dynamic pressure and pressure-loss
-integration; legacy aggregate `fitting_k` is not silently added a second time.
+`EngineeringOrchestrator` or `run_integrated_duct_network()`. For routed CAD
+packages, supply `ashrae_database`, reviewed `fitting_resolution_rules`, and
+`air_density_kg_m3` to `build_routed_cad_package()`. The resulting
+`package.fitting_inputs` property returns the complete set only when every
+scheduled fitting has a resolved engine input; otherwise it raises with the
+unresolved fitting IDs and reasons. Pass that complete tuple as `fittings=`.
+The existing fitting engine remains authoritative for dynamic pressure and
+pressure-loss integration; legacy aggregate `fitting_k` is not silently added a
+second time.
 
 ## Engineering safeguards and current boundaries
 
