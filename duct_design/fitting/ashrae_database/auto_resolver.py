@@ -75,6 +75,51 @@ _REQUIRED_GEOMETRY_BY_FAMILY = {
     "ELBOW_90_RECTANGULAR": ("inlet_width_in", "inlet_height_in", "radius_in", "angle_deg"),
 }
 
+_ALLOWED_FLOW_DIRECTIONS = {"CONVERGING", "DIVERGING", "STRAIGHT", "BRANCH"}
+
+
+def _validate_construction_compatibility(
+    evaluation: Any, geometry: FittingGeometry, fitting_family: str,
+) -> None:
+    """Reject construction literals that contradict the selected source record."""
+    description = " ".join(
+        str(value or "")
+        for value in (
+            getattr(evaluation.fitting, "label", None),
+            getattr(evaluation.fitting, "title", None),
+            getattr(evaluation.fitting, "description", None),
+        )
+    ).casefold()
+    vane_count = geometry.turning_vane_count
+    if re.search(r"\\bwithout\\s+vanes\\b", description):
+        if vane_count is not None and vane_count != 0:
+            raise AutomaticFittingResolutionError(
+                "Construction mismatch: the selected ASHRAE record is 'Without Vanes', "
+                "but turning_vane_count is greater than zero."
+            )
+    elif re.search(r"\\bwith\\s+vanes\\b", description):
+        if vane_count is None or vane_count <= 0:
+            raise AutomaticFittingResolutionError(
+                "Construction mismatch: the selected ASHRAE record is 'With Vanes'; "
+                "an explicit positive turning_vane_count is required."
+            )
+
+    if geometry.flow_direction is not None:
+        direction = geometry.flow_direction.strip().upper()
+        if direction not in _ALLOWED_FLOW_DIRECTIONS:
+            raise AutomaticFittingResolutionError(
+                "flow_direction must be CONVERGING, DIVERGING, STRAIGHT, or BRANCH."
+            )
+        # The only currently reviewed automatic family is a single-path elbow.
+        # Direction labels describe junction flow paths and must not be attached
+        # to an elbow merely because the string passes the generic type check.
+        if fitting_family == "ELBOW_90_RECTANGULAR":
+            raise AutomaticFittingResolutionError(
+                "flow_direction is not applicable to ELBOW_90_RECTANGULAR; "
+                "directional values are reserved for reviewed junction-path rules."
+            )
+
+
 def _semantic_input_value(variable: str, prompt: str, geometry: FittingGeometry, segment: Any) -> tuple[str, float] | None:
     """Identify common ASHRAE physical inputs and their required project values."""
     variable_token = re.sub(r"[^a-z0-9]+", "", variable.lower())
@@ -258,6 +303,15 @@ def resolve_fitting_schedule(
                 geometry_values[field_name] = literal
             geometry = FittingGeometry(**geometry_values)
             required = _REQUIRED_GEOMETRY_BY_FAMILY.get(str(item.fitting_type))
+            if str(item.fitting_type) == "ELBOW_90_RECTANGULAR":
+                if rule.engine_fitting_type is not FittingType.ELBOW_90_RECTANGULAR:
+                    raise AutomaticFittingResolutionError(
+                        "ELBOW_90_RECTANGULAR topology must map to the matching engine fitting type."
+                    )
+                if rule.reference_velocity not in (ReferenceVelocity.INLET, ReferenceVelocity.STRAIGHT_THROUGH):
+                    raise AutomaticFittingResolutionError(
+                        "Rectangular 90-degree elbow rules must use the reviewed inlet/straight-through reference-velocity basis."
+                    )
             if required is None:
                 raise AutomaticFittingResolutionError(
                     f"No reviewed minimum-geometry contract exists for {item.fitting_type}; automatic resolution is disabled."
@@ -277,6 +331,9 @@ def resolve_fitting_schedule(
                             f"ASHRAE input {spec.variable} ({semantic_name})={actual_value:g} does not match physical value {expected_value:g}."
                         )
             evaluation = database.evaluate(rule.ashrae_key, values)
+            _validate_construction_compatibility(
+                evaluation, geometry, str(item.fitting_type),
+            )
             fitting_input = fitting_input_from_evaluation(
                 evaluation,
                 fitting_id=fitting_id,
