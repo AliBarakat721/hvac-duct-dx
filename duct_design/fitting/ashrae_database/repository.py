@@ -97,6 +97,14 @@ class AshraeFittingDatabase:
                  (SELECT COUNT(DISTINCT d.RowKey2) FROM TblDataPoint d
                   WHERE d.BlockID=b.BlockID) <= 1"""
         )[0])
+        menu_key_orphans = {
+            table: int(self._one(
+                f"SELECT COUNT(*) FROM {table} child "
+                "LEFT JOIN Menu parent ON parent.Key=child.Key "
+                "WHERE child.Key IS NOT NULL AND parent.Key IS NULL"
+            )[0])
+            for table in ("Input", "Output", "Equation", "Drawing", "TblFile", "TblBlock")
+        }
         return {
             "version": self.version,
             "sha256": self.sha256,
@@ -104,6 +112,8 @@ class AshraeFittingDatabase:
             "fittings_missing_outputs": missing_output,
             "fittings_missing_equations": missing_equation,
             "incomplete_multi_axis_table_blocks": incomplete_multiaxis,
+            "menu_key_orphans_by_table": menu_key_orphans,
+            "menu_key_orphan_count": sum(menu_key_orphans.values()),
         }
 
     def close(self) -> None:
