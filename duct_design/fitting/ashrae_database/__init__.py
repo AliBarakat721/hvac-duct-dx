@@ -5,9 +5,15 @@ from .models import (
 )
 from .repository import AshraeFittingDatabase
 from .bridge import coefficient_from_evaluation, fitting_input_from_evaluation
+from .auto_resolver import (
+    AutomaticFittingResolutionError, FittingResolutionRule,
+    AutomaticFittingResolution, resolve_fitting_schedule,
+)
 
 __all__ = [
     "AshraeDatabaseError", "AshraeEvaluationError", "AshraeInput", "AshraeOutput",
     "AshraeFitting", "AshraeEvaluation", "AshraeFittingDatabase",
     "coefficient_from_evaluation", "fitting_input_from_evaluation",
+    "AutomaticFittingResolutionError", "FittingResolutionRule",
+    "AutomaticFittingResolution", "resolve_fitting_schedule",
 ]
