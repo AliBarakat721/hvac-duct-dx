@@ -37,6 +37,8 @@ Legacy arrays retain 19 as a compatibility sentinel for the printed "<20" label.
 | Square CFM | Some printed totals differ from legacy area×velocity values | Preserve both; no silent rewrite. |
 | 4SCD side flow | Rounded per-side values may differ from printed total | Preserve both; 5 CFM is an audit tolerance only. |
 | Throw definitions | Printed pp.3 and 10 conflict on terminal-velocity definitions; performance tables do not label the throw terminal velocity | Retain as unresolved. Do not certify the current T50 mapping. |
+
+A conversion of 0.25 m/s to approximately 49.2 fpm is only a unit conversion. It does not prove that a supplier's printed throw values were measured at 50 fpm; no T50 equivalence is inferred.
 | 3SCD direction | Side-a flow is transcribed; side-b flow and unambiguous second throw direction are absent | Do not approve full three-way directional distribution. |
 | Square acoustic basis | Colour-coded NC bands are shown, but no reproducible numeric room-attenuation correction is stated for these bands | Keep as qualitative/unverified; do not convert to sound power or numeric room NC. |
 | Return airflow | p.7 has no printed CFM or verified AK | Keep airflow unset; automatic return sizing is disabled. |
