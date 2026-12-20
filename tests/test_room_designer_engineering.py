@@ -1,0 +1,126 @@
+from types import SimpleNamespace
+
+import pytest
+
+from room_designer_engineering import (
+    resolve_room_designer_throw,
+    room_layout_apply_blockers,
+)
+
+
+def _spec(kind="round", size='12"', airflow=500.0, qty=2):
+    return SimpleNamespace(
+        kind=kind,
+        size_label=size,
+        model=f"TEST-{kind}",
+        cfm_per_unit=airflow,
+        qty=qty,
+        throw_t50_ft=12.0,
+        throw_basis_verified=False,
+        verification_status="transcribed_needs_vendor_confirmation",
+    )
+
+
+def test_round_diffuser_uses_generic_ashrae_zone3_throw_not_unverified_vendor_t50():
+    decision = resolve_room_designer_throw(_spec(), mounting_height_m=2.8)
+
+    assert decision.status == "preliminary_ashrae_zone3"
+    assert decision.throw_m == pytest.approx(
+        decision.metadata["throw_zone3_m_by_terminal_velocity_fpm"]["50.0"]
+    )
+    assert decision.metadata["method"] == (
+        "ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5"
+    )
+    assert decision.metadata["kc3"] == pytest.approx(1.1)
+    assert decision.metadata["ao_basis"] == "neck"
+    assert decision.metadata["zone4_50fpm_reduction_applied"] is False
+    assert decision.metadata["verification_status"] == (
+        "generic_standard_reference_not_product_verified"
+    )
+
+
+def test_four_way_square_uses_generic_four_way_kc3_and_neck_area():
+    decision = resolve_room_designer_throw(
+        _spec(kind="square", size='12×12"', airflow=600.0),
+        mounting_height_m=3.0,
+    )
+
+    assert decision.status == "preliminary_ashrae_zone3"
+    assert decision.metadata["kc3"] == pytest.approx(3.8)
+    assert decision.metadata["ao_basis"] == "neck"
+
+
+def test_three_way_square_fails_closed_without_product_kc3():
+    decision = resolve_room_designer_throw(
+        _spec(kind="square3", size='12×12"'),
+        mounting_height_m=2.8,
+    )
+
+    assert decision.throw_m is None
+    assert decision.status == "unsupported_generic_coefficient"
+
+
+def test_supplier_verified_t50_takes_precedence_over_generic_estimate():
+    spec = _spec()
+    spec.throw_basis_verified = True
+    spec.verification_status = "verified"
+
+    decision = resolve_room_designer_throw(spec, mounting_height_m=2.8)
+
+    assert decision.status == "manufacturer_verified_t50"
+    assert decision.throw_m == pytest.approx(12.0 * 0.3048)
+    assert decision.metadata["method"] == "manufacturer_catalog_T50"
+
+
+def test_invalid_mounting_height_fails_closed():
+    decision = resolve_room_designer_throw(_spec(), mounting_height_m=float("nan"))
+
+    assert decision.throw_m is None
+    assert decision.status == "invalid_mounting_height"
+
+
+def test_apply_gate_requires_geometry_selection_current_layout_and_supply():
+    blockers = room_layout_apply_blockers(
+        geometry_valid=True,
+        layout_stale=False,
+        validation_errors=(),
+        active_spec=_spec(),
+        active_throw_m=2.5,
+        supply_count=4,
+        placements=(),
+        return_warnings=(),
+    )
+
+    assert blockers == ()
+
+
+def test_apply_gate_blocks_stale_or_incomplete_design():
+    stale_return = SimpleNamespace(stale=True)
+    blockers = room_layout_apply_blockers(
+        geometry_valid=True,
+        layout_stale=False,
+        validation_errors=(),
+        active_spec=_spec(),
+        active_throw_m=2.5,
+        supply_count=4,
+        placements=(stale_return,),
+        return_warnings=("Return placement failed.",),
+    )
+
+    assert "One or more diffuser placements are stale." in blockers
+    assert "Return placement failed." in blockers
+
+
+def test_apply_gate_blocks_when_no_verified_or_generic_throw_is_available():
+    blockers = room_layout_apply_blockers(
+        geometry_valid=True,
+        layout_stale=False,
+        validation_errors=(),
+        active_spec=_spec(kind="square3"),
+        active_throw_m=None,
+        supply_count=4,
+        placements=(),
+        return_warnings=(),
+    )
+
+    assert "No valid manufacturer or ASHRAE 50 fpm throw is available." in blockers
