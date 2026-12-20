@@ -526,6 +526,7 @@ class DiffuserSelectionService:
                 "throw_max_ft": _number(record.get("throw_max_ft")),
                 "nc_numeric": _number(record.get("nc_numeric")),
                 "preliminary_warnings": preliminary_warnings,
+                "air_distribution_screening": preliminary_screening,
             })
             warnings = (
                 tuple(preliminary_warnings)
