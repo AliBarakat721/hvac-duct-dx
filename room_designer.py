@@ -2767,6 +2767,7 @@ class RoomDesignerDialog(QDialog):
 
     def refresh_metrics(self):
         r = self.room
+        return_validation_errors = self._return_layout_validation_errors()
         vol_ft3 = r.volume_m3() * 35.3147
         ach_txt = f"{(self.system_cfm * 60.0 / vol_ft3):.1f}" if (vol_ft3 > 0 and self.system_cfm > 0) else "—"
 
@@ -2806,7 +2807,7 @@ class RoomDesignerDialog(QDialog):
         messages.extend(self.pattern_warnings)
         messages.extend(self.return_warnings)
         messages.extend(self.return_notices)
-        messages.extend(self._return_layout_validation_errors())
+        messages.extend(return_validation_errors)
         messages = list(dict.fromkeys(messages))
         if self.layout_stale:
             messages.append(
@@ -2819,6 +2820,7 @@ class RoomDesignerDialog(QDialog):
         self.update_ui_from_room()
 
     def get_result_data(self):
+        return_validation_errors = self._return_layout_validation_errors()
         room_w_ft, room_l_ft, _ = self.room.equivalent_rect_ft()
         self.room.layout_stale = self.layout_stale
         self.room.layout_validation_errors = list(
@@ -2850,7 +2852,7 @@ class RoomDesignerDialog(QDialog):
             placements=(*self.room.diffusers, *self.room.returns),
             return_warnings=(
                 *self.return_warnings,
-                *self._return_layout_validation_errors(),
+                *return_validation_errors,
             ),
         )
         return {
