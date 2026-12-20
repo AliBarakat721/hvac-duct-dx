@@ -6,9 +6,9 @@ No database defaults are silently substituted for missing project inputs.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from math import isfinite, isclose
-import re
 from typing import Any, Mapping, Sequence
 
 from duct_design.fitting.ashrae_database.repository import AshraeFittingDatabase
@@ -71,6 +71,9 @@ _NUMERIC_GEOMETRY_FIELDS = {
     "transition_length_in",
 }
 _GEOMETRY_LITERAL_TYPES = {"turning_vane_count": int, "flow_direction": str}
+_REQUIRED_GEOMETRY_BY_FAMILY = {
+    "ELBOW_90_RECTANGULAR": ("inlet_width_in", "inlet_height_in", "radius_in", "angle_deg"),
+}
 
 def _semantic_input_value(variable: str, prompt: str, geometry: FittingGeometry, segment: Any) -> tuple[str, float] | None:
     """Identify common ASHRAE physical inputs and their required project values."""
@@ -254,11 +257,16 @@ def resolve_fitting_schedule(
                     raise AutomaticFittingResolutionError(f"{field_name} must be a non-empty string literal.")
                 geometry_values[field_name] = literal
             geometry = FittingGeometry(**geometry_values)
-            if str(item.fitting_type) == "ELBOW_90_RECTANGULAR":
-                required = ("inlet_width_in", "inlet_height_in", "radius_in", "angle_deg")
-                missing_geometry = [name for name in required if getattr(geometry, name) is None]
-                if missing_geometry:
-                    raise AutomaticFittingResolutionError("Rectangular elbow resolution requires explicit " + ", ".join(missing_geometry) + ".")
+            required = _REQUIRED_GEOMETRY_BY_FAMILY.get(str(item.fitting_type))
+            if required is None:
+                raise AutomaticFittingResolutionError(
+                    f"No reviewed minimum-geometry contract exists for {item.fitting_type}; automatic resolution is disabled."
+                )
+            missing_geometry = [name for name in required if getattr(geometry, name) is None]
+            if missing_geometry:
+                raise AutomaticFittingResolutionError(
+                    f"{item.fitting_type} requires explicit geometry: " + ", ".join(missing_geometry) + "."
+                )
             for spec in specs:
                 semantic = _semantic_input_value(spec.variable, spec.prompt, geometry, segment)
                 if semantic is not None:
