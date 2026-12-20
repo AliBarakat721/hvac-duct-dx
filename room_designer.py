@@ -2750,6 +2750,8 @@ class RoomDesignerDialog(QDialog):
             )
         messages.extend(self.pattern_warnings)
         messages.extend(self.return_warnings)
+        messages.extend(self._return_layout_validation_errors())
+        messages = list(dict.fromkeys(messages))
         if self.layout_stale:
             messages.append(
                 "Diffuser layout is stale or not fully verified; recalculate "
