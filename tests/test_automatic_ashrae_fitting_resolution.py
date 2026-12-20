@@ -85,6 +85,7 @@ def _rule(**overrides):
         "coefficient_variable": "Co",
         "engine_fitting_type": FittingType.ELBOW_90_RECTANGULAR,
         "reference_velocity": ReferenceVelocity.INLET,
+        "source_sha256": "b27461a5757f9a8ef72dbf6c69ccb6399fa7e7bddb6fdd810d77080c9ad3879d",
         "input_bindings": {
             "W": "inlet_width_in", "H": "inlet_height_in",
             "RR": 1.5, "Theta": 90.0, "Q": "airflow_cfm",
@@ -161,4 +162,123 @@ def test_resolver_rejects_ashrae_pressure_output_mismatch():
 
     assert result.status == "INSUFFICIENT_DATA"
     assert "does not reproduce the ASHRAE Po output" in result.message
+    assert result.fitting_input is None
+
+
+
+def test_resolver_rejects_flow_input_that_disagrees_with_segment_airflow():
+    rule = _rule(input_bindings={
+        "W": "inlet_width_in", "H": "inlet_height_in",
+        "RR": 1.5, "Theta": 90.0, "Q": 1499.0,
+    })
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "does not match physical value" in result.message
+    assert result.fitting_input is None
+
+
+def test_resolver_rejects_width_input_that_disagrees_with_fitting_geometry():
+    rule = _rule(input_bindings={
+        "W": 10.0, "H": "inlet_height_in",
+        "RR": 1.5, "Theta": 90.0, "Q": "airflow_cfm",
+    })
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "inlet_width_in" in result.message
+    assert result.fitting_input is None
+
+
+def test_resolver_rejects_radius_ratio_that_disagrees_with_radius_and_width():
+    rule = _rule(
+        input_bindings={
+            "W": "inlet_width_in", "H": "inlet_height_in",
+            "RR": 1.25, "Theta": 90.0, "Q": "airflow_cfm",
+        },
+        geometry_bindings={
+            "inlet_width_in": "inlet_width_in",
+            "inlet_height_in": "inlet_height_in",
+            "angle_deg": 90.0,
+            "radius_in": 18.0,
+        },
+    )
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "radius_in / inlet_width_in" in result.message
+    assert result.fitting_input is None
+
+
+def test_resolver_requires_complete_rectangular_elbow_geometry():
+    rule = _rule(geometry_bindings={
+        "inlet_width_in": "inlet_width_in",
+        "inlet_height_in": "inlet_height_in",
+        "angle_deg": 90.0,
+    })
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "radius_in" in result.message
+    assert result.fitting_input is None
+
+
+def test_resolver_rejects_numeric_binding_for_integer_geometry_field():
+    rule = _rule(geometry_bindings={
+        "inlet_width_in": "inlet_width_in",
+        "inlet_height_in": "inlet_height_in",
+        "angle_deg": 90.0,
+        "radius_in": 18.0,
+        "turning_vane_count": 2,
+    })
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "geometry_literals" in result.message
+    assert result.fitting_input is None
+
+
+def test_resolver_accepts_typed_geometry_literals_without_numeric_coercion():
+    rule = _rule(geometry_literals={
+        "turning_vane_count": 2,
+        "flow_direction": "STRAIGHT",
+    })
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "RESOLVED_PROVISIONAL"
+    assert result.fitting_input is not None
+    assert result.fitting_input.geometry.turning_vane_count == 2
+    assert type(result.fitting_input.geometry.turning_vane_count) is int
+    assert result.fitting_input.geometry.flow_direction == "STRAIGHT"
+
+
+def test_resolver_requires_exact_source_checksum_pin():
+    rule = _rule(source_sha256=None)
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "RULE_SOURCE_CHECKSUM_REQUIRED"
+    assert result.fitting_input is None
+
+
+def test_resolver_rejects_same_version_database_with_different_checksum():
+    rule = _rule(source_sha256="0" * 64)
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(version="4.0.0"),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "SOURCE_CHECKSUM_MISMATCH"
     assert result.fitting_input is None
