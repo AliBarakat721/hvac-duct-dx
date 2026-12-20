@@ -211,6 +211,13 @@ def calculate_throw(
         )
     if coefficient_source == "user_supplied_coefficient":
         warnings.append("Kc3 was supplied by the caller and was not independently verified.")
+    target_fpm = target * 196.850394
+    if math.isclose(target_fpm, 50.0, rel_tol=0.02, abs_tol=0.5):
+        warnings.append(
+            "ASHRAE notes the 50 fpm terminal point may fall in Zone 4; "
+            "when Zone 4 applies, reduce the calculated throw by 30%. "
+            "This application does not infer the Zone 3/Zone 4 boundary automatically."
+        )
 
     return JetThrowResult(
         airflow_m3_s=q,
