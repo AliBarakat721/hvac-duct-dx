@@ -73,9 +73,10 @@ Pass `network_fitting` in the existing `fittings=` argument of
 `EngineeringOrchestrator` or `run_integrated_duct_network()`. For routed CAD
 packages, supply `ashrae_database`, reviewed `fitting_resolution_rules`, and
 `air_density_kg_m3` to `build_routed_cad_package()`. The resulting
-`package.fitting_inputs` property returns the complete set only when every
-scheduled fitting has a resolved engine input; otherwise it raises with the
-unresolved fitting IDs and reasons. Pass the package as
+`package.fitting_inputs_for_network(network_id)` returns the complete fitting
+set for one network only when every scheduled fitting in that network has a
+resolved engine input; otherwise it raises with unresolved fitting IDs and
+reasons. Pass the package as
 `routed_cad_package=package` to `run_integrated_duct_network()`; the integration
 extracts the complete fitting tuple and rejects simultaneous explicit `fittings=`
 inputs to prevent duplication. The existing fitting engine remains authoritative
