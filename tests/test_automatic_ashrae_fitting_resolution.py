@@ -96,6 +96,7 @@ def _rule(**overrides):
             "angle_deg": 90.0,
             "radius_in": 18.0,
         },
+        "geometry_literals": {"turning_vane_count": 0},
     }
     values.update(overrides)
     return FittingResolutionRule(**values)
@@ -273,7 +274,7 @@ def test_resolver_rejects_turning_vanes_for_ashrae_record_without_vanes():
 
 
 def test_resolver_rejects_flow_direction_for_single_path_elbow():
-    rule = _rule(geometry_literals={"flow_direction": "STRAIGHT"})
+    rule = _rule(geometry_literals={"turning_vane_count": 0, "flow_direction": "STRAIGHT"})
     result = resolve_fitting_schedule(
         (_schedule(),), (_network(),), _FakeDatabase(),
         {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
@@ -284,7 +285,7 @@ def test_resolver_rejects_flow_direction_for_single_path_elbow():
 
 
 def test_resolver_rejects_unknown_flow_direction_value():
-    rule = _rule(geometry_literals={"flow_direction": "SIDEWAYS"})
+    rule = _rule(geometry_literals={"turning_vane_count": 0, "flow_direction": "SIDEWAYS"})
     result = resolve_fitting_schedule(
         (_schedule(),), (_network(),), _FakeDatabase(),
         {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
