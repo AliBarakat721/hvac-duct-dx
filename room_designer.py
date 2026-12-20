@@ -173,6 +173,7 @@ class DiffuserPlacement:
     stale_reason: str | None = None
     throw_basis: str = "legacy_unverified"
     diffuser_option_key: str = ""
+    diffuser_operating_point_signature: str = ""
 
 
 @dataclass
@@ -365,6 +366,7 @@ class Room:
                  "throw_t50_m": d.throw_t50_m, "throw_50fpm_m": d.throw_t50_m,
                  "throw_basis": d.throw_basis,
                  "diffuser_option_key": d.diffuser_option_key,
+                 "diffuser_operating_point_signature": d.diffuser_operating_point_signature,
                  "pattern": d.pattern,
                  "blank_side_deg": d.blank_side_deg,
                  "canonical_room_id": d.canonical_room_id or self.canonical_room_id,
@@ -449,6 +451,8 @@ class Room:
                 throw_t50_m=float(df.get("throw_50fpm_m", df.get("throw_t50_m", 2.4))),
                 throw_basis=str(df.get("throw_basis", "legacy_unverified")),
                 diffuser_option_key=str(df.get("diffuser_option_key") or ""),
+                diffuser_operating_point_signature=str(
+                    df.get("diffuser_operating_point_signature") or ""),
                 id=str(df.get("id") or uuid.uuid4().hex),
                 pattern=str(df.get("pattern") or ""),
                 blank_side_deg=(
@@ -585,6 +589,7 @@ class PlanView(QWidget):
         self.active_throw_m = None
         self.active_throw_basis = "legacy_unverified"
         self.active_option_key = ""
+        self.active_operating_point_signature = ""
         self.face_half_extent_m = None
         self.min_spacing_m = DEFAULT_MIN_SPACING_M
         self.setCursor(Qt.ArrowCursor)
@@ -830,7 +835,10 @@ class PlanView(QWidget):
                 DiffuserPlacement(
                     tag, *candidate, self.active_throw_m,
                     throw_basis=self.active_throw_basis,
-                    diffuser_option_key=self.active_option_key))
+                    diffuser_option_key=self.active_option_key,
+                    diffuser_operating_point_signature=(
+                        self.active_operating_point_signature
+                    )))
         return result
 
     def delete_diffuser(self, index: int) -> bool:
@@ -1774,6 +1782,7 @@ class RoomDesignerDialog(QDialog):
         self.active_throw_m = None
         self.active_throw_basis = "legacy_unverified"
         self.active_option_key = ""
+        self.active_operating_point_signature = ""
         self.active_throw_calculation: dict[str, object] = {}
         self.face_half_extent_m = None
         self.active_spec = None
@@ -1853,6 +1862,7 @@ class RoomDesignerDialog(QDialog):
             self.active_throw_m = None
             self.active_throw_basis = "legacy_unverified"
             self.active_option_key = ""
+            self.active_operating_point_signature = ""
             self.active_throw_calculation = {}
             self.face_half_extent_m = None
             self.room.air_distribution_screening = {}
@@ -1861,6 +1871,7 @@ class RoomDesignerDialog(QDialog):
                 self.plan.active_throw_m = None
                 self.plan.active_throw_basis = "legacy_unverified"
                 self.plan.active_option_key = ""
+                self.plan.active_operating_point_signature = ""
                 self.plan.face_half_extent_m = None
             return
         if not (hasattr(spec, "throw_t50_ft") and hasattr(spec, "size_label")
@@ -1873,6 +1884,7 @@ class RoomDesignerDialog(QDialog):
             self.active_throw_m = None
             self.active_throw_basis = "legacy_unverified"
             self.active_option_key = ""
+            self.active_operating_point_signature = ""
             self.active_throw_calculation = {}
             self.face_half_extent_m = None
             self.room.air_distribution_screening = {}
@@ -1881,6 +1893,7 @@ class RoomDesignerDialog(QDialog):
                 self.plan.active_throw_m = None
                 self.plan.active_throw_basis = "legacy_unverified"
                 self.plan.active_option_key = ""
+                self.plan.active_operating_point_signature = ""
                 self.plan.face_half_extent_m = None
             return
 
@@ -1898,15 +1911,29 @@ class RoomDesignerDialog(QDialog):
         }
         from diffuser_calculator import option_key
         self.active_option_key = option_key(spec)
-        for placement in self.room.diffusers:
-            if placement.diffuser_option_key != self.active_option_key:
-                placement.stale = True
-                placement.stale_reason = (
-                    "Selected diffuser candidate changed; re-run supply placement."
-                )
         self.active_throw_basis = str(
             decision.metadata.get("method") or decision.status
         )
+        if self.active_throw_m is not None:
+            self.active_operating_point_signature = (
+                f"{self.active_option_key}|CFM={float(spec.cfm_per_unit):.6f}"
+                f"|THROW={float(self.active_throw_m):.6f}"
+                f"|BASIS={self.active_throw_basis}"
+                f"|HEIGHT={float(self.room.height):.6f}"
+            )
+        else:
+            self.active_operating_point_signature = ""
+        for placement in self.room.diffusers:
+            if (
+                placement.diffuser_option_key != self.active_option_key
+                or placement.diffuser_operating_point_signature
+                != self.active_operating_point_signature
+            ):
+                placement.stale = True
+                placement.stale_reason = (
+                    "Selected diffuser identity or operating point changed; "
+                    "re-run supply placement."
+                )
         self.room.air_distribution_screening = dict(self.active_throw_calculation)
         self.room.engineering_status = "PRELIMINARY"
         self.face_half_extent_m = diffuser_face_half_extent_m(spec)
@@ -1914,6 +1941,9 @@ class RoomDesignerDialog(QDialog):
             self.plan.active_throw_m = self.active_throw_m
             self.plan.active_throw_basis = self.active_throw_basis
             self.plan.active_option_key = self.active_option_key
+            self.plan.active_operating_point_signature = (
+                self.active_operating_point_signature
+            )
             self.plan.face_half_extent_m = self.face_half_extent_m
 
     def _geometry_signature(self):
@@ -2074,6 +2104,9 @@ class RoomDesignerDialog(QDialog):
         self.plan.active_throw_m = self.active_throw_m
         self.plan.active_throw_basis = self.active_throw_basis
         self.plan.active_option_key = self.active_option_key
+        self.plan.active_operating_point_signature = (
+            self.active_operating_point_signature
+        )
         self.plan.face_half_extent_m = self.face_half_extent_m
         self.plan.min_spacing_m = DEFAULT_MIN_SPACING_M
         self.plan.polygon_drawn.connect(self.on_free_polygon_finished)
@@ -2211,7 +2244,10 @@ class RoomDesignerDialog(QDialog):
             DiffuserPlacement(
                 f"D{i + 1}", x, y, active_throw,
                 throw_basis=self.active_throw_basis,
-                diffuser_option_key=self.active_option_key)
+                diffuser_option_key=self.active_option_key,
+                diffuser_operating_point_signature=(
+                    self.active_operating_point_signature
+                ))
             for i, (x, y) in enumerate(placement.positions_m)
         ]
         self._place_returns()
@@ -2579,6 +2615,7 @@ class RoomDesignerDialog(QDialog):
             validation_errors=self.layout_validation_errors,
             active_spec=self.active_spec,
             active_option_key=self.active_option_key,
+            active_operating_point_signature=self.active_operating_point_signature,
             active_throw_m=self.active_throw_m,
             supply_count=len(self.room.diffusers),
             placements=(*self.room.diffusers, *self.room.returns),
@@ -2680,6 +2717,7 @@ class RoomDesignerDialog(QDialog):
             "layout_validation_errors": list(self.layout_validation_errors),
             "engineering_status": "PRELIMINARY",
             "selected_diffuser_option_key": self.active_option_key,
+            "selected_operating_point_signature": self.active_operating_point_signature,
             "air_distribution_screening": dict(
                 self.active_throw_calculation or self.room.air_distribution_screening),
             "apply_blockers": list(apply_blockers),
@@ -2696,6 +2734,9 @@ class RoomDesignerDialog(QDialog):
                     "throw_t50_ft": m_to_ft(d.throw_t50_m),
                     "throw_basis": d.throw_basis,
                     "diffuser_option_key": d.diffuser_option_key,
+                    "diffuser_operating_point_signature": (
+                        d.diffuser_operating_point_signature
+                    ),
                     "pattern": d.pattern,
                     "blank_side_deg": d.blank_side_deg,
                     "canonical_room_id": d.canonical_room_id or self.room.canonical_room_id,
