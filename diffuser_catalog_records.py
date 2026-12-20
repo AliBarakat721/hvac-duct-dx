@@ -95,8 +95,9 @@ class CeilingSelectionLimit:
     notes: str
 
 
-# Page 11's 4SCD table explicitly lists airflow per outlet side. These are
-# transcribed values; total-vs-side flow has small catalog rounding differences.
+# Page 11's 4SCD table explicitly lists airflow per outlet side. Preserve the
+# printed values verbatim, including the 15x15 / 500 FPM value 159 CFM, which
+# conflicts with the printed 780 CFM total (4 x 159 = 636 CFM).
 _4SCD_SIDE_CFM = {
     6: (13, 19, 25, 32, 38, 44, 50, 57),
     9: (28, 42, 56, 70, 84, 98, 112, 126),
