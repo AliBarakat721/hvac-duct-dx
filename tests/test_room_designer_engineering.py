@@ -85,11 +85,13 @@ def test_invalid_mounting_height_fails_closed():
 
 def test_apply_gate_requires_geometry_selection_current_layout_and_supply():
     active_key = 'TEST-round|12"|2'
+    active_signature = 'TEST-round|12"|2|CFM=500.000|THROW=3.200|ASHRAE'
     supply = tuple(
         SimpleNamespace(
             stale=False,
             throw_basis="ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
             diffuser_option_key=active_key,
+            diffuser_operating_point_signature=active_signature,
         )
         for _ in range(4)
     )
@@ -99,6 +101,7 @@ def test_apply_gate_requires_geometry_selection_current_layout_and_supply():
         validation_errors=(),
         active_spec=_spec(),
         active_option_key=active_key,
+        active_operating_point_signature=active_signature,
         active_throw_m=2.5,
         supply_count=4,
         placements=supply,
@@ -110,11 +113,13 @@ def test_apply_gate_requires_geometry_selection_current_layout_and_supply():
 
 def test_apply_gate_blocks_stale_or_incomplete_design():
     active_key = 'TEST-round|12"|2'
+    active_signature = 'TEST-round|12"|2|CFM=500.000|THROW=3.200|ASHRAE'
     supply = tuple(
         SimpleNamespace(
             stale=False,
             throw_basis="ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
             diffuser_option_key=active_key,
+            diffuser_operating_point_signature=active_signature,
         )
         for _ in range(4)
     )
@@ -125,6 +130,7 @@ def test_apply_gate_blocks_stale_or_incomplete_design():
         validation_errors=(),
         active_spec=_spec(),
         active_option_key=active_key,
+        active_operating_point_signature=active_signature,
         active_throw_m=2.5,
         supply_count=4,
         placements=(*supply, stale_return),
@@ -142,6 +148,7 @@ def test_apply_gate_blocks_when_no_verified_or_generic_throw_is_available():
         validation_errors=(),
         active_spec=_spec(kind="square3"),
         active_option_key='TEST-square3|12×12"|2',
+        active_operating_point_signature='unsupported',
         active_throw_m=None,
         supply_count=4,
         placements=(),
@@ -160,12 +167,14 @@ def test_apply_gate_blocks_legacy_placements_without_throw_provenance():
         validation_errors=(),
         active_spec=_spec(),
         active_option_key='TEST-round|12"|2',
+        active_operating_point_signature='TEST-round|12"|2|CFM=500.000|THROW=3.200|ASHRAE',
         active_throw_m=2.5,
         supply_count=1,
         placements=(SimpleNamespace(
             stale=False,
             throw_basis="legacy_unverified",
             diffuser_option_key='TEST-round|12"|2',
+            diffuser_operating_point_signature='TEST-round|12"|2|CFM=500.000|THROW=3.200|ASHRAE',
         ),),
         return_warnings=(),
     )
@@ -191,6 +200,7 @@ def test_room_persistence_keeps_engineering_status_and_throw_basis():
             "D1", 1.0, 1.0, 3.2,
             throw_basis="ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
             diffuser_option_key='TEST-round|12"|2',
+            diffuser_operating_point_signature='TEST-round|12"|2|CFM=500.000|THROW=3.200|ASHRAE',
         )
     ]
 
@@ -202,3 +212,6 @@ def test_room_persistence_keeps_engineering_status_and_throw_basis():
         "ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5"
     )
     assert restored.diffusers[0].diffuser_option_key == 'TEST-round|12"|2'
+    assert restored.diffusers[0].diffuser_operating_point_signature == (
+        'TEST-round|12"|2|CFM=500.000|THROW=3.200|ASHRAE'
+    )
