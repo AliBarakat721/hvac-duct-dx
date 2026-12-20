@@ -356,3 +356,66 @@ def test_apply_gate_blocks_placed_diffusers_with_different_candidate_key():
     )
 
     assert "Placed supply diffusers do not match the currently selected diffuser candidate." in blockers
+
+
+
+def test_unavailable_return_catalog_allows_preliminary_draft_but_keeps_notice(monkeypatch):
+    import room_designer
+    from room_designer import RoomDesignerDialog
+
+    monkeypatch.setattr(room_designer, "room_layout_from_cad", lambda data: data)
+    room = SimpleNamespace(returns=[], to_dict=lambda: {})
+    dialog = SimpleNamespace(
+        room=room,
+        return_warnings=[],
+        return_notices=[],
+        return_spec_provider=lambda _layout: (_ for _ in ()).throw(
+            ValueError("Automatic Return CCD selection is unavailable")
+        ),
+    )
+
+    RoomDesignerDialog._place_returns(dialog)
+    errors = RoomDesignerDialog._return_layout_validation_errors(dialog)
+
+    assert room.returns == []
+    assert dialog.return_warnings == []
+    assert errors == []
+    assert any("PRELIMINARY" in notice for notice in dialog.return_notices)
+    assert any("Automatic Return CCD selection is unavailable" in notice
+               for notice in dialog.return_notices)
+
+
+def test_unavailable_return_catalog_keeps_existing_returns_stale(monkeypatch):
+    import room_designer
+    from room_designer import ReturnPlacement, RoomDesignerDialog
+
+    monkeypatch.setattr(room_designer, "room_layout_from_cad", lambda data: data)
+    previous = ReturnPlacement(
+        "R1", 1.0, 1.0, 12, airflow_cfm=250.0,
+        canonical_room_id="room-1", geometry_revision=3,
+    )
+    room = SimpleNamespace(
+        returns=[previous],
+        to_dict=lambda: {},
+        geometry_revision=3,
+        canonical_room_id="room-1",
+        diffusers=[],
+    )
+    dialog = SimpleNamespace(
+        room=room,
+        return_warnings=[],
+        return_notices=[],
+        return_spec_provider=lambda _layout: (_ for _ in ()).throw(
+            ValueError("Automatic Return CCD selection is unavailable")
+        ),
+        plan=SimpleNamespace(validate_return_positions=lambda: []),
+    )
+
+    RoomDesignerDialog._place_returns(dialog)
+    errors = RoomDesignerDialog._return_layout_validation_errors(dialog)
+
+    assert room.returns == [previous]
+    assert previous.stale is True
+    assert dialog.return_warnings
+    assert any("no current return specification" in error.lower()
+               for error in errors)
