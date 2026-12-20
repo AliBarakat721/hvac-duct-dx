@@ -101,11 +101,12 @@ cross-engine pressure decision tests. Legacy uses the shared resolver in
 supply and return selection, and project UI/cache state carries the selected
 mode. Legacy can still retain a hard-limit failure as a diagnostic fallback in
 non-strict mode, but it cannot report that candidate as pressure-compliant.
-The catalog defines minimum/maximum throw at 200/100 FPM but does not provide
-T50 (50 FPM) data. Legacy's T50/L result is therefore a provisional proxy only,
-and its engineering-compliance gate stays false until the manufacturer supplies
-or validates the missing terminal-velocity basis. 3SCD directional evidence is
-additionally incomplete.
+The catalog's printed throw definitions conflict between pp.3 and 10 and
+do not establish a verified T50 (50 FPM) basis. Legacy's T50/L result is therefore
+a provisional screening proxy only; a 0.25 m/s-to-fpm unit conversion does not
+verify the supplier's test velocity. Engineering compliance remains false until
+the throw basis, complete operating-point data, NC basis, and actual ADPI evidence
+are verified. 3SCD directional evidence is additionally incomplete.
 
 ## Sources consulted online
 
