@@ -156,6 +156,13 @@ def room_layout_apply_blockers(
     blockers.extend(str(item) for item in validation_errors if str(item).strip())
     if any(bool(getattr(item, "stale", False)) for item in placements):
         blockers.append("One or more diffuser placements are stale.")
+    if any(
+        hasattr(item, "throw_basis")
+        and str(getattr(item, "throw_basis", "") or "").strip()
+        in {"", "legacy_unverified", "unknown"}
+        for item in placements
+    ):
+        blockers.append("One or more supply diffusers have no traceable throw basis.")
     blockers.extend(str(item) for item in return_warnings if str(item).strip())
     if any(bool(getattr(item, "stale", False)) for item in placements):
         # Keep the result deterministic and avoid repeating the stale blocker.
