@@ -203,6 +203,7 @@ def test_is_fully_compliant_requires_every_criterion(geometry):
     good.throw_basis_verified = True
     good.throw_data_complete = True
     good.nc_basis_verified = True
+    good.adpi_verified = True
     good.warnings.clear()
     assert is_fully_compliant(good, configured_nc=good.nc_estimated)
     assert not is_fully_compliant(good, configured_nc=good.nc_estimated - 1)
@@ -216,6 +217,19 @@ def test_is_fully_compliant_requires_every_criterion(geometry):
     good.warnings.clear()
     good.adpi_ok = False
     assert not is_fully_compliant(good, good.nc_estimated)
+
+
+def test_t50_l_screening_without_actual_adpi_verification_is_not_compliant(geometry):
+    ranked = _ranked(geometry)
+    candidate = next(option for option in ranked if option.adpi_ok)
+    candidate.throw_basis_verified = True
+    candidate.throw_data_complete = True
+    candidate.nc_basis_verified = True
+    candidate.adpi_verified = False
+    candidate.warnings.clear()
+
+    assert not is_fully_compliant(candidate, configured_nc=candidate.nc_estimated)
+    assert candidate.rationale["adpi_verified"] is False
 
 
 def test_saved_layout_catalog_matches_selected_candidate_only_when_count_equal(
