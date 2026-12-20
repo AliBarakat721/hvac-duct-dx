@@ -364,7 +364,10 @@ def test_selection_without_physical_placements_is_explicitly_unverified():
 
 
 def test_preliminary_phase4_candidate_is_visible_but_dependency_remains_stale():
-    from diffuser_selection import DiffuserCatalogRegistry, DiffuserSelectionService
+    from diffuser_selection import (
+        DiffuserCatalogRegistry, DiffuserSelectionService, DiffuserSelectionStatus,
+    )
+    from diffuser_selection.service import DiffuserCatalog
     from integration.duct_network_integration import run_room_diffuser_selection
 
     _, ctx, room_a, _, allocations = _setup()
