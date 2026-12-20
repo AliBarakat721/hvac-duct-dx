@@ -55,18 +55,33 @@ class RoutedCadPackage:
     def is_complete(self) -> bool:
         return bool(self.geometry.entities)
 
-    @property
-    def fitting_inputs(self) -> tuple[Any, ...]:
-        """Return all resolved engine inputs, refusing partial/failed schedules."""
-        if not self.fitting_schedule:
+    def fitting_inputs_for_network(self, network_id: str) -> tuple[Any, ...]:
+        """Return one network's complete fitting set, refusing partial results."""
+        if not isinstance(network_id, str) or not network_id.strip():
+            raise ValueError("network_id must be non-empty.")
+        entries = tuple(item for item in self.fitting_schedule if item.network_id == network_id)
+        if not entries:
             return ()
         if len(self.fitting_resolutions) != len(self.fitting_schedule):
             raise ValueError("Fitting schedule has not been resolved against an ASHRAE database.")
-        unresolved = [item for item in self.fitting_resolutions if item.fitting_input is None]
+        required_ids = {item.fitting_id for item in entries}
+        resolutions = tuple(item for item in self.fitting_resolutions if item.fitting_id in required_ids)
+        if len(resolutions) != len(required_ids):
+            raise ValueError(f"Network {network_id!r} fitting resolutions are incomplete.")
+        unresolved = [item for item in resolutions if item.fitting_input is None]
         if unresolved:
             details = "; ".join(f"{item.fitting_id}: {item.status} - {item.message}" for item in unresolved)
             raise ValueError("Fitting schedule is not fully calculable: " + details)
-        return tuple(item.fitting_input for item in self.fitting_resolutions if item.fitting_input is not None)
+        return tuple(item.fitting_input for item in resolutions if item.fitting_input is not None)
+
+    @property
+    def fitting_inputs(self) -> tuple[Any, ...]:
+        """Return all networks only when every scheduled fitting is resolved."""
+        return tuple(
+            fitting
+            for network_id in dict.fromkeys(item.network_id for item in self.fitting_schedule)
+            for fitting in self.fitting_inputs_for_network(network_id)
+        )
 
 
 def _segment_dimensions(segment: object) -> tuple[float | None, float | None]:
