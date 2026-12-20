@@ -689,6 +689,45 @@ def validate_project_document(document: Any) -> dict:
             if not isinstance(room_engineering.get("validation_messages", []), list):
                 raise ProjectFileError(
                     "engineering_data.room_engineering.validation_messages must be an array.")
+            for room_index, room_data in enumerate(room_engineering["rooms"]):
+                room_data = _require_object(
+                    room_data,
+                    f"engineering_data.room_engineering.rooms[{room_index}]",
+                )
+                value_sections = {
+                    "area_m2", "volume_m3", "ceiling_height_m", "occupancy",
+                    "lighting_w", "equipment_w",
+                }
+                value_sections.update({
+                    f"{section}.{field}"
+                    for section, fields in {
+                        "loads": (
+                            "sensible_cooling_w", "latent_cooling_w",
+                            "total_cooling_w", "heating_w",
+                        ),
+                        "airflow": ("supply_m3_s", "outdoor_m3_s"),
+                        "design_conditions": (
+                            "outdoor_db_c", "outdoor_wb_c",
+                            "indoor_db_c", "indoor_rh_percent",
+                        ),
+                    }.items()
+                    for field in fields
+                })
+                for value_path in value_sections:
+                    payload = room_data
+                    for part in value_path.split("."):
+                        payload = payload.get(part) if isinstance(payload, dict) else None
+                    if payload is None:
+                        continue
+                    payload = _require_object(
+                        payload,
+                        f"engineering_data.room_engineering.rooms[{room_index}].{value_path}",
+                    )
+                    numeric_value = payload.get("value")
+                    if not _finite_number(numeric_value):
+                        raise ProjectFileError(
+                            f"engineering_data.room_engineering.rooms[{room_index}]."
+                            f"{value_path}.value must be finite.")
         registry = engineering_data.get("unified_room_registry")
         if registry is not None:
             registry = _require_object(registry, "engineering_data.unified_room_registry")
@@ -711,6 +750,21 @@ def validate_project_document(document: Any) -> dict:
                     raise ProjectFileError(f"unified_room_registry.rooms[{index}].system_id is required.")
                 if not isinstance(name, str) or not is_valid_english_name(name):
                     raise ProjectFileError(f"unified_room_registry.rooms[{index}] has INVALID_NAME; an English room name is required.")
+                exterior = room.get("exterior_polygon_m")
+                if exterior is not None:
+                    _validate_polygon(
+                        exterior,
+                        f"unified_room_registry.rooms[{index}].exterior_polygon_m",
+                    )
+                holes = room.get("interior_holes_m", [])
+                if not isinstance(holes, (list, tuple)):
+                    raise ProjectFileError(
+                        f"unified_room_registry.rooms[{index}].interior_holes_m must be an array.")
+                for hole_index, hole in enumerate(holes):
+                    _validate_polygon(
+                        hole,
+                        f"unified_room_registry.rooms[{index}].interior_holes_m[{hole_index}]",
+                    )
                 relationship = room.get("relationship", {})
                 if not isinstance(relationship, dict):
                     raise ProjectFileError(f"unified_room_registry.rooms[{index}].relationship must be an object.")
