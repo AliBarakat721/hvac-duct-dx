@@ -8455,8 +8455,8 @@ class App(QMainWindow):
             if res.get("apply_blockers"):
                 QMessageBox.warning(
                     self, "Room layout is not ready",
-                    "The Room Designer did not pass its save gates:\\n"
-                    + "\\n".join(str(reason) for reason in res["apply_blockers"])
+                    "The Room Designer did not pass its save gates:\n"
+                    + "\n".join(str(reason) for reason in res["apply_blockers"])
                 )
                 return
             geometry_changed = False
