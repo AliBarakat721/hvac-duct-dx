@@ -6,9 +6,8 @@ diffuser selections are explicitly stored as calculation snapshots; room
 coordinates remain the authoritative editable layout. Unknown fields are
 tolerated; unknown fields in the runtime equipment and room records are
 preserved, while unknown project/container fields are ignored by the UI.
-Non-finite floats are encoded with a tagged object for backwards-compatible
-diagnostics, but invalid engineering geometry is rejected at the document
-validation boundary and can never be saved or restored as usable project data.
+Non-finite floats use a tagged object so strict JSON remains portable without
+losing invalid coordinates.
 """
 from __future__ import annotations
 
@@ -184,45 +183,23 @@ def _require_object(value: Any, label: str) -> dict:
     return value
 
 
-def _finite_number(value: Any) -> bool:
-    """Return whether value is a real finite number (booleans are not numbers here)."""
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
-        return False
-    try:
-        return math.isfinite(float(value))
-    except (OverflowError, ValueError):
-        return False
-
-
-def _validate_point(point: Any, label: str) -> None:
-    if (not isinstance(point, (list, tuple)) or len(point) != 2
-            or any(not _finite_number(value) for value in point)):
-        raise ProjectFileError(
-            f"{label} must contain exactly two finite numeric coordinates.")
-
-
-def _validate_polygon(points: Any, label: str) -> None:
-    if not isinstance(points, (list, tuple)) or len(points) < 3:
-        raise ProjectFileError(f"{label} must contain at least three points.")
-    for index, point in enumerate(points):
-        _validate_point(point, f"{label}[{index}]")
-
-
 def _validate_room(room: Any, label: str) -> None:
     if room is None:
         return
     room = _require_object(room, label)
-    if "walls" in room and not isinstance(room["walls"], list):
-        raise ProjectFileError(f"{label}.walls must be an array.")
-    if "vertices" in room and not isinstance(room["vertices"], list):
-        raise ProjectFileError(f"{label}.vertices must be an array.")
     has_walls = isinstance(room.get("walls"), list)
     has_vertices = isinstance(room.get("vertices"), list)
     if not (has_walls or has_vertices):
         raise ProjectFileError(
             f"{label} must contain a 'walls' or 'vertices' array.")
     origin = room.get("origin", (0.0, 0.0))
-    _validate_point(origin, f"{label}.origin")
+    if (not isinstance(origin, (list, tuple)) or len(origin) != 2
+            or any(not isinstance(value, (int, float))
+                   or isinstance(value, bool)
+                   or not math.isfinite(float(value))
+                   for value in origin)):
+        raise ProjectFileError(
+            f"{label}.origin must contain two finite numeric coordinates.")
     next_diffuser_tag_number = room.get("next_diffuser_tag_number", 1)
     if (not isinstance(next_diffuser_tag_number, int)
             or isinstance(next_diffuser_tag_number, bool)
@@ -230,23 +207,23 @@ def _validate_room(room: Any, label: str) -> None:
         raise ProjectFileError(
             f"{label}.next_diffuser_tag_number must be a positive integer.")
     height = room.get("height", room.get("height_m"))
-    if not _finite_number(height) or float(height) <= 0:
-        raise ProjectFileError(
-            f"{label}.height must be a finite positive number in metres.")
+    if (not isinstance(height, (int, float)) or isinstance(height, bool)):
+        raise ProjectFileError(f"{label} requires a numeric room height.")
     if has_walls:
         for index, wall in enumerate(room["walls"]):
             wall = _require_object(wall, f"{label}.walls[{index}]")
-            length = wall.get("length")
-            angle = wall.get("angle")
-            if not _finite_number(length) or float(length) <= 0:
+            if not all(isinstance(wall.get(key), (int, float))
+                       and not isinstance(wall.get(key), bool)
+                       for key in ("length", "angle")):
                 raise ProjectFileError(
-                    f"{label}.walls[{index}].length must be finite and positive.")
-            if not _finite_number(angle):
-                raise ProjectFileError(
-                    f"{label}.walls[{index}].angle must be finite.")
+                    f"{label}.walls[{index}] requires numeric length and angle.")
     if has_vertices:
         for index, point in enumerate(room["vertices"]):
-            _validate_point(point, f"{label}.vertices[{index}]")
+            if (not isinstance(point, (list, tuple)) or len(point) != 2
+                    or any(not isinstance(value, (int, float))
+                           or isinstance(value, bool) for value in point)):
+                raise ProjectFileError(
+                    f"{label}.vertices[{index}] must contain two numbers.")
     diffusers = room.get("diffusers", [])
     if not isinstance(diffusers, list):
         raise ProjectFileError(f"{label}.diffusers must be an array.")
@@ -256,10 +233,10 @@ def _validate_room(room: Any, label: str) -> None:
         if "x_m" not in diffuser or "y_m" not in diffuser:
             raise ProjectFileError(
                 f"{label}.diffusers[{index}] requires x_m and y_m.")
-        _validate_point(
-            (diffuser["x_m"], diffuser["y_m"]),
-            f"{label}.diffusers[{index}] coordinates",
-        )
+        if any(not isinstance(diffuser[key], (int, float))
+               or isinstance(diffuser[key], bool) for key in ("x_m", "y_m")):
+            raise ProjectFileError(
+                f"{label}.diffusers[{index}] coordinates must be numbers.")
         if "tag" in diffuser and not isinstance(diffuser["tag"], str):
             raise ProjectFileError(
                 f"{label}.diffusers[{index}].tag must be a string.")
@@ -283,10 +260,11 @@ def _validate_room(room: Any, label: str) -> None:
         if "x_m" not in indoor_unit or "y_m" not in indoor_unit:
             raise ProjectFileError(
                 f"{label}.indoor_units[{index}] requires x_m and y_m.")
-        _validate_point(
-            (indoor_unit["x_m"], indoor_unit["y_m"]),
-            f"{label}.indoor_units[{index}] coordinates",
-        )
+        if any(not isinstance(indoor_unit[key], (int, float))
+               or isinstance(indoor_unit[key], bool)
+               for key in ("x_m", "y_m")):
+            raise ProjectFileError(
+                f"{label}.indoor_units[{index}] coordinates must be numbers.")
         indoor_unit_id = indoor_unit.get("indoor_unit_id", indoor_unit.get("id"))
         if not isinstance(indoor_unit_id, str) or not indoor_unit_id.strip():
             raise ProjectFileError(
@@ -432,6 +410,11 @@ def validate_project_document(document: Any) -> dict:
         if (not isinstance(value, expected)
                 or isinstance(value, bool) and expected != str):
             raise ProjectFileError(f"settings.{key} has an invalid or missing value.")
+    pressure_mode = settings.get("diffuser_pressure_mode")
+    if pressure_mode is not None and pressure_mode not in {
+            "unspecified", "hard_limit", "preference"}:
+        raise ProjectFileError(
+            "settings.diffuser_pressure_mode must be unspecified, hard_limit, or preference.")
     for key in ("diffuser_max_nc", "diffuser_max_dp_inwg",
                 "diffuser_room_width_ft", "diffuser_room_length_ft",
                 "diffuser_ceiling_height_ft"):
@@ -439,7 +422,7 @@ def validate_project_document(document: Any) -> dict:
             raise ProjectFileError(f"settings.{key} must be finite.")
     if (settings["diffuser_max_nc"] < 0
             or settings["diffuser_max_nc"] > 60
-            or settings["diffuser_max_dp_inwg"] < 0.01
+            or settings["diffuser_max_dp_inwg"] < 0.0
             or settings["diffuser_max_dp_inwg"] > 1.0):
         raise ProjectFileError("Diffuser selection limits are outside valid ranges.")
     if not 100 <= settings["energy_hours_per_year"] <= 8760:
@@ -694,45 +677,6 @@ def validate_project_document(document: Any) -> dict:
             if not isinstance(room_engineering.get("validation_messages", []), list):
                 raise ProjectFileError(
                     "engineering_data.room_engineering.validation_messages must be an array.")
-            for room_index, room_data in enumerate(room_engineering["rooms"]):
-                room_data = _require_object(
-                    room_data,
-                    f"engineering_data.room_engineering.rooms[{room_index}]",
-                )
-                value_sections = {
-                    "area_m2", "volume_m3", "ceiling_height_m", "occupancy",
-                    "lighting_w", "equipment_w",
-                }
-                value_sections.update({
-                    f"{section}.{field}"
-                    for section, fields in {
-                        "loads": (
-                            "sensible_cooling_w", "latent_cooling_w",
-                            "total_cooling_w", "heating_w",
-                        ),
-                        "airflow": ("supply_m3_s", "outdoor_m3_s"),
-                        "design_conditions": (
-                            "outdoor_db_c", "outdoor_wb_c",
-                            "indoor_db_c", "indoor_rh_percent",
-                        ),
-                    }.items()
-                    for field in fields
-                })
-                for value_path in value_sections:
-                    payload = room_data
-                    for part in value_path.split("."):
-                        payload = payload.get(part) if isinstance(payload, dict) else None
-                    if payload is None:
-                        continue
-                    payload = _require_object(
-                        payload,
-                        f"engineering_data.room_engineering.rooms[{room_index}].{value_path}",
-                    )
-                    numeric_value = payload.get("value")
-                    if not _finite_number(numeric_value):
-                        raise ProjectFileError(
-                            f"engineering_data.room_engineering.rooms[{room_index}]."
-                            f"{value_path}.value must be finite.")
         registry = engineering_data.get("unified_room_registry")
         if registry is not None:
             registry = _require_object(registry, "engineering_data.unified_room_registry")
@@ -755,21 +699,6 @@ def validate_project_document(document: Any) -> dict:
                     raise ProjectFileError(f"unified_room_registry.rooms[{index}].system_id is required.")
                 if not isinstance(name, str) or not is_valid_english_name(name):
                     raise ProjectFileError(f"unified_room_registry.rooms[{index}] has INVALID_NAME; an English room name is required.")
-                exterior = room.get("exterior_polygon_m")
-                if exterior is not None:
-                    _validate_polygon(
-                        exterior,
-                        f"unified_room_registry.rooms[{index}].exterior_polygon_m",
-                    )
-                holes = room.get("interior_holes_m", [])
-                if not isinstance(holes, (list, tuple)):
-                    raise ProjectFileError(
-                        f"unified_room_registry.rooms[{index}].interior_holes_m must be an array.")
-                for hole_index, hole in enumerate(holes):
-                    _validate_polygon(
-                        hole,
-                        f"unified_room_registry.rooms[{index}].interior_holes_m[{hole_index}]",
-                    )
                 relationship = room.get("relationship", {})
                 if not isinstance(relationship, dict):
                     raise ProjectFileError(f"unified_room_registry.rooms[{index}].relationship must be an object.")

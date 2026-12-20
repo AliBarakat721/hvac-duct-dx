@@ -68,8 +68,8 @@ def test_catalog_performance_interpolates_and_marks_out_of_range():
     from diffuser_calculator import get_catalog
 
     diffuser = next(d for d in get_catalog("ccd") if d.neck_dia_inch == 10)
-    midpoint = (diffuser.v[0] + diffuser.v[1]) / 2
-    p = performance(diffuser, midpoint * diffuser.neck_area_ft2)
+    midpoint_cfm = (diffuser.cfm[0] + diffuser.cfm[1]) / 2
+    p = performance(diffuser, midpoint_cfm)
     assert p.in_range
     assert p.pt == pytest.approx((diffuser.pt[0] + diffuser.pt[1]) / 2)
 

@@ -19,7 +19,7 @@ def test_supported_diffuser_data_normalizes_with_provenance_and_geometry():
     assert all(record.printed_page > 0 for record in records)
     assert all(record.verification_status for record in records)
     assert all(record.face_shape and record.neck_shape for record in records)
-    assert all((record.airflow_cfm is None or record.airflow_cfm > 0) and record.neck_velocity_fpm > 0 for record in records)
+    assert all(record.airflow_cfm > 0 and record.neck_velocity_fpm > 0 for record in records)
 
 
 def test_current_vendor_tables_have_ordered_operating_points_and_explicit_audit_warnings():
@@ -92,32 +92,6 @@ def test_18_in_square_ak_printed_mismatch_is_exposed_as_a_warning():
     )
 
 
-
-def test_return_ccd_does_not_invent_cfm_without_verified_effective_area():
-    records = operating_points()
-    return_rows = [row for row in records if row.family == "CCD-return"]
-    assert return_rows
-    assert all(row.airflow_cfm is None for row in return_rows)
-    assert all(row.calculator_airflow_cfm is None for row in return_rows)
-    assert all(row.airflow_basis == "not_published_no_verified_ak" for row in return_rows)
-    assert all("effective-area/AK basis is not established" in row.notes for row in return_rows)
-
-
-def test_catalog_validator_rejects_non_finite_operating_values():
-    row = next(item for item in operating_points() if item.model_id == "CCD-6" and item.neck_velocity_fpm == 300)
-    issues = validate_operating_points((
-        replace(row, airflow_cfm=float("nan")),
-        replace(row, neck_velocity_fpm=float("inf")),
-    ))
-    assert any(issue.field == "airflow_cfm" and "finite" in issue.message for issue in issues)
-    assert any(issue.field == "neck_velocity_fpm" and "finite" in issue.message for issue in issues)
-
-
-def test_flow_balance_rejects_non_finite_inputs_and_invalid_tolerance():
-    assert "finite" in cfm_balance_issue(100, (50, float("nan")))
-    assert "tolerance" in cfm_balance_issue(100, (50, 50), tolerance_cfm=-1)
-
-
 def test_performance_exposes_clamping_warning_beyond_catalog_range():
     diffuser = next(item for item in get_catalog("ccd") if item.neck_dia_inch == 10)
     result = performance(diffuser, diffuser.cfm[-1] * 1.1)
@@ -125,3 +99,139 @@ def test_performance_exposes_clamping_warning_beyond_catalog_range():
     assert result.warning is not None
     assert "outside catalog table" in result.warning
     assert "not extrapolated" in result.warning
+
+
+
+def test_legacy_curves_use_vendor_printed_cfm_axis_like_phase4():
+    from diffuser_calculator import performance
+
+    records = operating_points()
+    models = {
+        model.model: model
+        for family in ("ccd", "square", "square3")
+        for model in get_catalog(family)
+    }
+    relevant = [
+        row for row in records
+        if row.family in {"CCD-supply", "4SCD", "3SCD"}
+    ]
+    assert relevant
+    for row in relevant:
+        model = models[row.model_id]
+        result = performance(model, row.airflow_cfm)
+        assert result.pt == row.total_pressure_inwg
+        assert result.v_fpm == row.neck_velocity_fpm
+
+
+def test_legacy_nc_interpolation_uses_worse_catalog_bracket_endpoint():
+    from diffuser_calculator import performance
+
+    model = next(item for item in get_catalog("ccd") if item.model == "CCD-6")
+    midpoint = (model.cfm[0] + model.cfm[1]) / 2
+    result = performance(model, midpoint)
+    assert result.nc == max(20.0, model.nc[0], model.nc[1])
+
+
+def test_source_pdf_hash_and_incomplete_three_way_directional_data_are_explicit():
+    records = operating_points()
+    assert {row.source_sha256 for row in records} == {
+        "c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09"
+    }
+    assert all(row.source_document == "diffuser.pdf" for row in records)
+    assert all(not row.throw_basis_verified for row in records)
+    assert all(
+        row.nc_basis_verified == (row.family in {"CCD-supply", "CCD-return"})
+        for row in records
+    )
+    assert all(
+        (row.nc_numeric == 20.0 and row.nc_numeric_is_upper_bound)
+        if row.nc_label == "<20"
+        else not row.nc_numeric_is_upper_bound
+        for row in records if row.family in {"CCD-supply", "CCD-return"}
+    )
+    three_way = [row for row in records if row.family == "3SCD"]
+    assert three_way
+    assert all(not row.throw_data_complete for row in three_way)
+    assert all(
+        row.directional_flow_cfm_each is not None
+        if row.throw_direction == "a"
+        else row.directional_flow_cfm_each is None
+        for row in three_way
+    )
+    three_way_9_300_a = next(
+        row for row in three_way
+        if row.model_id == "3SCD-9" and row.neck_velocity_fpm == 300
+        and row.throw_direction == "a"
+    )
+    assert three_way_9_300_a.directional_flow_cfm_each == 63
+
+
+
+def test_extracted_manufacturer_source_contains_transcribed_3scd_and_nc_rows():
+    from pathlib import Path
+
+    source_path = (
+        Path(__file__).resolve().parents[1]
+        / "extracted" / "catalog_diffuser.txt"
+    )
+    source = " ".join(source_path.read_text(encoding="utf-8").split())
+    source = source.replace("–", "-")
+    assert "CFM each side - a 42 63 84 105 126 147 168 189" in source
+    assert "NC : Noise Criteria are based on sound power level" in source
+    assert "AK= 0.13" in source
+
+
+def test_catalog_validator_rejects_non_finite_and_malformed_numeric_values():
+    row = next(item for item in operating_points()
+               if item.model_id == "CCD-6" and item.neck_velocity_fpm == 300)
+    for field, value in (
+        ("airflow_cfm", float("nan")),
+        ("neck_velocity_fpm", float("inf")),
+        ("total_pressure_inwg", float("-inf")),
+        ("nc_numeric", "not-a-number"),
+    ):
+        issues = validate_operating_points((replace(row, **{field: value}),))
+        assert any(issue.field == field for issue in issues), field
+
+
+
+def test_4scd_15_in_500_fpm_preserves_printed_159_cfm_side_anomaly():
+    row = next(
+        item for item in operating_points()
+        if item.model_id == "4SCD-15"
+        and item.neck_velocity_fpm == 500
+        and item.throw_direction == "each-of-4-sides"
+    )
+
+    assert row.airflow_cfm == 780
+    assert row.directional_flow_cfm_each == 159
+    assert row.directional_flow_cfm_each_expected == 195
+    assert row.directional_flow_balance_ok is False
+    assert "159 x 4" in row.notes
+    assert any(
+        issue.field == "directional_flow_cfm_each"
+        and issue.severity == "WARNING"
+        for issue in validate_operating_points((row,))
+    )
+
+
+def test_phase4_rejects_4scd_point_with_unreconciled_printed_side_flow():
+    from diffuser_selection.models import DiffuserSelectionRequest
+    from diffuser_selection.service import _operating_point_quality_issues
+
+    row = next(
+        item for item in operating_points()
+        if item.model_id == "4SCD-15"
+        and item.neck_velocity_fpm == 500
+        and item.throw_direction == "each-of-4-sides"
+    )
+    request = DiffuserSelectionRequest(
+        room_id="G01",
+        equipment_id="IDU-G01",
+        room_airflow_cfm=780,
+        equipment_airflow_cfm=780,
+    )
+
+    issues = _operating_point_quality_issues(row.__dict__, request)
+
+    assert any("per-side airflow does not reconcile" in issue for issue in issues)

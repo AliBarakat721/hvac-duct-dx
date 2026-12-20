@@ -140,6 +140,33 @@ def test_al_andalosia_adapter_reads_the_legacy_diffuser_table():
     assert {"neck_size", "airflow_cfm"} <= set(rows[0])
 
 
+def test_al_andalosia_adapter_preserves_raw_side_flow_anomaly_in_canonical_record():
+    adapter = AlAndalosiaAdapter()
+    row = next(
+        item for item in adapter.catalog_rows()
+        if item["model"] == "4SCD-15" and item["neck_velocity_fpm"] == 500
+    )
+
+    assert row["airflow_cfm"] == 780
+    assert row["directional_flow_cfm_each"] == 159
+    assert row["directional_flow_cfm_each_expected"] == 195
+    assert row["directional_flow_balance_ok"] is False
+
+    mapping = adapter.default_mapping(row.keys())
+    record = adapter.build_record(
+        row, mapping, _context(default_category="diffuser"), row_number=1
+    )
+    assert record.extensions["al_andalosia:directional_flow_cfm_each"] == 159
+    assert record.extensions["al_andalosia:directional_flow_cfm_each_expected"] == 195
+    assert record.extensions["al_andalosia:directional_flow_balance_ok"] is False
+    issues = adapter.validate(record)
+    assert any(
+        issue.field == "directional_flow_cfm_each"
+        and issue.severity.value == "warning"
+        for issue in issues
+    )
+
+
 def test_derive_equipment_id_is_catalog_scoped_and_stable():
     assert derive_equipment_id("aurora", "AU-24K", 3) == "aurora:AU-24K"
     assert derive_equipment_id("aurora", None, 3) == "aurora:row-3"
@@ -203,3 +230,30 @@ def test_discovery_is_scale_invariant_across_adapter_breadth():
     generic = registry.get("generic")
     carrier = registry.get("carrier")
     assert generic.detect(canonical) > carrier.detect(canonical)
+
+
+def test_al_andalosia_adapter_rejects_non_finite_imported_performance_values():
+    adapter = AlAndalosiaAdapter()
+    row = {
+        "Model": "CCD-10", "Category": "diffuser",
+        "Airflow CFM": "nan", "Neck Velocity FPM": "900",
+        "Pressure Drop inwg": "0.12", "Source SHA256": "a" * 64,
+    }
+    mapping = adapter.default_mapping(row.keys())
+    record = adapter.build_record(
+        row, mapping, _context(default_category="diffuser"), row_number=2)
+    issues = adapter.validate(record)
+    assert any(issue.field == "airflow_cfm" for issue in issues)
+
+
+def test_al_andalosia_adapter_rejects_malformed_source_hash():
+    adapter = AlAndalosiaAdapter()
+    row = {
+        "Model": "CCD-10", "Category": "diffuser",
+        "Airflow CFM": "400", "Source SHA256": "not-a-sha256",
+    }
+    mapping = adapter.default_mapping(row.keys())
+    record = adapter.build_record(
+        row, mapping, _context(default_category="diffuser"), row_number=2)
+    issues = adapter.validate(record)
+    assert any(issue.field == "source_sha256" for issue in issues)
