@@ -37,6 +37,8 @@ class FittingResolutionRule:
     input_bindings: Mapping[str, str | float]
     geometry_bindings: Mapping[str, str | float]
     flow_segment_id: str | None = None
+    source_version: str = "4.0.0"
+    source_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -138,6 +140,20 @@ def resolve_fitting_schedule(
             continue
         if rule.fitting_type != str(item.fitting_type):
             raise AutomaticFittingResolutionError(f"Rule key/type mismatch for {item.fitting_type!r}.")
+        if database.version != rule.source_version:
+            results.append(AutomaticFittingResolution(
+                fitting_id, "SOURCE_VERSION_MISMATCH",
+                f"Rule expects ASHRAE database v{rule.source_version}, but loaded source is v{database.version}.",
+                ashrae_key=rule.ashrae_key,
+            ))
+            continue
+        if rule.source_sha256 and database.sha256.lower() != rule.source_sha256.lower():
+            results.append(AutomaticFittingResolution(
+                fitting_id, "SOURCE_CHECKSUM_MISMATCH",
+                "Loaded ASHRAE database SHA-256 does not match the resolver rule.",
+                ashrae_key=rule.ashrae_key,
+            ))
+            continue
         segment_id = rule.flow_segment_id or item.segment_id
         if item.segment_id and segment_id != item.segment_id:
             results.append(AutomaticFittingResolution(
@@ -171,6 +187,11 @@ def resolve_fitting_schedule(
         try:
             specs = database.fitting_inputs(rule.ashrae_key)
             values: dict[str, float] = {}
+            unknown_bindings = set(rule.input_bindings) - {spec.variable for spec in specs}
+            if unknown_bindings:
+                raise AutomaticFittingResolutionError(
+                    "Resolver contains unknown ASHRAE input binding(s): " + ", ".join(sorted(unknown_bindings))
+                )
             for spec in specs:
                 binding = rule.input_bindings.get(spec.variable)
                 if binding is None:
