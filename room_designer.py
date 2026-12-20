@@ -1848,6 +1848,8 @@ class RoomDesignerDialog(QDialog):
             self.active_throw_basis = "legacy_unverified"
             self.active_throw_calculation = {}
             self.face_half_extent_m = None
+            self.room.air_distribution_screening = {}
+            self.room.engineering_status = "PRELIMINARY"
             if hasattr(self, "plan"):
                 self.plan.active_throw_m = None
                 self.plan.active_throw_basis = "legacy_unverified"
@@ -1864,6 +1866,8 @@ class RoomDesignerDialog(QDialog):
             self.active_throw_basis = "legacy_unverified"
             self.active_throw_calculation = {}
             self.face_half_extent_m = None
+            self.room.air_distribution_screening = {}
+            self.room.engineering_status = "PRELIMINARY"
             if hasattr(self, "plan"):
                 self.plan.active_throw_m = None
                 self.plan.active_throw_basis = "legacy_unverified"
