@@ -45,7 +45,7 @@ def test_room_designer_action_buttons_follow_room_state(qapp):
         "name": "Empty", "height": 2.8, "wall_thickness": 0.2,
         "walls": [], "openings": [], "diffusers": [], "returns": [],
         "dampers": [], "indoor_units": [],
-    })
+    }, return_spec_provider=lambda _layout: None)
     try:
         assert not dialog.btn_del_wall.isEnabled()
         assert not dialog.btn_del_selected.isEnabled()
