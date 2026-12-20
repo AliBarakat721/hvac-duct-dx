@@ -8489,13 +8489,10 @@ class App(QMainWindow):
         def recommended_returns(room_layout):
             if return_cfm <= 0:
                 return None
-            try:
-                return select_return_diffusers(
-                    return_cfm, application=app_key, max_nc=max_nc,
-                    max_dp=max_dp, ceiling_height_ft=room_layout.room_h_ft,
-                    floor_area_ft2=room_layout.floor_area_ft2)
-            except ValueError:
-                return None
+            return select_return_diffusers(
+                return_cfm, application=app_key, max_nc=max_nc,
+                max_dp=max_dp, ceiling_height_ft=room_layout.room_h_ft,
+                floor_area_ft2=room_layout.floor_area_ft2)
 
         dlg = RoomDesignerDialog(
             parent=self, room_data=existing_room,
