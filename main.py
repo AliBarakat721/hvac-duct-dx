@@ -858,7 +858,7 @@ class DiffuserCandidateComparisonDialog(QDialog):
                 f"{candidate.cfm_per_unit:,.0f}",
                 f"{candidate.neck_velocity_fpm:,.0f}",
                 f"{candidate.pressure_drop_inwg:.3f} ({'Pass' if candidate.pressure_ok else 'Review'})",
-                f"{candidate.nc_label or f'{candidate.nc_estimated:.0f}'} "
+                f"{candidate.nc_label or format(candidate.nc_estimated, '.0f')} "
                 f"({'Pass' if nc_ok else 'Review'})",
                 (f"{candidate.adpi_ratio_min:.2f}–{candidate.adpi_ratio:.2f} "
                  f"({'Pass' if candidate.adpi_ok else 'Review'}; band {band[0]}–{band[1]})"),
@@ -6989,7 +6989,7 @@ class App(QMainWindow):
         self._set_diffuser_canvas_data(
             max(float(self.diff_width.value()), 1.0),
             max(float(self.diff_length.value()), 1.0), [], 0.0,
-            "P4 catalog selection")
+            "P4 preliminary comparison" if is_preliminary else "P4 catalog selection")
         self._mark_project_dirty()
         self._render_diffusers_summary_table()
         self.status.setText(
@@ -7883,7 +7883,7 @@ class App(QMainWindow):
             f"<b>CFM / unit:</b> {sel.cfm_per_unit:,.0f} CFM &nbsp;|&nbsp; "
             f"<b>Neck Velocity:</b> {sel.neck_velocity_fpm:,.0f} FPM &nbsp;|&nbsp; "
             f"<b>ΔP:</b> {sel.pressure_drop_inwg:.4f} in.wg &nbsp;|&nbsp; "
-            f"<b>Sound:</b> NC {sel.nc_label or f'{sel.nc_estimated:.0f}'}<br>"
+            f"<b>Sound:</b> NC {sel.nc_label or format(sel.nc_estimated, '.0f')}<br>"
             f"<b>Throw (T100-T50):</b> {sel.throw_t100_ft:.1f} – "
             f"{sel.throw_t50_ft:.1f} ft &nbsp;|&nbsp; "
             f"<b>ACH:</b> {room_ach:.1f} &nbsp;|&nbsp; "
