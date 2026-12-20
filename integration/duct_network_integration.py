@@ -765,7 +765,12 @@ def run_integrated_duct_network(
                 "Pass either explicit fittings or routed_cad_package, not both; refusing duplicate fitting inputs."
             )
         try:
-            resolved_fittings = routed_cad_package.fitting_inputs
+            network_resolver = getattr(routed_cad_package, "fitting_inputs_for_network", None)
+            resolved_fittings = (
+                network_resolver(network.network_id)
+                if callable(network_resolver)
+                else routed_cad_package.fitting_inputs
+            )
         except (AttributeError, TypeError, ValueError) as exc:
             raise DuctNetworkIntegrationError(
                 f"Routed CAD fitting schedule is not fully resolved: {exc}"
