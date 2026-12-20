@@ -33,3 +33,14 @@ No currently shipped operating point is supplier-verified. Circular NC basis is 
 ## Recommended next work
 
 Request supplier confirmation for the 18×18 AK value, the throw terminal-velocity mapping, the 3SCD side-b airflow/throw direction, and the acoustic test basis. Then manually transcribe/check the remaining p.12–25 tables (square/rectangular 1/2/3/4-way and 4CCD). Keep sound power, catalog NC and room NC as separate fields. Only after these checks should a product family be promoted to `verified` and used for automatic engineering approval.
+
+
+## Selection eligibility after the Al-Andalosia audit
+
+- `SELECTED`: operating-point data and requested constraints are verified; this is a usable selection result, not a substitute for project engineering approval.
+- `PRELIMINARY`: the point can be compared, but one or more evidence bases (for example supplier verification, NC basis, or throw basis) are incomplete. The result is returned with its candidate and warnings, but `selected=false`, `engineering_approval=NOT_APPROVED`, and the room diffuser dependency remains `STALE`.
+- `NO_CANDIDATE`: a hard data conflict or required missing field prevents even a defensible comparison (for example AK conflict, unbalanced per-side airflow, incomplete 3SCD directional evidence, or missing required numeric performance).
+
+Printed `NC <20` is stored as numeric 20.0 plus `nc_numeric_is_upper_bound=true`. The UI and reports retain the `<20` label. It is not treated as an exact NC=20 measurement; when a requested NC limit cannot be proven from the upper bound, the result remains preliminary rather than being falsely rejected or approved.
+
+The Legacy calculator now consumes the same point-level Al-Andalosia audit warnings as Phase 4. The 4SCD 15×15 airflow imbalance and 18×18 AK discrepancy remain visible in Legacy candidate warnings and are hard blockers in Phase 4.
