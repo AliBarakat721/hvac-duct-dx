@@ -244,3 +244,58 @@ def test_apply_gate_blocks_when_same_candidate_has_a_changed_airflow_operating_p
     )
 
     assert "Placed supply diffusers do not match the current airflow/throw operating point." in blockers
+
+
+
+def test_return_layout_is_checked_against_current_quantity_size_and_airflow():
+    from room_designer import ReturnPlacement, RoomDesignerDialog
+
+    room = SimpleNamespace(
+        geometry_revision=3,
+        returns=[
+            ReturnPlacement(
+                "R1", 1.0, 1.0, 12,
+                airflow_cfm=300.0,
+                geometry_revision=3,
+            )
+        ],
+        to_dict=lambda: {},
+    )
+    dialog = SimpleNamespace(
+        room=room,
+        return_spec_provider=lambda _layout: SimpleNamespace(
+            quantity=1, size_in=12, cfm_each=300.0
+        ),
+        plan=SimpleNamespace(validate_return_positions=lambda: []),
+    )
+
+    assert RoomDesignerDialog._return_layout_validation_errors(dialog) == []
+
+
+def test_return_layout_mismatch_blocks_saving_without_deleting_existing_return():
+    from room_designer import ReturnPlacement, RoomDesignerDialog
+
+    saved_return = ReturnPlacement(
+        "R1", 1.0, 1.0, 12,
+        airflow_cfm=250.0,
+        geometry_revision=3,
+    )
+    room = SimpleNamespace(
+        geometry_revision=3,
+        returns=[saved_return],
+        to_dict=lambda: {},
+    )
+    dialog = SimpleNamespace(
+        room=room,
+        return_spec_provider=lambda _layout: SimpleNamespace(
+            quantity=2, size_in=14, cfm_each=300.0
+        ),
+        plan=SimpleNamespace(validate_return_positions=lambda: []),
+    )
+
+    errors = RoomDesignerDialog._return_layout_validation_errors(dialog)
+
+    assert any("Return quantity mismatch" in error for error in errors)
+    assert any("size does not match" in error for error in errors)
+    assert any("airflow does not match" in error for error in errors)
+    assert room.returns == [saved_return]
