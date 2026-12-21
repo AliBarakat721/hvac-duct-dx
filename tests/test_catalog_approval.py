@@ -186,3 +186,23 @@ def test_audit_chain_is_hash_linked_and_append_only():
     with pytest.raises(sqlite3.IntegrityError, match="append-only"):
         connection.execute("DELETE FROM catalog_approval_audit")
     connection.close()
+
+def test_source_change_invalidates_supplier_verification_before_family_approval():
+    connection, ledger = _ledger()
+    source = _source()
+    ledger.register_source_revision(**source)
+    _supplier(ledger, source)
+
+    changed = {
+        **source,
+        "source_revision": "rev-B",
+        "source_sha256": "c" * 64,
+        "fingerprint": hashlib.sha256(b"dataset-rev-b").hexdigest(),
+        "actor": "catalog-owner",
+    }
+    assert ledger.register_source_revision(**changed)
+    events = ledger.audit_events(catalog_id="demo")
+    assert events[-1]["event_type"] == "source_changed"
+    assert events[-1]["detail"]["invalidated_families"] == ["square_scd1_scd2_supply"]
+    connection.close()
+
