@@ -859,7 +859,7 @@ def performance(d: DiffuserModel, q_each: float) -> Perf:
         b = max(d.band[i], d.band[i + 1]) if v > d.v[0] else d.band[0]
         nc_out, label = BAND_NC[b], BAND_LABEL[b]
     else:
-        nc_out, label = None, "Not published (dB(A), not NC)"
+        nc_out, label = None, "Not published (no numeric NC in this 3SCD table)"
     ok = d.v[0] <= v <= d.v[-1]
     warning = None if ok else (
         f"Neck velocity {v:.0f} FPM outside catalog table "
