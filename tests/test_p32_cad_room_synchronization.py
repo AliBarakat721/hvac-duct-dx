@@ -394,14 +394,14 @@ def test_cad_synchronization_failure_injection_across_mutation_points(
     geom_calls = 0
     rel_calls = 0
 
-    def wrapped_update_geometry(system_id, room_id, exterior, holes=()):
+    def wrapped_update_geometry(system_id, room_id, exterior, holes=(), **kwargs):
         nonlocal geom_calls
         geom_calls += 1
         if failure_point == "before_first_room" and geom_calls == 1:
             raise RuntimeError("injected before_first_room")
         if failure_point == "during_second_room" and geom_calls == 2:
             raise RuntimeError("injected during_second_room")
-        result = orig_update_geometry(system_id, room_id, exterior, holes)
+        result = orig_update_geometry(system_id, room_id, exterior, holes, **kwargs)
         if failure_point == "after_fingerprint_update" and geom_calls == 1:
             raise RuntimeError("injected after_fingerprint_update")
         return result
