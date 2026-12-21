@@ -20,7 +20,7 @@ The 90-point Round Ceiling Diffuser supply table is from `02  ROUND CEILLING DIF
 
 The current database transcription had four incorrect cells relative to that source page; these are corrected in the current data. The old values are retained in `docs/AL_ANDALOSIA_SQUARE_ROUND_AUDIT.md` as an audit trail. The user-reported alias `round_diffuser.pdf` / SHA-256 `3cb402a1b9c7cf8405ef7d78809117865c3bb83b0f5de79ebefc425da7311749` is retained as alternate metadata but was not independently matched to the archive bytes.
 
-One source-level airflow discrepancy remains: 12-inch at 300 FPM prints 225 CFM, while An×Vn gives 235.5 CFM. The printed value is retained verbatim and flagged; no silent correction is made.
+Source-level engineering discrepancies remain: 12-inch at 300 FPM prints 225 CFM while An×Vn gives 235.5 CFM; and the Throw basis conflicts between the page-5 definitions (200/100-FPM terminal velocities) and the page-8 note (50 FPM). The page-5 sound-level velocity ranges are printed in descending order. Preserve all source text and flag for manufacturer clarification.
 
 ## Incremental data policy
 
