@@ -329,51 +329,77 @@ def validate_multi_room_allocations(
         )
 
     equipment_index = _confirmed_equipment_index(confirmed_selections, cart)
-    # Only confirmed ROOM_INDOOR_UNIT links define the rooms served by an
-    # Indoor Unit. Cart fields and caller lists are never authoritative here.
+    raw_items = list(allocations or ())
+    requested_equipment_ids = {
+        str(_raw_field(raw, "equipment_id") or "").strip()
+        for raw in raw_items
+        if str(_raw_field(raw, "equipment_id") or "").strip()
+    }
+    requested_equipment_ids.update(str(eq_id) for eq_id in (expected_rooms_by_equipment or {}))
+    requested_room_ids = {
+        str(_raw_field(raw, "project_room_id") or "").strip()
+        for raw in raw_items
+        if str(_raw_field(raw, "project_room_id") or "").strip()
+    }
+    requested_room_ids.update(str(room_id) for room_id in expected_served_rooms)
+    for room_ids in (expected_rooms_by_equipment or {}).values():
+        requested_room_ids.update(str(room_id) for room_id in room_ids)
+
+    # Scope relationship completeness to equipment participating in this
+    # allocation operation or confirmed to serve one of its requested rooms.
+    # Other systems in the same project must not block an unrelated operation.
     derived_expected_rooms: dict[str, tuple[str, ...]] = {}
     for eq_id, meta in equipment_index.items():
         if eq_id != meta.get("equipment_id"):
             continue  # Ignore the indoor_unit_id lookup alias.
         indoor_id = meta.get("indoor_unit_id")
-        linked_rooms: list[str] = []
-        if indoor_id:
-            if project_relationships is None:
+        if not indoor_id:
+            continue
+        all_room_links = (
+            [
+                rel for rel in project_relationships.for_indoor_unit(str(indoor_id))
+                if rel.relationship_type is RelationshipType.ROOM_INDOOR_UNIT
+            ]
+            if project_relationships is not None else []
+        )
+        link_room_ids = {str(rel.room_id) for rel in all_room_links if rel.room_id}
+        relevant = eq_id in requested_equipment_ids or bool(link_room_ids & requested_room_ids)
+        if not relevant:
+            continue
+        if project_relationships is None:
+            add_diag(
+                "missing_relationship_registry", eq_id, None, indoor_id,
+                "Cannot verify the confirmed rooms served by this Indoor Unit without the project relationship registry.",
+                "Pass the active ProjectRelationshipRegistry and validate its resolved ROOM_INDOOR_UNIT links.",
+            )
+            continue
+        if not all_room_links:
+            add_diag(
+                "missing_confirmed_room_relationship", eq_id, None, indoor_id,
+                "The confirmed Indoor Unit has no canonical ROOM_INDOOR_UNIT relationship.",
+                "Resolve the Indoor Unit to every canonical room it serves before airflow allocation.",
+            )
+            continue
+        for rel in all_room_links:
+            if rel.status is not RelationshipStatus.RESOLVED:
                 add_diag(
-                    "missing_relationship_registry", eq_id, None, indoor_id,
-                    "Cannot verify the confirmed rooms served by this Indoor Unit without the project relationship registry.",
-                    "Pass the active ProjectRelationshipRegistry and validate its resolved ROOM_INDOOR_UNIT links.",
+                    "stale_equipment_relationship", eq_id, rel.room_id, rel.relationship_id,
+                    f"Confirmed room relationship {rel.relationship_id!r} is {rel.status.value}.",
+                    "Re-resolve every Indoor Unit to canonical room relationship before allocating airflow.",
                 )
-            else:
-                all_room_links = [
-                    rel for rel in project_relationships.for_indoor_unit(str(indoor_id))
-                    if rel.relationship_type is RelationshipType.ROOM_INDOOR_UNIT
-                ]
-                if not all_room_links:
-                    add_diag(
-                        "missing_confirmed_room_relationship", eq_id, None, indoor_id,
-                        "The confirmed Indoor Unit has no canonical ROOM_INDOOR_UNIT relationship.",
-                        "Resolve the Indoor Unit to every canonical room it serves before airflow allocation.",
-                    )
-                for rel in all_room_links:
-                    if rel.status is not RelationshipStatus.RESOLVED:
-                        add_diag(
-                            "stale_equipment_relationship", eq_id, rel.room_id, rel.relationship_id,
-                            f"Confirmed room relationship {rel.relationship_id!r} is {rel.status.value}.",
-                            "Re-resolve every Indoor Unit to canonical room relationship before allocating airflow.",
-                        )
-                    if meta.get("system_id") and rel.system_id != meta.get("system_id"):
-                        add_diag(
-                            "equipment_system_mismatch", eq_id, rel.room_id, rel.system_id,
-                            f"Indoor Unit relationship system {rel.system_id!r} does not match equipment system {meta.get('system_id')!r}.",
-                            "Correct the confirmed equipment-to-room system relationship.",
-                        )
-                linked_rooms = [
-                    rel.room_id for rel in all_room_links
-                    if rel.room_id and (not meta.get("system_id") or rel.system_id == meta.get("system_id"))
-                ]
+            if meta.get("system_id") and rel.system_id != meta.get("system_id"):
+                add_diag(
+                    "equipment_system_mismatch", eq_id, rel.room_id, rel.system_id,
+                    f"Indoor Unit relationship system {rel.system_id!r} does not match equipment system {meta.get('system_id')!r}.",
+                    "Correct the confirmed equipment-to-room system relationship.",
+                )
+        linked_rooms = [
+            rel.room_id for rel in all_room_links
+            if rel.room_id and (not meta.get("system_id") or rel.system_id == meta.get("system_id"))
+        ]
         if linked_rooms:
             derived_expected_rooms[eq_id] = tuple(dict.fromkeys(str(r) for r in linked_rooms))
+
     for eq_id, supplied_rooms in (expected_rooms_by_equipment or {}).items():
         authoritative = set(derived_expected_rooms.get(eq_id, ()))
         supplied = set(str(r) for r in supplied_rooms)
@@ -389,7 +415,6 @@ def validate_multi_room_allocations(
                 "Caller-supplied expected rooms cannot replace missing confirmed Indoor Unit relationships.",
                 "Create and resolve the canonical ROOM_INDOOR_UNIT relationships before airflow allocation.",
             )
-    raw_items = list(allocations or ())
     if not raw_items and (expected_rooms_by_equipment or expected_served_rooms):
         add_diag(
             "missing_room_allocation",
