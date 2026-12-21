@@ -160,14 +160,22 @@ def test_airflow_and_cooling_are_resolved_from_the_same_esp_operating_point():
             2, 'NO-COMMON-MODEL', 4, 40000, 1.0, '220V',
             'INDOOR-2', 'OUTDOOR-2', '', '', 3.0
         );
+        INSERT INTO equipment_model VALUES (
+            3, 'INTERPOLATED-MODEL', 4, 40000, 1.0, '220V',
+            'INDOOR-3', 'OUTDOOR-3', '', '', 3.0
+        );
         INSERT INTO airflow_point VALUES
             (1, 'High', 0.30, 1000),
             (1, 'High', 0.50, 900),
-            (2, 'High', 0.30, 1000);
+            (2, 'High', 0.30, 1000),
+            (3, 'High', 0.30, 900),
+            (3, 'High', 0.50, 800);
         INSERT INTO cooling_performance VALUES
             (1, 'High', 41000, 31000, 0.40, 27, 19, 43, 0),
             (1, 'High', 39000, 30000, 0.50, 27, 19, 43, 0),
-            (2, 'High', 41000, 31000, 0.40, 27, 19, 43, 0);
+            (2, 'High', 41000, 31000, 0.40, 27, 19, 43, 0),
+            (3, 'High', 42000, 32000, 0.30, 27, 19, 43, 0),
+            (3, 'High', 38000, 28000, 0.50, 27, 19, 43, 0);
         INSERT INTO sound_level VALUES (1, 'High', 0.50, 55);
         INSERT INTO heating_performance VALUES (1, 'High', '2/1°C', 0.50, 30000);
     """)
@@ -197,6 +205,18 @@ def test_airflow_and_cooling_are_resolved_from_the_same_esp_operating_point():
     assert evidence["airflow"]["lower_esp_inwg"] == pytest.approx(0.30)
     assert evidence["airflow"]["upper_esp_inwg"] == pytest.approx(0.50)
     assert evidence["cooling"]["method"] == "catalog_exact"
+
+    interpolated = next(
+        result for result in results if result.model_number == "INTERPOLATED-MODEL"
+    )
+    interpolated_evidence = interpolated.source["operating_point_evidence"]
+    assert interpolated.airflow == pytest.approx(850.0)
+    assert interpolated.capacity == pytest.approx(40000.0)
+    assert interpolated.legacy_row[5] == pytest.approx(30000.0)
+    assert interpolated_evidence["airflow"]["method"] == "linear_bracketed"
+    assert interpolated_evidence["cooling"]["method"] == "linear_bracketed"
+    assert interpolated_evidence["cooling"]["lower_esp_inwg"] == pytest.approx(0.30)
+    assert interpolated_evidence["cooling"]["upper_esp_inwg"] == pytest.approx(0.50)
 
     rejected = next(result for result in results if result.model_number == "NO-COMMON-MODEL")
     assert "operating_point_evidence" not in rejected.source
