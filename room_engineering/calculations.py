@@ -75,4 +75,9 @@ def total_is_consistent(loads: RoomLoads, *, tolerance: float = 0.02) -> bool | 
         return None
     if total.unit != sensible.unit or total.unit != latent.unit or total.unit != "W":
         raise CalculationError("Cooling loads must all be in watts.")
-    return abs((sensible.value + latent.value) - total.value) <= max(abs(total.value), 1.0) * tolerance
+    if any(
+        item.value is None or item.state != "extracted"
+        for item in (total, sensible, latent)
+    ):
+        raise CalculationError("Cooling-load consistency requires valid, normalized values.")
+    return abs((float(sensible.value) + float(latent.value)) - float(total.value)) <= max(abs(float(total.value)), 1.0) * tolerance
