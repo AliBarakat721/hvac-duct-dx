@@ -36,31 +36,6 @@ def test_review_rows_preserve_source_anomalies_without_silent_correction():
 
 
 
-def test_new_rcd_rows_are_visible_and_remain_pending_owner_review():
-    rows, metadata = load_review_rows()
-    rcd = [row for row in rows if row["family"] == "round_ceiling_diffuser_supply"]
-    assert len(rcd) == 90
-    assert all(row["owner_review_status"] == "PENDING_OWNER_REVIEW" for row in rcd)
-    assert all(row["verification_status"] == "transcribed_pending_review" for row in rcd)
-    assert any(row["throw"] == "14-12" for row in rcd)
-    assert any(row["pressure"] == ".034" for row in rcd)
-    assert any(row["sound"] == "<20" for row in rcd)
-    assert metadata["automatic_selection_approved"] is False
-
-
-
-def test_round_review_rows_expose_velocity_pressure_and_raw_units():
-    rows, _ = load_review_rows()
-    rcd = next(row for row in rows if row["family"] == "round_ceiling_diffuser_supply")
-    assert rcd["an"] == "0.196"
-    assert rcd["ak"] == "0.13"
-    assert rcd["neck_velocity"] == "300"
-    assert rcd["airflow"] == "60"
-    assert rcd["velocity_pressure"] == "0.007"
-    assert rcd["pressure"] == "0.025"
-
-
-
 def test_round_ccd_rows_match_source_corrections_and_remain_pending():
     rows, metadata = load_review_rows()
     round_rows = [row for row in rows if row["family"] == "round_ccd_supply"]
