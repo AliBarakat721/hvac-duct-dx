@@ -1,0 +1,212 @@
+"""System-level pressure budget adapter regression tests."""
+from dataclasses import replace
+
+import pytest
+
+from duct_design.fan import (
+    EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+    FanBoundaryInventory,
+    FanCalculationStatus,
+    FanEquipmentArrangement,
+    FanBoundaryInventoryItem,
+    InventoryDisposition,
+    BoundaryClassification,
+    PressureComponentType,
+    PressureContribution,
+    PressureDataSource,
+    PressureUnit,
+    calculate_complete_system_pressure_budget,
+)
+from duct_design.network.models import NetworkType
+from duct_design.network.pressure_analysis import (
+    CriticalPathAnalysisResult,
+    PressureAnalysisStatus,
+    PressureSegmentResult,
+    PressureTerminalPath,
+)
+
+
+def _critical_path(network_id, network_type, straight, fitting, terminal):
+    segment = PressureSegmentResult(
+        segment_id="SEG-1",
+        airflow_cfm=1000.0,
+        straight_loss_inwg=straight,
+        fitting_loss_inwg=fitting,
+        total_loss_inwg=straight + fitting,
+    )
+    terminal_path = PressureTerminalPath(
+        terminal_id="TERM-1",
+        node_id=f"{network_id}-NODE-1",
+        segment_ids=(segment.segment_id,),
+        segment_losses=(segment,),
+        straight_loss_inwg=straight,
+        fitting_loss_inwg=fitting,
+        total_loss_inwg=straight + fitting + terminal,
+        terminal_pressure_loss_inwg=terminal,
+    )
+    return CriticalPathAnalysisResult(
+        network_id=network_id,
+        network_type=network_type,
+        pressure_unit="in.w.g.",
+        critical_terminal_id=terminal_path.terminal_id,
+        critical_path_segment_ids=(segment.segment_id,),
+        critical_path_pressure_loss_inwg=straight + fitting + terminal,
+        critical_path_segments=(segment,),
+        terminal_paths=(terminal_path,),
+        diagnostics=(),
+        status=PressureAnalysisStatus.COMPLETE,
+        pressure_budget_complete=True,
+    )
+
+
+def _calculate(supply=None, return_path=None, **overrides):
+    kwargs = {
+        "fan_id": "AHU-1-FAN",
+        "design_airflow_cfm": 1000.0,
+        "supply_airflow_cfm": 1000.0,
+        "return_airflow_cfm": 1000.0,
+        "fan_inlet_reference": "fan inlet plane",
+        "fan_outlet_reference": "fan outlet plane",
+        "air_density_kg_m3": 1.204,
+        "inlet_velocity_fpm": 0.0,
+        "outlet_velocity_fpm": 0.0,
+        "boundaries_defined": True,
+        "boundary_inventory": FanBoundaryInventory(
+            fan_id="AHU-1-FAN",
+            arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+            inlet_reference="fan inlet plane",
+            outlet_reference="fan outlet plane",
+            reviewed_component_types=EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+            components=(),
+        ),
+    }
+    kwargs.update(overrides)
+    return calculate_complete_system_pressure_budget(
+        supply or _critical_path("SUP-NET", NetworkType.SUPPLY, 0.30, 0.10, 0.05),
+        return_path if return_path is not None else _critical_path(
+            "RET-NET", NetworkType.RETURN, 0.20, 0.10, 0.04
+        ),
+        **kwargs,
+    )
+
+
+def test_complete_system_budget_combines_supply_and_return_critical_paths_once():
+    result = _calculate()
+
+    assert result.supply_pressure_loss_inwg == pytest.approx(0.45)
+    assert result.return_pressure_loss_inwg == pytest.approx(0.34)
+    assert result.component_pressure_loss_inwg == pytest.approx(0.79)
+    assert result.fan_total_pressure_inwg == pytest.approx(0.79)
+    assert result.fan_external_static_pressure_inwg == pytest.approx(0.79)
+    assert result.status is FanCalculationStatus.COMPLETE_MODELLED
+    assert result.fesp_is_authoritative is False
+    assert {line.network_id for line in result.lines} == {"SUP-NET", "RET-NET"}
+    component_ids = [line.component_id for line in result.lines]
+    assert len(component_ids) == len(set(component_ids))
+    assert all(component_id.startswith(("SUP-NET:", "RET-NET:")) for component_id in component_ids)
+
+
+def test_complete_system_budget_rejects_missing_return_network():
+    with pytest.raises(TypeError, match="return_path must be a CriticalPathAnalysisResult"):
+        _calculate(return_path="missing")
+
+
+def test_complete_system_budget_rejects_incomplete_return_pressure_evidence():
+    return_path = replace(
+        _critical_path("RET-NET", NetworkType.RETURN, 0.2, 0.1, 0.04),
+        pressure_budget_complete=False,
+    )
+    with pytest.raises(ValueError, match="Return critical path pressure budget is incomplete"):
+        _calculate(return_path=return_path)
+
+
+def test_complete_system_budget_rejects_supply_return_airflow_imbalance():
+    with pytest.raises(ValueError, match="Return airflow does not reconcile"):
+        _calculate(return_airflow_cfm=950.0)
+
+
+def test_complete_system_budget_rejects_wrong_network_types():
+    wrong_return = _critical_path("RET-NET", NetworkType.SUPPLY, 0.2, 0.1, 0.04)
+    with pytest.raises(ValueError, match="Return critical path must belong"):
+        _calculate(return_path=wrong_return)
+
+
+def test_incomplete_fan_boundary_keeps_budget_non_authoritative():
+    result = _calculate(boundaries_defined=False)
+
+    assert result.component_pressure_loss_inwg == pytest.approx(0.79)
+    assert result.fan_external_static_pressure_inwg is None
+    assert result.status is FanCalculationStatus.PRELIMINARY
+    assert result.fesp_is_authoritative is False
+
+
+
+def test_installed_internal_equipment_loss_is_counted_once_but_excluded_from_external_static():
+    inventory = FanBoundaryInventory(
+        fan_id="AHU-1-FAN",
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        reviewed_component_types=EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+        components=(
+            FanBoundaryInventoryItem(
+                component_id="AHU-FILTER-1",
+                component_type=PressureComponentType.FILTER,
+                disposition=InventoryDisposition.INSTALLED,
+                boundary=BoundaryClassification.INTERNAL,
+            ),
+        ),
+    )
+    filter_contribution = PressureContribution(
+        component_id="AHU-FILTER-1",
+        component_type=PressureComponentType.FILTER,
+        pressure_loss=0.10,
+        pressure_unit=PressureUnit.IN_WG,
+        airflow_cfm=1000.0,
+        data_source=PressureDataSource.MANUFACTURER,
+        boundary=BoundaryClassification.INTERNAL,
+        source_reference="AHU manufacturer selection data",
+        source_revision="catalog-rev-2026-01",
+    )
+    result = _calculate(
+        boundary_inventory=inventory,
+        equipment_contributions=(filter_contribution,),
+    )
+
+    assert result.supply_pressure_loss_inwg == pytest.approx(0.55)
+    assert result.return_pressure_loss_inwg == pytest.approx(0.34)
+    assert result.component_pressure_loss_inwg == pytest.approx(0.89)
+    assert result.fan_total_pressure_inwg == pytest.approx(0.89)
+    assert result.fan_external_static_pressure_inwg == pytest.approx(0.79)
+
+
+def test_unreviewed_equipment_boundary_inventory_blocks_complete_budget():
+    incomplete_inventory = FanBoundaryInventory(
+        fan_id="AHU-1-FAN",
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        reviewed_component_types=(),
+        components=(),
+    )
+    result = _calculate(boundary_inventory=incomplete_inventory)
+
+    assert result.status is FanCalculationStatus.INCOMPLETE
+    assert result.fan_external_static_pressure_inwg is None
+    assert any(item.code.startswith("fan-boundary-") for item in result.diagnostics)
+
+
+def test_equipment_component_airflow_must_match_selected_fan_operating_point():
+    contribution = PressureContribution(
+        component_id="AHU-FILTER-1",
+        component_type=PressureComponentType.FILTER,
+        pressure_loss=0.10,
+        pressure_unit=PressureUnit.IN_WG,
+        airflow_cfm=900.0,
+        data_source=PressureDataSource.MANUFACTURER,
+        boundary=BoundaryClassification.INTERNAL,
+        source_reference="AHU manufacturer selection data",
+        source_revision="catalog-rev-2026-01",
+    )
+    with pytest.raises(ValueError, match="airflow does not reconcile"):
+        _calculate(equipment_contributions=(contribution,))
