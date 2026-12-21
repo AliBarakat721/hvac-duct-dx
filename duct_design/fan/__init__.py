@@ -21,6 +21,7 @@ from .models import (
     PressureDataSource,
     PressureUnit,
 )
+from .system_budget import calculate_complete_system_pressure_budget
 
 __all__ = [
     "BoundaryClassification",
@@ -36,6 +37,7 @@ __all__ = [
     "PressureContribution",
     "PressureDataSource",
     "PressureUnit",
+    "calculate_complete_system_pressure_budget",
     "calculate_fan_pressure",
     "pressure_path_from_critical_path",
     "pressure_to_inwg",
