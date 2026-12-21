@@ -21,6 +21,7 @@ from .adapters import (
     MiracoAdapter,
     default_adapter_registry,
 )
+from .approval import CatalogApprovalError, CatalogApprovalLedger, dataset_fingerprint
 from .errors import (
     CatalogError,
     CatalogImportError,
@@ -78,6 +79,8 @@ from .storage import (
 
 __all__ = [
     "AdapterContext",
+    "CatalogApprovalError",
+    "CatalogApprovalLedger",
     "AdapterRegistry",
     "AlAndalosiaAdapter",
     "CANONICAL_FIELDS",
@@ -118,6 +121,7 @@ __all__ = [
     "clear_catalog_rows",
     "coerce_record",
     "count_records",
+    "dataset_fingerprint",
     "default_adapter_registry",
     "describe_schema",
     "detect_format",
