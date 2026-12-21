@@ -1411,7 +1411,7 @@ class CadIntegrationPage(QWidget):
             package = build_routed_cad_package(
                 result, snapshot.networks,
                 segment_dimension_overrides_in=dimension_overrides,
-                obstacles=self._p6_obstacles,
+                obstacles=obstacles,
                 clearance_m=self._p6_options.clearance_m,
             )
             self.p6_preview.set_package(package)
