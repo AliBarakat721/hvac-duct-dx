@@ -63,8 +63,8 @@ def _inventory_for_paths(paths, fan_id, inlet_reference, outlet_reference):
     return FanBoundaryInventory(
         fan_id=fan_id,
         arrangement=FanEquipmentArrangement.DRAW_THROUGH,
-        inlet_reference=inlet_reference,
-        outlet_reference=outlet_reference,
+        inlet_reference=inlet_reference or "fan inlet plane",
+        outlet_reference=outlet_reference or "fan outlet plane",
         reviewed_component_types=tuple(EQUIPMENT_BOUNDARY_COMPONENT_TYPES),
         components=tuple(components),
     )
