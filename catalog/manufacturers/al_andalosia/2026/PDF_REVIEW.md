@@ -65,3 +65,25 @@ The exact archive and each PDF are fingerprinted in `manifest.json`.
 6. A certificate applies only to the sample, model, size and test scope explicitly named in that certificate.
 7. OCR is a transcription aid only. Ambiguous cells must be checked against page images and/or confirmed by Al-Andalosia.
 8. The new 2026 dataset remains disabled for automatic selection until row-level transcription, source verification and family-engine approval are complete.
+
+
+## SCD1/SCD2 supply pages 10–14: transcription audit notes
+
+The 207 additional points from PDF pages 10–14 (printed pages 8–12) were transcribed from the user-provided multi-pass audited tables. Their status is `transcribed_pending_review`; `family_engine_approved=false`; dataset-level automatic selection remains disabled.
+
+| PDF page | Size | Cell / condition | Verbatim value | Required handling |
+|---:|---|---|---|---|
+| 11 | 15 x 15 | Vn 300 FPM, Th | `12.17-30` | Preserve punctuation exactly; review against page image/supplier. |
+| 12 | 15 x 12 | Vn 250 FPM, Th | `19-13-23` | Preserve non-monotonic string; do not reorder or correct. |
+| 13 | 21 x 15 | Vn 300 FPM, Th | `13-12-31` | Preserve non-monotonic string. |
+| 13 | 18 x 18 | Vn 700 FPM, Th | `31-38--54` | Preserve double hyphen. |
+| 13 | 24 x 15 | Vn 300 FPM, Th | `14-12-36` | Preserve non-monotonic string. |
+| 13 | 21 x 18 | AK (all velocities) | `b` | Raw value retained; normalized numeric AK omitted rather than guessed. |
+| 13 | 21 x 18 | Vn 300 FPM, Th | `14-12-35` | Preserve non-monotonic string. |
+| 13 | 24 x 18 | Vn 400 FPM, Th | `33-32-47` | Preserve non-monotonic string. |
+| 14 | 21 x 21 | Vn 600 FPM, Pt | `0.036` | Preserve printed pressure; supplier confirmation required. |
+| 14 | 24 x 24 | Vn 600 FPM, Pt | `0.038` | Preserve printed pressure; supplier confirmation required. |
+| 14 | 24 x 24 | Vn 700 FPM, Th | `41-51--72` | Preserve double hyphen. |
+| 10–14 | All sizes | NC at low neck velocities | `<15` where printed | Retain as literal NC upper-bound string; never coerce to 0 or 15. |
+
+No interpolation, extrapolation, throw parsing, endpoint reordering, pressure smoothing, or inferred AK correction is applied. The supplied transcription was not independently re-rendered from PDF bytes in this PR; the manifest SHA-256 identifies the source PDF already present in the uploaded bundle, not a newly recalculated digest in this change.
