@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 import sys
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox
 from .project_room_service import RoomCandidate
 
@@ -204,16 +205,29 @@ class CadViewerAdapter:
         # selection silently discarded them. Explicit table selection remains
         # an override when the user wants only a subset of the kept rooms.
         if selected_rows:
-            room_rows = [
-                row for row in selected_rows
-                if 0 <= row < len(self.viewer.rooms)
-            ]
+            rooms_by_uid = {
+                str(getattr(room, "uid", "")): room
+                for room in self.viewer.rooms
+                if str(getattr(room, "uid", "") or "")
+            }
+            selected_rooms = []
+            for row in selected_rows:
+                if not 0 <= row < self.viewer.table.rowCount():
+                    continue
+                item = self.viewer.table.item(row, 0)
+                room_uid = item.data(Qt.UserRole) if item is not None else None
+                room = rooms_by_uid.get(str(room_uid)) if room_uid else None
+                # Compatibility for test doubles/older embedded CADViewer
+                # builds that do not yet publish the stable UID role.
+                if room is None and 0 <= row < len(self.viewer.rooms):
+                    room = self.viewer.rooms[row]
+                if room is not None:
+                    selected_rooms.append(room)
             selection_source = "manual_table_selection"
         else:
-            room_rows = list(range(len(self.viewer.rooms)))
+            selected_rooms = list(self.viewer.rooms)
             selection_source = "detection_kept_rooms"
-        for row in room_rows:
-            room = self.viewer.rooms[row]
+        for room in selected_rooms:
             exterior = tuple((float(x) * scale, float(y) * scale) for x, y in room.points)
             holes = tuple(tuple((float(x) * scale, float(y) * scale) for x, y in hole)
                           for hole in getattr(room, "holes", ()))
@@ -221,7 +235,7 @@ class CadViewerAdapter:
                                    for polyline in self.viewer.drawing.polylines
                                    if any(point in polyline.points for point in room.points)} - {""}))
             result.append(RoomCandidate(
-                candidate_id=str(getattr(room, "uid", f"row-{row}")),
+                candidate_id=str(getattr(room, "uid", "") or f"room-{len(result)}"),
                 name=str(getattr(room, "name", "") or f"Room {row + 1}"),
                 exterior_polygon_m=exterior, interior_holes_m=holes,
                 source="CADViewer", source_drawing=self.source_path,
