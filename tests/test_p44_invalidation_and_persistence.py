@@ -48,6 +48,7 @@ from integration.equipment_cart_integration import (
 )
 from integration.p4_dependency_coordinator import (
     empty_p4_state,
+    invalidate_for_airflow_allocation_change,
     invalidate_for_cad_change,
     invalidate_for_diffuser_change,
     invalidate_for_equipment_change,
@@ -567,6 +568,26 @@ def test_main_relationship_confirmation_handler_uses_registry_transition():
     assert resolved.status is RelationshipStatus.RESOLVED
     assert app.rendered_relationships is app.project_relationships
     assert app.project_dirty is True
+
+def test_airflow_allocation_invalidation_stales_diffuser_and_supply_return_snapshots():
+    _service, ctx, p4_state, rooms, networks, _outcomes = _build_full_project()
+    affected_room = rooms[0].room_id
+    invalidate_for_airflow_allocation_change(
+        ctx,
+        p4_state,
+        affected_room_ids=(affected_room,),
+        reason="Room airflow allocation changed; recalculate downstream results.",
+    )
+    diffuser = p4_state["diffuser_results"][affected_room]
+    assert diffuser["dependency_status"] == "STALE"
+    stale_networks = [
+        entry["result_snapshot"]
+        for entry in p4_state["networks"].values()
+        if affected_room in (entry.get("result_snapshot") or {}).get("mapped_room_ids", ())
+    ]
+    assert stale_networks
+    assert all(item["dependency_status"] == "STALE" for item in stale_networks)
+
 
 def test_main_geometry_invalidation_updates_p4_network_snapshots():
     import main
