@@ -455,17 +455,8 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         )
         record_p4_network_outcome(w1._p4_state, sup_net, out_sup)
         record_p4_network_outcome(w1._p4_state, ret_net, out_ret)
-        # The integrated calculation may reconcile canonical relationships;
-        # persist the returned registry with the application state as the real
-        # App recalculation handler does. Re-assert the explicit TS-B link after
-        # the integrated pass so the saved registry remains complete.
-        map_terminal_to_network(
-            ctx, air_terminal_id="DIFF-B",
-            air_terminal_kind=AirTerminalKind.DIFFUSER,
-            project_room_id=r_b.room_id, system_id="G01",
-            terminal_id="TS-B", network=sup_net, node_id="NB",
-            replace_existing=True,
-        )
+        # Persist the relationship registry returned by integrated calculation,
+        # matching the application recalculation handler; do not recreate links.
         w1.project_relationships = ctx.project_relationships
 
         cad_source = tmp_path / "p4-composite.dxf"
@@ -518,34 +509,27 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
             "sensible_btu": 22800.0, "cfm": 995.0, "heating_btu": 9300.0,
             "esp": 0.08, "status": "Added", "model": chosen.model,
         }]
-        # CAD integration may have advanced the application's relationship
-        # registry after the calculation context was created; merge from the
-        # latest app registry before reasserting the explicit TS-B mapping.
+        # Keep the application and calculation contexts on the same canonical
+        # relationship registry. The CAD-only network is separate and must not
+        # recreate the existing Supply terminal mapping.
         ctx.project_relationships = w1.project_relationships
         ctx.project_key = str(project_path.resolve())
         w1.project_room_service.rebind_project_context(ctx.project_key)
-        # Keep the explicit terminal-to-network relationship in the final
-        # application registry after CAD import and network integration.
-        map_terminal_to_network(
-            ctx, air_terminal_id="DIFF-B",
-            air_terminal_kind=AirTerminalKind.DIFFUSER,
-            project_room_id=r_b.room_id, system_id="G01",
-            terminal_id="TS-B", network=sup_net, node_id="NB",
-            replace_existing=True,
-        )
-        w1.project_relationships = ctx.project_relationships
 
         # Save project via real App
         assert w1.save_project(str(project_path)) is True
         before_report_document = load_project(project_path)
         saved_relationships = before_report_document["engineering_data"]["project_relationships"]["relationships"]
-        assert any(
-            row.get("relationship_type") == "terminal_network"
+        saved_ts_b_links = [
+            row for row in saved_relationships
+            if row.get("relationship_type") == "terminal_network"
             and row.get("terminal_id") == "TS-B"
-            and row.get("network_id") == "SUP-E2E"
-            and row.get("node_id") == "NB"
-            for row in saved_relationships
-        ), "Explicit TS-B terminal-to-network mapping was not persisted."
+        ]
+        assert len(saved_ts_b_links) == 1, (
+            "Exactly one canonical TS-B terminal-to-network relationship must be persisted."
+        )
+        assert saved_ts_b_links[0].get("network_id") == "SUP-E2E"
+        assert saved_ts_b_links[0].get("node_id") == "NB"
         before_report_headers, before_report_rows, before_report_summary = (
             project_report_table(before_report_document)
         )
