@@ -84,6 +84,29 @@ def test_inlet_outlet_and_branch_reference_areas_are_explicit():
     assert inlet.reference_velocity_fpm < outlet.reference_velocity_fpm < branch.reference_velocity_fpm
 
 
+
+def test_round_fitting_reference_velocity_uses_circular_inlet_area():
+    result = calculate_fitting_loss(fitting(
+        fitting_type=FittingType.ELBOW_ROUND,
+        airflow_cfm=600.0,
+        coefficient=coefficient(
+            fitting_type=FittingType.ELBOW_ROUND,
+            reference=ReferenceVelocity.INLET,
+        ),
+        geometry=FittingGeometry(inlet_diameter_in=12.0),
+        reference_velocity_fpm=None,
+    ))
+    diameter_m = 12.0 * 0.0254
+    area_m2 = math.pi * diameter_m**2 / 4.0
+    expected_velocity_fpm = 600.0 * 0.0004719474432 / area_m2 / 0.00508
+
+    assert result.reference_velocity is ReferenceVelocity.INLET
+    assert result.reference_velocity_fpm == pytest.approx(expected_velocity_fpm)
+    assert result.dynamic_pressure_pa == pytest.approx(
+        0.5 * 1.2 * (expected_velocity_fpm * 0.00508) ** 2
+    )
+
+
 def test_missing_user_defined_velocity_and_missing_geometry_are_rejected():
     with pytest.raises(FittingCalculationError, match="USER_DEFINED"):
         calculate_fitting_loss(fitting(reference_velocity_fpm=None, geometry=FittingGeometry()))
