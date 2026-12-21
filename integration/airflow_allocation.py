@@ -334,6 +334,10 @@ def validate_multi_room_allocations(
     # compatibility fallback when no relationship records exist.
     derived_expected_rooms: dict[str, tuple[str, ...]] = {}
     for eq_id, meta in equipment_index.items():
+        # _confirmed_equipment_index also exposes an indoor_unit_id lookup
+        # alias; only the canonical equipment_id key owns allocations.
+        if eq_id != meta.get("equipment_id"):
+            continue
         indoor_id = meta.get("indoor_unit_id")
         linked_rooms: list[str] = []
         if project_relationships is not None and indoor_id:
