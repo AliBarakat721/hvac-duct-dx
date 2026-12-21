@@ -22,6 +22,8 @@ def _service(record):
             "airflow_cfm": 400, "total_pressure_inwg": 0.30,
             "throw_max_ft": 20, "nc_numeric": 25,
             "verification_status": "verified",
+            "automatic_selection_approved": True,
+            "family_engine_approved": True,
             **record,
         },),
     ),)))
