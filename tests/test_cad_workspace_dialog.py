@@ -129,9 +129,13 @@ def test_explicit_cad_table_selection_overrides_detection_kept_set(dialog, monke
     ]
     viewer = SimpleNamespace(
         rooms=rooms,
-        table=SimpleNamespace(selectedIndexes=lambda: [
-            SimpleNamespace(row=lambda: 1)
-        ]),
+        table=SimpleNamespace(
+            selectedIndexes=lambda: [SimpleNamespace(row=lambda: 1)],
+            rowCount=lambda: 2,
+            item=lambda row, column: SimpleNamespace(
+                data=lambda role: "room-1" if row == 1 else "room-0"
+            ),
+        ),
         drawing=SimpleNamespace(polylines=[]),
     )
     dialog.adapter.viewer = viewer
@@ -142,3 +146,33 @@ def test_explicit_cad_table_selection_overrides_detection_kept_set(dialog, monke
 
     assert [item.candidate_id for item in candidates] == ["room-1"]
     assert candidates[0].metadata["candidate_selection_source"] == "manual_table_selection"
+
+
+def test_selected_cad_table_row_uses_stable_uid_after_sorting(dialog):
+    """A sorted visual row must resolve by UID, not the original list index."""
+    from types import SimpleNamespace
+
+    rooms = [
+        SimpleNamespace(uid="room-a", name="A", points=[
+            (0.0, 0.0), (5.0, 0.0), (5.0, 4.0), (0.0, 4.0)
+        ], holes=(), status="valid"),
+        SimpleNamespace(uid="room-b", name="B", points=[
+            (6.0, 0.0), (11.0, 0.0), (11.0, 4.0), (6.0, 4.0)
+        ], holes=(), status="valid"),
+    ]
+    viewer = SimpleNamespace(
+        rooms=rooms,
+        table=SimpleNamespace(
+            selectedIndexes=lambda: [SimpleNamespace(row=lambda: 0)],
+            rowCount=lambda: 2,
+            item=lambda row, column: SimpleNamespace(data=lambda role: "room-b"),
+        ),
+        drawing=SimpleNamespace(polylines=[]),
+    )
+    dialog.adapter.viewer = viewer
+    dialog.adapter.source_path = "/tmp/office.dxf"
+    dialog.adapter.resolved_units = "m"
+
+    candidates = dialog.adapter.candidates()
+
+    assert [item.candidate_id for item in candidates] == ["room-b"]
