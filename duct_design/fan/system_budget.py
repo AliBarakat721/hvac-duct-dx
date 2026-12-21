@@ -13,7 +13,13 @@ from ..network.models import NetworkType
 from ..network.pressure_analysis import CriticalPathAnalysisResult, PressureAnalysisStatus
 from .boundary import FanBoundaryInventory
 from .engine import calculate_fan_pressure, pressure_path_from_critical_path
-from .models import BoundaryClassification, FanPressureInput, FanPressureResult, FanSystemType
+from .models import (
+    BoundaryClassification,
+    FanPressureInput,
+    FanPressureResult,
+    FanSystemType,
+    PressureContribution,
+)
 
 
 def calculate_complete_system_pressure_budget(
@@ -31,6 +37,7 @@ def calculate_complete_system_pressure_budget(
     outlet_velocity_fpm: float | None,
     boundaries_defined: bool,
     boundary_inventory: FanBoundaryInventory,
+    equipment_contributions: tuple[PressureContribution, ...] = (),
     airflow_tolerance_cfm: float = 1.0,
 ) -> FanPressureResult:
     """Compose one AHU/fan budget from explicit critical Supply and Return paths.
@@ -114,6 +121,14 @@ def calculate_complete_system_pressure_budget(
             replace(item, component_id=f"{return_path.network_id}:{item.component_id}")
             for item in return_fan_path.contributions
         ),
+    )
+    if not isinstance(equipment_contributions, tuple) or any(
+        not isinstance(item, PressureContribution) for item in equipment_contributions
+    ):
+        raise TypeError("equipment_contributions must be a tuple of PressureContribution.")
+    supply_fan_path = replace(
+        supply_fan_path,
+        contributions=(*supply_fan_path.contributions, *equipment_contributions),
     )
     if not isinstance(boundary_inventory, FanBoundaryInventory):
         raise TypeError("boundary_inventory must be an explicit FanBoundaryInventory.")
