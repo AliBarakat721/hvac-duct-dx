@@ -469,7 +469,7 @@ def test_square_scd1_scd2_return_tables_preserve_signed_static_pressure():
         point for point in points
         if point["size_label"] == "9 x 9" and point["neck_velocity_value"] == 300
     )
-    assert source_anomaly["pressure_value"] == -1.06
+    assert source_anomaly["pressure_value"] == -0.060
     assert "source anomaly" in source_anomaly["notes"].lower()
 
 
@@ -668,10 +668,10 @@ def test_square_source_anomalies_are_preserved_and_not_silently_corrected():
 
     ret300 = find("square_scd1_scd2_return", "9 x 9", 300)
     ret400 = find("square_scd1_scd2_return", "9 x 9", 400)
-    assert ret300["raw_values"]["Ps (in.wg)"] == "1.06"
-    assert ret300["pressure_value"] == -1.06
-    assert ret400["raw_values"]["Ps (in.wg)"] == "0.1"
-    assert ret400["pressure_value"] == -0.1
+    assert ret300["raw_values"]["Ps (in.wg)"] == "0.060"
+    assert ret300["pressure_value"] == -0.060
+    assert ret400["raw_values"]["Ps (in.wg)"] == "0.103"
+    assert ret400["pressure_value"] == -0.103
 
     three_way = [
         p for p in points if p["family"] == "square_scd3"
@@ -683,3 +683,32 @@ def test_square_source_anomalies_are_preserved_and_not_silently_corrected():
     assert left["sound_value"] == 37
     assert right["sound_value"] == 28
     assert left["sound_metric"] == right["sound_metric"] == "sound_power_dBA"
+
+
+def test_user_reviewed_square_round_anomaly_assessments_are_separate_from_source_values():
+    from catalog.al_andalosia_2026 import load_packaged_catalog
+
+    dataset, _ = load_packaged_catalog()
+    points = dataset["operating_points"]
+
+    for size, expected in (("21 x 21", 0.137), ("24 x 24", 0.138)):
+        point = next(p for p in points if p["family"] == "square_scd1_scd2_supply"
+                     and p["size_label"] == size and p["neck_velocity_value"] == 600)
+        assert point["raw_values"]["Pt"] in {"0.036", "0.038"}
+        assert point["pressure_value"] in {0.036, 0.038}
+        assert point["engineering_assessment"]["expected_value_inwg"] == expected
+        assert point["automatic_selection_approved"] is False
+
+    for velocity, raw, signed in ((300, "0.060", -0.060), (400, "0.103", -0.103)):
+        point = next(p for p in points if p["family"] == "square_scd1_scd2_return"
+                     and p["size_label"] == "9 x 9" and p["neck_velocity_value"] == velocity)
+        assert point["raw_values"]["Ps (in.wg)"] == raw
+        assert point["pressure_value"] == signed
+        assert point["verification_status"] == "transcribed_pending_review"
+        assert point["automatic_selection_approved"] is False
+
+    round_flow = next(p for p in points if p["family"] == "round_ccd_supply"
+                      and p["size_label"] == "12 in" and p["neck_velocity_value"] == 300)
+    assert round_flow["raw_values"]["Airflow (CFM)"] == "225"
+    assert round_flow["engineering_assessment"]["expected_value_cfm"] == 235.6
+    assert round_flow["automatic_selection_approved"] is False
