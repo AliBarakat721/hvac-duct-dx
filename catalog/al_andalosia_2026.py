@@ -66,7 +66,11 @@ def validate_dataset(
         errors.append("manifest.source_documents must be a list")
         documents = []
     source_index: dict[str, Mapping[str, Any]] = {}
-    for document in documents:
+    transcription_sources = manifest.get("transcription_sources", [])
+    if not isinstance(transcription_sources, list):
+        errors.append("manifest.transcription_sources must be a list")
+        transcription_sources = []
+    for document in [*documents, *transcription_sources]:
         if not isinstance(document, Mapping):
             errors.append("source document entries must be objects")
             continue
