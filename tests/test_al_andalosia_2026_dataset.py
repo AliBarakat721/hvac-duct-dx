@@ -402,3 +402,31 @@ def test_signed_return_static_pressure_requires_explicit_negative_gauge_conventi
         "negative_gauge_magnitude" in issue
         for issue in validate_dataset(dataset, _manifest())
     )
+
+
+def test_2026_catalog_is_registered_pending_but_disabled_for_selection():
+    import sqlite3
+
+    from catalog.existing import bootstrap_registry
+    from catalog.registry import (
+        STATUS_PENDING,
+        VALIDATION_UNVERIFIED,
+        CatalogRegistry,
+    )
+
+    connection = sqlite3.connect(":memory:")
+    registry = bootstrap_registry(
+        connection,
+        CatalogRegistry(),
+        include_diffusers=False,
+    )
+    entry = registry.get("al_andalosia_air_outlets_2026")
+
+    assert entry.enabled is False
+    assert entry.import_status == STATUS_PENDING
+    assert entry.validation_status == VALIDATION_UNVERIFIED
+    assert entry.record_count == 0  # no rows are stored in SQLite yet
+    assert entry.metadata["stored_in_database"] is False
+    assert entry.metadata["source_operating_point_count"] == 255
+    assert entry.metadata["automatic_selection_approved"] is False
+    assert entry not in registry.list(enabled=True)
