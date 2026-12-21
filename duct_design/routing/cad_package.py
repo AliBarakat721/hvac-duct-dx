@@ -15,6 +15,7 @@ from typing import Any, Mapping, Sequence
 from shapely.geometry import LineString
 
 from duct_design.routing.project_adapter import ProjectRoutingResult
+from duct_design.routing.spatial_router import RouteObstacle
 from integration.project_cad_geometry import (
     GeneratedCadGeometry,
     GeometrySourceReference,
