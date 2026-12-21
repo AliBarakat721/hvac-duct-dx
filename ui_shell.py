@@ -234,7 +234,7 @@ def diffuser_summary_values(name, selection):
         "P4 catalogue only - layout review required" if is_p4 else
         "Fallback Accepted - Review Required" if selection.get("fallback_accepted")
         else "Fallback - Review Required" if not success
-        else "Valid")
+        else "Preliminary — catalog data not manufacturer-confirmed")
     return [
         name,
         selection.get("model", "—"),
@@ -244,7 +244,7 @@ def diffuser_summary_values(name, selection):
         f"{selection.get('cfm_each', 0):,.0f}",
         f"{selection.get('v_fpm', 0):,.0f}",
         f"{selection.get('dp_inwg', 0):.4f}",
-        f"{selection.get('nc', 0):.0f}",
+        (f"{selection.get('nc'):.0f}" if isinstance(selection.get('nc'), (int, float)) else selection.get("nc_label", "Not published")),
         f"{selection.get('t50_ft', 0):.1f}",
         f"{selection.get('ach', 0):.1f}",
         f"{delta_t:.1f}" if delta_t is not None else "Unverified",
@@ -2436,6 +2436,14 @@ def _build_diffuser_page(app):
     page, v = _page(
         "Diffuser Selection",
         "Choose the air diffuser for every system \u2014 size, throw, layout and noise")
+
+    app.diffuser_catalog_notice = QLabel(
+        "CATALOG EVIDENCE WARNING — Al-Andalosia SCD table provenance is not confirmed against original Intertek reports. The 18×18 AK values 0.13 and 1.13 ft² are both unsupported; ~0.785 ft² is only a cross-vendor comparison. SCD 3 acoustic data are dB(A), not NC; its airflow units and throw terminal velocity need confirmation. CCD return automatic selection is disabled because its CFM/AK basis is not verified. All results are preliminary pending manufacturer confirmation."
+    )
+    app.diffuser_catalog_notice.setObjectName("diffuserCatalogProvenanceNotice")
+    app.diffuser_catalog_notice.setWordWrap(True)
+    app.diffuser_catalog_notice.setStyleSheet("QLabel#diffuserCatalogProvenanceNotice {background: rgba(245,158,11,0.12); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45); border-radius: 6px; padding: 8px;}")
+    v.addWidget(app.diffuser_catalog_notice)
 
     # System selector strip
     top = QHBoxLayout()

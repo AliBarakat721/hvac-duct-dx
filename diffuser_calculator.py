@@ -812,7 +812,7 @@ def _build() -> tuple[list[DiffuserModel], list[DiffuserModel], list[DiffuserMod
             f"3SCD-{s}", "square3", f'{s}×{s}"', s, neck_area, tuple(_cd.VEL8), cfm,
             tuple(_cd.PT8), tuple(float(a) for a, _ in d["tha"]),
             tuple(float(b) for _, b in d["tha"]), tuple(float(b) for _, b in d["thb"]),
-            band=tuple(d["band3"])))
+            band=None))
     return ccd, s4, s3
 
 
@@ -836,7 +836,7 @@ class Perf:
     t100: float
     t50: float
     t50_back: float
-    nc: float
+    nc: float | None
     nc_label: str
     in_range: bool
     warning: str | None = None
@@ -854,10 +854,12 @@ def performance(d: DiffuserModel, q_each: float) -> Perf:
         nc = _interp(v, d.v, d.nc)
         label = "<20" if nc < 20 else f"{nc:.0f}"
         nc_out = max(nc, 20.0) if nc < 20 else nc
-    else:
+    elif d.band is not None:
         i = max(0, min(len(d.v) - 2, sum(1 for x in d.v if x <= v) - 1))
         b = max(d.band[i], d.band[i + 1]) if v > d.v[0] else d.band[0]
         nc_out, label = BAND_NC[b], BAND_LABEL[b]
+    else:
+        nc_out, label = None, "Not published (dB(A), not NC)"
     ok = d.v[0] <= v <= d.v[-1]
     warning = None if ok else (
         f"Neck velocity {v:.0f} FPM outside catalog table "
@@ -870,7 +872,8 @@ def performance(d: DiffuserModel, q_each: float) -> Perf:
 def calculate_performance(d: DiffuserModel, q_actual: float):
     """Backward-compatible: (ΔP, T100, T50, NC)."""
     p = performance(d, q_actual)
-    return round(p.pt, 4), round(p.t100, 1), round(p.t50, 1), round(p.nc, 1)
+    return (round(p.pt, 4), round(p.t100, 1), round(p.t50, 1),
+            round(p.nc, 1) if p.nc is not None else None)
 
 
 def neck_velocity(cfm: float, neck_area_ft2: float) -> float:
@@ -1061,7 +1064,7 @@ class DiffuserSelection:
     throw_t50_ft: float
     throw_t100_ft: float
     pressure_drop_inwg: float
-    nc_estimated: float
+    nc_estimated: float | None
     spacing_max_ft: float
     wall_offset_ft: float
     warnings: list[str] = field(default_factory=list)
@@ -1127,7 +1130,8 @@ class ReturnDiffuserResult:
 
 def return_diffuser_performance(size_in: int, cfm_each: float
                                 ) -> ReturnDiffuserResult:
-    """Calculate return CCD velocity, pressure, and NC without throw."""
+    """Return CCD performance is unavailable pending verified AK/CFM basis."""
+    raise ValueError("Return CCD performance unavailable: manufacturer AK/CFM basis is unverified.")
     try:
         row = _cd.RETURN_CCD[size_in]
     except KeyError as exc:
@@ -1158,11 +1162,8 @@ def select_return_diffusers(
         floor_area_ft2: float | None = None,
         max_area_per_return_ft2: float = MAX_AREA_PER_DIFFUSER_FT2
         ) -> ReturnDiffuserResult:
-    """Choose the fewest return CCDs meeting neck velocity, NC, and pressure limits.
-
-    When ``floor_area_ft2`` is given, at least one return is used per
-    ``max_area_per_return_ft2`` of floor area.
-    """
+    """Automatic return selection is disabled pending verified manufacturer AK/CFM data."""
+    raise ValueError("No return CCD selection: manufacturer AK/CFM performance basis is unverified.")
     if not math.isfinite(total_return_cfm) or total_return_cfm <= 0:
         raise ValueError("Total return airflow must be finite and positive")
     if not math.isfinite(max_dp) or max_dp < 0:
@@ -1494,14 +1495,19 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
     q = total_cfm / n
     p = performance(d, q)
     correction_db, correction_status = listener_distance_correction_db(listener_distance_ft)
-    evaluated_nc = max(0.0, p.nc + correction_db)
-    evaluated_label = f"{evaluated_nc:.0f}" if evaluated_nc >= 20 else "<20"
+    evaluated_nc = max(0.0, p.nc + correction_db) if p.nc is not None else None
+    evaluated_label = (
+        f"{evaluated_nc:.0f}" if evaluated_nc is not None and evaluated_nc >= 20
+        else "<20" if evaluated_nc is not None else p.nc_label
+    )
     viol: list[str] = []
     if p.warning:
         viol.append(p.warning)
     if p.pt > max_dp:
         viol.append(f"ΔP {p.pt:.3f} > limit {max_dp:.2f} in.wg")
-    if evaluated_nc > max_nc:
+    if evaluated_nc is None:
+        viol.append("NC unavailable: SCD 3 acoustic data are dB(A), not NC; numeric NC compliance cannot be assessed.")
+    elif evaluated_nc > max_nc:
         viol.append(f"Noise NC {evaluated_label} above limit {max_nc:.0f}")
     if q > cfm_cap:
         viol.append(f"{q:.0f} CFM/diffuser exceeds Table 4 limit ({cfm_cap:.0f})")
@@ -1542,7 +1548,7 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
     score = (
         adpi_penalty
         + 45.0 * n
-        + 0.25 * evaluated_nc
+        + 0.25 * (evaluated_nc if evaluated_nc is not None else 1000.0)
         + _neck_velocity_penalty(p.v_fpm)
         + 40.0 * p.pt
         + 6.0 * (aspect - 1.0)
@@ -1552,7 +1558,8 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         model=d.model, size_label=d.size_label, qty=n, cfm_per_unit=round(q, 1),
         neck_velocity_fpm=round(p.v_fpm, 1), neck_area_ft2=d.neck_area_ft2,
         throw_t50_ft=round(p.t50, 1), throw_t100_ft=round(p.t100, 1),
-        pressure_drop_inwg=round(p.pt, 4), nc_estimated=round(evaluated_nc, 1),
+        pressure_drop_inwg=round(p.pt, 4),
+        nc_estimated=(round(evaluated_nc, 1) if evaluated_nc is not None else None),
         spacing_max_ft=spacing, wall_offset_ft=wall, warnings=viol, kind=d.kind,
         nc_label=evaluated_label, rows=rows, cols=cols, char_L_ft=round(L, 2),
         adpi_ratio=round(r_hi, 2), adpi_ratio_min=round(r_lo, 2), adpi_ok=ok,
@@ -2325,6 +2332,7 @@ def is_fully_compliant(selection: "DiffuserSelection",
     return (
         bool(selection.adpi_ok)
         and bool(selection.pressure_ok)
+        and selection.nc_estimated is not None
         and selection.nc_estimated <= configured_nc
         and not any("CFM/diffuser exceeds Table 4" in warning
                     for warning in selection.warnings)

@@ -247,6 +247,10 @@ def export_dxf_report(path: str | Path, cad: CadImport, *, layer_mapping: LayerM
                 })
         else:
             diagnostics.append(CadDiagnostic("WARNING", "entity_omitted", f"Unsupported entity {entity.kind} was omitted from export.", entity.handle))
+    if "ROOM_STATUS" not in doc.layers:
+        doc.layers.add("ROOM_STATUS", color=1)
+    text_height = 0.15 / 0.0254 if cad.target_units == "inches" else 0.15
+    msp.add_text("PRELIMINARY - NOT FOR CONSTRUCTION", dxfattribs={"layer": "ROOM_STATUS", "height": text_height}).set_placement((0.0, 0.0))
     doc.saveas(destination)
     return CadExportResult(str(destination), tuple(diagnostics))
 
