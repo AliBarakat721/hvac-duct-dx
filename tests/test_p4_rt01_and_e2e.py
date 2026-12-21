@@ -538,6 +538,13 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         # Save project via real App
         assert w1.save_project(str(project_path)) is True
         before_report_document = load_project(project_path)
+        saved_relationships = before_report_document["engineering_data"]["project_relationships"]["relationships"]
+        assert any(
+            row.get("terminal_id") == "TS-B"
+            and row.get("network_id") == "SUP-E2E"
+            and row.get("node_id") == "NB"
+            for row in saved_relationships
+        ), "Explicit TS-B terminal-to-network mapping was not persisted."
         before_report_headers, before_report_rows, before_report_summary = (
             project_report_table(before_report_document)
         )
