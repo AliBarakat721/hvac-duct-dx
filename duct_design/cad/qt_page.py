@@ -1171,6 +1171,78 @@ class CadIntegrationPage(QWidget):
         self.project_changed.emit()
         return True
 
+    def review_ashrae_fittings(self) -> bool:
+        """Open the source-pinned engineering review workflow for routed fittings."""
+        if self._p6_package is None or self._p6_snapshot is None:
+            self.p6_status.setText("Generate a current spatial route package before resolving fittings.")
+            return False
+        from duct_design.routing.ashrae_resolution_dialog import AshraeFittingResolutionDialog
+
+        dialog = AshraeFittingResolutionDialog(self._p6_package, self._p6_snapshot.networks, self)
+        if dialog.exec() != dialog.DialogCode.Accepted:
+            return False
+        self._p6_package = dialog.package
+        self.p6_preview.set_package(self._p6_package)
+        self._populate_p6_apply_networks()
+        resolved = sum(item.fitting_input is not None for item in self._p6_package.fitting_resolutions)
+        self.p6_status.setText(
+            f"ASHRAE review completed: {resolved}/{len(self._p6_package.fitting_schedule)} "
+            "fitting(s) have provisional loss results. Unsupported or incomplete fittings "
+            "remain visible and block P4 application for their network."
+        )
+        return True
+
+    def _populate_p6_apply_networks(self) -> None:
+        self.p6_apply_network_combo.blockSignals(True)
+        self.p6_apply_network_combo.clear()
+        if self._p6_package is not None:
+            for network_id in dict.fromkeys(item.network_id for item in self._p6_package.fitting_schedule):
+                self.p6_apply_network_combo.addItem(network_id, network_id)
+        self.p6_apply_network_combo.blockSignals(False)
+        self.p6_apply_network_combo.setEnabled(self.p6_apply_network_combo.count() > 0)
+        self._update_p6_apply_availability()
+
+    def _update_p6_apply_availability(self, _index: int = -1) -> None:
+        network_id = self.p6_apply_network_combo.currentData()
+        if self._p6_package is None or not network_id:
+            self.p6_apply_fittings_button.setEnabled(False)
+            self.p6_apply_fittings_button.setToolTip("Resolve a complete fitting schedule before applying fitting losses.")
+            return
+        try:
+            fittings = self._p6_package.fitting_inputs_for_network(str(network_id))
+            if not fittings:
+                raise ValueError("The selected network has no resolved fitting inputs.")
+        except (TypeError, ValueError) as exc:
+            self.p6_apply_fittings_button.setEnabled(False)
+            self.p6_apply_fittings_button.setToolTip(str(exc))
+            return
+        self.p6_apply_fittings_button.setEnabled(True)
+        self.p6_apply_fittings_button.setToolTip("Recalculate this canonical P4 network using the complete routed ASHRAE fitting set.")
+
+    def apply_p6_fittings_to_p4(self) -> bool:
+        """Request application-layer recalculation for one fully resolved network."""
+        network_id = self.p6_apply_network_combo.currentData()
+        if self._p6_package is None or not network_id:
+            self.p6_status.setText("Select a routed P4 network with a complete fitting resolution set.")
+            return False
+        try:
+            fittings = self._p6_package.fitting_inputs_for_network(str(network_id))
+            if not fittings:
+                raise ValueError("The selected network has no resolved fitting inputs.")
+        except (TypeError, ValueError) as exc:
+            self.p6_status.setText(f"P4 fitting application blocked: {exc}")
+            self._update_p6_apply_availability()
+            return False
+        self.p6_fitting_package_apply_requested.emit(str(network_id), self._p6_package)
+        self.p6_status.setText(f"Requested P4 recalculation for {network_id} with {len(fittings)} resolved fitting input(s).")
+        return True
+
+    def set_p6_fitting_apply_status(self, success: bool, message: str) -> None:
+        """Display the authoritative result returned by the application layer."""
+        self.p6_status.setText(str(message))
+        if not success:
+            self.p6_apply_fittings_button.setEnabled(False)
+
     def invalidate_spatial_routes(self) -> None:
         """Invalidate derived routes whenever project or CAD mapping inputs change."""
         self._p6_snapshot = None
