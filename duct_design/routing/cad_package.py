@@ -403,11 +403,16 @@ def write_fitting_schedule_csv(
     if not path.parent.is_dir():
         raise FileNotFoundError(f"Fitting schedule directory does not exist: {path.parent}")
     mode = "w" if overwrite else "x"
-    if package.fitting_resolutions and len(package.fitting_resolutions) != len(package.fitting_schedule):
+    scheduled_ids = tuple(item.fitting_id for item in package.fitting_schedule)
+    if len(set(scheduled_ids)) != len(scheduled_ids):
+        raise ValueError("Cannot export duplicate fitting-schedule identities.")
+    if package.fitting_resolutions and len(package.fitting_resolutions) != len(scheduled_ids):
         raise ValueError("Cannot export a partial ASHRAE fitting-resolution set.")
     resolution_by_id = {item.fitting_id: item for item in package.fitting_resolutions}
     if len(resolution_by_id) != len(package.fitting_resolutions):
         raise ValueError("Cannot export duplicate fitting-resolution identities.")
+    if package.fitting_resolutions and set(resolution_by_id) != set(scheduled_ids):
+        raise ValueError("ASHRAE fitting-resolution identities do not match the fitting schedule.")
     fields = (
         "fitting_id", "network_id", "fitting_type", "node_id", "segment_id",
         "connected_segment_ids", "location_x_m", "location_y_m",
