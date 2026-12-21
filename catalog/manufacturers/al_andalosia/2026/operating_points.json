@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "catalog_id": "al_andalosia_air_outlets_2026",
+  "manufacturer": "Al-Andalosia",
+  "version": "2026-12-21",
+  "source_manifest": "manifest.json",
+  "automatic_selection_approved": false,
+  "operating_points": [],
+  "families": [
+    {
+      "family_id": "square_scd1_scd2_supply",
+      "models": [
+        "AND-GI-SCD1",
+        "AND-GI-SCD2"
+      ],
+      "status": "transcription_pending",
+      "source_pdf": "01  SQUARE CEILLING DIFFUSER .pdf"
+    },
+    {
+      "family_id": "square_scd1_scd2_return",
+      "models": [
+        "AND-GI-SCD1",
+        "AND-GI-SCD2"
+      ],
+      "status": "transcription_pending",
+      "source_pdf": "01  SQUARE CEILLING DIFFUSER .pdf"
+    },
+    {
+      "family_id": "square_scd3",
+      "models": [
+        "AND-GI-SCD3"
+      ],
+      "variants": [
+        "one_way",
+        "two_way",
+        "three_way"
+      ],
+      "status": "transcription_pending",
+      "source_pdf": "01  SQUARE CEILLING DIFFUSER .pdf"
+    },
+    {
+      "family_id": "round_ccd_supply",
+      "models": [
+        "CCD"
+      ],
+      "status": "source_reconciliation_pending",
+      "source_pdf": "02  ROUND CEILLING DIFFUSER.pdf"
+    },
+    {
+      "family_id": "swirl",
+      "models": [],
+      "status": "performance_curve_transcription_pending",
+      "source_pdf": "03 SWIRL DIFFUSER _compressed.pdf"
+    },
+    {
+      "family_id": "linear_slot",
+      "models": [
+        "AND-GI-SL50",
+        "AND-GI-FSL50",
+        "AND-GI-SL80"
+      ],
+      "status": "performance_curve_transcription_pending",
+      "source_pdf": "04  LINEAR SLOT DIFFUSER _compressed.pdf"
+    },
+    {
+      "family_id": "linear_ceiling",
+      "models": [],
+      "status": "inventory_only",
+      "source_pdf": "05 linear ceilling diffuser.pdf"
+    },
+    {
+      "family_id": "linear_bar_grille",
+      "models": [],
+      "status": "inventory_only",
+      "source_pdf": "06 linear bar grill.pdf"
+    },
+    {
+      "family_id": "register",
+      "models": [],
+      "status": "inventory_only",
+      "source_pdf": "07 register ( single & double deflection grill ).pdf"
+    },
+    {
+      "family_id": "floor_grille",
+      "models": [],
+      "status": "inventory_only",
+      "source_pdf": "08 floor and perforated floor grill.pdf"
+    },
+    {
+      "family_id": "jet_nozzle",
+      "models": [],
+      "status": "inventory_only",
+      "source_pdf": "12 jet nozzel.pdf"
+    },
+    {
+      "family_id": "ball_jet_nozzle",
+      "models": [],
+      "status": "inventory_only",
+      "source_pdf": "13 ball jet nozzel.pdf"
+    },
+    {
+      "family_id": "eye_ball_jet_nozzle",
+      "models": [],
+      "status": "inventory_only",
+      "source_pdf": "14 eye ball jet nozzel.pdf"
+    },
+    {
+      "family_id": "drum_jet_nozzle",
+      "models": [],
+      "status": "inventory_only",
+      "source_pdf": "15 drum jet nozzel.pdf"
+    },
+    {
+      "family_id": "disc_valve",
+      "models": [],
+      "status": "inventory_only",
+      "source_pdf": "16 disc valve.pdf"
+    },
+    {
+      "family_id": "displacement_diffuser",
+      "models": [],
+      "status": "specialist_engine_required",
+      "source_pdf": "24 displacement diffuser.pdf"
+    }
+  ]
+}

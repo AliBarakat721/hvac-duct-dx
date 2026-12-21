@@ -1,0 +1,38 @@
+# Al-Andalosia 2026 source dataset
+
+This directory is the versioned source-of-truth boundary for the user-supplied
+Al-Andalosia PDF bundle dated 2026-12-21.
+
+## Files
+
+- `manifest.json`: inventory of all 34 PDFs, byte sizes, page counts and SHA-256.
+- `operating_points.json`: normalized operating-point dataset. It is intentionally
+  empty until individual rows are transcribed and source-checked.
+- `../../../../al_andalosia_2026.py`: dataset validation and strict selection gate.
+
+## Import policy
+
+1. Preserve each source value and its printed unit. Store canonical conversions
+   separately; never overwrite source values.
+2. Every operating point must reference the exact PDF SHA-256, PDF page,
+   printed page (when present), table ID and unique row ID.
+3. Keep `An`, `AK` and `Aeff` independent.
+4. Keep total pressure, static pressure, velocity pressure and pressure loss
+   independent. A return static-pressure row must never enter a supply total-
+   pressure curve.
+5. Keep `NC`, `LwA`, sound-power dB(A), sound-pressure dB(A), and octave-band
+   data as different metrics.
+6. Throw is unusable for automatic selection unless its terminal velocity,
+   direction and source condition are explicit.
+7. A source transcription is not supplier verification. Automatic selection
+   remains disabled until source revision, test basis and family-specific
+   engineering approval are recorded.
+8. Existing `catalog_data.py` and `diffuser_catalog_records.py` are retained
+   unchanged as the legacy regression baseline.
+
+## Review status
+
+The bundle contains 34 PDFs. Most are scanned/image-only and have no embedded
+text layer. The page inventory is complete; row-level transcription and visual
+verification are still pending. Do not infer missing values from OCR or from
+a different Al-Andalosia document revision.

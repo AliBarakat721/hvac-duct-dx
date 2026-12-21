@@ -1,0 +1,190 @@
+"""Validation contract for the Al-Andalosia 2026 source dataset.
+
+This module deliberately separates source transcription from selection. A
+record is not selection-ready merely because it is numerically complete:
+supplier-controlled verification and family-specific approval are required.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+from pathlib import Path
+from typing import Any, Mapping
+
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_PRESSURE_BASES = {
+    "total_pressure", "static_pressure", "pressure_loss", "velocity_pressure"
+}
+_PRESSURE_UNITS = {"Pa", "in.wg"}
+_AIRFLOW_UNITS = {"CFM", "m3/h"}
+_VELOCITY_UNITS = {"FPM", "m/s"}
+_SOUND_METRICS = {
+    "NC", "LwA", "sound_power_dBA", "sound_pressure_dBA", "octave_band"
+}
+
+
+def load_dataset(path: str | Path) -> dict[str, Any]:
+    """Load a UTF-8 JSON dataset."""
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def validate_dataset(
+    dataset: Mapping[str, Any], manifest: Mapping[str, Any]
+) -> list[str]:
+    """Return deterministic validation errors; never infer absent values."""
+    errors: list[str] = []
+    if dataset.get("schema_version") != 1:
+        errors.append("schema_version must be 1")
+    if dataset.get("manufacturer") != "Al-Andalosia":
+        errors.append("manufacturer must be exactly 'Al-Andalosia'")
+    if dataset.get("catalog_id") != manifest.get("catalog_id"):
+        errors.append("catalog_id does not match the source manifest")
+
+    documents = manifest.get("source_documents")
+    if not isinstance(documents, list):
+        errors.append("manifest.source_documents must be a list")
+        documents = []
+    source_index: dict[str, Mapping[str, Any]] = {}
+    for document in documents:
+        if not isinstance(document, Mapping):
+            errors.append("source document entries must be objects")
+            continue
+        filename = document.get("filename")
+        digest = document.get("sha256")
+        pages = document.get("page_count")
+        if not isinstance(filename, str) or not filename.strip():
+            errors.append("source document filename is required")
+            continue
+        if filename in source_index:
+            errors.append(f"duplicate source document {filename!r}")
+        source_index[filename] = document
+        if not isinstance(digest, str) or not _SHA256.fullmatch(digest):
+            errors.append(f"{filename}: invalid SHA-256")
+        if not isinstance(pages, int) or pages <= 0:
+            errors.append(f"{filename}: page_count must be a positive integer")
+
+    points = dataset.get("operating_points")
+    if not isinstance(points, list):
+        errors.append("operating_points must be a list")
+        return errors
+
+    seen_rows: set[tuple[str, str, str]] = set()
+    for index, point in enumerate(points, start=1):
+        prefix = f"operating_points[{index}]"
+        if not isinstance(point, Mapping):
+            errors.append(f"{prefix} must be an object")
+            continue
+        for required in ("model_id", "family", "verification_status", "source"):
+            if not point.get(required):
+                errors.append(f"{prefix}.{required} is required")
+
+        source = point.get("source")
+        if not isinstance(source, Mapping):
+            errors.append(f"{prefix}.source must be an object")
+            continue
+        filename = source.get("pdf_filename")
+        document = source_index.get(filename)
+        if document is None:
+            errors.append(f"{prefix}: source PDF {filename!r} is not in manifest")
+        else:
+            if source.get("pdf_sha256") != document.get("sha256"):
+                errors.append(f"{prefix}: source PDF SHA-256 mismatch")
+            page = source.get("pdf_page")
+            if not isinstance(page, int) or not 1 <= page <= document.get("page_count", 0):
+                errors.append(f"{prefix}: pdf_page is outside source document")
+        if not source.get("table_id") or not source.get("row_id"):
+            errors.append(f"{prefix}: table_id and row_id are required")
+        else:
+            key = (str(filename), str(source["table_id"]), str(source["row_id"]))
+            if key in seen_rows:
+                errors.append(f"{prefix}: duplicate source row {key!r}")
+            seen_rows.add(key)
+
+        for field in ("airflow_value", "neck_velocity_value", "pressure_value",
+                      "throw_min", "throw_max", "sound_value"):
+            value = point.get(field)
+            if value is not None and (
+                not isinstance(value, (int, float)) or not math.isfinite(value)
+            ):
+                errors.append(f"{prefix}.{field} must be a finite number or null")
+
+        airflow = point.get("airflow_value")
+        if airflow is not None:
+            if airflow <= 0:
+                errors.append(f"{prefix}.airflow_value must be positive")
+            if point.get("airflow_unit") not in _AIRFLOW_UNITS:
+                errors.append(f"{prefix}.airflow_unit must be CFM or m3/h")
+
+        velocity = point.get("neck_velocity_value")
+        if velocity is not None:
+            if velocity <= 0:
+                errors.append(f"{prefix}.neck_velocity_value must be positive")
+            if point.get("neck_velocity_unit") not in _VELOCITY_UNITS:
+                errors.append(f"{prefix}.neck_velocity_unit must be FPM or m/s")
+
+        pressure = point.get("pressure_value")
+        if pressure is not None:
+            if pressure < 0:
+                errors.append(f"{prefix}.pressure_value cannot be negative")
+            if point.get("pressure_unit") not in _PRESSURE_UNITS:
+                errors.append(f"{prefix}.pressure_unit must be Pa or in.wg")
+            if point.get("pressure_basis") not in _PRESSURE_BASES:
+                errors.append(f"{prefix}.pressure_basis is missing or invalid")
+
+        if point.get("throw_min") is not None or point.get("throw_max") is not None:
+            if point.get("throw_min") is None or point.get("throw_max") is None:
+                errors.append(f"{prefix}: throw_min and throw_max must be supplied together")
+            elif point["throw_min"] < 0 or point["throw_max"] < point["throw_min"]:
+                errors.append(f"{prefix}: invalid throw range")
+            if not point.get("throw_unit"):
+                errors.append(f"{prefix}.throw_unit is required for throw values")
+            if not point.get("throw_terminal_velocity_value"):
+                errors.append(f"{prefix}.throw_terminal_velocity_value is required")
+            if point.get("throw_terminal_velocity_unit") not in _VELOCITY_UNITS:
+                errors.append(f"{prefix}.throw_terminal_velocity_unit is invalid")
+
+        sound = point.get("sound_value")
+        if sound is not None and point.get("sound_metric") not in _SOUND_METRICS:
+            errors.append(f"{prefix}.sound_metric is missing or invalid")
+        if point.get("sound_metric") == "NC" and not isinstance(sound, str):
+            errors.append(f"{prefix}: NC must remain a label/string, not a dB(A) number")
+        if point.get("sound_metric") in {"LwA", "sound_power_dBA"} and point.get("sound_basis") != "sound_power":
+            errors.append(f"{prefix}: sound power metric requires sound_basis='sound_power'")
+        if point.get("sound_metric") == "sound_pressure_dBA" and point.get("sound_basis") != "sound_pressure":
+            errors.append(f"{prefix}: sound pressure metric requires sound_basis='sound_pressure'")
+
+        # Geometry fields are intentionally independent: no An/AK/Aeff aliasing.
+        for field in ("neck_area_an_value", "area_factor_ak_value", "effective_area_value"):
+            value = point.get(field)
+            if value is not None and (not isinstance(value, (int, float)) or value <= 0):
+                errors.append(f"{prefix}.{field} must be positive when present")
+
+    return errors
+
+
+def selection_eligible_points(dataset: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """Return only explicitly approved records; never promotes transcriptions."""
+    if dataset.get("automatic_selection_approved") is not True:
+        return []
+    eligible = []
+    for point in dataset.get("operating_points", []):
+        if (
+            point.get("verification_status") == "supplier_verified"
+            and point.get("family_engine_approved") is True
+            and point.get("airflow_value") is not None
+            and point.get("pressure_value") is not None
+            and point.get("pressure_basis") in {"total_pressure", "pressure_loss"}
+        ):
+            eligible.append(point)
+    return eligible
+
+
+def sha256_file(path: str | Path) -> str:
+    """Calculate the SHA-256 of a source PDF without modifying it."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
