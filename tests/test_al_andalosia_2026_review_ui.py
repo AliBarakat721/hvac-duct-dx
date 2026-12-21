@@ -46,3 +46,15 @@ def test_new_rcd_rows_are_visible_and_remain_pending_owner_review():
     assert any(row["pressure"] == ".034" for row in rcd)
     assert any(row["sound"] == "<20" for row in rcd)
     assert metadata["automatic_selection_approved"] is False
+
+
+
+def test_round_review_rows_expose_velocity_pressure_and_raw_units():
+    rows, _ = load_review_rows()
+    rcd = next(row for row in rows if row["family"] == "round_ceiling_diffuser_supply")
+    assert rcd["an"] == "0.196"
+    assert rcd["ak"] == "0.13"
+    assert rcd["neck_velocity"] == "300"
+    assert rcd["airflow"] == "60"
+    assert rcd["velocity_pressure"] == "0.007"
+    assert rcd["pressure"] == "0.025"
