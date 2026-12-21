@@ -42,11 +42,39 @@ class AirflowAllocationDialog(QDialog):
             for item in equipment_options
             if item.get("equipment_id")
         }
-        self._rooms = {
-            str(item["project_room_id"]): dict(item)
-            for item in room_options
-            if item.get("project_room_id")
-        }
+        self._rooms: dict[str, dict[str, Any]] = {}
+        for item in room_options:
+            room_id = str(item.get("project_room_id") or "").strip()
+            if not room_id:
+                continue
+            candidate = dict(item)
+            existing = self._rooms.get(room_id)
+            if existing is None:
+                self._rooms[room_id] = candidate
+                continue
+            # The application may supply the same canonical room once per
+            # confirmed equipment selection. Preserve an exact room-level HAP
+            # requirement when another selection contributes only room metadata.
+            previous_required = existing.get("required_airflow_cfm")
+            candidate_required = candidate.get("required_airflow_cfm")
+            if previous_required is not None and candidate_required is not None:
+                try:
+                    same_requirement = abs(
+                        float(previous_required) - float(candidate_required)
+                    ) <= 1e-9
+                except (TypeError, ValueError):
+                    same_requirement = False
+                if not same_requirement:
+                    raise ValueError(
+                        f"Conflicting HAP airflow requirements for canonical room {room_id}."
+                    )
+            if previous_required is None and candidate_required is not None:
+                existing["required_airflow_cfm"] = candidate_required
+                existing["hap_source"] = candidate.get("hap_source")
+            if str(existing.get("system_id") or "") != str(candidate.get("system_id") or ""):
+                raise ValueError(
+                    f"Canonical room {room_id} was supplied under conflicting systems."
+                )
         self._records = [
             deepcopy(dict(item)) for item in allocations
             if isinstance(item, Mapping)
