@@ -296,6 +296,64 @@ def test_two_port_right_angle_junction_adds_a_preliminary_elbow_schedule_entry()
     assert elbows[0].inlet_height_in == pytest.approx(8.0)
 
 
+
+@pytest.mark.parametrize(
+    ("out_points", "expected_type", "expected_status"),
+    [
+        (
+            ((2.0, 0.0), (4.0, 0.0)),
+            "ROUND_TO_RECTANGULAR_TRANSITION",
+            "PRELIMINARY_REQUIRES_MIXED_SHAPE_TRANSITION_GEOMETRY_AND_LOSS_REVIEW",
+        ),
+        (
+            ((2.0, 0.0), (2.0, 2.0)),
+            "ELBOW_WITH_TRANSITION",
+            "COMBINED_ELBOW_TRANSITION_REQUIRES_MANUAL_GEOMETRY_AND_LOSS_REVIEW",
+        ),
+    ],
+)
+def test_equal_numeric_dimensions_do_not_hide_round_rectangular_shape_change(
+    out_points, expected_type, expected_status
+):
+    network = DuctNetworkExportSnapshot(
+        network_id="SUP-MIXED-SHAPE",
+        network_type="SUPPLY",
+        source_node_id="A",
+        nodes=(
+            DuctNodeSnapshot("A", "SOURCE"),
+            DuctNodeSnapshot("B", "JUNCTION"),
+            DuctNodeSnapshot("C", "TERMINAL"),
+        ),
+        segments=(
+            DuctSegmentSnapshot(
+                "IN", "A", "B", 5.0, 600.0, None, None,
+                duct_shape="ROUND", diameter_in=12.0,
+            ),
+            DuctSegmentSnapshot(
+                "OUT", "B", "C", 5.0, 600.0, 12.0, 12.0,
+                duct_shape="RECTANGULAR",
+            ),
+        ),
+    )
+    routing = ProjectRoutingResult((
+        RoutedNetwork("SUP-MIXED-SHAPE", "SUPPLY", (
+            RoutedSegment("IN", ((0.0, 0.0), (2.0, 0.0)), 2.0, 0, 0.3048),
+            RoutedSegment("OUT", out_points, 2.0, 0, 0.3048),
+        ), ()),
+    ))
+
+    package = build_routed_cad_package(routing, (network,))
+    junction_items = [
+        item for item in package.fitting_schedule if item.node_id == "B"
+    ]
+
+    assert len(junction_items) == 1
+    assert junction_items[0].fitting_type == expected_type
+    assert junction_items[0].status == expected_status
+    assert junction_items[0].inlet_shape == "ROUND"
+    assert junction_items[0].outlet_shape == "RECTANGULAR"
+
+
 def test_obstacle_conversion_refuses_empty_approved_layer_set():
     snapshot = ProjectCadExportSnapshot(
         metadata={
