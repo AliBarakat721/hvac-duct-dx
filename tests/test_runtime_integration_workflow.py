@@ -152,7 +152,28 @@ def test_qt_network_button_calculates_fan_pressure_from_critical_path(qt_app):
             for terminal in network.terminals
         ),
     )
-    page.engineering_input.setPlainText(network_json(network, fan=boundary))
+    # All equipment-side component classes are explicitly reviewed absent.
+    component_types = [
+        "FILTER", "COOLING_COIL", "HEATING_COIL", "DAMPER",
+        "EQUIPMENT", "LOUVER", "ATTENUATOR", "OTHER",
+    ]
+    boundary["inventory"] = {
+        "fan_id": "FAN-RT06",
+        "arrangement": "DRAW_THROUGH",
+        "inlet_reference": "fan inlet plane",
+        "outlet_reference": "fan outlet plane",
+        "reviewed_component_types": component_types,
+        "components": [
+            {
+                "component_id": f"{kind}-NONE",
+                "component_type": kind,
+                "disposition": "NOT_INSTALLED",
+            }
+            for kind in component_types
+        ],
+    }
+    page.engineering_input.setPlainText(network_json(network))
+    page.fan_boundary_input.setPlainText(json.dumps(boundary))
     QTest.mouseClick(page.calculate_network_button, Qt.MouseButton.LeftButton)
     qt_app.processEvents()
     result = page._engineering_result
