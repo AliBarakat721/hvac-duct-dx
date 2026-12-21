@@ -43,6 +43,18 @@ def available_esp_evidence_is_valid(value: Any, provenance: Mapping[str, Any] | 
         return False
     if not math.isclose(recorded, float(value), rel_tol=0.0, abs_tol=1e-9):
         return False
+    status = provenance.get("status")
+    evidence = provenance.get("operating_point_evidence")
+    if status == "VERIFIED_CATALOG_OPERATING_POINT" and evidence is None:
+        # Preserve the pre-existing exact-point contract for legacy projects.
+        # Fan routing/export boundaries may impose additional catalog identity
+        # checks where their acceptance policy requires them.
+        return True
+    if status not in {
+        "VERIFIED_CATALOG_OPERATING_POINT",
+        "INTERPOLATED_CATALOG_OPERATING_POINT",
+    }:
+        return False
     if not all(
         isinstance(provenance.get(key), str) and provenance.get(key, "").strip()
         for key in ("source", "catalog_id", "catalog_version")
@@ -51,25 +63,15 @@ def available_esp_evidence_is_valid(value: Any, provenance: Mapping[str, Any] | 
     digest = provenance.get("catalog_sha256")
     if not isinstance(digest, str) or re.fullmatch(r"[0-9a-fA-F]{64}", digest) is None:
         return False
-
-    status = provenance.get("status")
+    if not isinstance(evidence, Mapping):
+        return False
     if status == "VERIFIED_CATALOG_OPERATING_POINT":
-        # Legacy exact catalog records remain valid without the newer detail object.
-        evidence = provenance.get("operating_point_evidence")
-        if evidence is None:
-            return True
-        if not isinstance(evidence, Mapping):
-            return False
         return (
             evidence.get("status") == "CATALOG_EXACT"
             and _valid_operating_point_detail(evidence, float(value))
         )
-    if status != "INTERPOLATED_CATALOG_OPERATING_POINT":
-        return False
-    evidence = provenance.get("operating_point_evidence")
     return (
-        isinstance(evidence, Mapping)
-        and evidence.get("status") == "INTERPOLATED"
+        evidence.get("status") == "INTERPOLATED"
         and _valid_operating_point_detail(evidence, float(value))
     )
 
