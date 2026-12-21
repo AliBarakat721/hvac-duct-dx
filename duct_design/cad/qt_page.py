@@ -1400,6 +1400,8 @@ class CadIntegrationPage(QWidget):
             package = build_routed_cad_package(
                 result, snapshot.networks,
                 segment_dimension_overrides_in=dimension_overrides,
+                obstacles=self._p6_obstacles,
+                clearance_m=self._p6_options.clearance_m,
             )
             self.p6_preview.set_package(package)
         except Exception as exc:
@@ -1543,6 +1545,8 @@ class CadIntegrationPage(QWidget):
             package = build_routed_cad_package(
                 updated, self._p6_snapshot.networks,
                 segment_dimension_overrides_in=dimension_overrides,
+                obstacles=self._p6_obstacles,
+                clearance_m=self._p6_options.clearance_m,
             )
             if fitting_evidence:
                 old_fittings = tuple(
