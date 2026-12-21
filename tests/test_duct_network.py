@@ -942,3 +942,77 @@ def test_network_public_exports_are_unique_and_include_duct_shape():
     assert len(network_api.__all__) == len(set(network_api.__all__))
     assert "DuctShape" in network_api.__all__
     assert network_api.DuctShape.ROUND.value == "ROUND"
+
+
+def test_critical_path_includes_terminal_loss_and_marks_complete_budget():
+    from dataclasses import replace
+
+    from duct_design.network.pressure_analysis import (
+        PressureAnalysisStatus,
+        analyze_critical_path,
+    )
+
+    network = replace(
+        _simple_network(),
+        terminals=(DuctTerminal("T1", "T1_NODE", 1000, pressure_loss_inwg=0.05),),
+    )
+    result = calculate_duct_network(network, _options())
+    analysis = analyze_critical_path(network, result)
+
+    assert analysis.status is PressureAnalysisStatus.COMPLETE
+    assert analysis.pressure_budget_complete
+    assert analysis.critical_terminal_id == "T1"
+    assert analysis.critical_path_pressure_loss_inwg == pytest.approx(
+        result.segments[0].sizing_result.total_modeled_loss_inwg + 0.05
+    )
+
+
+def test_critical_path_missing_terminal_loss_is_explicitly_incomplete():
+    from duct_design.network.pressure_analysis import (
+        PressureAnalysisStatus,
+        analyze_critical_path,
+    )
+
+    network = _simple_network()
+    result = calculate_duct_network(network, _options())
+    analysis = analyze_critical_path(network, result)
+
+    assert analysis.status is PressureAnalysisStatus.COMPLETE
+    assert not analysis.pressure_budget_complete
+    assert analysis.critical_path_pressure_loss_inwg is None
+    assert analysis.terminal_paths[0].terminal_pressure_loss_inwg is None
+
+
+def test_critical_path_terminal_loss_overflow_fails_closed():
+    from dataclasses import replace
+
+    from duct_design.network.pressure_analysis import (
+        PressureAnalysisStatus,
+        analyze_critical_path,
+    )
+
+    network = replace(
+        _simple_network(airflow=1000.0),
+        terminals=(DuctTerminal("T1", "T1_NODE", 1000, pressure_loss_inwg=1e308),),
+    )
+    result = calculate_duct_network(network, _options())
+    segment_result = result.segments[0]
+    sizing = segment_result.sizing_result
+    overflow_sizing = replace(
+        sizing,
+        straight_friction_loss_inwg=1e308,
+        fitting_loss_inwg=0.0,
+        total_modeled_loss_inwg=1e308,
+    )
+    overflow_segment = replace(segment_result, sizing_result=overflow_sizing)
+    overflow_result = replace(result, segments=(overflow_segment,))
+    analysis = analyze_critical_path(network, overflow_result)
+
+    assert analysis.status is PressureAnalysisStatus.INVALID
+    assert not analysis.pressure_budget_complete
+    assert analysis.critical_path_pressure_loss_inwg is None
+    assert any(item.code == "path_pressure_overflow" for item in analysis.diagnostics)
+    assert all(
+        item.total_loss_inwg is None or math.isfinite(item.total_loss_inwg)
+        for item in analysis.terminal_paths
+    )
