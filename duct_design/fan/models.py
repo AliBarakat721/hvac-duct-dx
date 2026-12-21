@@ -75,6 +75,10 @@ class FanPressurePath:
     design_airflow_cfm: float
     contributions: tuple[PressureContribution, ...]
     pressure_budget_complete: bool = True
+    # Canonical project identities; required for COMPLETE pairing.
+    project_room_id: str | None = None
+    system_id: str | None = None
+    fan_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -92,6 +96,9 @@ class FanPressureInput:
     outlet_velocity_fpm: float | None = None
     boundaries_defined: bool = False
     known_components_complete: bool = False
+    # COMPLETE circuits must retain independent airside design flows.
+    supply_design_airflow_cfm: float | None = None
+    return_design_airflow_cfm: float | None = None
 
 
 @dataclass(frozen=True)
