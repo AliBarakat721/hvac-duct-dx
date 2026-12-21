@@ -1,6 +1,6 @@
 # UI, Database, and Automated Duct Design Integration Acceptance
 
-**Audit base:** `main` at `c47ad7caf71839c6e1334320fd3f13355e9453f5`  
+**Audit base:** `main` at `bfe035d03ebe214bfb323a0254783d955f01abe6`  
 **Execution branch:** `audit/ui-database-automated-design-integration-20261221`  
 **Purpose:** add a cross-layer regression gate without duplicating domain engines or changing engineering policy.
 
