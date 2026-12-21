@@ -137,6 +137,14 @@ def test_missing_values_stay_missing_and_never_become_zero_capacity():
     assert requirement.provenance["values"]["supply_airflow"] == {"present": False}
 
 
+def test_adapter_blocks_room_with_invalid_source_unit_state():
+    room = _room()
+    room.validation_status = "error"
+    room.validation_messages = ["Unsupported HAP unit 'BTU/min'."]
+    with pytest.raises(ValueError, match="INVALID_ROOM_ENGINEERING"):
+        room_engineering_to_input(room)
+
+
 def test_adapter_rejects_a_legacy_mapping_instead_of_guessing():
     with pytest.raises(TypeError):
         room_engineering_to_input({"room_id": "R1", "total_btu": 18000})
