@@ -11,6 +11,14 @@ Al-Andalosia PDF bundle dated 2026-12-21.
   their cited PDF pages. Other tables remain pending.
 - `../../../al_andalosia_2026.py`: dataset validation and strict selection gate.
 
+## Application registration
+
+The application registry now registers this dataset as a separate catalog version
+(`al_andalosia_air_outlets_2026`) with `pending` / `unverified` status and
+disabled selection. It is not written into the legacy SQLite tables. The legacy
+Al-Andalosia catalog remains enabled and unchanged until the new rows are fully
+reconciled and approved.
+
 ## Verify the source archive
 
 Run the committed verifier before re-importing or refreshing the PDFs:
