@@ -71,7 +71,11 @@ def _inventory_for_paths(paths, fan_id, inlet_reference, outlet_reference):
 
 
 def component(component_id, loss, unit=PressureUnit.IN_WG, *, kind=PressureComponentType.EQUIPMENT, boundary=BoundaryClassification.EXTERNAL, source=PressureDataSource.MANUFACTURER, airflow=1000):
-    return PressureContribution(component_id, kind, loss, unit, airflow, source, boundary)
+    return PressureContribution(
+        component_id, kind, loss, unit, airflow, source, boundary,
+        source_reference="test-manufacturer-submittal",
+        source_revision="TEST-REV-1",
+    )
 
 
 def path(path_id, system_type, *components, airflow=1000):
