@@ -14,7 +14,10 @@ from typing import Any, Mapping
 
 from .engine import DuctDesignOptions
 from .air_density import validate_air_density
-from .fan.engine import (\n    calculate_fan_pressure, pressure_path_from_critical_path,\n    pressure_paths_from_terminal_analysis,\n)
+from .fan.engine import (
+    calculate_fan_pressure, pressure_path_from_critical_path,
+    pressure_paths_from_terminal_analysis,
+)
 from .fan.models import (
     BoundaryClassification, FanPressureDiagnostic, FanPressureInput,
     FanPressureResult, FanSystemType, FanCalculationStatus,
