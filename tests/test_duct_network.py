@@ -833,7 +833,13 @@ def test_round_network_segment_uses_downstream_terminal_airflow_and_circular_are
     assert result.segments[0].calculated_airflow_cfm == pytest.approx(1000)
     assert segment.diameter_in == pytest.approx(12)
     assert segment.area_sq_in == pytest.approx(math.pi * 12**2 / 4)
-    assert segment.velocity_fpm == pytest.approx(1000 * 144 / (math.pi * 12**2 / 4))
+    # The shared catalog conversion is 0.47195 L/s per CFM (2 dp).
+    expected_velocity_fpm = (
+        1000 * 0.47195 / 1000
+        / (math.pi * (12 * 0.0254) ** 2 / 4)
+        * 196.850394
+    )
+    assert segment.velocity_fpm == pytest.approx(expected_velocity_fpm, rel=1e-9)
     assert segment.straight_friction_loss_inwg >= 0
     assert segment.fitting_loss_inwg == pytest.approx(0)
 
