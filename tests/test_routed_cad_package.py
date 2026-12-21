@@ -587,7 +587,7 @@ def test_routed_schedule_typed_fitting_is_added_to_p4_segment_loss_exactly_once(
         fan_boundary=FanBoundaryInput(
             fan_id="FAN-1", air_density_kg_m3=1.2,
             inlet_reference="fan inlet plane", outlet_reference="fan outlet plane",
-            inlet_velocity_fpm=0.0, outlet_velocity_fpm=0.0,
+            inlet_velocity_fpm=1500.0, outlet_velocity_fpm=1500.0,
             boundaries_defined=True, known_components_complete=True,
         ),
     )
