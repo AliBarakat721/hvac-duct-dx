@@ -1,3 +1,5 @@
+import pytest
+
 from dataclasses import replace
 
 from duct_design.engine import DuctDesignOptions
