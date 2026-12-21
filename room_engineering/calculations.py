@@ -37,14 +37,21 @@ def aggregate_loads(*loads: EngineeringValue | None) -> EngineeringValue | None:
         return None
     if any(item.unit != "W" for item in present):
         raise CalculationError("Load aggregation requires watts.")
-    return calculated(sum(item.value for item in present), "W", description="Load aggregation")
+    if any(item.value is None or item.state != "extracted" for item in present):
+        raise CalculationError("Load aggregation requires valid, normalized engineering values.")
+    return calculated(math.fsum(float(item.value) for item in present), "W", description="Load aggregation")
 
 
 def latent_from_total_and_sensible(total: EngineeringValue, sensible: EngineeringValue) -> EngineeringValue:
     """Latent load = total cooling load − sensible cooling load, in watts."""
     if total.unit != "W" or sensible.unit != "W":
         raise CalculationError("Cooling loads must be in watts.")
-    latent = total.value - sensible.value
+    if any(
+        item.value is None or item.state != "extracted"
+        for item in (total, sensible)
+    ):
+        raise CalculationError("Latent-load calculation requires valid, normalized cooling loads.")
+    latent = float(total.value) - float(sensible.value)
     if latent < -1e-9:
         raise CalculationError("Sensible cooling load exceeds total cooling load.")
     return calculated(max(0.0, latent), "W", description="Latent cooling load")
