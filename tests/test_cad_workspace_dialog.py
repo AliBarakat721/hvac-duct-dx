@@ -84,3 +84,61 @@ def test_worker_timeout_does_not_force_destroy_running_qthread(dialog, monkeypat
     assert dialog._close_pending is False
     assert "kept open" in dialog.selection_status.text()
     assert dialog.result() == QDialog.Rejected
+
+
+def test_kept_detection_rooms_are_candidates_without_second_table_selection(dialog, monkeypatch):
+    """Detection Preview Keep decisions must survive the CAD workspace handoff."""
+    from types import SimpleNamespace
+
+    from integration.project_room_service import RoomCandidate
+
+    room = SimpleNamespace(
+        uid="cad-room-1",
+        name="Office 101",
+        points=[(0.0, 0.0), (5.0, 0.0), (5.0, 4.0), (0.0, 4.0)],
+        holes=(),
+        status="valid",
+    )
+    viewer = SimpleNamespace(
+        rooms=[room],
+        table=SimpleNamespace(selectedIndexes=lambda: []),
+        drawing=SimpleNamespace(polylines=[]),
+    )
+    dialog.adapter.viewer = viewer
+    dialog.adapter.source_path = "/tmp/office.dxf"
+    dialog.adapter.resolved_units = "m"
+
+    candidates = dialog.adapter.candidates()
+
+    assert len(candidates) == 1
+    assert isinstance(candidates[0], RoomCandidate)
+    assert candidates[0].candidate_id == "cad-room-1"
+    assert candidates[0].metadata["candidate_selection_source"] == "detection_kept_rooms"
+
+
+def test_explicit_cad_table_selection_overrides_detection_kept_set(dialog, monkeypatch):
+    """Manual row selection remains a deliberate subset override."""
+    from types import SimpleNamespace
+
+    rooms = [
+        SimpleNamespace(uid=f"room-{i}", name=f"Room {i}",
+                        points=[(i * 6.0, 0.0), (i * 6.0 + 5.0, 0.0),
+                                (i * 6.0 + 5.0, 4.0), (i * 6.0, 4.0)],
+                        holes=(), status="valid")
+        for i in range(2)
+    ]
+    viewer = SimpleNamespace(
+        rooms=rooms,
+        table=SimpleNamespace(selectedIndexes=lambda: [
+            SimpleNamespace(row=lambda: 1)
+        ]),
+        drawing=SimpleNamespace(polylines=[]),
+    )
+    dialog.adapter.viewer = viewer
+    dialog.adapter.source_path = "/tmp/office.dxf"
+    dialog.adapter.resolved_units = "m"
+
+    candidates = dialog.adapter.candidates()
+
+    assert [item.candidate_id for item in candidates] == ["room-1"]
+    assert candidates[0].metadata["candidate_selection_source"] == "manual_table_selection"
