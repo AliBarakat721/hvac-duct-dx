@@ -145,8 +145,9 @@ class CatalogApprovalLedger:
                 BEFORE DELETE ON {_AUDIT_TABLE}
                 BEGIN SELECT RAISE(ABORT, 'catalog approval audit is append-only'); END""",
         )
-        for statement in statements:
-            self.connection.execute(statement)
+        with self._transaction():
+            for statement in statements:
+                self.connection.execute(statement)
 
     @contextmanager
     def _transaction(self) -> Iterator[None]:
