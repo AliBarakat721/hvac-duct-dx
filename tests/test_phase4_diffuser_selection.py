@@ -473,3 +473,29 @@ def test_interpolation_never_crosses_catalog_variant_or_source_curve():
     assert result.candidate["variant"] == "A"
     assert result.candidate["curve_bracket_cfm"] == [300.0, 500.0]
     assert result.pressure_drop_inwg == pytest.approx(0.20)
+
+
+
+def test_selection_preserves_catalog_pressure_loss_basis_when_no_limit_is_requested():
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="pressure-loss-catalog", manufacturer="Vendor", version="1",
+        records=({
+            "model_id": "SCD3-150", "family": "square_scd3", "neck_size": "150 x 150 mm",
+            "variant": "one_way", "pressure_basis": "pressure_loss",
+            "airflow_basis": "per_diffuser_total", "airflow_cfm": 47.08,
+            "pressure_loss_inwg": 0.01927,
+            "verification_status": "verified", "automatic_selection_approved": True,
+            "family_engine_approved": True,
+        },),
+    ),))
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=47.08,
+        equipment_airflow_cfm=500, catalog_id="pressure-loss-catalog",
+        family="square_scd3",
+    ))
+
+    assert result.status is DiffuserSelectionStatus.SELECTED
+    assert result.pressure_drop_inwg == pytest.approx(0.01927)
+    assert result.provenance["pressure_value_basis"] == "pressure_loss"
+    assert result.provenance["pressure_source_field"] == "pressure_loss_inwg"
+    assert result.provenance["pressure_constraint_basis"] is None
