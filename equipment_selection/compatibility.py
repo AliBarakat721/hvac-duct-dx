@@ -198,9 +198,9 @@ def required_esp_provenance_issue(requirement: EquipmentRequirement) -> str | No
         or not isinstance(reference, str)
         or not reference.strip()
         or not isinstance(evidence.get("source_kind"), str)
-        or evidence.get("source_kind") not in {"HAP_IMPORT", "USER_ENTERED"}
+        or evidence.get("source_kind") not in {"HAP_IMPORT", "USER_ENTERED", "SYSTEM_PRESSURE_BUDGET"}
     ):
-        return "required ESP must have a recorded HAP or user-entered source reference"
+        return "required ESP must have a recorded HAP, user-entered, or calculated system-budget source reference"
     recorded_input = evidence.get("value_inwg")
     try:
         recorded_value = float(recorded_input)
