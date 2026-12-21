@@ -433,7 +433,7 @@ def test_reviewed_elbow_rule_resolves_against_the_packaged_ashrae_database():
             (_schedule(),), (_network(),), database,
             {"N:S:ELBOW:1": rule}, air_density_kg_m3=1.2,
         )[0]
-    assert result.status == "RESOLVED_PROVISIONAL"
+    assert result.status == "RESOLVED_PROVISIONAL", result.message
     assert result.ashrae_key == "CR3-1"
     assert result.coefficient_k is not None and result.coefficient_k > 0
     assert result.pressure_loss_pa is not None and result.pressure_loss_pa > 0
