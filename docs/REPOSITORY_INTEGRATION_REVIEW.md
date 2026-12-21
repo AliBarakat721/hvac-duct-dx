@@ -11,14 +11,31 @@ the wheel and source distribution. The clean-wheel job also imports the packaged
 CADViewer through `integration.cadviewer_adapter._load_cadviewer_main()`, which
 exercises the dynamic loading path used by the application.
 
-## Project-level DXF
+## Unified Project CAD export
 
-`symbols.project_export.export_project_dxf()` is a supported Python API and has
-unit coverage. It is not currently called by a production GUI action. The existing
-Room DXF export and Cart DXF schedule export are different operations and must not
-be described as project-coordinate DXF export. A future GUI action must supply
-canonical project room geometry and project-level outdoor-unit placements; it
-must not infer missing room placements or equipment connections.
+The production desktop workflow is implemented through
+`integration.project_cad_export_service.ProjectCadExportService` and
+`main.App.export_unified_project_cad()`. It is exposed through both the File
+menu and a distinct Selection Cart button; it is not the Room DXF export or the
+Cart DXF schedule export.
+
+The UI builds a typed snapshot from canonical project rooms, project
+relationships, confirmed equipment selections, cart/layout state, P4 state, and
+unified dependency fingerprints. The source adapter admits only current,
+explicitly verified CAD drawing contexts and persisted room-layout placements.
+The service reports readiness, unavailable objects, and validation findings;
+it blocks invalid exports and requires explicit confirmation before writing a
+partial export.
+
+P4 network topology and engineering lengths do not imply spatial geometry. A
+duct route is exported only when a matching, verified CAD route geometry
+reference exists. Missing, stale, or ambiguous placements/routes are reported
+and omitted or block export according to the validation contract; coordinates
+and equipment connections are never guessed. The output is project-coordinate
+DXF, not fabrication, construction, or engineering certification.
+
+`symbols.project_export.export_project_dxf()` remains a separate lower-level
+Python API and is not the implementation behind the desktop workflow.
 
 ## CAD workflow boundaries
 
