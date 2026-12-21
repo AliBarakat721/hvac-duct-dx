@@ -78,6 +78,23 @@ def test_ashrae_dialog_resolves_reviewed_elbows_and_explains_unsupported_tee():
     app.processEvents()
 
 
+def test_ashrae_dialog_keeps_other_fitting_results_when_one_radius_is_missing():
+    app = QApplication.instance() or QApplication([])
+    package = _package()
+    dialog = AshraeFittingResolutionDialog(package, (_network(),))
+    dialog._density_edits["SUP-UI"].setText("1.2")
+    dialog.radius_confirmation.setChecked(True)
+    elbows = [item for item in package.fitting_schedule if item.fitting_type == "ELBOW_90_RECTANGULAR"]
+    dialog._radius_edits[elbows[0].fitting_id].setText("18")
+    assert dialog.resolve()
+    results = {item.fitting_id: item for item in dialog.package.fitting_resolutions}
+    assert results[elbows[0].fitting_id].status == "RESOLVED_PROVISIONAL"
+    assert results[elbows[1].fitting_id].status == "INSUFFICIENT_DATA"
+    assert "explicit numeric input" in results[elbows[1].fitting_id].message
+    dialog.close()
+    app.processEvents()
+
+
 def test_p4_apply_action_requires_complete_resolved_schedule_and_emits_package():
     app = QApplication.instance() or QApplication([])
     network = DuctNetworkExportSnapshot(
