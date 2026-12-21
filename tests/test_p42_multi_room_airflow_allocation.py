@@ -157,6 +157,7 @@ def test_multiple_equipment_serving_one_room():
         project_room_service=service,
         confirmed_selections=ctx.confirmed_selections,
         cart=ctx.cart,
+        project_relationships=ctx.project_relationships,
         project_key="PROJ-1",
         allow_cross_system=True,
     )
