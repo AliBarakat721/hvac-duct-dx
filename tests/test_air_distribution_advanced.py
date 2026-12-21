@@ -213,3 +213,24 @@ def test_mounting_height_catalog_limit_interpolates_between_published_rows():
     assert limit["status"] == "interpolated"
     assert limit["max_airflow_cfm_per_diffuser"] == pytest.approx(1400.0)
     assert result["catalog_height_airflow_status"] == "within_transcribed_limit"
+
+
+def test_updated_round_ccd_family_is_supported_by_radial_throw_screening():
+    from air_distribution.selection import evaluate_selected_diffuser_screening
+
+    result = evaluate_selected_diffuser_screening(
+        {
+            "model_id": "CCD-6",
+            "family": "round_ccd_supply",
+            "neck_size": "6 in",
+            "verification_status": "transcribed_pending_review",
+        },
+        airflow_per_diffuser_cfm=60.0,
+        room_dimensions_m=(5.0, 4.0),
+    )
+
+    assert result["status"] == "screened"
+    assert result["area_basis"] == "neck"
+    assert result["ao_basis"] == "neck"
+    assert result["kc3"] == 1.1
+    assert result["verification_status"] == "generic_standard_reference_not_product_verified"
