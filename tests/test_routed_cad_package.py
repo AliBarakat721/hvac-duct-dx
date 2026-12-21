@@ -471,6 +471,8 @@ def test_fitting_schedule_csv_exposes_resolved_and_unresolved_engineering_status
 
 
 def test_routed_schedule_typed_fitting_is_added_to_p4_segment_loss_exactly_once():
+    from dataclasses import replace as dataclass_replace
+
     from duct_design import (
         CoefficientSource, CoefficientValidity, DuctDesignOptions, DuctNetwork,
         DuctNetworkSegment, DuctNode, DuctTerminal, EngineeringOrchestrator,
@@ -482,27 +484,32 @@ def test_routed_schedule_typed_fitting_is_added_to_p4_segment_loss_exactly_once(
     network_snapshot = DuctNetworkExportSnapshot(
         network_id="SUP-TYPED-FITTING",
         network_type="SUPPLY",
-        source_node_id="SRC",
+        source_node_id="A",
         nodes=(
-            DuctNodeSnapshot("SRC", "SOURCE"),
-            DuctNodeSnapshot("TERM", "TERMINAL"),
+            DuctNodeSnapshot("A", "SOURCE"),
+            DuctNodeSnapshot("B", "JUNCTION"),
+            DuctNodeSnapshot("C", "TERMINAL"),
         ),
         segments=(
-            DuctSegmentSnapshot(
-                "SEG-1", "SRC", "TERM", 7.0 / 0.3048, 1000.0, 12.0, 8.0,
-            ),
+            DuctSegmentSnapshot("IN", "A", "B", 2.0 / 0.3048, 1000.0, 12.0, 8.0),
+            DuctSegmentSnapshot("OUT", "B", "C", 2.0 / 0.3048, 1000.0, 12.0, 8.0),
         ),
     )
     routing = ProjectRoutingResult((
         RoutedNetwork("SUP-TYPED-FITTING", "SUPPLY", (
-            RoutedSegment(
-                "SEG-1", ((0.0, 0.0), (3.0, 0.0), (3.0, 4.0)),
-                7.0, 1, 12.0 * 0.0254,
-            ),
+            RoutedSegment("IN", ((0.0, 0.0), (2.0, 0.0)), 2.0, 0, 12.0 * 0.0254),
+            RoutedSegment("OUT", ((2.0, 0.0), (2.0, 2.0)), 2.0, 0, 12.0 * 0.0254),
         ), ()),
     ))
     preliminary = build_routed_cad_package(routing, (network_snapshot,))
-    entry = next(item for item in preliminary.fitting_schedule if item.fitting_type == "ELBOW_90_RECTANGULAR")
+    entry = next(
+        item for item in preliminary.fitting_schedule
+        if item.fitting_type == "ELBOW_90_RECTANGULAR"
+    )
+    assert entry.segment_id is None
+    assert entry.inlet_segment_id == "IN"
+    assert entry.outlet_segment_id == "OUT"
+
     coefficient = FittingCoefficient(
         coefficient_id="ASHRAE-CR3-1",
         fitting_type=FittingType.ELBOW_90_RECTANGULAR,
@@ -516,7 +523,7 @@ def test_routed_schedule_typed_fitting_is_added_to_p4_segment_loss_exactly_once(
     )
     fitting_input = FittingInput(
         fitting_id=entry.fitting_id,
-        segment_id="SEG-1",
+        segment_id="IN",
         fitting_type=FittingType.ELBOW_90_RECTANGULAR,
         airflow_cfm=1000.0,
         air_density_kg_m3=1.2,
@@ -543,14 +550,32 @@ def test_routed_schedule_typed_fitting_is_added_to_p4_segment_loss_exactly_once(
     resolved_fittings = package.fitting_inputs_for_network("SUP-TYPED-FITTING")
     assert len(resolved_fittings) == 1
     assert resolved_fittings[0].coefficient.reference_velocity is ReferenceVelocity.INLET
+    assert resolved_fittings[0].segment_id == "IN"
+
+    wrong_segment = dataclass_replace(fitting_input, segment_id="OUT")
+    wrong_resolution = dataclass_replace(resolution, fitting_input=wrong_segment)
+    wrong_package = RoutedCadPackage(
+        geometry=preliminary.geometry,
+        fitting_schedule=preliminary.fitting_schedule,
+        fitting_resolutions=(wrong_resolution,),
+    )
+    with pytest.raises(ValueError, match="requires segment 'IN'"):
+        wrong_package.fitting_inputs_for_network("SUP-TYPED-FITTING")
 
     network = DuctNetwork(
         "SUP-TYPED-FITTING",
         NetworkType.SUPPLY,
-        (DuctNode("SRC", NodeType.SOURCE), DuctNode("TERM", NodeType.TERMINAL)),
-        (DuctNetworkSegment("SEG-1", "SRC", "TERM", 7.0 / 0.3048, width_in=12.0, height_in=8.0),),
-        (DuctTerminal("T1", "TERM", 1000.0, pressure_loss_inwg=0.0),),
-        "SRC",
+        (
+            DuctNode("A", NodeType.SOURCE),
+            DuctNode("B", NodeType.JUNCTION),
+            DuctNode("C", NodeType.TERMINAL),
+        ),
+        (
+            DuctNetworkSegment("IN", "A", "B", 2.0 / 0.3048, width_in=12.0, height_in=8.0),
+            DuctNetworkSegment("OUT", "B", "C", 2.0 / 0.3048, width_in=12.0, height_in=8.0),
+        ),
+        (DuctTerminal("T1", "C", 1000.0, pressure_loss_inwg=0.0),),
+        "A",
     )
     result = EngineeringOrchestrator().calculate(
         network,
@@ -570,14 +595,17 @@ def test_routed_schedule_typed_fitting_is_added_to_p4_segment_loss_exactly_once(
     assert len(result.fitting_results) == 1
     fitting_loss = result.fitting_results[0].pressure_loss_inwg
     assert fitting_loss > 0
-    segment_loss = result.network_result.segments[0].sizing_result.fitting_loss_inwg
-    assert segment_loss == pytest.approx(fitting_loss)
+    segment_rows = {item.segment_id: item.sizing_result for item in result.network_result.segments}
+    assert segment_rows["IN"].fitting_loss_inwg == pytest.approx(fitting_loss)
+    assert segment_rows["OUT"].fitting_loss_inwg == pytest.approx(0.0)
     assert result.critical_path.critical_path_pressure_loss_inwg == pytest.approx(
-        result.network_result.segments[0].sizing_result.total_modeled_loss_inwg
+        segment_rows["IN"].total_modeled_loss_inwg
+        + segment_rows["OUT"].total_modeled_loss_inwg
     )
     assert result.fan_result.component_pressure_loss_inwg == pytest.approx(
         result.critical_path.critical_path_pressure_loss_inwg
     )
+
 
 
 def test_package_validates_reselected_dimensions_without_inventing_tee_ports():
