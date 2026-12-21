@@ -153,22 +153,15 @@ class EquipmentSelectionEngine:
             airflow_point = float(flow_row[1]) if flow_row and flow_row[1] is not None else None
             if airflow_point is not None and airflow_point <= 0:
                 airflow_point = None
-            cooling_esp = (
-                float(cap_row[2])
-                if cap_row is not None and cap_row[2] is not None else None
-            )
-            same_operating_point = bool(
-                airflow_esp is not None
-                and cooling_esp is not None
-                and math.isclose(airflow_esp, cooling_esp, rel_tol=0.0, abs_tol=0.005)
-            )
             metadata = {
                 "equipment_model_id": mid, "model": model, "catalog": label,
                 "catalog_prefix": prefix, "fan_speed_requested": request.fan_speed,
                 "fan_speed_resolved": fan_to_use, "airflow_cfm": airflow_point,
                 "airflow_esp_inwg": airflow_esp,
-                "cooling_esp_inwg": cooling_esp,
-                "operating_point_reconciled": same_operating_point,
+                "cooling_esp_inwg": (
+                    float(cap_row[2])
+                    if cap_row is not None and cap_row[2] is not None else None
+                ),
                 "requested_esp_inwg": request.required_esp,
                 "airflow_source": f"{label} airflow-point table" if flow_row else "airflow point unavailable",
                 "airflow_provenance": "unverified_catalog_point" if airflow_point is not None else "unknown_unverified",
@@ -229,13 +222,6 @@ class EquipmentSelectionEngine:
                     reasons.append(
                         "cooling operating point below required ESP"
                     )
-                if (
-                    airflow_esp is not None and cooling_esp is not None
-                    and not same_operating_point
-                ):
-                    reasons.append(
-                        "airflow and cooling performance rows do not share the same ESP operating point"
-                    )
             ok_cap = (cap >= request.required_capacity if request.required_capacity else True) \
                 and not anomaly_excluded
             ok_sens = sens_cap >= request.required_sensible_capacity \
@@ -249,7 +235,6 @@ class EquipmentSelectionEngine:
                     and cap_row is not None
                     and cap_row[2] is not None
                     and cap_row[2] >= request.required_esp - eps
-                    and same_operating_point
                 )
             else:
                 ok_esp = maxesp is None or maxesp >= request.required_esp
