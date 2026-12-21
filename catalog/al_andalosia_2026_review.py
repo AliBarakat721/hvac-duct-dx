@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from .al_andalosia_2026 import load_packaged_catalog, validate_dataset
+from .review_status import OWNER_REVIEWED_FAMILIES
 
 
 def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -20,6 +21,11 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
         raw = point.get("raw_values") or {}
         rows.append({
             "family": point.get("family", ""),
+            "owner_review_status": (
+                "OWNER_REVIEWED"
+                if point.get("family") in OWNER_REVIEWED_FAMILIES
+                else "PENDING_OWNER_REVIEW"
+            ),
             "model": point.get("model_id", ""),
             "variant": point.get("variant", ""),
             "size": raw.get("SIZE", point.get("size_label", "")),
@@ -44,7 +50,19 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
         "record_count": len(rows),
         "structural_validation_errors": issues,
         "automatic_selection_approved": dataset.get("automatic_selection_approved") is True,
-        "source_data_user_reviewed": True,
+        "source_data_user_reviewed": all(
+            point.get("family") in OWNER_REVIEWED_FAMILIES
+            for point in dataset.get("operating_points", [])
+        ),
+        "source_data_user_reviewed_families": sorted(OWNER_REVIEWED_FAMILIES),
+        "source_data_user_reviewed_record_count": sum(
+            point.get("family") in OWNER_REVIEWED_FAMILIES
+            for point in dataset.get("operating_points", [])
+        ),
+        "source_data_review_pending_families": sorted({
+            point.get("family", "") for point in dataset.get("operating_points", [])
+            if point.get("family") not in OWNER_REVIEWED_FAMILIES
+        }),
         "source_pdf_count": len(manifest.get("source_documents", [])),
     }
     return rows, metadata
@@ -75,9 +93,9 @@ def create_review_dialog(parent=None):
         else f"Structural validation: {len(metadata['structural_validation_errors'])} issue(s)"
     )
     owner_review = (
-        "Source values reviewed by repository owner"
-        if metadata["source_data_user_reviewed"]
-        else "Source transcription review pending"
+        f"Owner-reviewed: {metadata['source_data_user_reviewed_record_count']} / "
+        f"{metadata['record_count']} records ({', '.join(metadata['source_data_user_reviewed_families'])}); "
+        f"pending families: {', '.join(metadata['source_data_review_pending_families']) or 'none'}"
     )
     summary = QLabel(
         f"{metadata['record_count']} source records · {metadata['source_pdf_count']} PDFs · "
@@ -99,7 +117,7 @@ def create_review_dialog(parent=None):
 
     headers = [
         "Family", "Model", "Size", "An", "AK", "Vn", "CFM", "Pt", "Th (raw)",
-        "NC (raw)", "PDF page", "Printed page", "Table", "Source row", "Status",
+        "NC (raw)", "PDF page", "Printed page", "Table", "Source row", "Owner review", "Status",
     ]
     table = QTableWidget(0, len(headers), dialog)
     table.setHorizontalHeaderLabels(headers)
@@ -124,7 +142,7 @@ def create_review_dialog(parent=None):
         table.setRowCount(len(filtered))
         columns = (
             "family", "model", "size", "an", "ak", "neck_velocity", "airflow", "pressure",
-            "throw", "sound", "pdf_page", "printed_page", "table", "row", "verification_status",
+            "throw", "sound", "pdf_page", "printed_page", "table", "row", "owner_review_status", "verification_status",
         )
         for row_index, row in enumerate(filtered):
             for column_index, key in enumerate(columns):
