@@ -880,7 +880,7 @@ def test_mixed_round_rectangular_critical_path_sums_each_shape_pressure_loss():
             item.straight_loss_inwg + item.fitting_loss_inwg
             for item in path.segment_losses
         )
-        assert path.terminal_loss_inwg == pytest.approx(terminal_loss)
+        assert path.terminal_pressure_loss_inwg == pytest.approx(terminal_loss)
         assert path.total_loss_inwg == pytest.approx(segment_total + terminal_loss)
     assert analysis.critical_path_pressure_loss_inwg == pytest.approx(
         max(item.total_loss_inwg for item in paths.values())
