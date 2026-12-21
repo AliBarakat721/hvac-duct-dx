@@ -62,7 +62,7 @@ Available catalogue copies conflict on terminal-velocity descriptions (including
 
 ### 3SCD and unsupported families
 
-The 3SCD table (printed p.14) independently reports total CFM, neck velocity in FPM, AK, side-A per-side CFM and separate throw ranges for sides A/B. Side-B per-side CFM is not published, so full directional airflow remains incomplete and automatic selection stays blocked. 3SCD uses its own AK evidence; it does not borrow 4SCD AK or geometric area. Its 18×18 AK=0.13 ft² is anomalous and withheld. A separate SCD3/AND-GI-SCD3 source with a dB(A) column is a different source/model and is not mapped to this 3SCD table or NC. 4CCD round-neck performance remains outside the current normalized operational families; do not map its fit dimensions to square 4SCD/3SCD models.
+The 3SCD table (printed p.14) independently reports total CFM, neck velocity in FPM, AK, side-A per-side CFM and separate throw ranges for sides A/B. Side-B per-side CFM is not published, so full directional airflow remains incomplete and automatic selection stays blocked. 3SCD uses its own AK evidence; it does not borrow 4SCD AK or geometric area. Its 18×18 AK=0.13 ft² is anomalous and withheld. A separate SCD3/AND-GI-SCD3 source has a dB(A) column, but its product-code/revision crosswalk to this 3SCD table is not established; it is not mapped to this table or NC. 4CCD round-neck performance remains outside the current normalized operational families; do not map its fit dimensions to square 4SCD/3SCD models.
 
 ### Catalog values and automatic selection
 
