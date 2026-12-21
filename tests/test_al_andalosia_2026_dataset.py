@@ -414,6 +414,7 @@ def test_2026_catalog_is_registered_pending_but_disabled_for_selection():
     from catalog.registry import (
         STATUS_PENDING,
         VALIDATION_UNVERIFIED,
+        VALIDATION_VALID,
         CatalogRegistry,
     )
 
@@ -427,11 +428,14 @@ def test_2026_catalog_is_registered_pending_but_disabled_for_selection():
 
     assert entry.enabled is False
     assert entry.import_status == STATUS_PENDING
-    assert entry.validation_status == VALIDATION_UNVERIFIED
-    assert entry.record_count == 0  # no rows are stored in SQLite yet
+    assert entry.validation_status == VALIDATION_VALID  # structural validation only
+    assert entry.record_count == 630  # packaged source records, not SQLite rows
     assert entry.metadata["stored_in_database"] is False
     assert entry.metadata["source_operating_point_count"] == 630
     assert entry.metadata["automatic_selection_approved"] is False
+    assert entry.metadata["source_data_user_reviewed"] is True
+    assert entry.metadata["engineering_selection_approved"] is False
+    assert entry.metadata["source_operating_point_count"] == entry.record_count
     assert entry not in registry.list(enabled=True)
 
 
