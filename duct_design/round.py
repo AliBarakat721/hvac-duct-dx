@@ -17,8 +17,10 @@ from .engine import (
     PA_PER_100FT_TO_IN_WG,
     PA_PER_IN_WG,
     DuctDesignCalculationError,
+    _DUCT_CATALOG,
     _finite_positive,
     _friction_factor,
+    _validate_roughness_selection,
     air_properties,
 )
 
@@ -37,6 +39,8 @@ class RoundDuctOptions:
     air_temperature_c: float = 20.0
     absolute_pressure_kpa: float = 101.325
     roughness_mm: float = 0.09
+    roughness_material: str | None = None
+    roughness_condition: str | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +82,7 @@ def validate_round_options(options: RoundDuctOptions) -> None:
     ):
         _finite_positive(name, value)
     _finite_positive("absolute roughness", options.roughness_mm, allow_zero=True)
+    _validate_roughness_selection(options)
     if options.max_diameter_in < options.min_diameter_in:
         raise DuctDesignCalculationError("Maximum diameter is below minimum diameter.")
     if not math.isfinite(options.air_temperature_c) or options.air_temperature_c <= -273.15:
@@ -102,8 +107,18 @@ def evaluate_round_duct(
         options.air_temperature_c, options.absolute_pressure_kpa
     )
     reynolds = density * velocity_m_s * diameter_m / viscosity
+    selected_roughness_mm = options.roughness_mm
+    if options.roughness_material is not None and options.roughness_condition is not None:
+        selected_roughness = _DUCT_CATALOG.get_duct_roughness(
+            options.roughness_material, options.roughness_condition
+        )
+        if selected_roughness is None:
+            raise DuctDesignCalculationError(
+                "The selected duct roughness material/condition is not present in the reference database."
+            )
+        selected_roughness_mm = float(selected_roughness["roughness_mm"])
     friction_factor, transitional = _friction_factor(
-        reynolds, diameter_m, options.roughness_mm / 1000.0
+        reynolds, diameter_m, selected_roughness_mm / 1000.0
     )
     dynamic_pressure_pa = 0.5 * density * velocity_m_s**2
     length_m = segment.length_ft * FT_TO_M
