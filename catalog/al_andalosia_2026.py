@@ -122,7 +122,7 @@ def validate_dataset(
             seen_rows.add(key)
 
         for field in ("airflow_value", "neck_velocity_value", "pressure_value",
-                      "throw_min", "throw_max", "sound_value"):
+                      "throw_min", "throw_max"):
             value = point.get(field)
             if value is not None and (
                 not isinstance(value, (int, float)) or not math.isfinite(value)
@@ -165,20 +165,33 @@ def validate_dataset(
                 errors.append(f"{prefix}.throw_terminal_velocity_unit is invalid")
 
         sound = point.get("sound_value")
-        if sound is not None and point.get("sound_metric") not in _SOUND_METRICS:
+        sound_metric = point.get("sound_metric")
+        if sound is not None and sound_metric not in _SOUND_METRICS:
             errors.append(f"{prefix}.sound_metric is missing or invalid")
-        if point.get("sound_metric") == "NC" and not isinstance(sound, str):
-            errors.append(f"{prefix}: NC must remain a label/string, not a dB(A) number")
-        if point.get("sound_metric") in {"LwA", "sound_power_dBA"} and point.get("sound_basis") != "sound_power":
+        if sound_metric == "NC":
+            if not isinstance(sound, str):
+                errors.append(f"{prefix}: NC must remain a label/string, not a dB(A) number")
+        elif sound is not None and (
+            not isinstance(sound, (int, float)) or not math.isfinite(sound)
+        ):
+            errors.append(f"{prefix}.sound_value must be numeric for non-NC metrics")
+        if sound_metric in {"LwA", "sound_power_dBA"} and point.get("sound_basis") != "sound_power":
             errors.append(f"{prefix}: sound power metric requires sound_basis='sound_power'")
-        if point.get("sound_metric") == "sound_pressure_dBA" and point.get("sound_basis") != "sound_pressure":
+        if sound_metric == "sound_pressure_dBA" and point.get("sound_basis") != "sound_pressure":
             errors.append(f"{prefix}: sound pressure metric requires sound_basis='sound_pressure'")
 
         # Geometry fields are intentionally independent: no An/AK/Aeff aliasing.
-        for field in ("neck_area_an_value", "area_factor_ak_value", "effective_area_value"):
+        for field in (
+            "an_value", "ak_value", "neck_area_an_value",
+            "area_factor_ak_value", "effective_area_value",
+        ):
             value = point.get(field)
-            if value is not None and (not isinstance(value, (int, float)) or value <= 0):
+            if value is not None and (
+                not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0
+            ):
                 errors.append(f"{prefix}.{field} must be positive when present")
+        if point.get("throw_label") is not None and not isinstance(point.get("throw_label"), str):
+            errors.append(f"{prefix}.throw_label must preserve the printed source label as text")
 
     return errors
 
