@@ -23,7 +23,7 @@ from integration.project_cad_export import (
 )
 
 
-def _snapshot():
+def _snapshot(*, round_duct=False):
     network = DuctNetworkExportSnapshot(
         network_id="SUP-1",
         network_type="SUPPLY",
@@ -35,7 +35,13 @@ def _snapshot():
             DuctNodeSnapshot("TERM", "TERMINAL"),
         ),
         segments=(
-            DuctSegmentSnapshot("SEG-1", "SRC", "TERM", 32.8, 500.0, 12.0, 8.0),
+            DuctSegmentSnapshot(
+                "SEG-1", "SRC", "TERM", 32.8, 500.0,
+                None if round_duct else 12.0,
+                None if round_duct else 8.0,
+                duct_shape="ROUND" if round_duct else "RECTANGULAR",
+                diameter_in=12.0 if round_duct else None,
+            ),
         ),
         dependency_status="CURRENT",
     )
@@ -170,5 +176,32 @@ def test_project_mutation_invalidates_cached_route_and_exports():
     assert not page.p6_schedule_button.isEnabled()
     assert not page.p6_preview.scene.items()
     assert page.p6_route_button.isEnabled()
+    page.close()
+    app.processEvents()
+
+
+
+def test_cad_page_runs_round_route_resize_and_clearance_workflow():
+    app = QApplication.instance() or QApplication([])
+    page = CadIntegrationPage()
+    page.set_spatial_routing_snapshot_provider(lambda: _snapshot(round_duct=True))
+    page.p6_obstacle_layers.setPlainText("A-WALL")
+
+    assert page.generate_spatial_routes(), page.p6_status.text()
+    route = page._p6_routing_result.networks[0].routes[0]
+    selected_width_in, selected_height_in = page._p6_dimension_overrides[
+        ("SUP-1", "SEG-1")
+    ]
+
+    assert selected_width_in == pytest.approx(selected_height_in)
+    assert route.required_width_m == pytest.approx(selected_width_in * 0.0254)
+    assert selected_width_in > 0
+    assert page.p6_export_button.isEnabled()
+    assert page.p6_schedule_button.isEnabled()
+    assert any(
+        item.layer == "HVAC_DUCT_SUPPLY_OUTLINE"
+        for item in page._p6_package.geometry.entities
+    )
+
     page.close()
     app.processEvents()
