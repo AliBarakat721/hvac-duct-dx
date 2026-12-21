@@ -3,6 +3,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .boundary import FanBoundaryInventory
 
 
 class FanSystemType(StrEnum):
@@ -63,6 +67,8 @@ class PressureContribution:
     network_id: str | None = None
     segment_id: str | None = None
     reference_velocity_fpm: float | None = None
+    source_reference: str | None = None
+    source_revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -91,7 +97,9 @@ class FanPressureInput:
     inlet_velocity_fpm: float | None = None
     outlet_velocity_fpm: float | None = None
     boundaries_defined: bool = False
+    # Deprecated compatibility field; it is never trusted as inventory evidence.
     known_components_complete: bool = False
+    boundary_inventory: FanBoundaryInventory | None = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +116,8 @@ class PressureBudgetLine:
     network_id: str | None
     segment_id: str | None
     reference_velocity_fpm: float | None
+    source_reference: str | None = None
+    source_revision: str | None = None
 
 
 @dataclass(frozen=True)

@@ -57,7 +57,25 @@ def main(mode: str, prefix: Path) -> None:
             "inlet_velocity_fpm": 500, "outlet_velocity_fpm": 800,
             "boundaries_defined": True, "known_components_complete": True,
         }
+        component_types = [
+            "FILTER", "COOLING_COIL", "HEATING_COIL", "DAMPER",
+            "EQUIPMENT", "LOUVER", "ATTENUATOR", "OTHER",
+        ]
+        workflow["fan_boundary"]["inventory"] = {
+            "fan_id": "RT08-FAN", "arrangement": "DRAW_THROUGH",
+            "inlet_reference": "fan inlet plane", "outlet_reference": "fan outlet plane",
+            "reviewed_component_types": component_types,
+            "components": [
+                {
+                    "component_id": f"{kind}-NONE",
+                    "component_type": kind,
+                    "disposition": "NOT_INSTALLED",
+                }
+                for kind in component_types
+            ],
+        }
         page.engineering_input.setPlainText(json.dumps(workflow, indent=2))
+        page.fan_boundary_input.setPlainText(json.dumps(workflow["fan_boundary"], indent=2))
         QTest.mouseClick(page.calculate_network_button, Qt.MouseButton.LeftButton)
         app.processEvents()
         result = page._engineering_result

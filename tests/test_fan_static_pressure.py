@@ -30,8 +30,54 @@ from duct_design import (
 )
 
 
+from duct_design.fan.boundary import (
+    EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+    FanBoundaryInventory,
+    FanBoundaryInventoryItem,
+    FanEquipmentArrangement,
+    InventoryDisposition,
+)
+
+
+def _inventory_for_paths(paths, fan_id, inlet_reference, outlet_reference):
+    components = []
+    installed_types = set()
+    seen_ids = set()
+    for pressure_path in paths:
+        for contribution in pressure_path.contributions:
+            try:
+                kind = PressureComponentType(contribution.component_type)
+                boundary = BoundaryClassification(contribution.boundary)
+            except (TypeError, ValueError):
+                continue
+            if kind not in EQUIPMENT_BOUNDARY_COMPONENT_TYPES or contribution.component_id in seen_ids:
+                continue
+            seen_ids.add(contribution.component_id)
+            installed_types.add(kind)
+            components.append(FanBoundaryInventoryItem(
+                contribution.component_id, kind, InventoryDisposition.INSTALLED, boundary,
+            ))
+    for kind in EQUIPMENT_BOUNDARY_COMPONENT_TYPES:
+        if kind not in installed_types:
+            components.append(FanBoundaryInventoryItem(
+                f"NOT-INSTALLED-{kind.value}", kind, InventoryDisposition.NOT_INSTALLED,
+            ))
+    return FanBoundaryInventory(
+        fan_id=fan_id,
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference=inlet_reference or "fan inlet plane",
+        outlet_reference=outlet_reference or "fan outlet plane",
+        reviewed_component_types=tuple(EQUIPMENT_BOUNDARY_COMPONENT_TYPES),
+        components=tuple(components),
+    )
+
+
 def component(component_id, loss, unit=PressureUnit.IN_WG, *, kind=PressureComponentType.EQUIPMENT, boundary=BoundaryClassification.EXTERNAL, source=PressureDataSource.MANUFACTURER, airflow=1000):
-    return PressureContribution(component_id, kind, loss, unit, airflow, source, boundary)
+    return PressureContribution(
+        component_id, kind, loss, unit, airflow, source, boundary,
+        source_reference="test-manufacturer-submittal",
+        source_revision="TEST-REV-1",
+    )
 
 
 def path(path_id, system_type, *components, airflow=1000):
@@ -39,15 +85,24 @@ def path(path_id, system_type, *components, airflow=1000):
 
 
 def fan_input(system_type, paths, **kwargs):
+    paths = tuple(paths)
+    fan_id = kwargs.pop("fan_id", "FAN-1")
+    inlet_reference = kwargs.pop("fan_inlet_reference", "fan inlet plane")
+    outlet_reference = kwargs.pop("fan_outlet_reference", "fan outlet plane")
+    known_components_complete = kwargs.pop("known_components_complete", True)
+    inventory = kwargs.pop("boundary_inventory", None)
+    if inventory is None and known_components_complete:
+        inventory = _inventory_for_paths(paths, fan_id, inlet_reference, outlet_reference)
     return FanPressureInput(
-        fan_id="FAN-1",
+        fan_id=fan_id,
         system_type=system_type,
         design_airflow_cfm=1000,
-        paths=tuple(paths),
-        fan_inlet_reference=kwargs.pop("fan_inlet_reference", "fan inlet plane"),
-        fan_outlet_reference=kwargs.pop("fan_outlet_reference", "fan outlet plane"),
+        paths=paths,
+        fan_inlet_reference=inlet_reference,
+        fan_outlet_reference=outlet_reference,
         boundaries_defined=kwargs.pop("boundaries_defined", True),
-        known_components_complete=kwargs.pop("known_components_complete", True),
+        known_components_complete=known_components_complete,
+        boundary_inventory=inventory,
         inlet_velocity_fpm=kwargs.pop("inlet_velocity_fpm", 0.0),
         outlet_velocity_fpm=kwargs.pop("outlet_velocity_fpm", 0.0),
         **kwargs,
@@ -75,6 +130,45 @@ def test_simple_supply_budget_separates_external_and_internal_losses():
     assert result.fan_total_pressure_inwg == pytest.approx(expected_components + result.outlet_velocity_pressure_inwg - result.inlet_velocity_pressure_inwg)
     assert result.fesp_is_authoritative is False
     assert result.status is FanCalculationStatus.COMPLETE_MODELLED
+
+
+def test_legacy_boolean_cannot_authorize_direct_fan_engine_call():
+    result = calculate_fan_pressure(FanPressureInput(
+        fan_id="FAN-LEGACY",
+        system_type=FanSystemType.SUPPLY,
+        design_airflow_cfm=1000,
+        paths=(path("S", FanSystemType.SUPPLY, component("D", 0.5)),),
+        fan_inlet_reference="fan inlet plane",
+        fan_outlet_reference="fan outlet plane",
+        inlet_velocity_fpm=0.0,
+        outlet_velocity_fpm=0.0,
+        boundaries_defined=True,
+        known_components_complete=True,
+        boundary_inventory=None,
+    ))
+    assert result.status is FanCalculationStatus.INCOMPLETE
+    assert result.fan_total_pressure_inwg is None
+    assert result.fan_external_static_pressure_inwg is None
+    assert any(item.code == "fan-boundary-inventory-missing" for item in result.diagnostics)
+
+
+def test_untyped_inventory_payload_is_rejected_without_crashing():
+    result = calculate_fan_pressure(FanPressureInput(
+        fan_id="FAN-UNTYPED",
+        system_type=FanSystemType.SUPPLY,
+        design_airflow_cfm=1000,
+        paths=(path("S", FanSystemType.SUPPLY, component("D", 0.5)),),
+        fan_inlet_reference="fan inlet plane",
+        fan_outlet_reference="fan outlet plane",
+        inlet_velocity_fpm=0.0,
+        outlet_velocity_fpm=0.0,
+        boundaries_defined=True,
+        known_components_complete=True,
+        boundary_inventory={"is_complete": True},
+    ))
+    assert result.status is FanCalculationStatus.INCOMPLETE
+    assert result.fan_total_pressure_inwg is None
+    assert any(item.code == "fan-boundary-inventory-invalid" for item in result.diagnostics)
 
 
 def test_missing_boundaries_produces_preliminary_budget_not_false_fesp():

@@ -152,7 +152,28 @@ def test_qt_network_button_calculates_fan_pressure_from_critical_path(qt_app):
             for terminal in network.terminals
         ),
     )
-    page.engineering_input.setPlainText(network_json(network, fan=boundary))
+    # All equipment-side component classes are explicitly reviewed absent.
+    component_types = [
+        "FILTER", "COOLING_COIL", "HEATING_COIL", "DAMPER",
+        "EQUIPMENT", "LOUVER", "ATTENUATOR", "OTHER",
+    ]
+    boundary["inventory"] = {
+        "fan_id": "FAN-RT06",
+        "arrangement": "DRAW_THROUGH",
+        "inlet_reference": "fan inlet plane",
+        "outlet_reference": "fan outlet plane",
+        "reviewed_component_types": component_types,
+        "components": [
+            {
+                "component_id": f"{kind}-NONE",
+                "component_type": kind,
+                "disposition": "NOT_INSTALLED",
+            }
+            for kind in component_types
+        ],
+    }
+    page.engineering_input.setPlainText(network_json(network))
+    page.fan_boundary_input.setPlainText(json.dumps(boundary))
     QTest.mouseClick(page.calculate_network_button, Qt.MouseButton.LeftButton)
     qt_app.processEvents()
     result = page._engineering_result
@@ -169,6 +190,29 @@ def test_qt_network_button_calculates_fan_pressure_from_critical_path(qt_app):
 
 
 def test_orchestrator_propagates_typed_fitting_once_into_critical_and_fan_results():
+    from duct_design.fan import (
+        EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+        FanBoundaryInventory,
+        FanBoundaryInventoryItem,
+        FanEquipmentArrangement,
+        InventoryDisposition,
+    )
+
+    inventory = FanBoundaryInventory(
+        fan_id="FAN-RT",
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        reviewed_component_types=tuple(EQUIPMENT_BOUNDARY_COMPONENT_TYPES),
+        components=tuple(
+            FanBoundaryInventoryItem(
+                f"NOT-INSTALLED-{kind.value}",
+                kind,
+                InventoryDisposition.NOT_INSTALLED,
+            )
+            for kind in EQUIPMENT_BOUNDARY_COMPONENT_TYPES
+        ),
+    )
     network = DuctNetwork(
         "FIT-RT", NetworkType.SUPPLY,
         (DuctNode("SRC", NodeType.SOURCE), DuctNode("TERM", NodeType.TERMINAL)),
@@ -190,6 +234,7 @@ def test_orchestrator_propagates_typed_fitting_once_into_critical_and_fan_result
         outlet_reference="fan outlet plane", inlet_velocity_fpm=500,
         outlet_velocity_fpm=800, boundaries_defined=True,
         known_components_complete=True, air_density_kg_m3=1.2,
+        inventory=inventory,
     )
     result = EngineeringOrchestrator().calculate(
         network, options(), fittings=(fitting,), fan_boundary=boundary,
@@ -223,6 +268,101 @@ def test_orchestrator_propagates_typed_fitting_once_into_critical_and_fan_result
         EngineeringOrchestrator().calculate(
             duplicate_network, options(), fittings=(fitting,),
         )
+
+
+def test_orchestrator_accepts_verified_equipment_inventory_and_traces_source():
+    from duct_design.fan import (
+        EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+        BoundaryClassification,
+        FanBoundaryInventory,
+        FanBoundaryInventoryItem,
+        FanEquipmentArrangement,
+        InventoryDisposition,
+        PressureComponentType,
+        PressureContribution,
+        PressureDataSource,
+        PressureUnit,
+    )
+
+    reviewed = tuple(EQUIPMENT_BOUNDARY_COMPONENT_TYPES)
+    inventory = FanBoundaryInventory(
+        fan_id="FAN-VERIFIED",
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        reviewed_component_types=reviewed,
+        components=(
+            FanBoundaryInventoryItem(
+                "FILTER-01",
+                PressureComponentType.FILTER,
+                InventoryDisposition.INSTALLED,
+                BoundaryClassification.INTERNAL,
+            ),
+            *(
+                FanBoundaryInventoryItem(
+                    f"{kind.value}-NONE",
+                    kind,
+                    InventoryDisposition.NOT_INSTALLED,
+                )
+                for kind in reviewed
+                if kind is not PressureComponentType.FILTER
+            ),
+        ),
+    )
+    filter_contribution = PressureContribution(
+        component_id="FILTER-01",
+        component_type=PressureComponentType.FILTER,
+        pressure_loss=0.35,
+        pressure_unit=PressureUnit.IN_WG,
+        airflow_cfm=2500,
+        data_source=PressureDataSource.MANUFACTURER,
+        boundary=BoundaryClassification.INTERNAL,
+        source_reference="manufacturer-submittal-ahu-01",
+        source_revision="Rev-C",
+    )
+    boundary = FanBoundaryInput(
+        fan_id="FAN-VERIFIED",
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        inlet_velocity_fpm=500,
+        outlet_velocity_fpm=800,
+        boundaries_defined=True,
+        air_density_kg_m3=1.2,
+        inventory=inventory,
+        equipment_contributions=(filter_contribution,),
+    )
+    result = EngineeringOrchestrator().calculate(
+        supply_network(), options(), fan_boundary=boundary,
+    )
+    assert result.fan_result is not None
+    assert result.fan_result.status.value == "COMPLETE_MODELLED"
+    line = next(item for item in result.fan_result.lines if item.component_id == "FILTER-01")
+    assert line.pressure_loss_inwg == pytest.approx(0.35)
+    assert line.source_reference == "manufacturer-submittal-ahu-01"
+    assert line.source_revision == "Rev-C"
+
+
+def test_legacy_boolean_cannot_complete_fan_pressure_without_inventory():
+    boundary = FanBoundaryInput(
+        fan_id="FAN-LEGACY",
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        inlet_velocity_fpm=500,
+        outlet_velocity_fpm=800,
+        boundaries_defined=True,
+        known_components_complete=True,
+        air_density_kg_m3=1.2,
+    )
+    result = EngineeringOrchestrator().calculate(
+        supply_network(), options(), fan_boundary=boundary,
+    )
+    assert result.fan_result is not None
+    assert result.fan_result.status.value == "INCOMPLETE"
+    assert result.fan_result.fan_external_static_pressure_inwg is None
+    assert any(
+        item.code == "fan-boundary-inventory-missing"
+        for item in result.fan_result.diagnostics
+    )
 
 
 def test_fan_adapter_preserves_each_branch_airflow():
@@ -449,6 +589,9 @@ def test_qt_button_propagates_fitting_loss_once_to_network_and_report(qt_app):
     }
     page = DuctDesignTab()
     page.engineering_input.setPlainText(network_json(network, fittings=[fitting]))
+    fan_boundary = json.loads(page.fan_boundary_input.toPlainText())
+    fan_boundary["air_density_kg_m3"] = 1.2
+    page.fan_boundary_input.setPlainText(json.dumps(fan_boundary))
     QTest.mouseClick(page.calculate_network_button, Qt.MouseButton.LeftButton)
     qt_app.processEvents()
     result = page._engineering_result

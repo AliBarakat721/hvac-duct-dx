@@ -64,6 +64,35 @@ fan selection unless all required source evidence and boundaries are present.
 5. Prevent double counting between network sizing losses, typed fitting losses,
    equipment-internal losses, and externally mounted accessories.
 
+### P6.2-B — Complete fan-boundary inventory
+
+**P6.2-B implementation increment (typed contract):** `duct_design.fan.boundary`
+now defines immutable `FanBoundaryInventory`, `FanBoundaryInventoryItem`,
+`FanEquipmentArrangement`, and explicit `INSTALLED` / `NOT_INSTALLED` /
+`UNKNOWN` dispositions. Every equipment-side component class must be reviewed
+explicitly; an empty component list is valid only when all classes are explicitly
+declared reviewed and absent.
+
+Installed components must map to exactly one pressure contribution and match
+its component type, internal/external classification, airflow, source reference,
+and source revision. Missing, duplicated, unknown, undeclared, or mismatched
+items fail closed. `PressureContribution` and `PressureBudgetLine` now preserve
+source reference and revision in the calculation trace.
+
+The follow-on integration now exposes a dedicated Qt Fan Boundary JSON
+editor, persists/restores its content with project data, and passes its typed
+inventory plus source-backed equipment contributions through the
+`EngineeringWorkflowController` into the orchestrator and the fan-pressure
+engine. The fan-pressure engine independently validates the inventory against
+the selected fan ID, reference planes, and actual pressure-path contributions;
+direct engine callers cannot bypass this gate. Missing or invalid inventory
+produces an `INCOMPLETE` Fan Pressure status and suppresses total/external-static
+pressure outputs.
+The legacy caller-supplied `known_components_complete` Boolean is ignored
+when parsing workflow JSON and cannot authorize Fan Pressure. A focused
+integration test proves that setting the legacy Boolean to true without a
+validated inventory remains blocked.
+
 ### P6.2-C — Fan pressure calculation semantics
 
 1. Establish reviewed equations and reference planes for fan total pressure,

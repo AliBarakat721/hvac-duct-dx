@@ -8,6 +8,13 @@ not model or source-data uncertainty.
 import pytest
 
 import duct_design.engine as duct_engine
+from duct_design.fan.boundary import (
+    EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+    FanBoundaryInventory,
+    FanBoundaryInventoryItem,
+    FanEquipmentArrangement,
+    InventoryDisposition,
+)
 from duct_design import (
     BoundaryClassification,
     CoefficientSource,
@@ -107,6 +114,26 @@ def test_fan_pressure_budget_and_velocity_correction_benchmark():
     rho*V^2/2 at 1.2 kg/m3 and velocities 800/400 fpm. Expected total is
     0.632032326128 in.w.g.; external-only static budget is 0.401463075976.
     """
+    inventory = FanBoundaryInventory(
+        fan_id="B-FAN-01",
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference="B-INLET",
+        outlet_reference="B-OUTLET",
+        reviewed_component_types=tuple(EQUIPMENT_BOUNDARY_COMPONENT_TYPES),
+        components=tuple(
+            FanBoundaryInventoryItem(
+                "B-INT-01" if kind is PressureComponentType.FILTER else f"NOT-INSTALLED-{kind.value}",
+                kind,
+                (
+                    InventoryDisposition.INSTALLED
+                    if kind is PressureComponentType.FILTER
+                    else InventoryDisposition.NOT_INSTALLED
+                ),
+                BoundaryClassification.INTERNAL if kind is PressureComponentType.FILTER else None,
+            )
+            for kind in EQUIPMENT_BOUNDARY_COMPONENT_TYPES
+        ),
+    )
     result = calculate_fan_pressure(
         FanPressureInput(
             fan_id="B-FAN-01",
@@ -136,6 +163,8 @@ def test_fan_pressure_budget_and_velocity_correction_benchmark():
                             airflow_cfm=1000,
                             data_source=PressureDataSource.MANUFACTURER,
                             boundary=BoundaryClassification.INTERNAL,
+                            source_reference="B-FILTER-submittal",
+                            source_revision="Rev-B",
                         ),
                     ),
                 ),
@@ -147,6 +176,7 @@ def test_fan_pressure_budget_and_velocity_correction_benchmark():
             outlet_velocity_fpm=800,
             boundaries_defined=True,
             known_components_complete=True,
+            boundary_inventory=inventory,
         )
     )
 

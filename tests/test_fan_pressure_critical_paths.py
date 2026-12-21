@@ -12,6 +12,11 @@ from duct_design.network.pressure_analysis import (
 
 from duct_design.fan import (
     BoundaryClassification,
+    EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+    FanBoundaryInventory,
+    FanBoundaryInventoryItem,
+    FanEquipmentArrangement,
+    InventoryDisposition,
     FanPressureInput,
     FanPressurePath,
     FanSystemType,
@@ -50,6 +55,21 @@ def _path(path_id, system_type, loss, *, airflow=400.0, external=True):
 
 
 def _input(paths, system_type=FanSystemType.SUPPLY):
+    inventory = FanBoundaryInventory(
+        fan_id="FAN-1",
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        reviewed_component_types=tuple(EQUIPMENT_BOUNDARY_COMPONENT_TYPES),
+        components=tuple(
+            FanBoundaryInventoryItem(
+                f"NOT-INSTALLED-{kind.value}",
+                kind,
+                InventoryDisposition.NOT_INSTALLED,
+            )
+            for kind in EQUIPMENT_BOUNDARY_COMPONENT_TYPES
+        ),
+    )
     return FanPressureInput(
         fan_id="FAN-1",
         system_type=system_type,
@@ -61,6 +81,7 @@ def _input(paths, system_type=FanSystemType.SUPPLY):
         outlet_velocity_fpm=0.0,
         boundaries_defined=True,
         known_components_complete=True,
+        boundary_inventory=inventory,
     )
 
 
@@ -176,6 +197,9 @@ def test_invalid_fan_design_airflow_returns_incomplete_without_raising():
             outlet_velocity_fpm=0.0,
             boundaries_defined=True,
             known_components_complete=True,
+            boundary_inventory=_input(
+                (_path("VALIDATION", FanSystemType.SUPPLY, 0.8, airflow=500),)
+            ).boundary_inventory,
         )
     )
 

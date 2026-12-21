@@ -158,6 +158,26 @@ class DuctDesignTab(QWidget):
         self.engineering_input.setMinimumHeight(180)
         self.engineering_input.setPlainText(self._default_network_json())
         network_layout.addWidget(self.engineering_input)
+
+        fan_boundary_group = QGroupBox("Fan Boundary — verified equipment inventory")
+        fan_boundary_layout = QVBoxLayout(fan_boundary_group)
+        fan_boundary_help = QLabel(
+            "Edit the fan reference planes, equipment arrangement, explicit INSTALLED / "
+            "NOT_INSTALLED declarations, and source-backed pressure contributions here. "
+            "The legacy known_components_complete Boolean is ignored; only the validated "
+            "inventory can complete Fan Pressure eligibility."
+        )
+        fan_boundary_help.setWordWrap(True)
+        fan_boundary_help.setObjectName("hint")
+        fan_boundary_layout.addWidget(fan_boundary_help)
+        self.fan_boundary_input = QPlainTextEdit()
+        self.fan_boundary_input.setObjectName("fanBoundaryInventoryInput")
+        self.fan_boundary_input.setTabChangesFocus(False)
+        self.fan_boundary_input.setMinimumHeight(150)
+        self.fan_boundary_input.setPlainText(self._default_fan_boundary_json())
+        fan_boundary_layout.addWidget(self.fan_boundary_input)
+        network_layout.addWidget(fan_boundary_group)
+
         integration_actions = QHBoxLayout()
         integration_actions.addWidget(QLabel("Selection Cart system"))
         self.integration_system_combo = QComboBox()
@@ -368,6 +388,7 @@ class DuctDesignTab(QWidget):
         self.sizing_workspace_layout.addWidget(results_group, 1)
         self.segment_table.itemChanged.connect(self._mark_stale)
         self.engineering_input.textChanged.connect(self._engineering_inputs_changed)
+        self.fan_boundary_input.textChanged.connect(self._engineering_inputs_changed)
         for widget in (
             self.max_velocity, self.max_friction, self.min_height, self.max_height,
             self.min_width, self.max_width, self.size_step, self.max_aspect,
@@ -798,16 +819,40 @@ class DuctDesignTab(QWidget):
             "fittings": [],
             "fan_boundary": {
                 "fan_id": "FAN-1", "air_density_kg_m3": 1.204,
-                "boundaries_defined": False, "known_components_complete": False,
+                "boundaries_defined": False,
                 "inlet_reference": None, "outlet_reference": None,
                 "inlet_velocity_fpm": None, "outlet_velocity_fpm": None,
             },
         }, indent=2)
 
+    @staticmethod
+    def _default_fan_boundary_json() -> str:
+        return json.dumps({
+            "fan_id": "FAN-1",
+            "inlet_reference": None,
+            "outlet_reference": None,
+            "inlet_velocity_fpm": None,
+            "outlet_velocity_fpm": None,
+            "boundaries_defined": False,
+            "air_density_kg_m3": 1.204,
+            "air_density_unit": "kg/m3",
+            "inventory": None,
+            "equipment_contributions": [],
+        }, indent=2)
+
+    def _engineering_workflow_source(self) -> str:
+        """Combine the network and dedicated Fan Boundary editor as one input."""
+        workflow = json.loads(self.engineering_input.toPlainText())
+        boundary = json.loads(self.fan_boundary_input.toPlainText())
+        if not isinstance(workflow, dict) or not isinstance(boundary, dict):
+            raise ValueError("Network workflow and Fan Boundary inputs must be JSON objects.")
+        workflow["fan_boundary"] = boundary
+        return json.dumps(workflow, ensure_ascii=False)
+
     def calculate_connected_network(self, *, show_dialog: bool = True) -> bool:
         """UI action -> controller -> orchestrator -> domain engines -> result model."""
         try:
-            result = self.engineering_controller.calculate_from_json(self.engineering_input.toPlainText())
+            result = self.engineering_controller.calculate_from_json(self._engineering_workflow_source())
         except (EngineeringWorkflowError, ValueError, TypeError) as exc:
             self._clear_engineering_result()
             self.engineering_status.setText(f"Calculation not completed: {exc}")
@@ -827,7 +872,7 @@ class DuctDesignTab(QWidget):
         fan = result.fan_result
         fan_text = f"Fan pressure: {fan.status.value}" if fan else "Fan pressure: unavailable for this network type or incomplete critical path"
         if fan and fan.fan_total_pressure_inwg is None:
-            fan_text += " (boundary velocities/required inputs missing; no zero default applied)"
+            fan_text += " (required boundary or inventory evidence missing; no zero default applied)"
         self.engineering_status.setText(
             f"{result.network_result.network_type.value} {result.network_result.network_id}: "
             f"{result.network_result.calculated_airflow_cfm:g} CFM; "
@@ -862,6 +907,7 @@ class DuctDesignTab(QWidget):
         """Return engineering inputs and the current result snapshot for project save."""
         return {
             "input_json": self.engineering_input.toPlainText(),
+            "fan_boundary_json": self.fan_boundary_input.toPlainText(),
             "result_snapshot": to_primitive(self._engineering_result) if self._engineering_result else None,
             "cart_result_snapshot": self._cart_result_snapshot,
             "roughness_selection": {
@@ -886,6 +932,11 @@ class DuctDesignTab(QWidget):
         if not isinstance(source, str):
             raise ValueError("Saved engineering input_json must be a string.")
         self.engineering_input.setPlainText(source)
+        fan_boundary_source = payload.get("fan_boundary_json")
+        self.fan_boundary_input.setPlainText(
+            fan_boundary_source if isinstance(fan_boundary_source, str)
+            else self._default_fan_boundary_json()
+        )
         roughness_selection = payload.get("roughness_selection")
         if isinstance(roughness_selection, dict):
             roughness_mm = roughness_selection.get("roughness_mm", 0.09)

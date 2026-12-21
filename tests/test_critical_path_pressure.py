@@ -3,6 +3,13 @@ from dataclasses import replace
 
 import pytest
 
+from duct_design.fan.boundary import (
+    EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+    FanBoundaryInventory,
+    FanBoundaryInventoryItem,
+    FanEquipmentArrangement,
+    InventoryDisposition,
+)
 from duct_design import (
     DuctDesignOptions,
     EngineeringOrchestrator,
@@ -19,6 +26,24 @@ from duct_design import (
     analyze_critical_path,
     calculate_duct_network,
 )
+
+
+def _empty_inventory(fan_id, inlet_reference, outlet_reference):
+    return FanBoundaryInventory(
+        fan_id=fan_id,
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference=inlet_reference,
+        outlet_reference=outlet_reference,
+        reviewed_component_types=tuple(EQUIPMENT_BOUNDARY_COMPONENT_TYPES),
+        components=tuple(
+            FanBoundaryInventoryItem(
+                f"NOT-INSTALLED-{kind.value}",
+                kind,
+                InventoryDisposition.NOT_INSTALLED,
+            )
+            for kind in EQUIPMENT_BOUNDARY_COMPONENT_TYPES
+        ),
+    )
 
 
 def options():
@@ -248,6 +273,9 @@ def test_orchestrator_integrates_return_critical_path_into_fan_budget():
             outlet_velocity_fpm=0,
             boundaries_defined=True,
             known_components_complete=True,
+            inventory=_empty_inventory(
+                "FAN-1", "fan inlet plane", "fan outlet plane",
+            ),
         ),
     )
 
