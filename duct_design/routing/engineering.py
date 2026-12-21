@@ -12,6 +12,7 @@ from duct_design.network.models import (
     DuctShape, NodeType, NetworkType, NetworkValidationPolicy,
 )
 from duct_design.round import RoundDuctResult
+from equipment_selection.persistence import available_esp_evidence_is_valid
 
 from duct_design.network.network_engine import calculate_duct_network
 from duct_design.network.pressure_analysis import CriticalPathAnalysisResult, analyze_critical_path
@@ -22,20 +23,9 @@ from duct_design.routing.project_adapter import RoutedNetwork
 
 
 def _has_verified_esp_provenance(value: object, provenance: object) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and isfinite(value)
-        and value >= 0
-        and isinstance(provenance, Mapping)
-        and provenance.get("status") == "VERIFIED_CATALOG_OPERATING_POINT"
-        and provenance.get("value_inwg") == value
-        and all(
-            isinstance(provenance.get(key), str) and bool(provenance.get(key, "").strip())
-            for key in ("source", "catalog_id", "catalog_version")
-        )
-        and isinstance(provenance.get("catalog_sha256"), str)
-        and re.fullmatch(r"[0-9a-fA-F]{64}", provenance["catalog_sha256"]) is not None
+    return available_esp_evidence_is_valid(
+        value,
+        provenance if isinstance(provenance, Mapping) else None,
     )
 
 
