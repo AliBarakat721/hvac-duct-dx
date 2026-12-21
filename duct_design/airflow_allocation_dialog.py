@@ -128,14 +128,24 @@ class AirflowAllocationDialog(QDialog):
         self.required_label = QLabel("Not available")
         self.required_label.setWordWrap(True)
         self.airflow_spin = QDoubleSpinBox()
-        self.airflow_spin.setRange(0.1, 1_000_000.0)
+        self.airflow_spin.setRange(0.0, 1_000_000.0)
         self.airflow_spin.setDecimals(2)
         self.airflow_spin.setSuffix(" CFM")
-        self.airflow_spin.setValue(1.0)
+        self.airflow_spin.setSpecialValueText("Not entered")
+        self.airflow_spin.setValue(0.0)
+        self._hap_proposal_applied = False
+        self.use_hap_button = QPushButton("Copy HAP value as proposal")
+        self.use_hap_button.setToolTip(
+            "Copies the source HAP room airflow into the editable field. "
+            "It does not create an allocation until Add / Update is clicked."
+        )
+        airflow_row = QHBoxLayout()
+        airflow_row.addWidget(self.airflow_spin)
+        airflow_row.addWidget(self.use_hap_button)
         form.addRow("Confirmed equipment", self.equipment_combo)
         form.addRow("Approved canonical room", self.room_combo)
         form.addRow("HAP required airflow", self.required_label)
-        form.addRow("Explicit allocated airflow", self.airflow_spin)
+        form.addRow("Explicit allocated airflow", airflow_row)
         root.addLayout(form)
 
         actions = QHBoxLayout()
@@ -149,6 +159,8 @@ class AirflowAllocationDialog(QDialog):
 
         self.equipment_combo.currentIndexChanged.connect(self._refresh_rooms)
         self.room_combo.currentIndexChanged.connect(self._show_requirement)
+        self.use_hap_button.clicked.connect(self._copy_hap_airflow_as_proposal)
+        self.airflow_spin.valueChanged.connect(self._on_airflow_value_changed)
         self.add_button.clicked.connect(self._upsert_record)
         self.remove_button.clicked.connect(self._remove_selected)
         self.table.itemSelectionChanged.connect(self._load_selected)
@@ -182,17 +194,48 @@ class AirflowAllocationDialog(QDialog):
         self._show_requirement()
 
     def _show_requirement(self) -> None:
+        # A value entered for the previous room must never silently carry into
+        # another canonical room. The HAP action below is an explicit proposal.
+        self.airflow_spin.blockSignals(True)
+        self.airflow_spin.setValue(0.0)
+        self.airflow_spin.blockSignals(False)
+        self._hap_proposal_applied = False
         room_id = self.room_combo.currentData()
         room = self._rooms.get(str(room_id), {})
         required = room.get("required_airflow_cfm")
-        if required is None:
+        try:
+            required_value = float(required)
+        except (TypeError, ValueError):
+            required_value = math.nan
+        available = math.isfinite(required_value) and required_value > 0
+        self.use_hap_button.setEnabled(available)
+        if not available:
             self.required_label.setText(
                 "Not available from the confirmed HAP room record; no value inferred."
             )
         else:
-            self.required_label.setText(f"{float(required):,.2f} CFM (HAP source)")
-            if self._editing_pair is None:
-                self.airflow_spin.setValue(max(0.1, float(required)))
+            self.required_label.setText(
+                f"{required_value:,.2f} CFM (HAP source; reference only)"
+            )
+
+    def _on_airflow_value_changed(self, _value: float) -> None:
+        self._hap_proposal_applied = False
+
+    def _copy_hap_airflow_as_proposal(self) -> None:
+        room_id = self.room_combo.currentData()
+        room = self._rooms.get(str(room_id), {})
+        try:
+            required = float(room.get("required_airflow_cfm"))
+        except (TypeError, ValueError):
+            required = math.nan
+        if not math.isfinite(required) or required <= 0:
+            self.use_hap_button.setEnabled(False)
+            return
+        self.airflow_spin.setValue(required)
+        self._hap_proposal_applied = True
+        self.required_label.setText(
+            f"{required:,.2f} CFM (HAP source; copied as proposal, not yet allocated)"
+        )
 
     def _upsert_record(self) -> None:
         equipment_id = str(self.equipment_combo.currentData() or "")
@@ -203,6 +246,15 @@ class AirflowAllocationDialog(QDialog):
             QMessageBox.warning(
                 self, "Allocation unavailable",
                 "Select a confirmed equipment unit and an approved canonical room.",
+            )
+            return
+        allocated_airflow = float(self.airflow_spin.value())
+        if not math.isfinite(allocated_airflow) or allocated_airflow <= 0:
+            QMessageBox.warning(
+                self,
+                "Airflow required",
+                "Enter an explicit allocated airflow greater than 0 CFM. "
+                "The HAP requirement is reference data and is not copied automatically.",
             )
             return
         pair = (equipment_id, room_id)
@@ -216,7 +268,7 @@ class AirflowAllocationDialog(QDialog):
         record = {
             "equipment_id": equipment_id,
             "project_room_id": room_id,
-            "allocated_airflow": float(self.airflow_spin.value()),
+            "allocated_airflow": allocated_airflow,
             "airflow_unit": "CFM",
             "allocation_source": "user_explicit",
             "allocation_status": "valid",
@@ -231,6 +283,7 @@ class AirflowAllocationDialog(QDialog):
                 "hap_source": room.get("hap_source"),
                 "hap_source_report": room.get("hap_source_report"),
                 "hap_airflow": dict(room.get("hap_airflow_provenance") or {"present": False}),
+                "hap_airflow_used_as_proposal": self._hap_proposal_applied,
                 "room_source": room.get("room_source"),
                 "user_confirmed": True,
             },
@@ -261,7 +314,12 @@ class AirflowAllocationDialog(QDialog):
         room_index = self.room_combo.findData(record.get("project_room_id"))
         if room_index >= 0:
             self.room_combo.setCurrentIndex(room_index)
-        self.airflow_spin.setValue(float(record.get("allocated_airflow") or 1.0))
+        self.airflow_spin.setValue(float(record.get("allocated_airflow") or 0.0))
+        provenance = record.get("provenance")
+        self._hap_proposal_applied = bool(
+            isinstance(provenance, Mapping)
+            and provenance.get("hap_airflow_used_as_proposal") is True
+        )
         self._editing_pair = (
             str(record.get("equipment_id")), str(record.get("project_room_id"))
         )

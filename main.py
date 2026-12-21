@@ -1935,8 +1935,12 @@ class App(QMainWindow):
         from integration.airflow_allocation import (
             AirflowAllocationRecord,
             apply_room_airflow_allocations,
+            resolve_room_allocation_records,
         )
-        from integration.p4_dependency_coordinator import set_p4_allocations
+        from integration.p4_dependency_coordinator import (
+            invalidate_for_airflow_allocation_change,
+            set_p4_allocations,
+        )
 
         equipment_options = []
         room_options = []
@@ -2006,9 +2010,15 @@ class App(QMainWindow):
                     and str(getattr(hap_room, "system_id", "") or "") == system_id
                     else None
                 )
+                hap_airflow_valid = bool(
+                    hap_airflow is not None
+                    and hap_airflow.value is not None
+                    and getattr(hap_airflow, "state", None) == "extracted"
+                    and str(getattr(hap_airflow, "unit", "")).strip() == "m³/s"
+                )
                 required = (
                     float(hap_airflow.value) * CFM_PER_M3_S
-                    if hap_airflow is not None and hap_airflow.value is not None
+                    if hap_airflow_valid
                     else None
                 )
                 room_options.append({
@@ -2021,15 +2031,23 @@ class App(QMainWindow):
                     "hap_source_report": getattr(hap_room, "source_report", None),
                     "hap_airflow_provenance": (
                         {
+                            "present": True,
+                            "state": getattr(hap_airflow, "state", None),
+                            "unit": getattr(hap_airflow, "unit", None),
                             "source": getattr(hap_airflow, "source", None),
                             "source_section": getattr(hap_airflow, "source_section", None),
                             "source_line": getattr(hap_airflow, "source_line", None),
                             "raw_value": getattr(hap_airflow, "raw_value", None),
                             "raw_unit": getattr(hap_airflow, "raw_unit", None),
-                            "normalized_value_m3_s": float(hap_airflow.value),
-                            "conversion_factor_to_cfm": CFM_PER_M3_S,
+                            "normalized_value_m3_s": (
+                                float(hap_airflow.value) if hap_airflow_valid else None
+                            ),
+                            "conversion_factor_to_cfm": (
+                                CFM_PER_M3_S if hap_airflow_valid else None
+                            ),
+                            "validation": "accepted" if hap_airflow_valid else "blocked",
                         }
-                        if hap_airflow is not None and hap_airflow.value is not None
+                        if hap_airflow is not None
                         else {"present": False}
                     ),
                 })
@@ -2044,10 +2062,30 @@ class App(QMainWindow):
             )
             return False
 
+        # Hydrate the editor from the canonical Cart allocation records. The
+        # P4 list is only a downstream persistence mirror, never the editor's
+        # source of truth.
+        allocation_systems = sorted({
+            str(item.get("system_id") or "")
+            for item in equipment_options
+            if str(item.get("system_id") or "")
+        })
+        previous_payload = []
+        for allocation_system in allocation_systems:
+            resolved = resolve_room_allocation_records(
+                self.cart,
+                self._p4_state or {},
+                allocation_system,
+            )
+            previous_payload.extend(
+                item for item in resolved
+                if str(item.get("system_id") or "") == allocation_system
+            )
+
         dialog = AirflowAllocationDialog(
             equipment_options,
             room_options,
-            (self._p4_state or {}).get("airflow_allocations", ()),
+            previous_payload,
             self,
         )
         if dialog.exec() != QDialog.Accepted:
@@ -2060,7 +2098,7 @@ class App(QMainWindow):
             )
             previous = tuple(
                 AirflowAllocationRecord.from_dict(item)
-                for item in (self._p4_state or {}).get("airflow_allocations", ())
+                for item in previous_payload
             )
             context = self._equipment_context()
             from integration.project_relationships import (
@@ -2114,27 +2152,16 @@ class App(QMainWindow):
                 room_id for equipment_id, room_id in previous_by_pair
                 if (equipment_id, room_id) not in next_by_pair
             )
-            for room_id in changed_rooms:
-                saved = (self._p4_state or {}).get("diffuser_results", {}).get(room_id)
-                if isinstance(saved, dict):
-                    saved["dependency_status"] = "STALE"
-                    saved["stale_reason"] = (
-                        "Room airflow allocation changed; recalculate diffuser selection."
-                    )
-                    if isinstance(saved.get("diffuser_result"), dict):
-                        saved["diffuser_result"]["dependency_status"] = "STALE"
-                        saved["diffuser_result"]["dependency_reason"] = saved["stale_reason"]
-            for network_entry in ((self._p4_state or {}).get("networks") or {}).values():
-                if not isinstance(network_entry, dict):
-                    continue
-                snapshot = network_entry.get("result_snapshot")
-                if not isinstance(snapshot, dict):
-                    continue
-                if set(snapshot.get("mapped_room_ids") or ()).intersection(changed_rooms):
-                    snapshot["dependency_status"] = "STALE"
-                    snapshot["stale_reason"] = (
-                        "Room airflow allocation changed; recalculate the affected network."
-                    )
+            if changed_rooms:
+                invalidate_for_airflow_allocation_change(
+                    context,
+                    self._p4_state,
+                    affected_room_ids=tuple(sorted(changed_rooms)),
+                    reason=(
+                        "Room airflow allocation changed; recalculate diffuser "
+                        "selection and affected Supply/Return networks."
+                    ),
+                )
             set_p4_allocations(self._p4_state, allocations)
         except (KeyError, TypeError, ValueError, RuntimeError) as exc:
             QMessageBox.warning(
