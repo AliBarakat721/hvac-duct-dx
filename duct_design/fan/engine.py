@@ -310,6 +310,8 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
                 network_id=component.network_id or path.network_id,
                 segment_id=component.segment_id,
                 reference_velocity_fpm=component.reference_velocity_fpm,
+                source_reference=component.source_reference,
+                source_revision=component.source_revision,
             ))
         if math.isfinite(path_total) and math.isfinite(path_external_total):
             path_totals[path_type].append((path.path_id, path_total, path_external_total))
