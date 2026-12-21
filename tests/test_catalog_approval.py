@@ -61,7 +61,7 @@ def test_family_requires_supplier_verification_before_engineering_approval():
             catalog_id=source["catalog_id"],
             family="square_scd1_scd2_supply",
             source_revision=source["source_revision"],
-            source_sha256=source["source_sha256"],
+            source_bytes=source["source_bytes"],
             fingerprint=source["fingerprint"],
             approver="HVAC reviewer",
             rationale="Reviewed against the controlled manufacturer test basis.",
