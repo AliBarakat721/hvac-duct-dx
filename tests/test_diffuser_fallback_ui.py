@@ -250,8 +250,19 @@ def test_repeated_acceptance_is_rejected():
 def test_fallback_status_includes_required_metrics():
     from ui_shell import format_fallback_status
     html = format_fallback_status(_candidate_selection())
-    for text in ("CFM / diffuser", "Neck velocity", "Pressure drop", "Estimated NC", "T50"):
+    for text in ("CFM / diffuser", "Neck velocity", "Pressure drop", "Acoustic result", "Legacy T50 proxy"):
         assert text in html
+
+
+def test_fallback_status_does_not_label_db_a_as_estimated_nc():
+    from ui_shell import format_fallback_status
+    selection = _candidate_selection()
+    selection["nc"] = None
+    selection["nc_label"] = "Not published (dB(A), not NC)"
+    html = format_fallback_status(selection)
+    assert "Acoustic result:" in html
+    assert "Not published (dB(A), not NC)" in html
+    assert "Estimated NC" not in html
 
 
 def test_normal_compliant_layout_is_not_a_fallback():
