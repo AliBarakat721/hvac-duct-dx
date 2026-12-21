@@ -687,6 +687,8 @@ class ProjectNetworkWorkspace(QWidget):
             f"System: {entry.get('system_id') or snapshot.get('system_id') or 'Unassigned'}",
             f"Dependency status: {status}",
             f"Status reason: {reason or 'No stale/blocked reason recorded.'}",
+            f"Fan-result dependency status: {snapshot.get('fan_result_dependency_status') or 'Not separately tracked'}",
+            f"Fan-result stale reason: {snapshot.get('fan_result_stale_reason') or 'None recorded'}",
             f"Input fingerprint: {snapshot.get('input_fingerprint') or 'Unavailable'}",
             f"Result fingerprint: {snapshot.get('result_fingerprint') or 'Unavailable'}",
             f"Mapped canonical rooms: {', '.join(snapshot.get('mapped_room_ids') or []) or 'None recorded'}",
