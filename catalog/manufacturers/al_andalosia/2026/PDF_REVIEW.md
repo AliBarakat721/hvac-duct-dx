@@ -5,7 +5,7 @@ The exact archive and each PDF are fingerprinted in `manifest.json`.
 
 **Status vocabulary**
 - `visually_sampled`: selected pages were rendered and visually inspected; this is not a complete row transcription.
-- `text_layer_reviewed`: searchable text was inspected; drawings/tables may still require visual review.
+- `OCR_pass_completed`: searchable text was inspected; drawings/tables may still require visual review.
 - `inventory_only`: filename, page count and embedded-text coverage recorded; content extraction is still pending.
 - No row-level operating point is approved by this matrix.
 
@@ -17,12 +17,12 @@ The exact archive and each PDF are fingerprinted in `manifest.json`.
 | 02 Round Ceiling Diffuser | 11 | CCD supply performance: neck size/area, AK, velocity pressure, CFM, total pressure drop, throw, NC | visually_sampled (performance page 8) | Reconcile every operating point with the legacy CCD arrays; record source SHA and exact PDF/printed pages. |
 | 03 Swirl Diffuser | 27 | AND-GI-SW variants, square/round swirl, effective area, dimensions, plenum/spigot geometry, pressure-drop and sound-power curves | visually_sampled (selected geometry/performance pages) | Digitize graphs with traceable curve points; do not reuse CCD/4-way equations or assume plotted curves are table values. |
 | 04 Linear Slot Diffuser | 17 | AND-GI-SL80 tables; parallel/perpendicular discharge; 1/2, 3/4 and 1 inch slot widths; slot count, CFM, total pressure, throw, colour-coded sound bands | visually_sampled (PDF pp. 13–15) | Transcribe each table separately. Preserve pressure values exactly; flag non-monotonic printed pressure cells on PDF pp. 14–15 for supplier confirmation. |
-| 05 Linear Ceiling Diffuser | 10 | AND-GI-LCD1/LCD2; construction, blade/profile, plenum and installation geometry | text_layer_reviewed | Check whether any complete performance tables exist before creating selection curves. |
-| 06 Linear Bar Grille | 13 | AND-GI-LBG variants, blade/neck geometry, damper/accessory details, possible performance/certificate pages | text_layer_reviewed | Transcribe free area and any published airflow/pressure/acoustic tables; keep bar-grille family separate from linear slot. |
-| 07 Register (single/double deflection) | 16 | Blade deflection angles, face/core velocity, CFM, total pressure, throw; throw definitions include terminal-velocity criteria | text_layer_reviewed | Separate single and double deflection tables and each blade-angle condition; do not infer NC from non-NC acoustic values. |
+| 05 Linear Ceiling Diffuser | 10 | AND-GI-LCD1/LCD2; construction, blade/profile, plenum and installation geometry | OCR_pass_completed | Check whether any complete performance tables exist before creating selection curves. |
+| 06 Linear Bar Grille | 13 | AND-GI-LBG variants, blade/neck geometry, damper/accessory details, possible performance/certificate pages | OCR_pass_completed | Transcribe free area and any published airflow/pressure/acoustic tables; keep bar-grille family separate from linear slot. |
+| 07 Register (single/double deflection) | 16 | Blade deflection angles, face/core velocity, CFM, total pressure, throw; throw definitions include terminal-velocity criteria | OCR_pass_completed | Separate single and double deflection tables and each blade-angle condition; do not infer NC from non-NC acoustic values. |
 | 08 Floor and Perforated Floor Grill | 10 | Floor outlet dimensions, perforation/open area, construction and any published performance data | inventory_only | Review every page; extract load rating and installation constraints as well as air data. |
-| 08 Steel Floor Grill | 20 | Steel floor-grille construction and dimensions | text_layer_reviewed | Verify material, load/finish and open-area data; performance extraction pending. |
-| 12 Jet Nozzle | 11 | Nozzle sizes and performance tables with CFM, throw, pressure and NC; source notes specify throw condition | text_layer_reviewed | Transcribe each size/operating point and preserve its throw terminal-velocity condition and damper setting. |
+| 08 Steel Floor Grill | 20 | Steel floor-grille construction and dimensions | text_layer_available (16/20 pages) | Verify material, load/finish and open-area data; performance extraction pending. |
+| 12 Jet Nozzle | 11 | Nozzle sizes and performance tables with CFM, throw, pressure and NC; source notes specify throw condition | OCR_partial (performance pages 7–9 inspected) | Transcribe each size/operating point and preserve its throw terminal-velocity condition and damper setting. |
 | 13 Ball Jet Nozzle | 9 | Ball-jet outlet family | inventory_only | Extract aiming/deflection range and all performance curves before selection support. |
 | 14 Eye Ball Jet Nozzle | 8 | Eye-ball/adjustable jet outlet family | inventory_only | Extract orientation limits, dimensions and performance curves. |
 | 15 Drum Jet Nozzle | 7 | Drum-jet outlet family | inventory_only | Extract drum geometry, adjustment limits and performance curves. |
@@ -39,19 +39,19 @@ The exact archive and each PDF are fingerprinted in `manifest.json`.
 | 17 Non-return Damper Shutter | 11 | Backdraft direction, opening pressure and leakage data | inventory_only |
 | 18 Volume Damper | 23 | Damper dimensions, blade configuration, control and pressure data | inventory_only |
 | 19 Fire Damper | 15 | Fire rating, installation, actuator/fusible link and certification | inventory_only; safety-critical |
-| 20 Motorized Fire Smoke Damper | 16 | Actuator, electrical, fire/smoke and leakage data | text_layer_reviewed; safety-critical |
+| 20 Motorized Fire Smoke Damper | 16 | Actuator, electrical, fire/smoke and leakage data | text_layer_available (14/16 pages); safety-critical |
 | 20 Smoke Damper | 7 | Smoke rating, actuator and leakage data | inventory_only; safety-critical |
 | 21 Pressure Relief Damper | 10 | Start-open pressure, dimensions and relief performance | inventory_only |
 | 22 Duct Access Door | 11 | Door size, frame, gasket and pressure rating | inventory_only |
 | 23 Acoustic Louver | 6 | Octave-band insertion loss, pressure drop and face velocity | inventory_only |
 | 25 Operating Theater Plenum | 11 | Plenum/filter geometry, airflow uniformity and pressure drop | inventory_only; specialist application |
 | 26 Duct Heater | 10 | Heating capacity, electrical supply, airflow and safety interlocks | inventory_only; separate equipment selector |
-| 27 VAV Box | 65 | VAV minimum/maximum airflow, pressure, sound, actuator/controller and reheat data | text_layer_reviewed |
-| 28 Protective Grill | 4 | Protective-grille geometry, material and open area | text_layer_reviewed |
-| 29 Plenum Box | 5 | Plenum dimensions, inlet/spigot, insulation and damper options | text_layer_reviewed |
-| Duct Work | 36 | Duct construction and installation reference | text_layer_reviewed |
-| Company Profile | 34 | Manufacturer identity and provenance only | text_layer_reviewed |
-| Product List | 14 | Manufacturer product-family index | inventory_only |
+| 27 VAV Box | 65 | VAV minimum/maximum airflow, pressure, sound, actuator/controller and reheat data | text_layer_available (59/65 pages) |
+| 28 Protective Grill | 4 | Protective-grille geometry, material and open area | text_layer_available (3/4 pages) |
+| 29 Plenum Box | 5 | Plenum dimensions, inlet/spigot, insulation and damper options | text_layer_available (3/5 pages) |
+| Duct Work | 36 | Duct construction and installation reference | text_layer_available (36/36 pages; sparse extracted text) |
+| Company Profile | 34 | Manufacturer identity and provenance only | text_layer_available (3/34 pages) |
+| Product List | 14 | Manufacturer product-family index | text_layer_available (1/14 pages) |
 
 ## Cross-document engineering safeguards
 
