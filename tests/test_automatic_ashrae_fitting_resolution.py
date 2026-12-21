@@ -13,6 +13,7 @@ from duct_design.fitting.ashrae_database.models import (
 )
 from duct_design.fitting.ashrae_database.repository import AshraeFittingDatabase
 from duct_design.fitting.models import FittingType, ReferenceVelocity
+from duct_design.routing.cad_package import FittingScheduleEntry, RoutedCadPackage
 
 
 class _FakeDatabase(AshraeFittingDatabase):
@@ -455,3 +456,84 @@ def test_resolver_rejects_height_input_that_disagrees_with_fitting_geometry():
     assert result.status == "INSUFFICIENT_DATA"
     assert "inlet_height_in" in result.message
     assert result.fitting_input is None
+
+
+def _package_schedule_entry(fitting_id: str, network_id: str = "N"):
+    return FittingScheduleEntry(
+        fitting_id=fitting_id,
+        network_id=network_id,
+        fitting_type="ELBOW_90_RECTANGULAR",
+        node_id=None,
+        segment_id="S",
+        connected_segment_ids=("S",),
+        location_m=(0.0, 0.0),
+        inlet_width_in=12.0,
+        inlet_height_in=12.0,
+        outlet_width_in=12.0,
+        outlet_height_in=12.0,
+    )
+
+
+def test_routed_package_exposes_only_complete_network_fitting_sets():
+    fitting_n = object()
+    fitting_m = object()
+    package = RoutedCadPackage(
+        geometry=SimpleNamespace(entities=(object(),)),
+        fitting_schedule=(
+            _package_schedule_entry("N:F1", "N"),
+            _package_schedule_entry("M:F1", "M"),
+        ),
+        fitting_resolutions=(
+            SimpleNamespace(fitting_id="N:F1", fitting_input=fitting_n, status="RESOLVED"),
+            SimpleNamespace(fitting_id="M:F1", fitting_input=fitting_m, status="RESOLVED"),
+        ),
+    )
+    assert package.fitting_inputs_for_network("N") == (fitting_n,)
+    assert package.fitting_inputs_for_network("M") == (fitting_m,)
+    assert package.fitting_inputs == (fitting_n, fitting_m)
+
+
+def test_routed_package_rejects_missing_or_partial_resolution_sets():
+    entry = _package_schedule_entry("N:F1")
+    unresolved_package = RoutedCadPackage(
+        geometry=SimpleNamespace(entities=(object(),)),
+        fitting_schedule=(entry,),
+    )
+    with pytest.raises(ValueError, match="has not been resolved"):
+        unresolved_package.fitting_inputs_for_network("N")
+
+    partial_package = RoutedCadPackage(
+        geometry=SimpleNamespace(entities=(object(),)),
+        fitting_schedule=(entry, _package_schedule_entry("N:F2")),
+        fitting_resolutions=(
+            SimpleNamespace(fitting_id="N:F1", fitting_input=object(), status="RESOLVED"),
+        ),
+    )
+    with pytest.raises(ValueError, match="has not been resolved"):
+        partial_package.fitting_inputs_for_network("N")
+
+
+def test_routed_package_rejects_any_unresolved_fitting_in_network():
+    package = RoutedCadPackage(
+        geometry=SimpleNamespace(entities=(object(),)),
+        fitting_schedule=(_package_schedule_entry("N:F1"),),
+        fitting_resolutions=(
+            SimpleNamespace(
+                fitting_id="N:F1",
+                fitting_input=None,
+                status="INSUFFICIENT_DATA",
+                message="missing tee path",
+            ),
+        ),
+    )
+    with pytest.raises(ValueError, match="not fully calculable"):
+        package.fitting_inputs_for_network("N")
+
+
+def test_routed_package_returns_empty_for_network_without_fitting_schedule():
+    package = RoutedCadPackage(
+        geometry=SimpleNamespace(entities=(object(),)),
+        fitting_schedule=(),
+    )
+    assert package.fitting_inputs_for_network("N") == ()
+    assert package.fitting_inputs == ()
