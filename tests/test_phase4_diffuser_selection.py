@@ -39,12 +39,16 @@ def test_dynamic_catalog_can_be_added_and_disabled_without_engine_change():
                 "model_id": "AUR-24", "family": "AUR-supply", "neck_size": "12 in",
                 "airflow_cfm": 400, "total_pressure_inwg": 0.10,
                 "throw_max_ft": 16, "nc_numeric": 24, "verification_status": "verified",
+                "automatic_selection_approved": True,
+                "family_engine_approved": True,
                 "nc_basis_verified": True, "throw_basis_verified": True,
             },
             {
                 "model_id": "AUR-24", "family": "AUR-supply", "neck_size": "12 in",
                 "airflow_cfm": 500, "total_pressure_inwg": 0.12,
                 "throw_max_ft": 18, "nc_numeric": 25, "verification_status": "verified",
+                "automatic_selection_approved": True,
+                "family_engine_approved": True,
                 "nc_basis_verified": True, "throw_basis_verified": True,
             },
         ),
@@ -158,6 +162,8 @@ def test_quality_gate_rejects_unresolved_operating_point_data(overrides, require
         "model_id": "X", "family": "supply", "neck_size": "10 in",
         "airflow_cfm": 400, "total_pressure_inwg": 0.1,
         "throw_max_ft": 12, "nc_numeric": 25, "verification_status": "verified",
+                "automatic_selection_approved": True,
+                "family_engine_approved": True,
         "nc_basis_verified": True, "throw_basis_verified": True,
     }
     record.update(overrides)
@@ -172,6 +178,42 @@ def test_quality_gate_rejects_unresolved_operating_point_data(overrides, require
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
     assert any(expected in reason for reason in result.rejection_reasons)
 
+@pytest.mark.parametrize("approval_fields, expected", [
+    ({"automatic_selection_approved": False, "family_engine_approved": True},
+     "automatic_selection_approved"),
+    ({"automatic_selection_approved": True, "family_engine_approved": False},
+     "family_engine_approved"),
+    ({"automatic_selection_approved": None, "family_engine_approved": True},
+     "automatic_selection_approved"),
+    ({"automatic_selection_approved": True},
+     "family_engine_approved"),
+    ({}, "automatic_selection_approved"),
+])
+def test_automatic_selection_requires_explicit_catalog_and_family_approval(
+    approval_fields, expected,
+):
+    record = {
+        "model_id": "APPROVAL-GATE", "family": "supply", "neck_size": "10 in",
+        "airflow_cfm": 400, "total_pressure_inwg": 0.1,
+        "throw_max_ft": 12, "nc_numeric": 25,
+        "verification_status": "verified",
+        "automatic_selection_approved": True,
+        "family_engine_approved": True,
+        "nc_basis_verified": True, "throw_basis_verified": True,
+    }
+    record.update(approval_fields)
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="approval", manufacturer="Vendor", version="1", records=(record,),
+    ),))
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=500, catalog_id="approval",
+    ))
+
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any(expected in reason for reason in result.rejection_reasons)
+
+
 def test_interpolated_nc_uses_worse_verified_bracket_endpoint_for_limit():
     registry = DiffuserCatalogRegistry((DiffuserCatalog(
         catalog_id="acoustic-bracket", manufacturer="Vendor", version="1",
@@ -179,11 +221,15 @@ def test_interpolated_nc_uses_worse_verified_bracket_endpoint_for_limit():
             {"model_id": "X", "family": "supply", "neck_size": "10 in",
              "airflow_cfm": 400, "total_pressure_inwg": 0.10,
              "throw_max_ft": 12, "nc_numeric": 24,
-             "verification_status": "verified", "nc_basis_verified": True},
+             "verification_status": "verified",
+                "automatic_selection_approved": True,
+                "family_engine_approved": True, "nc_basis_verified": True},
             {"model_id": "X", "family": "supply", "neck_size": "10 in",
              "airflow_cfm": 500, "total_pressure_inwg": 0.20,
              "throw_max_ft": 20, "nc_numeric": 25,
-             "verification_status": "verified", "nc_basis_verified": True},
+             "verification_status": "verified",
+                "automatic_selection_approved": True,
+                "family_engine_approved": True, "nc_basis_verified": True},
         ),
     ),))
     service = DiffuserSelectionService(registry)
