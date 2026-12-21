@@ -119,14 +119,24 @@ _SQUARE_VENDOR_CFM = {
     24: (800, 1200, 1600, 2000, 2400, 2800, 3200, 3600),
 }
 
-# Evidence-B transcription of the 4SCD table's printed AK values. The 18x18
-# entry is anomalous (0.13 ft²) and is deliberately withheld from the numeric
-# record. Values 0.977/1.13 belong to 16-inch 4CCD round-neck rows on pp.24-25;
-# their "fits on square neck" values (18x18 / 21x21) are not 4SCD model sizes.
-# No AK value in this third-party catalogue copy is manufacturer-confirmed.
+# Evidence-B transcriptions from the independent 4SCD (p.11) and 3SCD (p.14)
+# square-diffuser tables. Both print the same size AK sequence. The 18x18
+# entry (0.13 ft²) is anomalous and is withheld from numeric records.
+# Values 0.977/1.13 belong to 16-inch 4CCD round-neck rows on pp.24-25; their
+# "fits on square neck" values are not 4SCD/3SCD square diffuser sizes.
+# No AK value in these third-party reproductions is manufacturer-confirmed.
 _SQUARE_AK_RAW_FT2: dict[int, float] = {
     6: 0.13, 9: 0.28, 12: 0.50, 15: 0.79,
     21: 1.54, 24: 2.00,
+}
+_3SCD_SIDE_A_CFM = {
+    6: (19, 28, 38, 47, 56, 66, 75, 85),
+    9: (42, 63, 84, 105, 126, 147, 168, 189),
+    12: (75, 113, 150, 188, 225, 263, 300, 338),
+    15: (117, 175, 235, 293, 350, 410, 469, 527),
+    18: (169, 253, 338, 422, 506, 591, 675, 760),
+    21: (230, 345, 459, 574, 689, 804, 919, 1033),
+    24: (300, 450, 600, 750, 900, 1050, 1200, 1350),
 }
 
 _THROW_NOTE = (
@@ -227,27 +237,37 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                     side_flow = (
                         float(_4SCD_SIDE_CFM[size][index])
                         if family == "4SCD" and size in _4SCD_SIDE_CFM
+                        else float(_3SCD_SIDE_A_CFM[size][index])
+                        if family == "3SCD" and direction == "a" and size in _3SCD_SIDE_A_CFM
                         else None
                     )
                     band = int(row[band_key][index])
-                    nc_label = ("dB(A) source column; not NC" if family == "3SCD" else ("≤20", "≤30", "≤40", ">40")[band])
+                    nc_label = (
+                        "Not published (no numeric NC in this 3SCD table)"
+                        if family == "3SCD" else ("≤20", "≤30", "≤40", ">40")[band]
+                    )
                     note = _SQUARE_ACOUSTIC_NOTE + " " + _THROW_NOTE
                     if side_flow is None and family == "4SCD":
                         note += " Per-side airflow was not transcribed for this size."
                     if family == "3SCD":
-                        note += " Directional airflow by side is not available in the current data model."
+                        note += (
+                            " Side-A per-side CFM is printed in the 3SCD table; "
+                            "side-B per-side CFM is not published. The separate "
+                            "SCD3/AND-GI-SCD3 dB(A) copy is a different source/model "
+                            "and is not mapped to this 3SCD table or to NC."
+                        )
                     if family == "4SCD" and size == 15 and velocity == 500:
                         note += (
                             " The available text extraction reads 159 CFM per side "
                             "at 500 FPM, while 780 CFM total / 4 sides implies 195; "
                             "the stored 195 is reconciled but not visually confirmed."
                         )
-                    if family == "4SCD" and size == 18:
+                    if family in {"3SCD", "4SCD"} and size == 18:
                         note += (
-                            " The available 4SCD table copy prints AK=0.13 ft² "
+                            f" The available {family} table copy prints AK=0.13 ft² "
                             "for 18x18, an anomalous value withheld from numeric "
-                            "catalog evidence. AK=0.977/1.13 values found in "
-                            "4CCD round-neck tables are not transferable to 4SCD."
+                            "catalog evidence. 4CCD round-neck AK values are not "
+                            "transferable to square diffuser models."
                         )
                     if family == "4SCD" and side_flow is not None:
                         delta = abs(side_flow * side_count - total_cfm)
@@ -260,14 +280,14 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                         throw_direction=direction,
                         airflow_cfm=total_cfm,
                         calculator_airflow_cfm=calculator_cfm,
-                        airflow_basis=("units_unconfirmed" if family == "3SCD" else "catalog_table_reported"),
+                        airflow_basis="catalog_table_reported",
                         neck_velocity_fpm=float(velocity),
                         total_pressure_inwg=float(_data.PT8[index]),
                         throw_min_ft=float(direction_throw[0]),
                         throw_max_ft=float(direction_throw[1]),
                         nc_label=nc_label, nc_numeric=None,
                         sound_power_lwa_db_a=None,
-                        acoustic_basis=("SCD 3 dB(A) column; not NC; measurement basis unverified" if family == "3SCD" else "Vendor colour-coded NC band; numeric NC and test basis unavailable"),
+                        acoustic_basis=("No numeric NC is printed in this 3SCD table; a separate SCD3 dB(A) source is not mapped." if family == "3SCD" else "Vendor colour-coded NC band; numeric NC and test basis unavailable"),
                         printed_page=page,
                         verification_status=(
                             "transcribed_needs_vendor_confirmation"
@@ -278,9 +298,7 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                             f"{abs(calculator_cfm - total_cfm):g} CFM; vendor table value is retained here."
                             if calculator_cfm != total_cfm else "")),
                         directional_flow_cfm_each=side_flow,
-                        catalog_ak_raw_ft2=(
-                            _SQUARE_AK_RAW_FT2.get(size) if family == "4SCD" else None
-                        ),
+                        catalog_ak_raw_ft2=_SQUARE_AK_RAW_FT2.get(size),
                         # Legacy AK metadata was not source-traceable and has
                         # been removed from catalog_data.py; never re-export it.
                         calculator_ak_ft2=None,
@@ -428,10 +446,39 @@ def validate_operating_points(
                 f"printed table value {point.airflow_cfm:g} CFM",
                 severity="WARNING",
             ))
+        if (point.family == "4SCD" and point.model_id == "4SCD-15"
+                and point.neck_velocity_fpm == 500
+                and point.directional_flow_cfm_each == 195):
+            issues.append(CatalogValidationIssue(
+                point.model_id, "directional_flow_cfm_each",
+                "text extraction reads 159 CFM per side; stored 195 reconciles to 780 total / four sides but is not visually confirmed",
+                severity="WARNING",
+            ))
+        if point.family == "3SCD":
+            if point.throw_direction == "a":
+                if (point.directional_flow_cfm_each is None
+                        or not math.isfinite(point.directional_flow_cfm_each)
+                        or point.directional_flow_cfm_each <= 0):
+                    issues.append(CatalogValidationIssue(
+                        point.model_id, "directional_flow_cfm_each",
+                        "3SCD side-A per-side CFM must be finite and positive",
+                    ))
+            elif point.directional_flow_cfm_each is None:
+                issues.append(CatalogValidationIssue(
+                    point.model_id, "directional_flow_cfm_each",
+                    "3SCD side-B per-side CFM is not published; automatic selection remains blocked",
+                    severity="WARNING",
+                ))
+            else:
+                issues.append(CatalogValidationIssue(
+                    point.model_id, "directional_flow_cfm_each",
+                    "3SCD side-B flow is not present in the source table",
+                ))
+            continue
         if point.directional_flow_cfm_each is None:
             continue
         if point.family != "4SCD":
-            issues.append(CatalogValidationIssue(point.model_id, "directional_flow_cfm_each", "unexpected directional flow for non-4SCD record"))
+            issues.append(CatalogValidationIssue(point.model_id, "directional_flow_cfm_each", "unexpected directional flow for non-square-diffuser record"))
             continue
         difference = abs(4 * point.directional_flow_cfm_each - point.airflow_cfm)
         if 0 < difference <= 5:
