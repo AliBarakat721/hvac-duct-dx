@@ -340,14 +340,30 @@ def validate_multi_room_allocations(
             continue
         indoor_id = meta.get("indoor_unit_id")
         linked_rooms: list[str] = []
-        if project_relationships is not None and indoor_id:
-            linked_rooms = [
-                rel.room_id for rel in project_relationships.for_indoor_unit(str(indoor_id))
-                if rel.relationship_type is RelationshipType.ROOM_INDOOR_UNIT
-                and rel.status is RelationshipStatus.RESOLVED
-                and rel.room_id
-                and (not meta.get("system_id") or rel.system_id == meta.get("system_id"))
-            ]
+        if indoor_id:
+            if project_relationships is None:
+                add_diag(
+                    "missing_relationship_registry", eq_id, None, indoor_id,
+                    "Cannot verify the confirmed rooms served by this Indoor Unit without the project relationship registry.",
+                    "Pass the active ProjectRelationshipRegistry and validate its resolved ROOM_INDOOR_UNIT links.",
+                )
+            else:
+                all_room_links = [
+                    rel for rel in project_relationships.for_indoor_unit(str(indoor_id))
+                    if rel.relationship_type is RelationshipType.ROOM_INDOOR_UNIT
+                ]
+                linked_rooms = [
+                    rel.room_id for rel in all_room_links
+                    if rel.status is RelationshipStatus.RESOLVED
+                    and rel.room_id
+                    and (not meta.get("system_id") or rel.system_id == meta.get("system_id"))
+                ]
+                if not linked_rooms:
+                    add_diag(
+                        "missing_confirmed_room_relationship", eq_id, None, indoor_id,
+                        "The confirmed Indoor Unit has no resolved canonical ROOM_INDOOR_UNIT relationship.",
+                        "Resolve the Indoor Unit to every canonical room it serves before airflow allocation.",
+                    )
         if not linked_rooms:
             linked_rooms = list(meta.get("served_room_ids") or ())
         if linked_rooms:
