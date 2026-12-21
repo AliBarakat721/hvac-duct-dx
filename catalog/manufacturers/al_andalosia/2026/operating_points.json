@@ -3578,7 +3578,20 @@
         "expected_value_cfm": 235.6,
         "formula": "Q = An * Vn = 0.7854 ft2 * 300 FPM",
         "note": "Do not replace printed 225 CFM without manufacturer confirmation."
-      }
+      },
+      "engineering_diagnostics": [
+        {
+          "parameter_name": "Airflow",
+          "printed_raw_value": "225",
+          "expected_engineering_value": 235.6,
+          "derivation_method": "Continuity diagnostic using neck area and velocity",
+          "governing_formula": "Q = An * Vn = 0.7854 ft2 * 300 FPM",
+          "confidence_level": "HIGH (99%)",
+          "is_published_by_manufacturer": false,
+          "anomaly_classification": "PUBLISHER_PRINTING_TYPO",
+          "notes": "Calculated continuity value is unpublished and must not replace source airflow 225 CFM."
+        }
+      ]
     },
     {
       "model_id": "CCD-12",
@@ -5419,7 +5432,20 @@
         "source_value": "14-12",
         "suspected_intended_value": "14-21",
         "note": "Keep source string 14-12; suspected 14-21 is not a corrected catalog value."
-      }
+      },
+      "engineering_diagnostics": [
+        {
+          "parameter_name": "Throw",
+          "printed_raw_value": "14-12",
+          "expected_engineering_value": "14-21",
+          "derivation_method": "Hypothesis from adjacent velocity trend; digit transposition suspected",
+          "governing_formula": "Trend comparison only; no governing physical equation establishes the correction",
+          "confidence_level": "MEDIUM (85%)",
+          "is_published_by_manufacturer": false,
+          "anomaly_classification": "POSSIBLE_SOURCE_LABEL_TYPO",
+          "notes": "14-21 is an unverified hypothesis, not a numeric throw range and not selectable."
+        }
+      ]
     },
     {
       "model_id": "CCD-18",
@@ -10905,7 +10931,21 @@
         "Pressure Loss (Pa)": "5.6",
         "Sound Power Level (dB(A))": "37"
       },
-      "notes": "The printed sound-power sequence for this size is non-monotonic (21, 29, 37, 28, 33); values are retained verbatim and require supplier confirmation."
+      "notes": "The printed sound-power sequence for this size is non-monotonic (21, 29, 37, 28, 33); values are retained verbatim and require supplier confirmation.",
+      "engineering_diagnostics": [
+        {
+          "parameter_name": "Sound Power",
+          "printed_raw_value": "37",
+          "expected_engineering_value": 29,
+          "derivation_method": "Hypothesis based on proposed row transposition with adjacent 310 m3/h point",
+          "governing_formula": "No physical equation; proposed swap only",
+          "confidence_level": "MEDIUM (75%)",
+          "is_published_by_manufacturer": false,
+          "anomaly_classification": "POSSIBLE_ROW_TRANSPOSITION",
+          "notes": "Proposed 29 dB(A) at 260 and 33 dB(A) at 310 is unverified. Keep source 37 and 28 in operating-point records."
+        }
+      ],
+      "automatic_selection_approved": false
     },
     {
       "model_id": "AND-GI-SCD3",
@@ -10952,7 +10992,21 @@
         "Pressure Loss (Pa)": "7.3",
         "Sound Power Level (dB(A))": "28"
       },
-      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC.",
+      "engineering_diagnostics": [
+        {
+          "parameter_name": "Sound Power",
+          "printed_raw_value": "28",
+          "expected_engineering_value": 33,
+          "derivation_method": "Hypothesis based on proposed row transposition with adjacent 260 m3/h point",
+          "governing_formula": "No physical equation; proposed swap only",
+          "confidence_level": "MEDIUM (75%)",
+          "is_published_by_manufacturer": false,
+          "anomaly_classification": "POSSIBLE_ROW_TRANSPOSITION",
+          "notes": "Proposed 33 dB(A) at 310 is unverified. Keep source 28 in operating-point records."
+        }
+      ],
+      "automatic_selection_approved": false
     },
     {
       "model_id": "AND-GI-SCD3",
@@ -25909,7 +25963,21 @@
         "Th": "14-12-35",
         "NC": "<15"
       },
-      "notes": "Printed AK value is the literal character 'b'; preserved in raw_values.AK for this entire size row. No numeric AK value inferred; manual supplier confirmation required."
+      "notes": "Printed AK value is the literal character 'b'; preserved in raw_values.AK for this entire size row. No numeric AK value inferred; manual supplier confirmation required.",
+      "engineering_diagnostics": [
+        {
+          "parameter_name": "AK",
+          "printed_raw_value": "b",
+          "expected_engineering_value": 0.95,
+          "derivation_method": "Approximate ratio from adjacent sizes",
+          "governing_formula": "AK_est = An * (AK/An)_adjacent ~= 2.625 * 0.362",
+          "confidence_level": "MEDIUM (80%)",
+          "is_published_by_manufacturer": false,
+          "anomaly_classification": "NON_NUMERIC_SOURCE_CELL",
+          "notes": "0.95 ft2 is synthetic only; raw AK is literal 'b'; do not use as effective area."
+        }
+      ],
+      "automatic_selection_approved": false
     },
     {
       "model_id": "AND-GI-SCD1-SCD2",
@@ -26866,7 +26934,20 @@
         "formula": "Pt_expected = Pt_500 * (Vn_600 / Vn_500)^2",
         "basis": "quadratic velocity-pressure trend; not manufacturer-confirmed; never substitute for source value"
       },
-      "automatic_selection_approved": false
+      "automatic_selection_approved": false,
+      "engineering_diagnostics": [
+        {
+          "parameter_name": "Pt",
+          "printed_raw_value": "0.036",
+          "expected_engineering_value": 0.137,
+          "derivation_method": "Quadratic extrapolation from 500 FPM baseline",
+          "governing_formula": "Pt_600 = Pt_500 * (600/500)^2",
+          "confidence_level": "HIGH (95%)",
+          "is_published_by_manufacturer": false,
+          "anomaly_classification": "PUBLISHER_PRINTING_TYPO",
+          "notes": "Diagnostic estimate only; source value remains 0.036 in.w.g.; not for selection or pressure calculations."
+        }
+      ]
     },
     {
       "model_id": "AND-GI-SCD1-SCD2",
@@ -27651,7 +27732,20 @@
         "formula": "Pt_expected = Pt_500 * (Vn_600 / Vn_500)^2",
         "basis": "quadratic velocity-pressure trend; not manufacturer-confirmed; never substitute for source value"
       },
-      "automatic_selection_approved": false
+      "automatic_selection_approved": false,
+      "engineering_diagnostics": [
+        {
+          "parameter_name": "Pt",
+          "printed_raw_value": "0.038",
+          "expected_engineering_value": 0.138,
+          "derivation_method": "Quadratic extrapolation from 500 FPM baseline",
+          "governing_formula": "Pt_600 = Pt_500 * (600/500)^2",
+          "confidence_level": "HIGH (95%)",
+          "is_published_by_manufacturer": false,
+          "anomaly_classification": "PUBLISHER_PRINTING_TYPO",
+          "notes": "Diagnostic estimate only; source value remains 0.038 in.w.g.; not for selection or pressure calculations."
+        }
+      ]
     },
     {
       "model_id": "AND-GI-SCD1-SCD2",
