@@ -819,7 +819,7 @@ class DuctDesignTab(QWidget):
             "fittings": [],
             "fan_boundary": {
                 "fan_id": "FAN-1", "air_density_kg_m3": 1.204,
-                "boundaries_defined": False, "known_components_complete": False,
+                "boundaries_defined": False,
                 "inlet_reference": None, "outlet_reference": None,
                 "inlet_velocity_fpm": None, "outlet_velocity_fpm": None,
             },
