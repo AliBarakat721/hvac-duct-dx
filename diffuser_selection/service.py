@@ -82,15 +82,90 @@ class DiffuserCatalogRegistry:
         return tuple(sorted(values, key=lambda item: (item.catalog_id, item.version)))
 
 
+def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
+    """Normalize source fields for review without promoting them to candidates.
+
+    Raw NC/throw labels and source coordinates are retained. Unknown units,
+    ambiguous throw labels, and non-numeric NC labels are never guessed.
+    """
+    from catalog.al_andalosia_2026 import load_packaged_catalog
+
+    dataset, _manifest = load_packaged_catalog()
+    records: list[Mapping[str, Any]] = []
+    for point in dataset.get("operating_points", []):
+        airflow = _number(point.get("airflow_value"))
+        airflow_unit = point.get("airflow_unit")
+        airflow_cfm = (
+            airflow if airflow_unit == "CFM"
+            else airflow * 0.588577779 if airflow is not None and airflow_unit == "m3/h"
+            else None
+        )
+        pressure = _number(point.get("pressure_value"))
+        pressure_unit = point.get("pressure_unit")
+        pressure_inwg = (
+            pressure if pressure_unit == "in.wg"
+            else pressure * 0.0040146307866
+            if pressure is not None and pressure_unit == "Pa"
+            else None
+        )
+        sound = point.get("sound_value")
+        nc_numeric = _number(sound) if point.get("sound_metric") == "NC" else None
+        source = point.get("source") or {}
+        records.append({
+            "model_id": point.get("model_id"),
+            "family": point.get("family"),
+            "variant": point.get("variant"),
+            "neck_size": point.get("size_label"),
+            "airflow_cfm": airflow_cfm,
+            "total_pressure_inwg": pressure_inwg
+                if point.get("pressure_basis") in {"total_pressure", "pressure_loss"}
+                else None,
+            "nc_numeric": nc_numeric,
+            "nc_label": str(sound) if sound is not None else None,
+            "throw_max_ft": None,
+            "throw_label": point.get("throw_label"),
+            "verification_status": point.get("verification_status"),
+            "family_engine_approved": point.get("family_engine_approved") is True,
+            "nc_basis_verified": False,
+            "throw_basis_verified": False,
+            "catalog_ak_raw_ft2": _number(point.get("ak_value")),
+            "calculator_ak_ft2": None,
+            "source_pdf": source.get("pdf_filename"),
+            "source_pdf_sha256": source.get("pdf_sha256"),
+            "source_pdf_page": source.get("pdf_page"),
+            "source_printed_page": source.get("printed_page"),
+            "source_table_id": source.get("table_id"),
+            "source_row_id": source.get("row_id"),
+            "raw_values": dict(point.get("raw_values") or {}),
+            "source_notes": point.get("notes"),
+        })
+    return tuple(records)
+
+
 def default_diffuser_registry() -> DiffuserCatalogRegistry:
-    """Build the shipped registry from the traceable normalized catalog."""
+    """Build the shipped registry; the 2026 source is reviewable but disabled."""
     from diffuser_catalog_records import operating_points
+    from catalog.al_andalosia_2026 import load_packaged_catalog
 
     records = tuple(point.__dict__ for point in operating_points())
-    return DiffuserCatalogRegistry((DiffuserCatalog(
-        catalog_id="al_andalosia_diffusers", manufacturer="Al-Andalosia", version="1",
-        records=records, source_file="diffuser_catalog_records.py",
-    ),))
+    dataset, manifest = load_packaged_catalog()
+    source_records = _al_andalosia_2026_selection_records()
+    archive = manifest.get("source_archive") or {}
+    return DiffuserCatalogRegistry((
+        DiffuserCatalog(
+            catalog_id="al_andalosia_diffusers", manufacturer="Al-Andalosia", version="1",
+            records=records, source_file="diffuser_catalog_records.py",
+        ),
+        DiffuserCatalog(
+            catalog_id="al_andalosia_air_outlets_2026",
+            manufacturer="Al-Andalosia",
+            version=str(dataset.get("version") or "2026.12.21"),
+            records=source_records,
+            enabled=False,
+            source_file="catalog/manufacturers/al_andalosia/2026/operating_points.json",
+            source_sha256=archive.get("sha256"),
+        ),
+    ))
 
 
 def _number(value: Any) -> float | None:
