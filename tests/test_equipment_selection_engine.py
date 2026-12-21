@@ -197,6 +197,22 @@ def test_airflow_and_cooling_are_resolved_from_the_same_esp_operating_point():
     assert evidence["airflow"]["lower_esp_inwg"] == pytest.approx(0.30)
     assert evidence["airflow"]["upper_esp_inwg"] == pytest.approx(0.50)
     assert evidence["cooling"]["method"] == "catalog_exact"
+    from copy import deepcopy
+    from equipment_selection.persistence import available_esp_evidence_is_valid
+    provenance = {
+        "status": "INTERPOLATED_CATALOG_OPERATING_POINT",
+        "source": "test catalog",
+        "value_inwg": 0.40,
+        "airflow_cfm": 950.0,
+        "catalog_id": "test",
+        "catalog_version": "1",
+        "catalog_sha256": "a" * 64,
+        "operating_point_evidence": evidence,
+    }
+    assert available_esp_evidence_is_valid(0.40, provenance)
+    tampered = deepcopy(provenance)
+    tampered["operating_point_evidence"]["airflow"]["upper_esp_inwg"] = 0.35
+    assert not available_esp_evidence_is_valid(0.40, tampered)
 
     rejected = next(result for result in results if result.model_number == "NO-COMMON-MODEL")
     assert "operating_point_evidence" not in rejected.source
