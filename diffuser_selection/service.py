@@ -436,7 +436,8 @@ class DiffuserSelectionService:
                     continue
                 if request.neck_size and str(record.get("neck_size")) != request.neck_size:
                     continue
-                source = record.get("source") or {}
+                source_value = record.get("source")
+                source = source_value if isinstance(source_value, Mapping) else {}
                 key = (
                     str(record.get("model_id") or ""),
                     str(record.get("family") or ""),
