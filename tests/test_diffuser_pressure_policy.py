@@ -161,3 +161,14 @@ def test_pressure_loss_hard_limit_is_not_compared_to_total_pressure():
     ))
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
     assert any("pressure_loss pressure" in reason for reason in result.rejection_reasons)
+
+
+
+def test_p4_room_diffuser_selection_does_not_invent_a_default_pressure_cap():
+    import inspect
+    from integration.duct_network_integration import run_room_diffuser_selection
+
+    default = inspect.signature(run_room_diffuser_selection).parameters[
+        "max_pressure_drop_inwg"
+    ].default
+    assert default is None
