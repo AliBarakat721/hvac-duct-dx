@@ -2511,7 +2511,7 @@ class App(QMainWindow):
                         from duct_design.air_density import validate_air_density
                         density_changed = invalid_input or saved_density is None or current_density is None
                         if not density_changed:
-                            density_changed = not __import__("math").isclose(
+                            density_changed = not math.isclose(
                                 validate_air_density(saved_density, saved_density_unit),
                                 validate_air_density(current_density, current_density_unit),
                                 rel_tol=1e-9,
