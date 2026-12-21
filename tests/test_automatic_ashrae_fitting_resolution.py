@@ -7,6 +7,7 @@ import pytest
 from duct_design.fitting.ashrae_database.auto_resolver import (
     FittingResolutionRule,
     resolve_fitting_schedule,
+    reviewed_rectangular_90_elbow_rule,
 )
 from duct_design.fitting.ashrae_database.models import (
     AshraeEvaluation,
@@ -107,6 +108,53 @@ def _rule(**overrides):
     }
     values.update(overrides)
     return FittingResolutionRule(**values)
+
+
+def test_reviewed_elbow_rule_calculates_radius_ratio_from_measured_geometry():
+    rule = reviewed_rectangular_90_elbow_rule(radius_in=18.0)
+    assert rule.ashrae_key == "CR3-1"
+    assert rule.source_sha256 == _FakeDatabase().sha256
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"N:S:ELBOW:1": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "RESOLVED_PROVISIONAL"
+    assert dict(result.input_values)["RR"] == pytest.approx(1.5)
+    assert result.fitting_input is not None
+    assert result.fitting_input.geometry.radius_in == pytest.approx(18.0)
+    assert result.fitting_input.geometry.turning_vane_count == 0
+
+
+def test_reviewed_elbow_rule_rejects_missing_measured_radius():
+    rule = reviewed_rectangular_90_elbow_rule(radius_in=None)
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"N:S:ELBOW:1": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "explicit numeric input" in result.message
+    assert result.fitting_input is None
+
+
+def test_resolver_supports_distinct_reviewed_rules_per_fitting_identity():
+    second = _schedule()
+    second.fitting_id = "N:S:ELBOW:2"
+    second.location_m = (3.0, 4.0)
+    rules = {
+        "N:S:ELBOW:1": reviewed_rectangular_90_elbow_rule(radius_in=18.0),
+        "N:S:ELBOW:2": reviewed_rectangular_90_elbow_rule(radius_in=24.0),
+    }
+    results = resolve_fitting_schedule(
+        (_schedule(), second), (_network(),), _FakeDatabase(),
+        rules, air_density_kg_m3=1.2,
+    )
+    assert [item.status for item in results] == [
+        "RESOLVED_PROVISIONAL", "RESOLVED_PROVISIONAL",
+    ]
+    assert results[0].fitting_input.geometry.radius_in == pytest.approx(18.0)
+    assert results[1].fitting_input.geometry.radius_in == pytest.approx(24.0)
+    assert dict(results[0].input_values)["RR"] == pytest.approx(1.5)
+    assert dict(results[1].input_values)["RR"] == pytest.approx(2.0)
 
 
 def test_resolver_evaluates_explicit_inputs_and_calculates_loss():
