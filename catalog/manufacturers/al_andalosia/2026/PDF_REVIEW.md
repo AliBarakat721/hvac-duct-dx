@@ -5,8 +5,10 @@ The exact archive and each PDF are fingerprinted in `manifest.json`.
 
 **Status vocabulary**
 - `visually_sampled`: selected pages were rendered and visually inspected; this is not a complete row transcription.
-- `OCR_pass_completed`: searchable text was inspected; drawings/tables may still require visual review.
-- `inventory_only`: filename, page count and embedded-text coverage recorded; content extraction is still pending.
+- `OCR_pass_completed`: all pages were OCR-processed; OCR text is a review aid, not a verified transcription.
+- `OCR_partial`: only selected pages were OCR-processed.
+- `text_layer_available`: a native PDF text layer exists on some/all pages; extracted text has not been fully audited.
+- `inventory_only`: filename, page count and text-layer coverage recorded; content extraction is still pending.
 - No row-level operating point is approved by this matrix.
 
 ## Diffuser and air-terminal PDFs
