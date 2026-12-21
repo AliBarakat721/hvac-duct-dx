@@ -267,7 +267,17 @@ def analyze_critical_path(
             pressure_budget_complete = False
             terminal_loss = None
         if total is not None and terminal_loss is not None:
-            total += float(terminal_loss)
+            combined_total = _sum_losses((total, float(terminal_loss)))
+            if combined_total is None:
+                diagnostics.append(_diagnostic(
+                    "path_pressure_overflow",
+                    f"Accumulated pressure loss including terminal {terminal_id} is not finite.",
+                    terminal_id,
+                ))
+                pressure_budget_complete = False
+                total = None
+            else:
+                total = combined_total
         terminal_paths.append(PressureTerminalPath(
             terminal_id=terminal_id,
             node_id=terminal.node_id,
