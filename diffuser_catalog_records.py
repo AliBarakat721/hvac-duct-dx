@@ -129,6 +129,10 @@ _SQUARE_AK_RAW_FT2: dict[int, float] = {
     6: 0.13, 9: 0.28, 12: 0.50, 15: 0.79,
     21: 1.54, 24: 2.00,
 }
+_3SCD_AK_RAW_FT2: dict[int, float] = {
+    6: 0.13, 9: 0.28, 12: 0.50, 15: 0.79,
+    21: 1.54, 24: 2.00,
+}
 _3SCD_SIDE_A_CFM = {
     6: (19, 28, 38, 47, 56, 66, 75, 85),
     9: (42, 63, 84, 105, 126, 147, 168, 189),
@@ -298,7 +302,10 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                             f"{abs(calculator_cfm - total_cfm):g} CFM; vendor table value is retained here."
                             if calculator_cfm != total_cfm else "")),
                         directional_flow_cfm_each=side_flow,
-                        catalog_ak_raw_ft2=_SQUARE_AK_RAW_FT2.get(size),
+                        catalog_ak_raw_ft2=(
+                            _SQUARE_AK_RAW_FT2.get(size) if family == "4SCD"
+                            else _3SCD_AK_RAW_FT2.get(size)
+                        ),
                         # Legacy AK metadata was not source-traceable and has
                         # been removed from catalog_data.py; never re-export it.
                         calculator_ak_ft2=None,
