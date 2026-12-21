@@ -1367,6 +1367,43 @@ def test_main_fan_boundary_edit_marks_p4_network_and_system_budget_stale():
     assert app._p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
 
 
+def test_untouched_default_fan_boundary_does_not_false_stale_saved_network():
+    import main
+    from types import SimpleNamespace
+    from duct_design.orchestrator import FanBoundaryInput, to_primitive
+
+    default_boundary = to_primitive(FanBoundaryInput())
+    app = SimpleNamespace()
+    app._p4_state = {
+        "networks": {
+            "SUP-DEFAULT": {
+                "system_id": "SYS-DEFAULT",
+                "result_snapshot": {
+                    "dependency_status": "CURRENT",
+                    "fan_result_dependency_status": "CURRENT",
+                    "provenance": {
+                        "calculation_inputs": {"fan_boundary": default_boundary},
+                    },
+                },
+            },
+        },
+        "system_fan_budgets": {
+            "SYS-DEFAULT": {"dependency_status": "CURRENT"},
+        },
+    }
+    app.duct_design_page = SimpleNamespace(fan_boundary_model=lambda: None)
+    app.project_relationships = None
+    app._mark_project_dirty = lambda: setattr(app, "project_dirty", True)
+
+    main.App._on_fan_boundary_input_changed(app)
+
+    snapshot = app._p4_state["networks"]["SUP-DEFAULT"]["result_snapshot"]
+    assert snapshot["dependency_status"] == "CURRENT"
+    assert snapshot["fan_result_dependency_status"] == "CURRENT"
+    assert app._p4_state["system_fan_budgets"]["SYS-DEFAULT"]["dependency_status"] == "CURRENT"
+    assert not getattr(app, "project_dirty", False)
+
+
 def test_removing_final_room_allocation_clears_cart_projection_and_stales_dependents():
     service, ctx, p4_state, (r1, r2, r3), _, _ = _build_full_project()
     previous = [
