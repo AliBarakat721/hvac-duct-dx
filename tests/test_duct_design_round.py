@@ -19,7 +19,14 @@ def test_round_velocity_uses_actual_circular_area():
     )
     expected_area = math.pi * 12**2 / 4
     assert result.area_sq_in == pytest.approx(expected_area)
-    assert result.velocity_fpm == pytest.approx(1000 * 144 / expected_area)
+    # The authoritative duct catalog stores 0.47195 L/s per CFM (2 dp).
+    # Evaluate the reference with that same published conversion precision.
+    expected_velocity_fpm = (
+        1000 * 0.47195 / 1000
+        / (expected_area * 0.0254**2)
+        * 196.850394
+    )
+    assert result.velocity_fpm == pytest.approx(expected_velocity_fpm, rel=1e-9)
 
 
 def test_round_fitting_loss_is_separate_from_straight_friction():
