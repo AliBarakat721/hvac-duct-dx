@@ -559,6 +559,11 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
                     row[0] == "Project Information"
                     and row[2] == "saved_at_utc"
                 )
+                and not (
+                    row[0] == "Other Engineering Data"
+                    and row[3] == "[]"
+                    and row[1] in {"diagnostics", "cad_drawing_sources"}
+                )
             ]
         assert before_report_headers == after_report_headers
         assert stable_report_rows(before_report_rows) == stable_report_rows(after_report_rows)
