@@ -20,7 +20,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
-from PySide6.QtWidgets import QApplication, QDialog  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from integration.cadviewer_adapter import CadViewerAdapter  # noqa: E402
 from integration.project_room_service import ProjectRoomService  # noqa: E402
@@ -62,6 +62,7 @@ def test_school_dxf_import_room_detection_user_acceptance_and_canonical_registra
         # candidates. The actual DetectPreviewDialog and _detect_done callback
         # are retained; only the blocking modal event loop is replaced.
         main_module = adapter._cad_module
+
         def accept_preview(dialog):
             dialog.accept_btn.click()
             return dialog.result()
