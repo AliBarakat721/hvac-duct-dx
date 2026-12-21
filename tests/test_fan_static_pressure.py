@@ -6,6 +6,8 @@ import pytest
 from duct_design import (
     BoundaryClassification,
     DuctDesignOptions,
+    EngineeringOrchestrator,
+    FanBoundaryInput,
     DuctNetwork,
     DuctNetworkSegment,
     DuctNode,
@@ -183,6 +185,42 @@ def test_all_terminal_path_adapter_does_not_infer_missing_room_mapping():
     )
     assert paths[0].project_room_id is None
     assert paths[0].pressure_budget_complete is True
+
+
+
+def test_orchestrator_exposes_complete_supply_return_system_workflow():
+    def analysis(network_id, side, segment_id, loss, terminal_id):
+        segment = PressureSegmentResult(segment_id, 1000, loss, 0.0, loss)
+        terminal = PressureTerminalPath(
+            terminal_id, f"NODE-{terminal_id}", (segment_id,), (segment,),
+            loss, 0.0, loss, 0.1, 0.0,
+        )
+        return CriticalPathAnalysisResult(
+            network_id, side, "in.w.g.", terminal_id, (segment_id,),
+            loss + 0.1, (segment,), (terminal,), (),
+            PressureAnalysisStatus.COMPLETE, True,
+        )
+
+    supply = analysis("SUP-NET", NetworkType.SUPPLY, "SUP-SEG", 0.2, "SUP-T")
+    returns = analysis("RET-NET", NetworkType.RETURN, "RET-SEG", 0.4, "RET-T")
+    result = EngineeringOrchestrator().calculate_complete_fan_pressure(
+        supply, returns,
+        canonical_supply_room_by_terminal={"SUP-T": "PROJECT-ROOM-1"},
+        canonical_return_room_by_terminal={"RET-T": "PROJECT-ROOM-1"},
+        system_id="SYS-1",
+        supply_design_airflow_cfm=1000,
+        return_design_airflow_cfm=1000,
+        fan_boundary=FanBoundaryInput(
+            fan_id="FAN-1", inlet_reference="fan inlet",
+            outlet_reference="fan outlet", inlet_velocity_fpm=0,
+            outlet_velocity_fpm=0, boundaries_defined=True,
+            known_components_complete=True,
+        ),
+    )
+    assert result.status is FanCalculationStatus.COMPLETE_MODELLED
+    assert result.supply_pressure_loss_inwg == pytest.approx(0.3)
+    assert result.return_pressure_loss_inwg == pytest.approx(0.5)
+    assert result.component_pressure_loss_inwg == pytest.approx(0.8)
 
 
 def test_complete_selects_governing_same_room_pair_not_unrelated_side_maxima():
