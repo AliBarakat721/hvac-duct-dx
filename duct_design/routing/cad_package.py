@@ -26,6 +26,7 @@ SUPPLY_DUCT_LAYER = "HVAC_DUCT_SUPPLY"
 RETURN_DUCT_LAYER = "HVAC_DUCT_RETURN"
 SUPPLY_OUTLINE_LAYER = "HVAC_DUCT_SUPPLY_OUTLINE"
 RETURN_OUTLINE_LAYER = "HVAC_DUCT_RETURN_OUTLINE"
+P6_PRELIMINARY_NOTE_LAYER = "P6_PRELIMINARY_NOTE"
 
 
 @dataclass(frozen=True)
@@ -581,6 +582,29 @@ def build_routed_cad_package(
                     ),
                 ))
 
+    generated_points = tuple(
+        point for entity in entities for point in entity.points_m
+    )
+    if not generated_points:
+        raise ValueError("A routed CAD package requires at least one generated route point.")
+    note_sources = tuple(
+        GeometrySourceReference(
+            "duct_network", network_id, "preliminary_not_for_construction_note"
+        )
+        for network_id in sorted(network_map)
+    )
+    entities.append(GeneratedCadGeometry(
+        key=("preliminary_note", "P6", "NOT_FOR_CONSTRUCTION"),
+        geometry_kind="TEXT",
+        layer=P6_PRELIMINARY_NOTE_LAYER,
+        points_m=((
+            min(point[0] for point in generated_points),
+            max(point[1] for point in generated_points) + 0.30,
+        ),),
+        sources=note_sources,
+        text="PRELIMINARY - NOT FOR CONSTRUCTION",
+        text_height_m=0.20,
+    ))
     geometry = ProjectCadGeometry(
         project_key=None,
         units="meters",
