@@ -733,6 +733,14 @@ def recalculate_p4_system(
             boundary_inventory=selected_boundary.inventory,
             equipment_contributions=selected_boundary.equipment_contributions,
         )
+        fan_status = getattr(fan_result.status, "value", str(fan_result.status))
+        if fan_status == "INCOMPLETE":
+            diagnostics = "; ".join(
+                item.message for item in fan_result.diagnostics
+            ) or "required fan pressure evidence is incomplete"
+            raise CadP4ApplicationError(
+                f"System {system_id!r} fan pressure budget is INCOMPLETE: {diagnostics}"
+            )
         next_state = return_result.p4_state
         next_state.setdefault("system_fan_budgets", {})[system_id] = {
             "system_id": system_id,
