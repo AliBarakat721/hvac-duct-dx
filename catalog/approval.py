@@ -207,13 +207,15 @@ class CatalogApprovalLedger:
             if changed:
                 stale = self.connection.execute(
                     f"""SELECT approval_id, family FROM {_APPROVAL_TABLE}
-                    WHERE catalog_id=? AND status='active'""", (catalog_id,)
+                    WHERE catalog_id=? AND status!='invalidated'
+                    AND (supplier_verified=1 OR family_engine_approved=1)""", (catalog_id,)
                 ).fetchall()
                 self.connection.execute(
                     f"""UPDATE {_APPROVAL_TABLE}
                     SET status='invalidated', invalidated_at=?, invalidation_reason=?,
                         family_engine_approved=0, updated_at=?
-                    WHERE catalog_id=? AND status='active'""",
+                    WHERE catalog_id=? AND status!='invalidated'
+                      AND (supplier_verified=1 OR family_engine_approved=1)""",
                     (now, "source_revision_or_fingerprint_changed", now, catalog_id),
                 )
                 self._audit(
