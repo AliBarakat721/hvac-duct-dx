@@ -7,6 +7,7 @@ and never substitutes a missing side with zero.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from ..network.models import NetworkType
 from ..network.pressure_analysis import CriticalPathAnalysisResult, PressureAnalysisStatus
@@ -97,6 +98,22 @@ def calculate_complete_system_pressure_budget(
         return_path, airflow_cfm=float(design_airflow_cfm),
         boundary=BoundaryClassification.EXTERNAL,
         path_id=f"{return_path.network_id}:{return_path.critical_terminal_id}",
+    )
+    # Segment/terminal IDs are only required to be unique inside one network.
+    # Namespace pressure component IDs before combining independent networks.
+    supply_fan_path = replace(
+        supply_fan_path,
+        contributions=tuple(
+            replace(item, component_id=f"{supply.network_id}:{item.component_id}")
+            for item in supply_fan_path.contributions
+        ),
+    )
+    return_fan_path = replace(
+        return_fan_path,
+        contributions=tuple(
+            replace(item, component_id=f"{return_path.network_id}:{item.component_id}")
+            for item in return_fan_path.contributions
+        ),
     )
     if not isinstance(boundary_inventory, FanBoundaryInventory):
         raise TypeError("boundary_inventory must be an explicit FanBoundaryInventory.")
