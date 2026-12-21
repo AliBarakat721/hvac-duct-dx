@@ -6,8 +6,8 @@ and never substitutes a missing side with zero.
 """
 from __future__ import annotations
 
-import math
 from dataclasses import replace
+import math
 
 from ..network.models import NetworkType
 from ..network.pressure_analysis import CriticalPathAnalysisResult, PressureAnalysisStatus
@@ -45,9 +45,9 @@ def calculate_complete_system_pressure_budget(
     The current COMPLETE fan model assumes equal design airflow on both sides.
     Systems with exhaust, relief, or intentional imbalance must be modelled with
     explicit fan boundaries rather than having their flows silently forced to
-    match. The caller's known_components_complete flag is valid only after
-    equipment internals, terminals, dampers, accessories, and all applicable
-    fitting records have been reconciled against the declared fan planes.
+    match. The supplied equipment contribution schedule and boundary inventory
+    must account for every installed filter, coil, damper, louver, attenuator,
+    and other equipment-side pressure component at the declared fan planes.
     """
     if not isinstance(supply, CriticalPathAnalysisResult):
         raise TypeError("supply must be a CriticalPathAnalysisResult.")
