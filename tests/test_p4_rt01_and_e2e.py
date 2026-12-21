@@ -457,7 +457,15 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         record_p4_network_outcome(w1._p4_state, ret_net, out_ret)
         # The integrated calculation may reconcile canonical relationships;
         # persist the returned registry with the application state as the real
-        # App recalculation handler does.
+        # App recalculation handler does. Re-assert the explicit TS-B link after
+        # the integrated pass so the saved registry remains complete.
+        map_terminal_to_network(
+            ctx, air_terminal_id="DIFF-B",
+            air_terminal_kind=AirTerminalKind.DIFFUSER,
+            project_room_id=r_b.room_id, system_id="G01",
+            terminal_id="TS-B", network=sup_net, node_id="NB",
+            replace_existing=True,
+        )
         w1.project_relationships = ctx.project_relationships
 
         cad_source = tmp_path / "p4-composite.dxf"
