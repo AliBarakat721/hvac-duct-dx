@@ -246,6 +246,78 @@ def test_orchestrator_propagates_typed_fitting_once_into_critical_and_fan_result
         )
 
 
+def test_orchestrator_accepts_verified_equipment_inventory_and_traces_source():
+    from duct_design.fan import (
+        EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+        BoundaryClassification,
+        FanBoundaryInventory,
+        FanBoundaryInventoryItem,
+        FanEquipmentArrangement,
+        InventoryDisposition,
+        PressureComponentType,
+        PressureContribution,
+        PressureDataSource,
+        PressureUnit,
+    )
+
+    reviewed = tuple(EQUIPMENT_BOUNDARY_COMPONENT_TYPES)
+    inventory = FanBoundaryInventory(
+        fan_id="FAN-VERIFIED",
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        reviewed_component_types=reviewed,
+        components=(
+            FanBoundaryInventoryItem(
+                "FILTER-01",
+                PressureComponentType.FILTER,
+                InventoryDisposition.INSTALLED,
+                BoundaryClassification.INTERNAL,
+            ),
+            *(
+                FanBoundaryInventoryItem(
+                    f"{kind.value}-NONE",
+                    kind,
+                    InventoryDisposition.NOT_INSTALLED,
+                )
+                for kind in reviewed
+                if kind is not PressureComponentType.FILTER
+            ),
+        ),
+    )
+    filter_contribution = PressureContribution(
+        component_id="FILTER-01",
+        component_type=PressureComponentType.FILTER,
+        pressure_loss=0.35,
+        pressure_unit=PressureUnit.IN_WG,
+        airflow_cfm=2500,
+        data_source=PressureDataSource.MANUFACTURER,
+        boundary=BoundaryClassification.INTERNAL,
+        source_reference="manufacturer-submittal-ahu-01",
+        source_revision="Rev-C",
+    )
+    boundary = FanBoundaryInput(
+        fan_id="FAN-VERIFIED",
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        inlet_velocity_fpm=500,
+        outlet_velocity_fpm=800,
+        boundaries_defined=True,
+        air_density_kg_m3=1.2,
+        inventory=inventory,
+        equipment_contributions=(filter_contribution,),
+    )
+    result = EngineeringOrchestrator().calculate(
+        supply_network(), options(), fan_boundary=boundary,
+    )
+    assert result.fan_result is not None
+    assert result.fan_result.status.value == "COMPLETE_MODELLED"
+    line = next(item for item in result.fan_result.lines if item.component_id == "FILTER-01")
+    assert line.pressure_loss_inwg == pytest.approx(0.35)
+    assert line.source_reference == "manufacturer-submittal-ahu-01"
+    assert line.source_revision == "Rev-C"
+
+
 def test_legacy_boolean_cannot_complete_fan_pressure_without_inventory():
     boundary = FanBoundaryInput(
         fan_id="FAN-LEGACY",
