@@ -197,8 +197,12 @@ def test_2026_adapter_path_is_separate_from_legacy_catalog_rows():
         source_document="2026 bundle",
     )
 
-    assert adapter.canonical_2026_records(context) == []
-    assert adapter.catalog_rows()  # the legacy source remains available
+    new_records = adapter.canonical_2026_records(context)
+    assert len(new_records) == 45
+    assert len(adapter.catalog_rows()) == 348  # legacy source remains available
+    assert new_records[0].extensions["al_andalosia:size_label"] == "6 x 6"
+    assert new_records[0].extensions["al_andalosia:throw_label"] == "3-4-8"
+    assert new_records[0].extensions["al_andalosia:sound_value"] == "<15"
 
 
 def test_legacy_return_points_keep_signed_static_pressure_in_adapter_extensions():
@@ -221,3 +225,28 @@ def test_legacy_return_points_keep_signed_static_pressure_in_adapter_extensions(
     assert returned.extensions["al_andalosia:pressure_basis"] == "static_pressure"
     assert returned.extensions["al_andalosia:pressure_value"] < 0
     assert returned.extensions["al_andalosia:static_pressure_basis_verified"] is False
+
+
+def test_square_scd1_scd2_page_7_transcription_has_45_source_rows():
+    from catalog.al_andalosia_2026 import (
+        load_packaged_catalog,
+        selection_eligible_points,
+        validate_dataset,
+    )
+
+    dataset, manifest = load_packaged_catalog()
+    points = [
+        point for point in dataset["operating_points"]
+        if point["family"] == "square_scd1_scd2_supply"
+    ]
+    assert len(points) == 45
+    assert validate_dataset(dataset, manifest) == []
+    assert selection_eligible_points(dataset) == []
+    assert {point["source"]["pdf_page"] for point in points} == {9}
+    assert {point["source"]["printed_page"] for point in points} == {7}
+    assert {point["neck_velocity_value"] for point in points} == {
+        200, 250, 300, 350, 400, 500, 600, 700, 800
+    }
+    assert all(point["sound_metric"] == "NC" for point in points)
+    assert all(isinstance(point["sound_value"], str) for point in points)
+    assert all("throw_min" not in point and "throw_max" not in point for point in points)
