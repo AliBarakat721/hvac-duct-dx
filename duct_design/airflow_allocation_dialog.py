@@ -9,6 +9,8 @@ from copy import deepcopy
 import math
 from typing import Any, Mapping, Sequence
 
+from airflow_utils import convert_airflow, normalize_airflow_unit
+
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -76,10 +78,23 @@ class AirflowAllocationDialog(QDialog):
                 raise ValueError(
                     f"Canonical room {room_id} was supplied under conflicting systems."
                 )
-        self._records = [
-            deepcopy(dict(item)) for item in allocations
-            if isinstance(item, Mapping)
-        ]
+        self._records = []
+        for item in allocations:
+            if not isinstance(item, Mapping):
+                continue
+            record = deepcopy(dict(item))
+            try:
+                unit = normalize_airflow_unit(record.get("airflow_unit", "CFM"))
+                record["allocated_airflow"] = convert_airflow(
+                    float(record["allocated_airflow"]), unit, "CFM"
+                )
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError(
+                    "Saved airflow allocation cannot be displayed safely: "
+                    f"{exc}"
+                ) from exc
+            record["airflow_unit"] = "CFM"
+            self._records.append(record)
         self._editing_pair: tuple[str, str] | None = None
 
         root = QVBoxLayout(self)
@@ -332,7 +347,7 @@ class AirflowAllocationDialog(QDialog):
                 f"{room_label}: {allocated:,.2f} CFM allocated vs "
                 f"{required_value:,.2f} CFM HAP; variance {delta:+,.2f} CFM."
             )
-        self.summary_label.setText("\\n".join(lines))
+        self.summary_label.setText("\n".join(lines))
 
     def _accept_if_nonempty(self) -> None:
         if not self._records:
