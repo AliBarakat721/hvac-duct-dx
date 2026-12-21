@@ -6,7 +6,7 @@ This inventory is based on the product-family index published on the official Al
 
 Official manufacturer website: https://al-andalosia.com/
 
-Official manufacturer-hosted references currently located:
+Official manufacturer-hosted catalogue URLs currently identified (retrievability varies; a URL alone is not proof that a controlled PDF revision has been archived):
 
 - Square ceiling diffuser: https://al-andalosia.com/wp-content/uploads/catalog/1-Square-Ceiling-Diffuser.pdf
 - Round ceiling diffuser: https://al-andalosia.com/wp-content/uploads/catalog/2-Round-Ceiling-Diffuser.pdf
@@ -14,7 +14,7 @@ Official manufacturer-hosted references currently located:
 - Linear slot diffuser: https://al-andalosia.com/wp-content/uploads/catalog/5-Linear-Slot-Diffusers.pdf
 - Register: https://al-andalosia.com/wp-content/uploads/catalog/8-Register.pdf
 
-The manufacturer's hosted product index also lists perforated ceiling diffusers, linear ceiling diffusers, floor/perforated floor grilles, transfer grilles, linear bar grilles, jet nozzles, ball jet nozzles, drum jet nozzles, and disc valves. Do not infer a performance table or a model/size from the product index.
+The manufacturer's hosted product index also lists perforated ceiling diffusers, linear ceiling diffusers, floor/perforated floor grilles, transfer grilles, linear bar grilles, jet nozzles, ball jet nozzles, drum jet nozzles, and disc valves. Do not infer a performance table or a model/size from the product index. During the live check, the Square URL resolved to the site's JavaScript catalogue shell, the Round URL returned no extractable text, the Swirl URL was recognized as a 16-page PDF, and the Linear Slot URL also returned no extractable text. The actual PDF bytes and revision/hash must be archived before transcribing performance values.
 
 ## Current application coverage
 
