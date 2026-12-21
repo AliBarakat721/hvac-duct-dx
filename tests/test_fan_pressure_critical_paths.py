@@ -24,7 +24,7 @@ from duct_design.fan import (
 )
 
 
-def _path(path_id, system_type, loss, *, airflow=400.0, external=True):
+def _path(path_id, system_type, loss, *, airflow=400.0, external=True, room_id=None):
     contribution = PressureContribution(
         component_id=f"{path_id}-loss",
         component_type=PressureComponentType.DUCT_FRICTION,
@@ -46,6 +46,9 @@ def _path(path_id, system_type, loss, *, airflow=400.0, external=True):
         network_id="N1",
         design_airflow_cfm=airflow,
         contributions=(contribution,),
+        project_room_id=room_id,
+        system_id="SYS-1" if room_id is not None else None,
+        fan_id="FAN-1" if room_id is not None else None,
     )
 
 
@@ -61,6 +64,9 @@ def _input(paths, system_type=FanSystemType.SUPPLY):
         outlet_velocity_fpm=0.0,
         boundaries_defined=True,
         known_components_complete=True,
+        supply_design_airflow_cfm=1000.0,
+        return_design_airflow_cfm=1000.0,
+        system_id="SYS-1",
     )
 
 
@@ -110,17 +116,17 @@ def test_new_highest_loss_branch_becomes_the_critical_path():
 
 def test_parallel_supply_and_return_paths_select_one_critical_path_each():
     result = calculate_fan_pressure(_input((
-        _path("SUPPLY-A", FanSystemType.SUPPLY, 0.80, airflow=600),
-        _path("SUPPLY-B", FanSystemType.SUPPLY, 0.35, airflow=400),
-        _path("RETURN-A", FanSystemType.RETURN, 0.25, airflow=550),
-        _path("RETURN-B", FanSystemType.RETURN, 0.50, airflow=450),
+        _path("SUPPLY-A", FanSystemType.SUPPLY, 0.80, airflow=600, room_id="ROOM-A"),
+        _path("SUPPLY-B", FanSystemType.SUPPLY, 0.35, airflow=400, room_id="ROOM-B"),
+        _path("RETURN-A", FanSystemType.RETURN, 0.25, airflow=550, room_id="ROOM-A"),
+        _path("RETURN-B", FanSystemType.RETURN, 0.50, airflow=450, room_id="ROOM-B"),
     ), system_type=FanSystemType.COMPLETE))
 
     assert result.supply_pressure_loss_inwg == pytest.approx(0.80)
-    assert result.return_pressure_loss_inwg == pytest.approx(0.50)
-    assert result.component_pressure_loss_inwg == pytest.approx(1.30)
-    assert result.fan_total_pressure_inwg == pytest.approx(1.30)
-    assert result.fan_external_static_pressure_inwg == pytest.approx(1.30)
+    assert result.return_pressure_loss_inwg == pytest.approx(0.25)
+    assert result.component_pressure_loss_inwg == pytest.approx(1.05)
+    assert result.fan_total_pressure_inwg == pytest.approx(1.05)
+    assert result.fan_external_static_pressure_inwg == pytest.approx(1.05)
 
 
 def test_external_static_uses_its_own_critical_external_path():
