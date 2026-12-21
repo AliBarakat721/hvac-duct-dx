@@ -337,3 +337,40 @@ def test_explicit_zero_terminal_loss_is_retained_with_its_source_evidence():
     assert line.data_source is PressureDataSource.MANUFACTURER
     assert line.source_reference == "Test diffuser catalog"
     assert line.source_revision == "rev-1"
+
+
+def test_installed_equipment_with_unknown_source_classification_blocks_budget():
+    inventory = FanBoundaryInventory(
+        fan_id="AHU-1-FAN",
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        reviewed_component_types=EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+        components=(FanBoundaryInventoryItem(
+            component_id="AHU-FILTER-UNKNOWN",
+            component_type=PressureComponentType.FILTER,
+            disposition=InventoryDisposition.INSTALLED,
+            boundary=BoundaryClassification.INTERNAL,
+        ),),
+    )
+    contribution = PressureContribution(
+        component_id="AHU-FILTER-UNKNOWN",
+        component_type=PressureComponentType.FILTER,
+        pressure_loss=0.10,
+        pressure_unit=PressureUnit.IN_WG,
+        airflow_cfm=1000.0,
+        data_source=PressureDataSource.UNKNOWN,
+        boundary=BoundaryClassification.INTERNAL,
+        source_reference="unclassified filter record",
+        source_revision="rev-1",
+    )
+    result = _calculate(
+        boundary_inventory=inventory,
+        equipment_contributions=(contribution,),
+    )
+    assert result.status is FanCalculationStatus.INCOMPLETE
+    assert any(
+        item.code == "fan-boundary-unknown_pressure_data_source"
+        for item in result.diagnostics
+    )
+    assert result.fan_total_pressure_inwg is None
