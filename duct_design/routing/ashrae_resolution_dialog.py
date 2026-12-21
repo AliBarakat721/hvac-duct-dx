@@ -74,10 +74,11 @@ class AshraeFittingResolutionDialog(QDialog):
         )
         root.addWidget(self.radius_confirmation)
 
-        self.table = QTableWidget(0, 9, self)
+        self.table = QTableWidget(0, 10, self)
         self.table.setHorizontalHeaderLabels((
             "Fitting ID", "Topology", "Reference segment", "Inlet W × H (in)",
-            "Measured radius (in)", "Resolver status", "K", "ΔP (Pa)", "Engineering explanation",
+            "Measured radius (in)", "Resolver status", "K", "ΔP (Pa)",
+            "Evaluated ASHRAE inputs", "Engineering explanation",
         ))
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -152,7 +153,7 @@ class AshraeFittingResolutionDialog(QDialog):
             radius.setEnabled(fitting.fitting_type == "ELBOW_90_RECTANGULAR")
             self._radius_edits[fitting.fitting_id] = radius
             self.table.setCellWidget(row, 4, radius)
-            for column in range(5, 9):
+            for column in range(5, 10):
                 self.table.setItem(row, column, QTableWidgetItem("Not run"))
 
     @staticmethod
@@ -211,14 +212,22 @@ class AshraeFittingResolutionDialog(QDialog):
             result = self._results_by_id.get(fitting.fitting_id)
             if result is None:
                 continue
+            input_units = dict(result.input_units)
+            evaluated_inputs = "; ".join(
+                f"{name}={value:g} {input_units.get(name) or ''}".strip()
+                for name, value in result.input_values
+            ) or "—"
             values = (
                 result.status,
                 f"{result.coefficient_k:.5g}" if result.coefficient_k is not None else "—",
                 f"{result.pressure_loss_pa:.4f}" if result.pressure_loss_pa is not None else "—",
+                evaluated_inputs,
                 result.message,
             )
             for offset, value in enumerate(values, start=5):
-                self.table.setItem(row, offset, QTableWidgetItem(str(value)))
+                cell = QTableWidgetItem(str(value))
+                cell.setToolTip(str(value))
+                self.table.setItem(row, offset, cell)
         self.use_button.setEnabled(True)
         return True
 
