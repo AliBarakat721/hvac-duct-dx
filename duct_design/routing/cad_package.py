@@ -415,11 +415,14 @@ def build_routed_cad_package(
                 inlet_id = incoming[0] if flow_direction_known else unique[0]
                 outlet_id = outgoing[0] if flow_direction_known else unique[1]
                 inlet_size, outlet_size = dimensions[inlet_id], dimensions[outlet_id]
+                inlet_shape = str(source_segments[inlet_id].duct_shape).upper()
+                outlet_shape = str(source_segments[outlet_id].duct_shape).upper()
+                section_change = inlet_size != outlet_size or inlet_shape != outlet_shape
                 turn_kind = (
                     _two_port_turn_kind(route_by_id[inlet_id], route_by_id[outlet_id])
                     if flow_direction_known else "UNSUPPORTED"
                 )
-                if inlet_size != outlet_size:
+                if section_change:
                     if not flow_direction_known:
                         status = "FLOW_DIRECTION_UNRESOLVED_MANUAL_REVIEW"
                         fitting_type = (
@@ -433,15 +436,18 @@ def build_routed_cad_package(
                         status = "UNSUPPORTED_TWO_PORT_TURN_REQUIRES_MANUAL_REVIEW"
                         fitting_type = "UNSUPPORTED_TWO_PORT_TURN"
                     else:
-                        status = (
-                            "PRELIMINARY_REQUIRES_TRANSITION_LENGTH_AND_OFFSET_SELECTION"
-                            if all(value is not None for value in (*inlet_size, *outlet_size))
-                            else "SIZE_DATA_INCOMPLETE_MANUAL_REVIEW"
-                        )
+                        if inlet_shape != outlet_shape:
+                            status = "PRELIMINARY_REQUIRES_MIXED_SHAPE_TRANSITION_GEOMETRY_AND_LOSS_REVIEW"
+                        else:
+                            status = (
+                                "PRELIMINARY_REQUIRES_TRANSITION_LENGTH_AND_OFFSET_SELECTION"
+                                if all(value is not None for value in (*inlet_size, *outlet_size))
+                                else "SIZE_DATA_INCOMPLETE_MANUAL_REVIEW"
+                            )
                         fitting_type = (
-                            f"{source_segments[inlet_id].duct_shape}_TRANSITION"
-                            if source_segments[inlet_id].duct_shape == source_segments[outlet_id].duct_shape
-                            else f"{source_segments[inlet_id].duct_shape}_TO_{source_segments[outlet_id].duct_shape}_TRANSITION"
+                            f"{inlet_shape}_TRANSITION"
+                            if inlet_shape == outlet_shape
+                            else f"{inlet_shape}_TO_{outlet_shape}_TRANSITION"
                         )
                     schedule.append(FittingScheduleEntry(
                         fitting_id=f"{routed_network.network_id}:{node_id}:TRANSITION",
@@ -456,11 +462,11 @@ def build_routed_cad_package(
                         outlet_width_in=outlet_size[0],
                         outlet_height_in=outlet_size[1],
                         status=status,
-                        inlet_shape=source_segments[inlet_id].duct_shape,
-                        outlet_shape=source_segments[outlet_id].duct_shape,
+                        inlet_shape=inlet_shape,
+                        outlet_shape=outlet_shape,
                     ))
                 elif turn_kind == "ELBOW_90":
-                    shape = source_segments[inlet_id].duct_shape
+                    shape = inlet_shape
                     schedule.append(FittingScheduleEntry(
                         fitting_id=f"{routed_network.network_id}:{node_id}:ELBOW",
                         network_id=routed_network.network_id,
