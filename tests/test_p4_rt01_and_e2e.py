@@ -518,6 +518,17 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
             "sensible_btu": 22800.0, "cfm": 995.0, "heating_btu": 9300.0,
             "esp": 0.08, "status": "Added", "model": chosen.model,
         }]
+        # Keep the explicit terminal-to-network relationship in the final
+        # application registry after CAD import and network integration.
+        map_terminal_to_network(
+            ctx, air_terminal_id="DIFF-B",
+            air_terminal_kind=AirTerminalKind.DIFFUSER,
+            project_room_id=r_b.room_id, system_id="G01",
+            terminal_id="TS-B", network=sup_net, node_id="NB",
+            replace_existing=True,
+        )
+        w1.project_relationships = ctx.project_relationships
+
         # Save project via real App
         assert w1.save_project(str(project_path)) is True
         before_report_document = load_project(project_path)
