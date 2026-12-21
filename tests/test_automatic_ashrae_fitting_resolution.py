@@ -157,6 +157,32 @@ def test_resolver_supports_distinct_reviewed_rules_per_fitting_identity():
     assert dict(results[1].input_values)["RR"] == pytest.approx(2.0)
 
 
+def test_resolver_uses_distinct_air_density_per_p4_network_and_blocks_missing_density():
+    first = _schedule()
+    second = _schedule()
+    second.fitting_id = "M:S:ELBOW:1"
+    second.network_id = "M"
+    networks = (_network(), SimpleNamespace(network_id="M", segments=_network().segments))
+    rules = {
+        first.fitting_id: reviewed_rectangular_90_elbow_rule(radius_in=18.0),
+        second.fitting_id: reviewed_rectangular_90_elbow_rule(radius_in=18.0),
+    }
+    resolved = resolve_fitting_schedule(
+        (first, second), networks, _FakeDatabase(), rules,
+        air_density_kg_m3={"N": 1.2, "M": 1.0},
+    )
+    assert resolved[0].fitting_input.air_density_kg_m3 == pytest.approx(1.2)
+    assert resolved[1].fitting_input.air_density_kg_m3 == pytest.approx(1.0)
+
+    partial = resolve_fitting_schedule(
+        (first, second), networks, _FakeDatabase(), rules,
+        air_density_kg_m3={"N": 1.2},
+    )
+    assert partial[0].status == "RESOLVED_PROVISIONAL"
+    assert partial[1].status == "INSUFFICIENT_DATA"
+    assert "No explicit air density" in partial[1].message
+
+
 def test_resolver_evaluates_explicit_inputs_and_calculates_loss():
     result = resolve_fitting_schedule(
         (_schedule(),), (_network(),), _FakeDatabase(),
