@@ -76,6 +76,16 @@ def test_explicit_mapping_preserves_canonical_identity_and_provenance():
     assert cad["source_entity_handles"] == ["WALL-1"]
 
 
+def test_cad_room_sync_preserves_missing_ceiling_height():
+    service = ProjectRoomService()
+    no_height = replace(mapping(), metadata={"ceiling_height_status": "missing"})
+    synchronize_cad_rooms(request(no_height), service)
+    room = service.get("SYS-1", "ROOM-CANONICAL-1")
+    assert room is not None
+    assert room.ceiling_height_m is None
+    assert room.metadata["ceiling_height_status"] == "missing"
+
+
 def test_missing_entity_is_rejected_without_mutating_registry():
     service = ProjectRoomService()
     bad = replace(mapping(), source_entity_handles=("MISSING",))
