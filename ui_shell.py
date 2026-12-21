@@ -100,9 +100,9 @@ def format_t50_screening(adpi_ok, ratio_min, ratio_max, lower, upper):
     """Format the geometric T50/L estimate without claiming verified ADPI."""
     status = "Within screening band" if adpi_ok else "Outside screening band"
     return (
-        f"<b>T50/L Screening Estimate:</b> {status} "
-        f"(T50/L {ratio_min:.2f}–{ratio_max:.2f}, screening band "
-        f"{lower}–{upper}; ADPI not verified)"
+        f"<b>Legacy T50-proxy/L Screening:</b> {status} "
+        f"(proxy/L {ratio_min:.2f}–{ratio_max:.2f}, screening band "
+        f"{lower}–{upper}; terminal-velocity basis unverified; ADPI not verified)"
     )
 
 
@@ -135,8 +135,8 @@ def format_fallback_status(selection):
         f"<b>CFM / diffuser:</b> {float(selection.get('cfm_each') or 0):,.0f} &nbsp;|&nbsp; "
         f"<b>Neck velocity:</b> {float(selection.get('v_fpm') or 0):,.0f} FPM &nbsp;|&nbsp; "
         f"<b>Pressure drop:</b> {float(selection.get('dp_inwg') or 0):.4f} in.wg &nbsp;|&nbsp; "
-        f"<b>Estimated NC:</b> {escape(str(nc_display))} &nbsp;|&nbsp; "
-        f"<b>T50:</b> {float(selection.get('t50_ft') or 0):.1f} ft",
+        f"<b>Acoustic result:</b> {escape(str(nc_display))} &nbsp;|&nbsp; "
+        f"<b>Legacy T50 proxy:</b> {float(selection.get('t50_ft') or 0):.1f} ft",
     ]
     criteria = selection.get("fallback_criteria") or {}
     failed = []
@@ -2444,7 +2444,7 @@ def _build_diffuser_page(app):
         "Choose the air diffuser for every system \u2014 size, throw, layout and noise")
 
     app.diffuser_catalog_notice = QLabel(
-        "CATALOG EVIDENCE WARNING — Al-Andalosia SCD table provenance is not confirmed against original Intertek reports. The 18×18 AK values 0.13 and 1.13 ft² are both unsupported; ~0.785 ft² is only a cross-vendor comparison. SCD 3 acoustic data are dB(A), not NC; its airflow units and throw terminal velocity need confirmation. CCD return automatic selection is disabled because its CFM/AK basis is not verified. All results are preliminary pending manufacturer confirmation."
+        "CATALOG EVIDENCE WARNING — Al-Andalosia tables are transcribed from third-party copies; the current controlled revision and original Intertek reports are not verified. The 4SCD 18×18 table prints AK=0.13 ft², an anomalous value withheld from numeric selection. AK=0.977/1.13 ft² belongs to separate 4CCD round-neck tables and must not be assigned to 4SCD. The 4SCD 21×21 table prints AK=1.54 ft². SCD 3 dB(A) data are not NC; airflow/directional and throw terminal-velocity basis remain incomplete. CCD return automatic selection is disabled because its CFM/AK basis is not verified. Legacy T50/L is a proxy only; terminal-velocity definitions conflict across copies. All results are preliminary pending manufacturer confirmation."
     )
     app.diffuser_catalog_notice.setObjectName("diffuserCatalogProvenanceNotice")
     app.diffuser_catalog_notice.setWordWrap(True)
