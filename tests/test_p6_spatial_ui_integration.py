@@ -122,6 +122,73 @@ def _snapshot(*, round_duct=False):
     )
 
 
+
+def test_project_route_resize_workflow_converges_and_keeps_pressure_gate_separate():
+    from duct_design.routing.obstacles import route_obstacles_from_snapshot
+    from duct_design.routing.workflow import route_and_size_project
+
+    snapshot = _snapshot(round_duct=True)
+    obstacles = route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
+    result = route_and_size_project(snapshot=snapshot, obstacles=obstacles)
+
+    assert result.is_complete
+    assert result.iterations >= 2
+    assert not result.pressure_budget_complete
+    assert not result.is_final_design
+    route = result.routing.networks[0].routes[0]
+    selected_width, _selected_height = result.assessments[0][1].selected_dimensions_in[0][1:]
+    assert route.required_width_m == pytest.approx(selected_width * 0.0254)
+
+
+def test_project_route_resize_workflow_fails_closed_when_dimensions_do_not_converge(monkeypatch):
+    from types import SimpleNamespace
+
+    from duct_design.routing.engineering import RoutedEngineeringAssessment
+    from duct_design.routing.project_adapter import ProjectRoutingResult, RoutedNetwork
+    from duct_design.routing.spatial_router import RoutedSegment
+    from duct_design.routing import workflow as workflow_module
+
+    snapshot = _snapshot()
+    route = RoutedSegment("SEG-1", ((0.0, 0.0), (10.0, 0.0)), 10.0, 0, 0.1)
+    routed = ProjectRoutingResult((
+        RoutedNetwork(
+            "SUP-1", "SUPPLY", (route,), (),
+            expected_source_segment_ids=("SEG-1",),
+        ),
+    ))
+    monkeypatch.setattr(
+        workflow_module, "route_project_snapshot", lambda **_kwargs: routed
+    )
+    network_result = SimpleNamespace(
+        validation=SimpleNamespace(is_valid=True),
+        segments=(
+            SimpleNamespace(
+                segment_id="SEG-1",
+                sizing_result=SimpleNamespace(width_in=10.0, height_in=8.0),
+            ),
+        ),
+    )
+    assessment = RoutedEngineeringAssessment(
+        network_result=network_result,
+        critical_path=None,
+        route_lengths_ft=(("SEG-1", 32.8),),
+        diagnostics=(),
+        duct_dimensions_reselected=True,
+    )
+    monkeypatch.setattr(
+        workflow_module, "assess_routed_network_engineering",
+        lambda **_kwargs: assessment,
+    )
+
+    result = workflow_module.route_and_size_project(
+        snapshot=snapshot, max_iterations=2,
+    )
+
+    assert result.iterations == 2
+    assert not result.is_complete
+    assert any("did not converge" in item for item in result.diagnostics)
+
+
 def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
     app = QApplication.instance() or QApplication([])
     page = CadIntegrationPage()
