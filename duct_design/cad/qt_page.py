@@ -652,7 +652,8 @@ class CadIntegrationPage(QWidget):
             raise ValueError("Select a system before synchronizing CAD rooms.")
         identity = self._cad_identity()
         from integration.cad_room_synchronization import (
-            CadRoomMapping, CadRoomSynchronization, synchronize_cad_rooms,
+            CadRoomMapping, CadRoomSynchronization, ceiling_height_from_cad_row,
+            synchronize_cad_rooms,
         )
 
         assignment_by_source = {
@@ -681,14 +682,7 @@ class CadIntegrationPage(QWidget):
             aliases[source_id] = canonical_id
             aliases[str(row.get("room_id") or source_id)] = canonical_id
             name = str(row.get("name") or f"CAD Room {source_id}").strip()
-            height_raw = row.get("height_m")
-            ceiling_height_m = None if height_raw is None else float(height_raw)
-            if ceiling_height_m is not None and (
-                not math.isfinite(ceiling_height_m) or ceiling_height_m <= 0
-            ):
-                raise ValueError(
-                    f"CAD room {source_id!r} has an invalid ceiling height {height_raw!r} m."
-                )
+            ceiling_height_m = ceiling_height_from_cad_row(row)
             normalized = dict(row)
             normalized.update({
                 "cad_room_id": source_id,
