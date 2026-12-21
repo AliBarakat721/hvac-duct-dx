@@ -60,7 +60,10 @@ def _result():
 def test_width_outlines_and_fitting_schedule_are_generated():
     package = build_routed_cad_package(_result(), (_network(),))
     assert package.is_complete
-    assert len(package.geometry.entities) == 6
+    assert len(package.geometry.entities) == 7
+    notes = [item for item in package.geometry.entities if item.geometry_kind == "TEXT"]
+    assert len(notes) == 1
+    assert notes[0].text == "PRELIMINARY - NOT FOR CONSTRUCTION"
     outlines = [item for item in package.geometry.entities if item.layer == SUPPLY_OUTLINE_LAYER]
     assert len(outlines) == 3
     assert all(item.closed and len(item.points_m) >= 4 for item in outlines)
