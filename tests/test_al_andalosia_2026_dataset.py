@@ -387,3 +387,18 @@ def test_archive_verifier_checks_archive_pdf_hash_size_and_page_count(tmp_path):
 
     manifest["source_documents"][0]["sha256"] = "0" * 64
     assert any("SHA-256 mismatch" in error for error in verify_archive(archive_path, manifest))
+
+
+def test_signed_return_static_pressure_requires_explicit_negative_gauge_convention():
+    dataset = _dataset()
+    point = dataset["operating_points"][0]
+    point["pressure_value"] = -0.06
+    point["pressure_basis"] = "static_pressure"
+    point["pressure_sign_convention"] = "negative_gauge_magnitude"
+    assert validate_dataset(dataset, _manifest()) == []
+
+    point["pressure_sign_convention"] = None
+    assert any(
+        "negative_gauge_magnitude" in issue
+        for issue in validate_dataset(dataset, _manifest())
+    )
