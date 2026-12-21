@@ -6,7 +6,7 @@ import math
 from ..engine import PA_PER_IN_WG
 from ..network.models import NetworkType
 from ..network.pressure_analysis import CriticalPathAnalysisResult, PressureAnalysisStatus
-from .boundary import validate_fan_boundary_inventory
+from .boundary import FanBoundaryInventory, validate_fan_boundary_inventory
 from .models import (
     BoundaryClassification,
     FanCalculationStatus,
@@ -215,6 +215,11 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         diagnostics.append(_component_diagnostic(
             "fan-boundary-inventory-missing",
             "A typed, validated Fan Boundary Inventory is required before Fan Pressure is eligible.",
+        ))
+    elif not isinstance(fan_input.boundary_inventory, FanBoundaryInventory):
+        diagnostics.append(_component_diagnostic(
+            "fan-boundary-inventory-invalid",
+            "Fan Boundary Inventory must be a typed FanBoundaryInventory instance.",
         ))
     else:
         inventory_validation = validate_fan_boundary_inventory(
