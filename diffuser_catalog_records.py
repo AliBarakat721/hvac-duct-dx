@@ -92,8 +92,10 @@ class CeilingSelectionLimit:
     notes: str
 
 
-# Page 11's 4SCD table explicitly lists airflow per outlet side. These are
-# transcribed values; total-vs-side flow has small catalog rounding differences.
+# Page 11's 4SCD table lists airflow per outlet side. The 15x15/500-FPM
+# text extraction reads 159 CFM, while the 780-CFM total divided by four sides
+# gives 195 CFM. The stored 195 is a reconciliation candidate, not visually
+# confirmed from the source page; the operating-point note preserves this issue.
 _4SCD_SIDE_CFM = {
     6: (13, 19, 25, 32, 38, 44, 50, 57),
     9: (28, 42, 56, 70, 84, 98, 112, 126),
@@ -234,6 +236,12 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                         note += " Per-side airflow was not transcribed for this size."
                     if family == "3SCD":
                         note += " Directional airflow by side is not available in the current data model."
+                    if family == "4SCD" and size == 15 and velocity == 500:
+                        note += (
+                            " The available text extraction reads 159 CFM per side "
+                            "at 500 FPM, while 780 CFM total / 4 sides implies 195; "
+                            "the stored 195 is reconciled but not visually confirmed."
+                        )
                     if family == "4SCD" and size == 18:
                         note += (
                             " The available 4SCD table copy prints AK=0.13 ft² "
