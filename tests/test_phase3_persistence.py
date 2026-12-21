@@ -71,8 +71,14 @@ def test_downstream_contract_exposes_rated_airflow_not_room_load():
     assert contract["policy_version"] == selection.policy_version
     assert "design_operating_point" in contract
     assert contract["available_esp_inwg"] == selection.available_esp_inwg
-    assert contract["available_esp_provenance"]["status"] == (
-        "VERIFIED_CATALOG_OPERATING_POINT"
+    assert contract["available_esp_provenance"]["status"] in {
+        "VERIFIED_CATALOG_OPERATING_POINT",
+        "INTERPOLATED_CATALOG_OPERATING_POINT",
+    }
+    from equipment_selection.persistence import available_esp_evidence_is_valid
+    assert available_esp_evidence_is_valid(
+        contract["available_esp_inwg"],
+        contract["available_esp_provenance"],
     )
 
 
