@@ -157,6 +157,43 @@ def test_resolver_supports_distinct_reviewed_rules_per_fitting_identity():
     assert dict(results[1].input_values)["RR"] == pytest.approx(2.0)
 
 
+
+def test_junction_elbow_resolves_reference_velocity_from_scheduled_inlet_segment():
+    item = _schedule(segment_id=None)
+    item.inlet_segment_id = "S"
+    item.outlet_segment_id = "S2"
+    result = resolve_fitting_schedule(
+        (item,), (_network(),), _FakeDatabase(),
+        {"N:S:ELBOW:1": reviewed_rectangular_90_elbow_rule(radius_in=18.0)},
+        air_density_kg_m3=1.2,
+    )[0]
+
+    assert result.status == "RESOLVED_PROVISIONAL"
+    assert result.fitting_input is not None
+    assert result.fitting_input.segment_id == "S"
+    assert result.fitting_input.coefficient.reference_velocity is ReferenceVelocity.INLET
+    assert result.fitting_input.airflow_cfm == pytest.approx(1500.0)
+
+
+def test_junction_resolver_cannot_override_scheduled_inlet_reference_segment():
+    item = _schedule(segment_id=None)
+    item.inlet_segment_id = "S"
+    item.outlet_segment_id = "S2"
+    rule = reviewed_rectangular_90_elbow_rule(radius_in=18.0)
+    rule = FittingResolutionRule(**{
+        **rule.__dict__,
+        "flow_segment_id": "S2",
+    })
+    result = resolve_fitting_schedule(
+        (item,), (_network(),), _FakeDatabase(),
+        {"N:S:ELBOW:1": rule}, air_density_kg_m3=1.2,
+    )[0]
+
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "conflicts with the scheduled INLET segment 'S'" in result.message
+    assert result.fitting_input is None
+
+
 def test_resolver_uses_distinct_air_density_per_p4_network_and_blocks_missing_density():
     first = _schedule()
     second = _schedule()
