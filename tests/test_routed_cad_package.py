@@ -660,7 +660,12 @@ def test_routed_schedule_typed_fitting_is_added_to_p4_segment_loss_exactly_once(
             DuctNetworkSegment("IN", "A", "B", 2.0 / 0.3048, width_in=12.0, height_in=8.0),
             DuctNetworkSegment("OUT", "B", "C", 2.0 / 0.3048, width_in=12.0, height_in=8.0),
         ),
-        (DuctTerminal("T1", "C", 1000.0, pressure_loss_inwg=0.0),),
+        (DuctTerminal(
+            "T1", "C", 1000.0, pressure_loss_inwg=0.0,
+            pressure_loss_data_source="CALCULATED",
+            pressure_loss_source_reference="Explicit zero-loss routed CAD fixture",
+            pressure_loss_source_revision="test-v1",
+        ),),
         "A",
     )
     fan_inventory = FanBoundaryInventory(
