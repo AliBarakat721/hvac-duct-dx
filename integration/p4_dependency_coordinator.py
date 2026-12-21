@@ -199,6 +199,10 @@ def record_p4_network_outcome(
         "result_fingerprint_schema": calc.result_fingerprint_schema,
         "dependency_status": outcome.dependency_status,
         "stale_reason": outcome.stale_reason,
+        "fan_result_dependency_status": (
+            "CURRENT" if calc.fan_result is not None else "UNAVAILABLE"
+        ),
+        "fan_result_stale_reason": None,
         "mapped_room_ids": list(outcome.mapped_room_ids),
         "terminal_mappings": deepcopy(list(outcome.terminal_mappings)),
         "provenance": deepcopy(dict(outcome.provenance)),
