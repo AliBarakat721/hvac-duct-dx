@@ -14,6 +14,11 @@ from integration.airflow_allocation import (
     validate_multi_room_allocations,
 )
 from integration.dependency_invalidation import default_dependency_graph
+from integration.cad_relationship_adapters import CadDrawingIdentity
+from integration.cad_room_synchronization import (
+    CadRoomMapping, CadRoomSynchronization, synchronize_cad_rooms,
+)
+from duct_design.cad.models import CadImport
 from integration.equipment_cart_integration import (
     ProjectEquipmentContext,
     confirm_equipment_selection,
@@ -366,6 +371,123 @@ def test_unit_conversion_stale_room_replacement_and_removal():
             ctx,
             [AirflowAllocationRecord("EQ-1", room_a.room_id, 396.0, "CFM", system_id="SYS-1")],
         )
+
+
+def test_hap_cad_equipment_allocation_save_reopen_end_to_end(tmp_path):
+    service = ProjectRoomService()
+    service.set_project_context("PROJ-E2E")
+    cad_import = CadImport(
+        path="office.dxf", version="AC1027", units="meters",
+        scale_to_target=1.0, target_units="meters", entities=(), layers=("ROOM",),
+    )
+    identity = CadDrawingIdentity(
+        drawing_id="DWG-OFFICE", session_id="SESSION-1",
+        revision="REV-1", import_fingerprint="sha256:cad-office",
+    )
+    cad_mappings = (
+        CadRoomMapping(
+            source_room_id="CAD-A", project_room_id="ROOM-A", name="Office A",
+            exterior_polygon_m=SQ_A, metadata={
+                "ceiling_height_status": "missing",
+                "missing_engineering_fields": ["ceiling_height_m"],
+            },
+        ),
+        CadRoomMapping(
+            source_room_id="CAD-B", project_room_id="ROOM-B", name="Office B",
+            exterior_polygon_m=SQ_B, metadata={
+                "ceiling_height_status": "missing",
+                "missing_engineering_fields": ["ceiling_height_m"],
+            },
+        ),
+    )
+    synchronize_cad_rooms(
+        CadRoomSynchronization(
+            identity=identity, cad_import=cad_import, system_id="SYS-E2E",
+            mappings=cad_mappings, project_key="PROJ-E2E",
+        ),
+        service,
+    )
+    room_a = service.get("SYS-E2E", "ROOM-A")
+    room_b = service.get("SYS-E2E", "ROOM-B")
+    assert room_a is not None and room_b is not None
+    assert room_a.ceiling_height_m is None and room_b.ceiling_height_m is None
+
+    for room, hap_id in ((room_a, "HAP-A"), (room_b, "HAP-B")):
+        hap = RoomEngineering(
+            room_id=hap_id, room_name=room.name, system_id=room.system_id,
+            validation_status="passed",
+        )
+        service.confirm_source_mapping(
+            room.room_id, "hap", hap.room_id, source_name=hap.room_name,
+            source_system_id=room.system_id, actor="Reviewer",
+            reason="HAP room explicitly mapped to CAD canonical room",
+            engineering=hap.to_dict(),
+        )
+        service.approve(
+            room.room_id, actor="Reviewer",
+            reason="HAP and CAD room mapping reviewed",
+        )
+
+    ctx = ProjectEquipmentContext(
+        cart={}, confirmed_selections={}, project_components={"outdoor_units": []},
+        project_relationships=ProjectRelationshipRegistry.empty(project_key="PROJ-E2E"),
+        project_room_service=service, unified_dependencies=default_dependency_graph(),
+        project_key="PROJ-E2E",
+    )
+    confirm_equipment_selection(
+        ctx,
+        _selection(room_a.room_id, "SYS-E2E", sel_id="SEL-E2E", eq_id="EQ-E2E", cfm=992.0),
+        indoor_unit_id="IDU-E2E",
+        served_room_ids=(room_a.room_id, room_b.room_id),
+    )
+    apply_room_airflow_allocations(
+        ctx,
+        [
+            AirflowAllocationRecord(
+                "EQ-E2E", room_a.room_id, 396.0, "CFM",
+                system_id="SYS-E2E", room_required_airflow_cfm=396.0,
+            ),
+            AirflowAllocationRecord(
+                "EQ-E2E", room_b.room_id, 500.0, "CFM",
+                system_id="SYS-E2E", room_required_airflow_cfm=480.0,
+            ),
+        ],
+    )
+
+    document = create_project_document(
+        ctx.cart, {}, systems=[{"system_id": "SYS-E2E", "name": "Office"}],
+        selections=list(ctx.confirmed_selections.values()),
+        engineering_data={
+            "unified_room_registry": service.to_dict(),
+            "project_relationships": ctx.project_relationships.to_dict(),
+            "unified_dependencies": ctx.unified_dependencies,
+        },
+    )
+    project_path = tmp_path / "source_to_calculation.ductdx"
+    save_project(project_path, document)
+    loaded = load_project(project_path)
+    restored_cart, _, _, _ = restore_project_state(loaded)
+    restored_registry = ProjectRoomService()
+    restored_registry.restore_dict(
+        restore_room_registry(loaded), project_key="PROJ-E2E",
+    )
+    restored_relationships = restore_project_relationships(loaded)
+    restored_selections = {item.key: item for item in restore_selections(loaded)}
+    restored_records = [
+        AirflowAllocationRecord.from_dict(item)
+        for item in restored_cart["SYS-E2E"]["room_allocation_records"]
+    ]
+    assert restored_registry.get("SYS-E2E", "ROOM-A").ceiling_height_m is None
+    assert restored_registry.get("SYS-E2E", "ROOM-B").ceiling_height_m is None
+    assert restored_cart["SYS-E2E"]["room_airflow_allocations"] == {
+        "ROOM-A": pytest.approx(396.0), "ROOM-B": pytest.approx(500.0),
+    }
+    restored_report = validate_multi_room_allocations(
+        restored_records, project_room_service=restored_registry,
+        confirmed_selections=restored_selections, cart=restored_cart,
+        project_relationships=restored_relationships, project_key="PROJ-E2E",
+    )
+    assert restored_report.valid
 
 
 def test_allocations_save_reopen_and_legacy_project_compatibility(tmp_path):
