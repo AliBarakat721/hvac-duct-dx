@@ -34,8 +34,11 @@ def component(component_id, loss, unit=PressureUnit.IN_WG, *, kind=PressureCompo
     return PressureContribution(component_id, kind, loss, unit, airflow, source, boundary)
 
 
-def path(path_id, system_type, *components, airflow=1000):
-    return FanPressurePath(path_id, system_type, "SYS", airflow, tuple(components))
+def path(path_id, system_type, *components, airflow=1000, room_id=None, system_id=None, fan_id=None):
+    return FanPressurePath(
+        path_id, system_type, "SYS", airflow, tuple(components), True,
+        project_room_id=room_id, system_id=system_id, fan_id=fan_id,
+    )
 
 
 def fan_input(system_type, paths, **kwargs):
@@ -48,6 +51,9 @@ def fan_input(system_type, paths, **kwargs):
         fan_outlet_reference=kwargs.pop("fan_outlet_reference", "fan outlet plane"),
         boundaries_defined=kwargs.pop("boundaries_defined", True),
         known_components_complete=kwargs.pop("known_components_complete", True),
+        supply_design_airflow_cfm=kwargs.pop("supply_design_airflow_cfm", 1000),
+        return_design_airflow_cfm=kwargs.pop("return_design_airflow_cfm", 1000),
+        system_id=kwargs.pop("system_id", "SYS"),
         inlet_velocity_fpm=kwargs.pop("inlet_velocity_fpm", 0.0),
         outlet_velocity_fpm=kwargs.pop("outlet_velocity_fpm", 0.0),
         **kwargs,
@@ -94,14 +100,73 @@ def test_complete_supply_return_circuit_sums_paths_but_not_unrelated_paths():
     result = calculate_fan_pressure(fan_input(
         FanSystemType.COMPLETE,
         [
-            path("SUP", FanSystemType.SUPPLY, component("S-DUCT", 0.7)),
-            path("RET", FanSystemType.RETURN, component("R-DUCT", 0.4)),
+            path("SUP", FanSystemType.SUPPLY, component("S-DUCT", 0.7), room_id="ROOM-1", system_id="SYS", fan_id="FAN-1"),
+            path("RET", FanSystemType.RETURN, component("R-DUCT", 0.4), room_id="ROOM-1", system_id="SYS", fan_id="FAN-1"),
         ],
     ))
     assert result.supply_pressure_loss_inwg == pytest.approx(0.7)
     assert result.return_pressure_loss_inwg == pytest.approx(0.4)
     assert result.component_pressure_loss_inwg == pytest.approx(1.1)
     assert result.fan_total_pressure_inwg == pytest.approx(1.1)
+
+
+
+def test_complete_selects_governing_same_room_pair_not_unrelated_side_maxima():
+    # Room A: 1.00 + 0.10 = 1.10 in.w.g.
+    # Room B: 0.20 + 0.90 = 1.10 in.w.g.
+    # Independent side maxima would incorrectly produce 1.90 in.w.g.
+    shared_supply = component("SHARED-SUPPLY-TRUNK", 0.05, airflow=1000)
+    shared_return = component("SHARED-RETURN-TRUNK", 0.04, airflow=1000)
+    paths = [
+        path("SA", FanSystemType.SUPPLY, shared_supply, component("SA-BRANCH", 0.95), airflow=500,
+             room_id="ROOM-A", system_id="SYS", fan_id="FAN-1"),
+        path("SB", FanSystemType.SUPPLY, shared_supply, component("SB-BRANCH", 0.15), airflow=500,
+             room_id="ROOM-B", system_id="SYS", fan_id="FAN-1"),
+        path("RA", FanSystemType.RETURN, shared_return, component("RA-BRANCH", 0.06), airflow=500,
+             room_id="ROOM-A", system_id="SYS", fan_id="FAN-1"),
+        path("RB", FanSystemType.RETURN, shared_return, component("RB-BRANCH", 0.86), airflow=500,
+             room_id="ROOM-B", system_id="SYS", fan_id="FAN-1"),
+    ]
+    result = calculate_fan_pressure(fan_input(FanSystemType.COMPLETE, paths))
+    assert result.status is FanCalculationStatus.COMPLETE_MODELLED
+    assert result.supply_pressure_loss_inwg == pytest.approx(1.00)
+    assert result.return_pressure_loss_inwg == pytest.approx(0.10)
+    assert result.component_pressure_loss_inwg == pytest.approx(1.10)
+    assert result.fan_total_pressure_inwg == pytest.approx(1.10)
+    assert result.fan_external_static_pressure_inwg == pytest.approx(1.10)
+    assert not any(item.code == "duplicate_component_id" for item in result.diagnostics)
+
+
+def test_complete_uses_independent_supply_and_return_design_airflows():
+    paths = [
+        path("S1", FanSystemType.SUPPLY, component("S1-D", 0.4, airflow=900), airflow=900,
+             room_id="R1", system_id="SYS", fan_id="FAN-1"),
+        path("R1", FanSystemType.RETURN, component("R1-D", 0.3, airflow=700), airflow=700,
+             room_id="R1", system_id="SYS", fan_id="FAN-1"),
+    ]
+    result = calculate_fan_pressure(fan_input(
+        FanSystemType.COMPLETE, paths,
+        supply_design_airflow_cfm=900,
+        return_design_airflow_cfm=700,
+    ))
+    assert result.status is FanCalculationStatus.COMPLETE_MODELLED
+    assert result.component_pressure_loss_inwg == pytest.approx(0.7)
+
+
+def test_complete_fails_closed_for_missing_or_mismatched_canonical_identity():
+    paths = [
+        path("S1", FanSystemType.SUPPLY, component("S", 0.4), room_id=None,
+             system_id="SYS", fan_id="FAN-1"),
+        path("R1", FanSystemType.RETURN, component("R", 0.3), room_id="R1",
+             system_id="OTHER-SYSTEM", fan_id="OTHER-FAN"),
+    ]
+    result = calculate_fan_pressure(fan_input(FanSystemType.COMPLETE, paths))
+    codes = {item.code for item in result.diagnostics}
+    assert result.status is FanCalculationStatus.INCOMPLETE
+    assert {"missing_room_identity", "system_identity_mismatch", "fan_identity_mismatch",
+            "no_complete_room_circuit"} <= codes
+    assert result.component_pressure_loss_inwg is None
+    assert result.fan_total_pressure_inwg is None
 
 
 def test_return_budget_requires_explicit_return_path():
@@ -214,7 +279,7 @@ def test_duplicate_component_and_path_ids_are_rejected():
         path("P", FanSystemType.RETURN, component("DUP", 0.2)),
     ]))
     codes = {item.code for item in result.diagnostics}
-    assert {"duplicate_or_invalid_path_id", "duplicate_component_id"} <= codes
+    assert "duplicate_or_invalid_path_id" in codes
 
 
 def test_airflow_mismatch_is_explicit():
