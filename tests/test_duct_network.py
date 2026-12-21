@@ -844,6 +844,49 @@ def test_round_network_segment_uses_downstream_terminal_airflow_and_circular_are
     assert segment.fitting_loss_inwg == pytest.approx(0)
 
 
+
+def test_mixed_round_rectangular_critical_path_sums_each_shape_pressure_loss():
+    from duct_design.network.pressure_analysis import analyze_critical_path
+
+    source = _branch_network()
+    segments = (
+        DuctNetworkSegment(
+            "S1", "SRC", "J1", 30, duct_shape=DuctShape.ROUND, diameter_in=18
+        ),
+        DuctNetworkSegment("S2", "J1", "T1_NODE", 20),
+        DuctNetworkSegment(
+            "S3", "J1", "T2_NODE", 25, duct_shape=DuctShape.ROUND, diameter_in=16
+        ),
+    )
+    network = DuctNetwork(
+        source.network_id, source.network_type, source.nodes, segments,
+        (
+            DuctTerminal("T1", "T1_NODE", 1000, pressure_loss_inwg=0.05),
+            DuctTerminal("T2", "T2_NODE", 1500, pressure_loss_inwg=0.08),
+        ),
+        source.source_node_id,
+    )
+
+    result = calculate_duct_network(network, _options())
+    analysis = analyze_critical_path(network, result)
+
+    assert result.validation.is_valid
+    assert analysis.pressure_budget_complete
+    assert analysis.critical_terminal_id in {"T1", "T2"}
+    paths = {item.terminal_id: item for item in analysis.terminal_paths}
+    for terminal_id, terminal_loss in (("T1", 0.05), ("T2", 0.08)):
+        path = paths[terminal_id]
+        segment_total = sum(
+            item.straight_loss_inwg + item.fitting_loss_inwg
+            for item in path.segment_losses
+        )
+        assert path.terminal_loss_inwg == pytest.approx(terminal_loss)
+        assert path.total_loss_inwg == pytest.approx(segment_total + terminal_loss)
+    assert analysis.critical_path_pressure_loss_inwg == pytest.approx(
+        max(item.total_loss_inwg for item in paths.values())
+    )
+
+
 def test_mixed_round_and_rectangular_network_segments_keep_flow_conservation():
     source = _branch_network()
     segments = (
