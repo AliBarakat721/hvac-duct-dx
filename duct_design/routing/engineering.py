@@ -162,7 +162,6 @@ def assess_routed_network_engineering(
     fitting_evidence = dict(fitting_loss_selections or {})
     if set(fitting_evidence) - set(source_segments):
         pressure_diagnostics.append("Fitting loss selections reference unknown P4 segment IDs.")
-    valid_fitting_evidence: dict[str, float] = {}
     for segment_id, evidence in fitting_evidence.items():
         if (
             not isinstance(segment_id, str) or not isinstance(evidence, (tuple, list))
@@ -182,7 +181,6 @@ def assess_routed_network_engineering(
                 "and non-empty source/reference provenance."
             )
             continue
-        valid_fitting_evidence[segment_id] = float(coefficient)
     # A numeric aggregate K plus free-text provenance cannot prove each fitting's
     # ReferenceVelocity (INLET/OUTLET/BRANCH/STRAIGHT_THROUGH). P6 must not mark
     # this pressure budget accepted; typed FittingInput records are resolved and
