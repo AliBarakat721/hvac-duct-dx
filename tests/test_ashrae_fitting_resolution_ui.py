@@ -141,5 +141,11 @@ def test_p4_apply_action_requires_complete_resolved_schedule_and_emits_package()
     )
     assert page.apply_p6_fittings_to_p4()
     assert emitted == [("SUP-ELBOW", resolved_package)]
+    page.p6_ashrae_button.setEnabled(True)
+    page.invalidate_spatial_routes()
+    assert page._p6_package is None
+    assert not page.p6_ashrae_button.isEnabled()
+    assert not page.p6_apply_fittings_button.isEnabled()
+    assert not page._p6_p4_ready_network_ids
     page.close()
     app.processEvents()
