@@ -417,6 +417,7 @@ class CadIntegrationPage(QWidget):
         self._p6_snapshot: ProjectCadExportSnapshot | None = None
         self._p6_snapshot_provider = None
         self._p6_fan_boundary_density_provider = None
+        self._p6_p4_ready_network_ids: set[str] = set()
         self._p6_package: RoutedCadPackage | None = None
         self._p6_routing_result = None
         self._p6_obstacles = ()
@@ -1195,6 +1196,7 @@ class CadIntegrationPage(QWidget):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return False
         self._p6_package = dialog.package
+        self._p6_p4_ready_network_ids = set(densities)
         self.p6_preview.set_package(self._p6_package)
         self._populate_p6_apply_networks()
         resolved = sum(item.fitting_input is not None for item in self._p6_package.fitting_resolutions)
@@ -1220,6 +1222,10 @@ class CadIntegrationPage(QWidget):
         if self._p6_package is None or not network_id:
             self.p6_apply_fittings_button.setEnabled(False)
             self.p6_apply_fittings_button.setToolTip("Resolve a complete fitting schedule before applying fitting losses.")
+            return
+        if str(network_id) not in self._p6_p4_ready_network_ids:
+            self.p6_apply_fittings_button.setEnabled(False)
+            self.p6_apply_fittings_button.setToolTip("This network has no saved P4 calculation options and Fan Boundary. Calculate it in Project Networks before applying routed fittings.")
             return
         try:
             fittings = self._p6_package.fitting_inputs_for_network(str(network_id))
