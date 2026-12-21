@@ -18,6 +18,7 @@ from uuid import uuid4
 
 _SNAPSHOT_CONTRACT = "project-room-service-snapshot/v1"
 _LOGGER = logging.getLogger(__name__)
+_UNSET = object()
 
 
 def _source_mapping_identity(mapping: Any) -> tuple[Any, Any] | None:
@@ -204,26 +205,45 @@ class ProjectRoom:
         metadata["name_provenance"] = provenance
         return ProjectRoom(**{**self.__dict__, "name": str(name), "metadata": metadata})
 
-    def with_geometry(self, exterior_polygon_m, interior_holes_m=()) -> "ProjectRoom":
+    def with_geometry(
+        self, exterior_polygon_m, interior_holes_m=(), *,
+        ceiling_height_m=_UNSET, metadata: Mapping[str, Any] | None = None,
+    ) -> "ProjectRoom":
+        height = self.ceiling_height_m if ceiling_height_m is _UNSET else ceiling_height_m
+        room_metadata = dict(self.metadata)
+        if metadata is not None:
+            room_metadata.update(dict(metadata))
         candidate = RoomCandidate(
             candidate_id="edited", name=self.name,
             exterior_polygon_m=tuple(exterior_polygon_m),
             interior_holes_m=tuple(interior_holes_m),
             source=self.source, source_drawing=self.source_drawing,
             source_identifiers=self.source_identifiers, source_layers=self.source_layers,
-            ceiling_height_m=self.ceiling_height_m, metadata=self.metadata,
+            ceiling_height_m=height, metadata=room_metadata,
         )
         ProjectRoomService._validate(candidate)
-        if (candidate.exterior_polygon_m == self.exterior_polygon_m
-                and candidate.interior_holes_m == self.interior_holes_m):
+        geometry_changed = (
+            candidate.exterior_polygon_m != self.exterior_polygon_m
+            or candidate.interior_holes_m != self.interior_holes_m
+        )
+        height_changed = candidate.ceiling_height_m != self.ceiling_height_m
+        metadata_changed = dict(candidate.metadata) != dict(self.metadata)
+        if not geometry_changed and not height_changed and not metadata_changed:
             return self
         area, perimeter = _metric_area_perimeter(
             candidate.exterior_polygon_m, candidate.interior_holes_m)
         return ProjectRoom(
-            **{**self.__dict__, "exterior_polygon_m": candidate.exterior_polygon_m,
-               "interior_holes_m": candidate.interior_holes_m, "area_m2": area,
-               "perimeter_m": perimeter, "geometry_revision": self.geometry_revision + 1,
-               "downstream_placement_supported": not bool(candidate.interior_holes_m)}
+            **{
+                **self.__dict__,
+                "exterior_polygon_m": candidate.exterior_polygon_m,
+                "interior_holes_m": candidate.interior_holes_m,
+                "area_m2": area,
+                "perimeter_m": perimeter,
+                "ceiling_height_m": candidate.ceiling_height_m,
+                "metadata": candidate.metadata,
+                "geometry_revision": self.geometry_revision + int(geometry_changed or height_changed),
+                "downstream_placement_supported": not bool(candidate.interior_holes_m),
+            }
         )
 
 
@@ -405,12 +425,17 @@ class ProjectRoomService:
         self._relationships.pop(room.project_room_id, None)
         return True
 
-    def update_geometry(self, system_id: str, room_id: str, exterior, holes=()) -> ProjectRoom:
-        """Apply accepted geometry and invalidate dependent approvals/results."""
+    def update_geometry(
+        self, system_id: str, room_id: str, exterior, holes=(), *,
+        ceiling_height_m=_UNSET, metadata: Mapping[str, Any] | None = None,
+    ) -> ProjectRoom:
+        """Apply accepted geometry/height and invalidate dependent approvals/results."""
         room = self.get(system_id, room_id)
         if room is None:
             raise KeyError(f"Unknown canonical room ID {room_id!r}.")
-        updated = room.with_geometry(exterior, holes)
+        updated = room.with_geometry(
+            exterior, holes, ceiling_height_m=ceiling_height_m, metadata=metadata,
+        )
         if updated is room:
             return room
         new_fingerprint = self._fingerprint(updated)
