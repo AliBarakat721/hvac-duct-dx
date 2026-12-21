@@ -43,6 +43,13 @@ def _digest(value: str, field: str) -> str:
     return normalized
 
 
+def source_bytes_sha256(source_bytes: bytes) -> str:
+    """Hash exact source archive/document bytes; never trust a supplied digest."""
+    if not isinstance(source_bytes, bytes) or not source_bytes:
+        raise CatalogApprovalError("source_bytes must contain the exact non-empty source bytes")
+    return hashlib.sha256(source_bytes).hexdigest()
+
+
 def _required_text(value: str, field: str) -> str:
     normalized = str(value or "").strip()
     if not normalized:
@@ -171,7 +178,7 @@ class CatalogApprovalLedger:
         )
 
     def register_source_revision(
-        self, *, catalog_id: str, source_revision: str, source_sha256: str,
+        self, *, catalog_id: str, source_revision: str, source_bytes: bytes,
         fingerprint: str, actor: str,
     ) -> bool:
         """Register current source identity and invalidate approvals on drift.
@@ -181,7 +188,7 @@ class CatalogApprovalLedger:
         """
         catalog_id = _required_text(catalog_id, "catalog_id")
         source_revision = _required_text(source_revision, "source_revision")
-        source_sha256 = _digest(source_sha256, "source_sha256")
+        source_sha256 = source_bytes_sha256(source_bytes)
         fingerprint = _digest(fingerprint, "dataset_fingerprint")
         actor = _required_text(actor, "actor")
         current = self.connection.execute(
@@ -243,8 +250,9 @@ class CatalogApprovalLedger:
 
     def _assert_current(
         self, *, catalog_id: str, source_revision: str,
-        source_sha256: str, fingerprint: str,
+        source_bytes: bytes, fingerprint: str,
     ) -> None:
+        source_sha256 = source_bytes_sha256(source_bytes)
         current = self.connection.execute(
             f"SELECT * FROM {_SOURCE_TABLE} WHERE catalog_id=?", (catalog_id,)
         ).fetchone()
@@ -258,7 +266,7 @@ class CatalogApprovalLedger:
 
     def record_supplier_verification(
         self, *, catalog_id: str, family: str, source_revision: str,
-        source_sha256: str, fingerprint: str, supplier_name: str,
+        source_bytes: bytes, fingerprint: str, supplier_name: str,
         supplier_reference: str, supplier_revision: str, test_basis: str,
         definitions_confirmed: Iterable[str], evidence_refs: Iterable[str],
         actor: str,
@@ -267,7 +275,7 @@ class CatalogApprovalLedger:
         catalog_id = _required_text(catalog_id, "catalog_id")
         family = _required_text(family, "family")
         actor = _required_text(actor, "actor")
-        source_sha256 = _digest(source_sha256, "source_sha256")
+        source_sha256 = source_bytes_sha256(source_bytes)
         fingerprint = _digest(fingerprint, "dataset_fingerprint")
         supplier_name = _required_text(supplier_name, "supplier_name")
         supplier_reference = _required_text(supplier_reference, "supplier_reference")
@@ -324,7 +332,7 @@ class CatalogApprovalLedger:
             self._audit(
                 catalog_id=catalog_id, family=family,
                 event_type="supplier_verified", actor=actor,
-                source_revision=source_revision, source_sha256=source_sha256,
+                source_revision=source_revision, source_bytes=source_bytes,
                 fingerprint=fingerprint,
                 detail={
                     "approval_id": approval_id, "supplier_name": supplier_name,
@@ -338,7 +346,7 @@ class CatalogApprovalLedger:
 
     def approve_family(
         self, *, catalog_id: str, family: str, source_revision: str,
-        source_sha256: str, fingerprint: str, approver: str, rationale: str,
+        source_bytes: bytes, fingerprint: str, approver: str, rationale: str,
         evidence_refs: Iterable[str],
     ) -> int:
         """Record independent family-specific engineering approval."""
@@ -346,7 +354,7 @@ class CatalogApprovalLedger:
         family = _required_text(family, "family")
         approver = _required_text(approver, "approver")
         rationale = _required_text(rationale, "rationale")
-        source_sha256 = _digest(source_sha256, "source_sha256")
+        source_sha256 = source_bytes_sha256(source_bytes)
         fingerprint = _digest(fingerprint, "dataset_fingerprint")
         evidence = _evidence(evidence_refs)
         self._assert_current(
@@ -363,6 +371,12 @@ class CatalogApprovalLedger:
             raise CatalogApprovalError(
                 "supplier verification for this exact family and source revision is required first"
             )
+        supplier_actor = str(row["supplier_verified_by"] or "").strip().casefold()
+        engineering_actor = approver.strip().casefold()
+        if not supplier_actor or supplier_actor == engineering_actor:
+            raise CatalogApprovalError(
+                "family engineering approver must be a different person from supplier verifier"
+            )
         now = utc_now()
         with self.connection:
             self.connection.execute(
@@ -375,7 +389,7 @@ class CatalogApprovalLedger:
             self._audit(
                 catalog_id=catalog_id, family=family,
                 event_type="family_engineering_approved", actor=approver,
-                source_revision=source_revision, source_sha256=source_sha256,
+                source_revision=source_revision, source_bytes=source_bytes,
                 fingerprint=fingerprint,
                 detail={
                     "approval_id": row["approval_id"], "rationale": rationale,
@@ -387,10 +401,10 @@ class CatalogApprovalLedger:
 
     def is_approved_for_selection(
         self, *, catalog_id: str, family: str, source_revision: str,
-        source_sha256: str, fingerprint: str,
+        source_bytes: bytes, fingerprint: str,
     ) -> bool:
-        """Fail closed unless both approval stages match the current source."""
-        source_sha256 = _digest(source_sha256, "source_sha256")
+        """Fail closed unless both approval stages match the current source bytes."""
+        source_sha256 = source_bytes_sha256(source_bytes)
         fingerprint = _digest(fingerprint, "dataset_fingerprint")
         try:
             self._assert_current(
