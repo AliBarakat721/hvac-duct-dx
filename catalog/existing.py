@@ -214,10 +214,10 @@ def bootstrap_registry(
                         "square_scd1_scd2_supply", "square_scd3", "square_scd1_scd2_return",
                     } for point in dataset["operating_points"]
                 ),
-                "source_data_review_pending_families": ["round_ccd_supply", "round_ceiling_diffuser_supply"],
+                "source_data_review_pending_families": ["round_ccd_supply"],
                 "review_scope": (
                     "repository owner reviewed square diffuser source values; "
-                    "round_ccd_supply and round_ceiling_diffuser_supply remain outside the square source-review scope"
+                    "round_ccd_supply remains outside the square source-review scope"
                 ),
                 "engineering_selection_approved": False,
                 "source_dataset_path": (
@@ -229,7 +229,7 @@ def bootstrap_registry(
                 "source_pdf_count": len(manifest["source_documents"]),
                 "source_operating_point_count": len(dataset["operating_points"]),
                 "automatic_selection_approved": False,
-                "transcription_status": "partial_owner_review_with_round_rcd_pending_review",
+                "transcription_status": "partial_owner_review_with_round_pending_review",
                 "structural_validation_errors": validation_issues,
             },
         )
