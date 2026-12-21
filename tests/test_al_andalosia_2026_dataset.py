@@ -83,6 +83,9 @@ def test_sound_power_is_not_accepted_as_nc():
     point["sound_metric"] = "NC"
     assert any("NC must remain a label/string" in issue
                for issue in validate_dataset(dataset, _manifest()))
+    point["sound_value"] = "<15"
+    assert not any("sound_value" in issue
+                   for issue in validate_dataset(dataset, _manifest()))
 
 
 def test_throw_requires_terminal_velocity():
