@@ -308,3 +308,48 @@ def test_package_uses_reselected_dimensions_for_validation_and_fitting_schedule(
     tee = next(item for item in package.fitting_schedule if item.fitting_type == "RECTANGULAR_TEE")
     assert tee.inlet_width_in == 16.0
     assert tee.inlet_height_in == 12.0
+
+
+
+def test_round_duct_cad_envelope_and_fitting_schedule_preserve_round_shape(tmp_path):
+    network = DuctNetworkExportSnapshot(
+        network_id="ROUND-SUP",
+        network_type="SUPPLY",
+        source_node_id="SRC",
+        nodes=(
+            DuctNodeSnapshot("SRC", "SOURCE"),
+            DuctNodeSnapshot("T1", "TERMINAL"),
+        ),
+        segments=(
+            DuctSegmentSnapshot(
+                segment_id="R1",
+                start_node_id="SRC",
+                end_node_id="T1",
+                length_ft=20.0,
+                airflow_cfm=700.0,
+                duct_shape="ROUND",
+                diameter_in=12.0,
+            ),
+        ),
+    )
+    routing = ProjectRoutingResult((
+        RoutedNetwork(
+            "ROUND-SUP", "SUPPLY",
+            (RoutedSegment("R1", ((0.0, 0.0), (3.0, 0.0), (3.0, 4.0)), 7.0, 1, 12.0 * 0.0254),),
+            (),
+        ),
+    ))
+
+    package = build_routed_cad_package(routing, (network,))
+    elbow = next(item for item in package.fitting_schedule if item.fitting_type.startswith("ELBOW"))
+
+    assert elbow.fitting_type == "ELBOW_90_ROUND"
+    assert elbow.inlet_shape == "ROUND"
+    assert elbow.outlet_shape == "ROUND"
+    assert elbow.inlet_width_in == pytest.approx(12.0)
+    assert elbow.inlet_height_in == pytest.approx(12.0)
+
+    csv_path = write_fitting_schedule_csv(package, tmp_path / "round_schedule.csv")
+    text = csv_path.read_text(encoding="utf-8-sig")
+    assert "inlet_shape" in text.splitlines()[0]
+    assert "ROUND" in text
