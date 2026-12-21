@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -37,6 +37,8 @@ class AshraeFittingResolutionDialog(QDialog):
         package: RoutedCadPackage,
         networks: Sequence[object],
         parent: QWidget | None = None,
+        *,
+        air_density_by_network: Mapping[str, float] | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("ASHRAE Fitting Review & Resolution")
@@ -69,6 +71,14 @@ class AshraeFittingResolutionDialog(QDialog):
         for network_id in network_ids:
             density_edit = QLineEdit()
             density_edit.setPlaceholderText("Required; match this network's P4 Fan Boundary")
+            saved_density = (air_density_by_network or {}).get(network_id)
+            if saved_density is not None:
+                saved_density = float(saved_density)
+                if not math.isfinite(saved_density) or saved_density <= 0:
+                    raise ValueError(f"Saved P4 Fan Boundary density for {network_id} is invalid.")
+                density_edit.setText(f"{saved_density:.9g}")
+                density_edit.setReadOnly(True)
+                density_edit.setToolTip("Loaded from this network's saved P4 Fan Boundary and converted to kg/m³.")
             self._density_edits[network_id] = density_edit
             settings.addRow(f"{network_id} air density (kg/m³)", density_edit)
         root.addLayout(settings)
