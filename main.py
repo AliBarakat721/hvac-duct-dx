@@ -1940,6 +1940,15 @@ class App(QMainWindow):
 
         equipment_options = []
         room_options = []
+        from room_engineering.room_adapter import CFM_PER_M3_S
+        hap_rooms_by_source = {}
+        for hap_room in self._p3_phase2_rooms():
+            stable_source_id = str(
+                (getattr(hap_room, "extraction_metadata", {}) or {}).get("hap_source_identity")
+                or getattr(hap_room, "room_id", "")
+            ).strip()
+            if stable_source_id:
+                hap_rooms_by_source[stable_source_id] = hap_room
         selections = tuple((getattr(self, "_confirmed_selections", {}) or {}).values())
         for selection in selections:
             system_id = str(getattr(selection, "system_id", "") or "")
@@ -1984,9 +1993,22 @@ class App(QMainWindow):
                     continue
                 # Only expose the HAP requirement when it belongs to this exact
                 # confirmed room requirement. Missing data is not inferred.
+                room_relation = self.project_room_service.relationship(room.room_id)
+                hap_mapping = (room_relation.get("source_mappings") or {}).get("hap", {})
+                hap_source_id = (
+                    str(hap_mapping.get("source_id") or "").strip()
+                    if hap_mapping.get("status") == "confirmed" else ""
+                )
+                hap_room = hap_rooms_by_source.get(hap_source_id)
+                hap_airflow = (
+                    getattr(getattr(hap_room, "airflow", None), "supply_m3_s", None)
+                    if hap_room is not None
+                    and str(getattr(hap_room, "system_id", "") or "") == system_id
+                    else None
+                )
                 required = (
-                    getattr(selection, "required_airflow_cfm", None)
-                    if str(getattr(selection, "room_id", "")) == room.room_id
+                    float(hap_airflow.value) * CFM_PER_M3_S
+                    if hap_airflow is not None and hap_airflow.value is not None
                     else None
                 )
                 room_options.append({
@@ -1995,7 +2017,21 @@ class App(QMainWindow):
                     "name": room.name,
                     "required_airflow_cfm": required,
                     "room_source": room.source,
-                    "hap_source": room.source_identifiers.get("hap_source_identity"),
+                    "hap_source": hap_source_id or None,
+                    "hap_source_report": getattr(hap_room, "source_report", None),
+                    "hap_airflow_provenance": (
+                        {
+                            "source": getattr(hap_airflow, "source", None),
+                            "source_section": getattr(hap_airflow, "source_section", None),
+                            "source_line": getattr(hap_airflow, "source_line", None),
+                            "raw_value": getattr(hap_airflow, "raw_value", None),
+                            "raw_unit": getattr(hap_airflow, "raw_unit", None),
+                            "normalized_value_m3_s": float(hap_airflow.value),
+                            "conversion_factor_to_cfm": CFM_PER_M3_S,
+                        }
+                        if hap_airflow is not None and hap_airflow.value is not None
+                        else {"present": False}
+                    ),
                 })
 
         if not equipment_options or not room_options:
