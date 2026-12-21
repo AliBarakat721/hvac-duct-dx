@@ -364,3 +364,46 @@ def test_round_ccd_records_are_linked_to_selection_service_and_blocked():
         family="round_ccd_supply",
     ))
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+
+
+@pytest.mark.parametrize("endpoint, approval_fields, expected", [
+    ("high", {"automatic_selection_approved": False, "family_engine_approved": True},
+     "automatic_selection_approved"),
+    ("high", {"automatic_selection_approved": True, "family_engine_approved": False},
+     "family_engine_approved"),
+    ("high", {"automatic_selection_approved": True},
+     "family_engine_approved"),
+    ("low", {"automatic_selection_approved": False, "family_engine_approved": True},
+     "automatic_selection_approved"),
+    ("low", {"automatic_selection_approved": True, "family_engine_approved": False},
+     "family_engine_approved"),
+])
+def test_interpolation_requires_explicit_approval_of_both_curve_endpoints(
+    endpoint, approval_fields, expected,
+):
+    low = {
+        "model_id": "BRACKET-APPROVAL", "family": "supply", "neck_size": "10 in",
+        "airflow_cfm": 300, "total_pressure_inwg": 0.10,
+        "throw_max_ft": 12, "nc_numeric": 24,
+        "verification_status": "verified",
+        "automatic_selection_approved": True, "family_engine_approved": True,
+        "nc_basis_verified": True, "throw_basis_verified": True,
+    }
+    high = {
+        **low, "airflow_cfm": 500, "total_pressure_inwg": 0.20,
+        "throw_max_ft": 20, "nc_numeric": 25,
+    }
+    target = low if endpoint == "low" else high
+    target.update(approval_fields)
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="bracket-approval", manufacturer="Vendor", version="1",
+        records=(low, high),
+    ),))
+
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=500, catalog_id="bracket-approval", family="supply",
+    ))
+
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any(expected in reason for reason in result.rejection_reasons)
