@@ -253,7 +253,7 @@ def test_orchestrator_propagates_typed_fitting_once_into_critical_and_fan_result
         segment.total_modeled_loss_inwg + result.fan_result.outlet_velocity_pressure_inwg
         - result.fan_result.inlet_velocity_pressure_inwg)
     assert result.fan_result.fesp_is_authoritative is False
-    assert result.fan_result.status.value == "INCOMPLETE"
+    assert result.fan_result.status.value == "PRELIMINARY"
     assert any(
         item.code == "fitting-evidence-incomplete"
         for item in result.fan_result.diagnostics
