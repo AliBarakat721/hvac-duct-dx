@@ -21,7 +21,10 @@ from integration.equipment_cart_integration import (
 )
 from integration.project_relationships import ProjectRelationshipRegistry
 from integration.project_room_service import ProjectRoomService, RoomCandidate
-from project_persistence import create_project_document, load_project, restore_project_state, save_project
+from project_persistence import (
+    create_project_document, load_project, restore_project_relationships,
+    restore_project_state, restore_room_registry, save_project,
+)
 from room_engineering import RoomEngineering
 
 
@@ -408,6 +411,15 @@ def test_allocations_save_reopen_and_legacy_project_compatibility(tmp_path):
     save_project(path, doc)
     loaded = load_project(path)
     restored_cart, _, _, _ = restore_project_state(loaded)
+    restored_rooms = restore_room_registry(loaded)
+    restored_relationships = restore_project_relationships(loaded)
+    assert restored_rooms.get("SYS-1", room_a.room_id) is not None
+    assert restored_rooms.get("SYS-1", room_b.room_id) is not None
+    assert any(
+        rel.indoor_unit_id == "IDU-1"
+        and rel.room_id in {room_a.room_id, room_b.room_id}
+        for rel in restored_relationships.relationships
+    )
 
     assert restored_cart["SYS-1"]["equipment_served_systems"] == [room_a.room_id, room_b.room_id]
     assert restored_cart["SYS-1"]["room_airflow_allocations"] == {
