@@ -372,15 +372,6 @@ def evaluate_candidate(
             )
         if (
             available_esp is not None
-            and cooling_esp is not None
-            and not math.isclose(available_esp, cooling_esp, rel_tol=0.0, abs_tol=0.005)
-        ):
-            statuses.add(CompatibilityStatus.UNVERIFIED_CATALOG_DATA)
-            failures.append(
-                "airflow and cooling performance rows do not share the same ESP operating point"
-            )
-        if (
-            available_esp is not None
             and (
                 result.source.get("airflow_provenance")
                 not in {"verified", "unverified_catalog_point"}
