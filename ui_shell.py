@@ -216,6 +216,29 @@ def diffuser_summary_values(name, selection):
             f"No feasible layout ({selection.get('status', 'unknown')})",
         ]
     if selection.get("calculation_source") == "P4":
+        candidate = selection.get("candidate") or {}
+        screening = (
+            selection.get("air_distribution_screening")
+            or candidate.get("air_distribution_screening")
+            or {}
+        )
+        screen_status = str(screening.get("status") or "not_screened")
+        if screen_status == "screened":
+            throws = screening.get("throw_zone3_ft_by_terminal_velocity_fpm") or {}
+            throw_50 = throws.get("50.0", throws.get("50"))
+            throw_text = (
+                f"50 fpm: {float(throw_50):.1f} ft"
+                if isinstance(throw_50, (int, float)) else "Zone 3 screened"
+            )
+            screening_label = (
+                f"ASHRAE Zone 3 · {throw_text} · Ao={screening.get('ao_basis', 'unverified')} "
+                "(generic; not ADPI)"
+            )
+        else:
+            screening_label = (
+                "ASHRAE screen: " + screen_status.replace("_", " ")
+                + " (no coefficient/inputs assumed)"
+            )
         return [
             name,
             selection.get("model", "P4 selection"),
@@ -224,8 +247,8 @@ def diffuser_summary_values(name, selection):
             str(selection.get("qty", "—")),
             f"{selection.get('cfm_each', 0):,.0f}",
             "—", "—", "—", "—", "—", "Unverified",
-            "Not screened by P4",
-            "P4 catalogue only - layout review required",
+            screening_label,
+            "P4 catalogue selection · physical layout / coverage review required",
         ]
     delta_t = selection.get("delta_t_f")
     is_p4 = selection.get("calculation_source") == "P4"
