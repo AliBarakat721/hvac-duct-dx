@@ -8,8 +8,10 @@ from math import isfinite
 from duct_design.engine import DuctDesignOptions
 from duct_design.network.models import (
     DuctNetwork, DuctNetworkResult, DuctNetworkSegment, DuctNode, DuctTerminal,
-    NodeType, NetworkType, NetworkValidationPolicy,
+    DuctShape, NodeType, NetworkType, NetworkValidationPolicy,
 )
+from duct_design.round import RoundDuctResult
+
 from duct_design.network.network_engine import calculate_duct_network
 from duct_design.network.pressure_analysis import CriticalPathAnalysisResult, analyze_critical_path
 from integration.project_cad_export import (
@@ -64,10 +66,18 @@ class RoutedEngineeringAssessment:
     def selected_dimensions_in(self) -> tuple[tuple[str, float, float], ...]:
         if self.network_result is None:
             return ()
-        return tuple(
-            (item.segment_id, item.sizing_result.width_in, item.sizing_result.height_in)
-            for item in self.network_result.segments if item.sizing_result is not None
-        )
+        rows = []
+        for item in self.network_result.segments:
+            sizing = item.sizing_result
+            if sizing is None:
+                continue
+            if isinstance(sizing, RoundDuctResult):
+                # The route kernel uses a single plan-envelope width. Passing D,D
+                # preserves the circular outside diameter as that envelope width.
+                rows.append((item.segment_id, sizing.diameter_in, sizing.diameter_in))
+            else:
+                rows.append((item.segment_id, sizing.width_in, sizing.height_in))
+        return tuple(rows)
 
     @property
     def is_valid(self) -> bool:
@@ -300,6 +310,8 @@ def assess_routed_network_engineering(
             end_node_id=source.end_node_id, length_ft=length_ft,
             airflow_cfm=source.airflow_cfm, width_in=None, height_in=None,
             fitting_k=valid_fitting_evidence.get(segment_id, source.fitting_k),
+            duct_shape=DuctShape(source.duct_shape),
+            diameter_in=None,
         ))
     if diagnostics:
         return RoutedEngineeringAssessment(None, None, tuple(route_lengths), tuple(diagnostics))
