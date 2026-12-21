@@ -20,6 +20,7 @@ from airflow_utils import (
     convert_airflow,
     normalize_airflow_unit,
 )
+from equipment_selection.persistence import available_esp_evidence_is_valid
 from diffuser_selection import (
     DiffuserSelectionResult,
     DiffuserSelectionService,
