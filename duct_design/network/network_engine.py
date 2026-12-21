@@ -364,25 +364,23 @@ def calculate_duct_network(
                         f"with the {options.size_step_in:g} in size increment.",
                         segment_id,
                     ))
-                if sizing_result.velocity_fpm > options.max_velocity_fpm:
-                    local_diagnostics.append(NetworkDiagnostic(
-                        DiagnosticSeverity.ERROR,
-                        "specified_size_exceeds_criteria",
-                        f"Specified dimensions for segment {segment_id} do not meet "
-                        f"the sizing criteria: velocity {sizing_result.velocity_fpm:g} "
-                        f"fpm exceeds {options.max_velocity_fpm:g} fpm.",
-                        segment_id,
-                    ))
-                if sizing_result.friction_rate_inwg_100ft > options.max_friction_inwg_100ft:
-                    local_diagnostics.append(NetworkDiagnostic(
-                        DiagnosticSeverity.ERROR,
-                        "specified_size_exceeds_criteria",
-                        f"Specified dimensions for segment {segment_id} do not meet "
-                        f"the sizing criteria: friction rate "
-                        f"{sizing_result.friction_rate_inwg_100ft:g} in.w.g./100 ft "
-                        f"exceeds {options.max_friction_inwg_100ft:g} in.w.g./100 ft.",
-                        segment_id,
-                    ))
+            if sizing_result.velocity_fpm > options.max_velocity_fpm:
+                local_diagnostics.append(NetworkDiagnostic(
+                    DiagnosticSeverity.ERROR,
+                    "specified_size_exceeds_criteria",
+                    f"Specified size for segment {segment_id} does not meet the velocity limit: "
+                    f"{sizing_result.velocity_fpm:g} fpm exceeds {options.max_velocity_fpm:g} fpm.",
+                    segment_id,
+                ))
+            if sizing_result.friction_rate_inwg_100ft > options.max_friction_inwg_100ft:
+                local_diagnostics.append(NetworkDiagnostic(
+                    DiagnosticSeverity.ERROR,
+                    "specified_size_exceeds_criteria",
+                    f"Specified size for segment {segment_id} does not meet the friction limit: "
+                    f"{sizing_result.friction_rate_inwg_100ft:g} in.w.g./100 ft exceeds "
+                    f"{options.max_friction_inwg_100ft:g} in.w.g./100 ft.",
+                    segment_id,
+                ))
             for warning in sizing_result.warnings:
                 local_diagnostics.append(NetworkDiagnostic(
                     DiagnosticSeverity.WARNING,
