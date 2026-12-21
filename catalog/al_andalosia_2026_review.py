@@ -28,14 +28,14 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             ),
             "model": point.get("model_id", ""),
             "variant": point.get("variant", ""),
-            "size": raw.get("SIZE", raw.get("Neck Size", point.get("size_label", ""))),
-            "an": raw.get("An", raw.get("An (ft2)", point.get("an_value", ""))),
-            "ak": raw.get("AK", raw.get("Ak (ft2)", point.get("ak_value", ""))),
+            "size": raw.get("SIZE", raw.get("Neck Size", raw.get("Neck Size (in)", point.get("size_label", "")))),
+            "an": raw.get("An", raw.get("An (ft2)", raw.get("Neck Area (ft2)", point.get("an_value", "")))),
+            "ak": raw.get("AK", raw.get("Ak (ft2)", raw.get("Area Factor (ft2)", point.get("ak_value", "")))),
             "neck_velocity": raw.get("Vn", raw.get("Neck Velocity (FPM)", point.get("neck_velocity_value", ""))),
             "airflow": raw.get("CFM", raw.get("Airflow (CFM)", point.get("airflow_value", ""))),
-            "velocity_pressure": raw.get("Pv", raw.get("Velocity Pressure (in. w.g.)", point.get("velocity_pressure_value", ""))),
-            "pressure": raw.get("Pt", raw.get("Total Pressure (in. w.g.)", point.get("pressure_value", ""))),
-            "throw": raw.get("Th", raw.get("Throw (FT)", point.get("throw_label", ""))),
+            "velocity_pressure": raw.get("Pv", raw.get("Velocity Pressure (in. w.g.)", raw.get("Velocity Pressure (in.wg)", point.get("velocity_pressure_value", "")))),
+            "pressure": raw.get("Pt", raw.get("Total Pressure (in. w.g.)", raw.get("Total pressure drop (in.wg)", point.get("pressure_value", "")))),
+            "throw": raw.get("Th", raw.get("Throw (FT)", raw.get("Throw (ft)", point.get("throw_label", "")))),
             "sound": raw.get("NC", point.get("sound_value", "")),
             "pdf": source.get("pdf_filename", ""),
             "pdf_page": source.get("pdf_page", ""),
@@ -65,8 +65,6 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             if point.get("family") not in OWNER_REVIEWED_FAMILIES
         }),
         "source_pdf_count": len(manifest.get("source_documents", [])),
-        "archive_pdf_count": len(manifest.get("source_documents", [])),
-        "transcription_source_count": len(manifest.get("transcription_sources", [])),
     }
     return rows, metadata
 
@@ -101,8 +99,7 @@ def create_review_dialog(parent=None):
         f"pending families: {', '.join(metadata['source_data_review_pending_families']) or 'none'}"
     )
     summary = QLabel(
-        f"{metadata['record_count']} source records · {metadata['source_pdf_count']} archive PDFs + "
-        f"{metadata['transcription_source_count']} separately supplied transcription source(s) · "
+        f"{metadata['record_count']} source records · {metadata['source_pdf_count']} PDFs · "
         f"{owner_review} · {validation} · {approval}"
     )
     summary.setWordWrap(True)
