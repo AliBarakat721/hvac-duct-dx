@@ -189,6 +189,8 @@ def _binding_value(binding: str | float, *, schedule: Any, segment: Any, geometr
         value = getattr(schedule, name, None)
     elif name in _SEGMENT_FIELDS:
         value = getattr(segment, name, None)
+    elif name in _NUMERIC_GEOMETRY_FIELDS and geometry_bindings is not None and name in geometry_bindings:
+        return _binding_value(geometry_bindings[name], schedule=schedule, segment=segment)
     else:
         raise AutomaticFittingResolutionError(f"Unsupported resolver binding {name!r}.")
     if value is None:
