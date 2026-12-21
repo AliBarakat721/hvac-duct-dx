@@ -47,6 +47,16 @@ from .engine import (
     size_rect,
     validate_design_inputs,
 )
+from .round import (
+    RoundDuctInput,
+    RoundDuctOptions,
+    RoundDuctResult,
+    equivalent_rectangular_dimensions,
+    evaluate_round_duct,
+    rectangular_equivalent_diameter_in,
+    size_round_duct,
+    validate_round_options,
+)
 from .target_friction import (
     TargetFrictionSearchRequest,
     TargetFrictionSearchResult,
@@ -150,6 +160,14 @@ __all__ = [
     "evaluate_fitting_applicability",
     "integrate_fitting_losses",
     "validate_coefficient",
+    "RoundDuctInput",
+    "RoundDuctOptions",
+    "RoundDuctResult",
+    "equivalent_rectangular_dimensions",
+    "evaluate_round_duct",
+    "rectangular_equivalent_diameter_in",
+    "size_round_duct",
+    "validate_round_options",
     "DuctDesignCalculationError",
     "DuctDesignInputError",
     "DuctDesignOptions",
