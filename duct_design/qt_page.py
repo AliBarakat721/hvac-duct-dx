@@ -67,6 +67,7 @@ class DuctDesignTab(QWidget):
     relationship_removal_requested = Signal(str)
     return_mapping_requested = Signal(str, str, str, str)
     fitting_inputs_edit_requested = Signal(str, object)
+    airflow_allocation_edit_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -109,6 +110,9 @@ class DuctDesignTab(QWidget):
         )
         self.project_network_workspace.fitting_inputs_edit_requested.connect(
             self.fitting_inputs_edit_requested
+        )
+        self.project_network_workspace.airflow_allocation_edit_requested.connect(
+            self.airflow_allocation_edit_requested
         )
 
         def _scroll_workspace(workspace: QWidget) -> QScrollArea:
