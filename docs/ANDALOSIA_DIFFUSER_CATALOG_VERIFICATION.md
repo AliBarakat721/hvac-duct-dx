@@ -1,56 +1,73 @@
 # Al-Andalosia diffuser catalog verification report
 
-**Status:** engineering audit update, not manufacturer approval.  
+**Status:** source-reconciliation audit; not manufacturer approval.  
 **Controlled catalogue revision:** not established.  
-**Manufacturer confirmation:** outstanding.
+**Manufacturer confirmation:** outstanding.  
+**Evidence grades:** official controlled PDF not retrievable in this review; user-uploaded catalogue reproductions are Evidence B (transcription evidence), not Evidence A.
 
 ## Sources reviewed
 
-- Official supplier website: [Al-Andalosia](https://al-andalosia.com/). Its interactive catalogue did not expose a directly retrievable controlled diffuser-performance PDF during this review.
-- Square diffuser tables: [Square Ceiling Diffuser catalogue copy](https://www.scribd.com/document/1039144801/01-square), a user-uploaded copy carrying Al-Andalosia branding; relevant 4SCD and 3SCD tables are printed pp.11 and 14.
-- Circular diffuser tables: [Circular Ceiling Diffuser catalogue copy](https://id.scribd.com/document/407008815/Diffuser), a user-uploaded copy carrying Al-Andalosia branding; relevant supply, return and SI selection guide tables are printed pp.6, 7 and 8.
-- The Square copy reproduces Intertek test/certificate references for specific samples. These do not establish certification of every size, every operating point or the latest catalogue revision. Original reports and sample/model mapping were not available.
+- Official supplier site: [Al-Andalosia](https://al-andalosia.com/). The official Square PDF URL currently resolves to an interactive-site response rather than the PDF bytes in the research browser. The supplied [Square Ceiling Diffuser PDF URL](https://al-andalosia.com/wp-content/uploads/catalog/1-Square-Ceiling-Diffuser.pdf) and [CCD PDF URL](https://al-andalosia.com/Catalogue/ccd.pdf) remain the preferred controlled sources.
+- [Square and rectangular flush ceiling diffusers, Al-Andalosia catalogue reproduction](https://id.scribd.com/document/407008815/Diffuser): includes the 4SCD table, 3SCD table, performance notes and 4CCD round-neck table. User-uploaded reproduction; Evidence B.
+- [01 Square, 22-page catalogue reproduction](https://www.scribd.com/document/1039144801/01-square): separate copy with product descriptions and Intertek verification pages. User-uploaded reproduction; Evidence B.
+- [HVAC Book reproduction showing the 4SCD table](https://kh.aquaenergyexpo.com/wp-content/uploads/2023/09/HVAC-Book.pdf#page=64): secondary reproduction of the catalogue page; Evidence B/C, not a manufacturer-controlled source.
+- The reproduced Intertek verification text identifies representative samples and reports. A verification page is not the full test report and does not certify every size or every operating point.
 
-The third-party copies are transcription references only. No record is marked `manufacturer_confirmed`.
+No record is marked `manufacturer_confirmed`. The reproductions do not establish the current manufacturer revision.
 
-## Corrections implemented
+## Critical model-identity correction: 4SCD versus 4CCD
+
+The previous repository metadata placed `AK=1.13 ft²` on `4SCD-18`. That value is not supported for this model and has been removed from the operational source.
+
+The apparent `0.977 ft²` and `1.13 ft²` alternatives come from a different table family: `4CCD` round-neck diffusers. That table has a round diffuser diameter and a separate **fits on square neck** column. One copy shows a 16-inch round-neck 4CCD with `AK=0.977 ft²` fitting an 18×18 square neck; another catalogue reproduction shows a 16-inch 4CCD with `AK=1.13 ft²` fitting a 21×21 square neck. These are not square 4SCD models and cannot be transferred to `4SCD-18` or `4SCD-21`.
+
+The 4SCD table itself prints `AK=0.13 ft²` for 18×18. This is anomalous against the surrounding size progression and the printed airflow/velocity columns. The printed value is retained in this report as an observed transcription, but the numeric operational field is `null` until the controlled manufacturer source or test report resolves it. The 21×21 4SCD table prints `AK=1.54 ft²`; the `1.13` value from the other table is not a 4SCD alternative.
+
+| 4SCD neck size | Printed AK in available reproduction | Runtime normalized AK | Treatment |
+|---|---:|---:|---|
+| 6×6 | 0.13 ft² | 0.13 | Evidence B transcription; not manufacturer-confirmed |
+| 9×9 | 0.28 ft² | 0.28 | Evidence B transcription; not manufacturer-confirmed |
+| 12×12 | 0.50 ft² | 0.50 | Evidence B transcription; not manufacturer-confirmed |
+| 15×15 | 0.79 ft² | 0.79 | Evidence B transcription; not manufacturer-confirmed |
+| 18×18 | 0.13 ft² (anomalous) | `null` | Withheld pending controlled-source confirmation |
+| 21×21 | 1.54 ft² | 1.54 | Evidence B transcription; not manufacturer-confirmed |
+| 24×24 | 2.00 ft² | 2.00 | Evidence B transcription; not manufacturer-confirmed |
+
+These AK values are retained only as catalog evidence. They are not automatically treated as ASHRAE `Ao`, and they are not sufficient to enable automatic selection because the catalog records remain unverified. The old `calculator_ak_ft2` value is no longer populated.
+
+## Corrections and safeguards retained
 
 ### Return CCD airflow provenance
 
-The p.7 return table has no printed CFM column or verified effective-area/AK field. The previous normalized records incorrectly borrowed supply CCD CFM values by array index. This mixed two different performance curves and was removed.
+The return CCD table has no printed CFM column or verified effective-area/AK field. Return records leave `airflow_cfm` and `calculator_airflow_cfm` unset and use `not_published_no_verified_ak`. Gross neck/face area is not substituted for effective area.
 
-The return record now leaves `airflow_cfm` and `calculator_airflow_cfm` unset and tags the basis `not_published_no_verified_ak`. The catalogue's gross neck/face area field is not assumed to be the effective area (AK); using it with velocity would invent an airflow value. Legacy calculator arrays and outputs are unchanged.
+### Pressure basis
 
-### Finite-value validation
+Return CCD pressure remains a signed negative static-pressure value plus a separately stored positive magnitude. It is not relabeled as supply total pressure. The sign convention and test basis still require manufacturer confirmation.
 
-The catalog validator now flags NaN and infinity in airflow, velocity, pressure, throw, NC and AK values. The flow-balance helper also rejects non-finite inputs and negative/non-finite tolerances.
+### Acoustic data
 
-### NC "<20" sentinel
+- A `dB(A)` field is not an NC value.
+- Legacy `<20` sentinels are labels, not measured numeric NC=19.
+- Colour-band interpretations are not numeric NC test results.
+- LwA, octave-band values and room attenuation must not be invented or interchanged.
 
-Legacy arrays retain 19 as a compatibility sentinel for the printed "<20" label. It is not an exact measured NC 19. The normalized representation remains `nc_label="<20"` and `nc_numeric=None`; the legacy behavior is not silently changed.
+### Throw definitions
 
-## Unresolved discrepancies retained, not guessed
+Available catalogue copies conflict on terminal-velocity descriptions (including 75/35 fpm and 50/100 fpm wording). Preserve published throw ranges only; do not label them T50/T100/T150 or use them as validated terminal-velocity coverage inputs until the exact controlled table and definition are reconciled.
 
-| Item | Evidence | Treatment |
-|---|---|---|
-| 18×18 AK | Printed copy appears 0.13 ft²; legacy metadata is 1.13 ft² | Preserve both; flag. 1.13 is geometrically plausible but requires supplier confirmation. |
-| Square CFM | Some printed totals differ from legacy area×velocity values | Preserve both; no silent rewrite. |
-| 4SCD side flow | Rounded per-side values may differ from printed total | Preserve both; 5 CFM is an audit tolerance only. |
-| Throw definitions | Printed pp.3 and 10 conflict on terminal velocity descriptions | Do not assert T100/T50 mapping. |
-| Acoustics | Numeric circular NC, square colour bands, and p.8 LwA/LwNC are different representations | Keep separate; do not infer room NC. |
-| 3SCD directional flow | Directional flow basis is incomplete | Keep status incomplete; do not invent side CFM. |
+### 3SCD and unsupported families
+
+3SCD records remain separate from 4SCD. The app does not infer missing directional airflow for every throw side, nor borrow 4SCD AK or geometric area. 4CCD round-neck performance remains outside the current normalized operational families; do not map it to square 4SCD records.
+
+### Catalog values and automatic selection
+
+All current Al-Andalosia records remain `transcribed_needs_vendor_confirmation` or otherwise incomplete. Phase 4 automatic selection must fail closed unless each operating point has verified airflow, pressure, acoustic/throw basis when requested, and any required directional-flow evidence.
 
 ## Required supplier evidence
 
-Request the latest controlled Square and Circular PDFs, original Intertek reports and sample/model mapping, written confirmation of 18×18 AK, throw endpoint velocity definitions by family, acoustic attenuation basis by family, and the return CCD airflow/area-factor definition.
-
-## Tests added
-
-- Return CCD no longer borrows supply CFM.
-- Missing CFM is explicit because the required effective-area/AK basis is not verified.
-- NaN and infinity are rejected by catalog validation.
-- Flow-balance checks reject non-finite values and invalid tolerances.
+Request the latest controlled Square and Circular PDFs; the original Intertek reports and sample/model mapping; written confirmation of the 18×18 4SCD AK; the effective-area definition and test basis; throw terminal-velocity definitions by family; acoustic attenuation basis; and return CCD airflow/area-factor definitions.
 
 ## Engineering boundary
 
-This change corrects a data-integrity defect and strengthens audit validation. It does not certify product performance, establish the current manufacturer revision, validate field throw/NC, or replace engineering review. The normalized records remain an audit layer; Legacy calculation behavior is preserved.
+This audit resolves a model-identity mix-up in the repository and prevents an unsupported legacy AK value from appearing as normalized catalog data. It does not certify manufacturer performance, establish the current controlled revision, validate field throw/NC, or replace final engineering review.
