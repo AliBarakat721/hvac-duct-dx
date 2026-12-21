@@ -17,6 +17,7 @@ from typing import Any
 
 from .registry import (
     STATUS_IMPORTED,
+    STATUS_PENDING,
     VALIDATION_UNVERIFIED,
     VALIDATION_VALID,
     CatalogEntry,
@@ -76,6 +77,17 @@ DIFFUSER_CATALOG = {
     "source_document": "Al-Andalosia diffuser selection tables",
 }
 
+DIFFUSER_CATALOG_2026 = {
+    "catalog_id": "al_andalosia_air_outlets_2026",
+    "manufacturer": "Al-Andalosia",
+    "name": "Al-Andalosia Air Outlets 2026 (pending verification)",
+    "category": "diffuser",
+    "version": "2026.12.21",
+    "table_prefix": "al_andalosia_2026_",
+    "adapter_id": "al_andalosia",
+}
+
+
 
 def _metadata(connection: sqlite3.Connection) -> dict[str, str]:
     if not table_exists(connection, "_metadata"):
@@ -99,6 +111,7 @@ def bootstrap_registry(
     *,
     data_dir: str | Path | None = None,
     include_diffusers: bool = True,
+    include_al_andalosia_2026: bool = True,
     replace_existing: bool = False,
 ) -> CatalogRegistry:
     """Register every catalog already present in the database."""
@@ -160,6 +173,45 @@ def bootstrap_registry(
                 "legacy": True,
                 "stored_in_database": False,
                 "note": "vendor table lives in diffuser_catalog_records.py",
+            },
+        )
+        registry.register(entry, replace_existing=replace_existing)
+
+    if include_al_andalosia_2026:
+        from .al_andalosia_2026 import load_packaged_catalog, validate_dataset
+
+        dataset, manifest = load_packaged_catalog()
+        validation_issues = validate_dataset(dataset, manifest)
+        archive = manifest["source_archive"]
+        entry = CatalogEntry(
+            catalog_id=DIFFUSER_CATALOG_2026["catalog_id"],
+            manufacturer=DIFFUSER_CATALOG_2026["manufacturer"],
+            name=DIFFUSER_CATALOG_2026["name"],
+            category=DIFFUSER_CATALOG_2026["category"],
+            version=DIFFUSER_CATALOG_2026["version"],
+            table_prefix=DIFFUSER_CATALOG_2026["table_prefix"],
+            adapter_id=DIFFUSER_CATALOG_2026["adapter_id"],
+            source_sha256=archive["sha256"],
+            source_document=archive["filename"],
+            importer_version="al_andalosia_2026_dataset",
+            record_count=0,
+            import_status=STATUS_PENDING,
+            validation_status=VALIDATION_UNVERIFIED,
+            enabled=False,
+            metadata={
+                "legacy": False,
+                "stored_in_database": False,
+                "source_dataset_path": (
+                    "catalog/manufacturers/al_andalosia/2026/operating_points.json"
+                ),
+                "source_manifest_path": (
+                    "catalog/manufacturers/al_andalosia/2026/manifest.json"
+                ),
+                "source_pdf_count": len(manifest["source_documents"]),
+                "source_operating_point_count": len(dataset["operating_points"]),
+                "automatic_selection_approved": False,
+                "transcription_status": "partial",
+                "structural_validation_errors": validation_issues,
             },
         )
         registry.register(entry, replace_existing=replace_existing)
