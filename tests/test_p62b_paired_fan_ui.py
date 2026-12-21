@@ -131,7 +131,17 @@ def _p4_entry(network: DuctNetwork, boundary: FanBoundaryInput) -> dict:
     }
 
 
-def test_project_network_ui_calculates_and_persists_paired_fan_circuit(qapp):
+def test_project_network_ui_calculates_and_persists_paired_fan_circuit(qapp, monkeypatch):
+    from duct_design import qt_page as qt_page_module
+
+    monkeypatch.setattr(
+        qt_page_module.QMessageBox, "warning",
+        staticmethod(lambda *_args, **_kwargs: None),
+    )
+    monkeypatch.setattr(
+        qt_page_module.QMessageBox, "critical",
+        staticmethod(lambda *_args, **_kwargs: None),
+    )
     boundary = FanBoundaryInput(
         fan_id="FAN-1",
         inlet_reference="Fan inlet plane",
