@@ -198,7 +198,7 @@ def test_2026_adapter_path_is_separate_from_legacy_catalog_rows():
     )
 
     new_records = adapter.canonical_2026_records(context)
-    assert len(new_records) == 175
+    assert len(new_records) == 255
     assert len(adapter.catalog_rows()) == 348  # legacy source remains available
     assert new_records[0].extensions["al_andalosia:size_label"] == "6 x 6"
     assert new_records[0].extensions["al_andalosia:throw_label"] == "3-4-8"
@@ -327,3 +327,31 @@ def test_scd3_one_way_uses_two_explicit_throw_terminal_velocities_and_sound_powe
     assert first["sound_basis"] == "sound_power"
     assert first["sound_value"] == "<20"
     assert "nc_level" not in first
+
+
+def test_scd3_two_way_and_three_way_tables_are_separate_variants():
+    from catalog.al_andalosia_2026 import load_packaged_catalog, validate_dataset
+
+    dataset, manifest = load_packaged_catalog()
+    two_way = [
+        point for point in dataset["operating_points"]
+        if point["family"] == "square_scd3" and point["variant"] == "two_way"
+    ]
+    three_way = [
+        point for point in dataset["operating_points"]
+        if point["family"] == "square_scd3" and point["variant"] == "three_way"
+    ]
+    assert len(two_way) == 40
+    assert len(three_way) == 40
+    assert validate_dataset(dataset, manifest) == []
+    assert {point["source"]["pdf_page"] for point in two_way} == {18}
+    assert {point["source"]["pdf_page"] for point in three_way} == {19}
+    assert all(point["sound_metric"] == "sound_power_dBA" for point in two_way + three_way)
+    assert all(point["sound_basis"] == "sound_power" for point in two_way + three_way)
+
+    anomaly = next(
+        point for point in three_way
+        if point["size_label"] == "200 x 200 mm" and point["airflow_value"] == 260
+    )
+    assert anomaly["sound_value"] == 37
+    assert "non-monotonic" in anomaly["notes"]
