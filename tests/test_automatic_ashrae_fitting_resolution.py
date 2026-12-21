@@ -263,7 +263,7 @@ def test_resolver_rejects_ashrae_pressure_output_mismatch():
     )[0]
 
     assert result.status == "INSUFFICIENT_DATA"
-    assert "does not reproduce the ASHRAE Po output" in result.message
+    assert "does not reproduce the density-normalized ASHRAE Po output" in result.message
     assert result.fitting_input is None
 
 
