@@ -81,6 +81,18 @@ def test_ceiling_limits_are_source_traced_and_match_the_calculator_table():
     assert rows[-1].max_supply_delta_t_f == 30
 
 
+def test_missing_square_ak_does_not_break_catalog_normalization():
+    row = next(
+        item for item in operating_points()
+        if item.model_id == "4SCD-6" and item.throw_direction == "each-of-4-sides"
+    )
+
+    # Missing source AK remains unavailable; legacy calculator metadata is not
+    # promoted into manufacturer catalog evidence.
+    assert row.catalog_ak_raw_ft2 is None
+    assert row.calculator_ak_ft2 == 1.13
+
+
 def test_18_in_square_ak_printed_mismatch_is_exposed_as_a_warning():
     row = next(
         item for item in operating_points()
