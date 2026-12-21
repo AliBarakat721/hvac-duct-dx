@@ -188,6 +188,9 @@ def test_confirm_registers_identities_airflow_contract_and_indoor_outdoor_links(
     assert cart_item["selected_operating_airflow_cfm"] == pytest.approx(992.0)
     assert cart_item["required_airflow_cfm"] == pytest.approx(396.0)
     assert cart_item["airflow_unit"] == "CFM"
+    assert cart_item["available_unit_cfm_status"] == "unverified_catalog_point"
+    assert cart_item["airflow_provenance"] == "missing_catalog_point_approval"
+    assert cart_item["esp_provenance"] == "UNAVAILABLE"
     assert require_confirmed_cart_item(cart_item, confirmed_selections=ctx.confirmed_selections, require_confirmed=True) == pytest.approx(992.0)
 
     assert ctx.project_components["outdoor_units"][0]["connected_indoor_unit_ids"] == ["IDU-1"]

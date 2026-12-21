@@ -335,21 +335,49 @@ class EquipmentSelectionService:
             "max_sound_dba": requirement.max_sound_dba,
             "application": requirement.application,
         }
+        airflow_source_status = str(
+            evaluation.provenance.get("airflow_provenance") or ""
+        ).strip().casefold()
+        manufacturer_point_approved = (
+            evaluation.provenance.get("manufacturer_operating_point_approved") is True
+        )
+        catalog_sha256 = str(evaluation.provenance.get("catalog_sha256", ""))
+        has_traceable_catalog = bool(
+            evaluation.catalog_id and evaluation.catalog_version and catalog_sha256
+        )
+        verified_operating_point = bool(
+            evaluation.available_esp_inwg is not None
+            and evaluation.catalog_airflow_cfm is not None
+            and airflow_source_status == "verified"
+            and manufacturer_point_approved
+            and has_traceable_catalog
+        )
+        has_operating_point = bool(
+            evaluation.available_esp_inwg is not None
+            and evaluation.catalog_airflow_cfm is not None
+        )
         available_esp_provenance = {
             "status": (
                 "VERIFIED_CATALOG_OPERATING_POINT"
-                if evaluation.available_esp_inwg is not None
-                and evaluation.catalog_airflow_cfm is not None
+                if verified_operating_point
+                else "UNVERIFIED_CATALOG_POINT"
+                if has_operating_point
                 else "UNAVAILABLE"
             ),
             "source": "selected catalog airflow operating point",
             "value_inwg": evaluation.available_esp_inwg,
             "airflow_cfm": evaluation.catalog_airflow_cfm,
+            "airflow_esp_inwg": evaluation.available_esp_inwg,
+            "cooling_esp_inwg": evaluation.provenance.get("cooling_esp_inwg"),
+            "airflow_provenance": airflow_source_status or "missing",
+            "manufacturer_operating_point_approved": manufacturer_point_approved,
+            "verification_reason": (
+                None if verified_operating_point else
+                "Manufacturer approval and traceable source evidence are required before this airflow-table ESP can be used as verified fan capability."
+            ),
             "catalog_id": evaluation.catalog_id,
             "catalog_version": evaluation.catalog_version,
-            "catalog_sha256": str(
-                evaluation.provenance.get("catalog_sha256", "")
-            ),
+            "catalog_sha256": catalog_sha256,
         }
         required_esp_source = dict(
             requirement.provenance.get("required_esp") or {}
@@ -387,7 +415,9 @@ class EquipmentSelectionService:
             catalog_sensible_capacity_btuh=evaluation.catalog_sensible_capacity_btuh,
             catalog_airflow_cfm=evaluation.catalog_airflow_cfm,
             catalog_max_esp_inwg=evaluation.catalog_max_esp_inwg,
-            available_esp_inwg=evaluation.available_esp_inwg,
+            available_esp_inwg=(
+                evaluation.available_esp_inwg if verified_operating_point else None
+            ),
             status=str(evaluation.status),
             warnings=tuple(evaluation.warnings),
             ranking_explanation=evaluation.ranking_explanation,

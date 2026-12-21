@@ -123,3 +123,47 @@ def test_direct_selection_api_requires_positive_esp_and_traceable_source():
                 required_esp=0.16,
             )
         )
+
+
+def test_confirmed_selection_does_not_promote_unapproved_catalog_point_to_verified():
+    from equipment_selection.requirements import EquipmentRequirement
+    from equipment_selection.service import EquipmentSelectionService
+
+    connection = sqlite3.connect(ROOT / "hvac_equipment.sqlite")
+    service = EquipmentSelectionService(connection)
+    requirement = EquipmentRequirement(
+        room_id="ROOM-TEST",
+        room_name="Test Room",
+        system_id="SYSTEM-TEST",
+        application="duct_split",
+        required_total_capacity_btuh=25000,
+        required_sensible_capacity_btuh=18000,
+        required_heating_capacity_btuh=20000,
+        required_airflow_cfm=780,
+        required_esp_inwg=0.16,
+        design_outdoor_db_c=43,
+        provenance={
+            "required_esp": {
+                "status": "SOURCE_RECORDED",
+                "value_inwg": 0.16,
+                "source_reference": "test HAP report / SYSTEM-TEST ESP",
+                "source_kind": "HAP_IMPORT",
+            }
+        },
+    )
+    outcome = service.candidates_for(requirement, fan_speed="High")
+    candidate = next(
+        item for item in outcome.acceptable if item.model == "53QDMT30-718"
+    )
+    confirmed = service.confirm(
+        requirement, candidate, confirmed_by="operating-point-test"
+    )
+
+    assert confirmed.catalog_airflow_cfm == pytest.approx(790.0)
+    assert confirmed.available_esp_provenance["status"] == "UNVERIFIED_CATALOG_POINT"
+    assert confirmed.available_esp_provenance["airflow_provenance"] == "unverified_catalog_point"
+    assert confirmed.available_esp_provenance["airflow_esp_inwg"] == pytest.approx(0.16)
+    assert confirmed.available_esp_provenance["value_inwg"] == pytest.approx(0.16)
+    assert confirmed.available_esp_provenance["manufacturer_operating_point_approved"] is False
+    assert confirmed.available_esp_inwg is None
+    assert confirmed.available_esp_provenance["verification_reason"]
