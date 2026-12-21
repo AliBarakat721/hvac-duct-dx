@@ -129,6 +129,8 @@ def test_p4_apply_action_requires_complete_resolved_schedule_and_emits_package()
         )
     resolved_package = replace(package, fitting_resolutions=resolutions)
     page._p6_package = resolved_package
+    page._populate_p6_apply_networks()
+    assert not page.p6_apply_fittings_button.isEnabled()
     page._p6_p4_ready_network_ids = {"SUP-ELBOW"}
     page._populate_p6_apply_networks()
     assert page.p6_apply_fittings_button.isEnabled()
