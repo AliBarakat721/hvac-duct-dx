@@ -45,6 +45,7 @@ class AshraeFittingResolutionDialog(QDialog):
         self.networks = tuple(networks)
         self._database: AshraeFittingDatabase | None = None
         self._radius_edits: dict[str, QLineEdit] = {}
+        self._density_edits: dict[str, QLineEdit] = {}
         self._results_by_id: dict[str, object] = {}
 
         root = QVBoxLayout(self)
@@ -64,9 +65,12 @@ class AshraeFittingResolutionDialog(QDialog):
         root.addWidget(self.source_label)
 
         settings = QFormLayout()
-        self.density_edit = QLineEdit()
-        self.density_edit.setPlaceholderText("Required; enter project air density in kg/m³")
-        settings.addRow("Air density (kg/m³)", self.density_edit)
+        network_ids = tuple(dict.fromkeys(item.network_id for item in package.fitting_schedule))
+        for network_id in network_ids:
+            density_edit = QLineEdit()
+            density_edit.setPlaceholderText("Required; match this network's P4 Fan Boundary")
+            self._density_edits[network_id] = density_edit
+            settings.addRow(f"{network_id} air density (kg/m³)", density_edit)
         root.addLayout(settings)
 
         self.radius_confirmation = QCheckBox(
@@ -178,7 +182,10 @@ class AshraeFittingResolutionDialog(QDialog):
             )
             return False
         try:
-            density = self._numeric(self.density_edit.text(), "Air density")
+            density_by_network = {
+                network_id: self._numeric(edit.text(), f"Air density for {network_id}")
+                for network_id, edit in self._density_edits.items()
+            }
             rules = {}
             for fitting in self.package.fitting_schedule:
                 if fitting.fitting_type != "ELBOW_90_RECTANGULAR":
@@ -193,7 +200,7 @@ class AshraeFittingResolutionDialog(QDialog):
                 self.networks,
                 self._database,
                 rules,
-                air_density_kg_m3=density,
+                air_density_kg_m3=density_by_network,
             )
         except (ValueError, TypeError, RuntimeError) as exc:
             QMessageBox.warning(self, "ASHRAE Resolution Blocked", str(exc))
