@@ -41,21 +41,13 @@ def test_preferred_neck_band_does_not_override_pressure_limit():
     assert ranked[0] is compliant_slow_neck
 
 
-def test_return_area_rounding_noise_does_not_add_a_return():
-    side = 800.0 ** 0.5
-    assert side * side > 800.0
-    assert select_return_diffusers(
-        800, "office_open", floor_area_ft2=side * side).quantity == 2
-
-
-def test_return_quantity_follows_floor_area_when_given():
-    assert select_return_diffusers(995, "conference").quantity == 1
-    by_area = select_return_diffusers(995, "conference", floor_area_ft2=724.0)
-    assert by_area.quantity == 2
-    assert by_area.cfm_each == pytest.approx(497.5)
-    assert select_return_diffusers(
-        995, "conference", floor_area_ft2=724.0,
-        max_area_per_return_ft2=800.0).quantity == 1
+def test_return_automatic_selection_is_disabled_pending_verified_ak_cfm():
+    with pytest.raises(ValueError, match="No return CCD selection"):
+        select_return_diffusers(800, "office_open", floor_area_ft2=800.0)
+    with pytest.raises(ValueError, match="No return CCD selection"):
+        select_return_diffusers(995, "conference")
+    with pytest.raises(ValueError, match="No return CCD selection"):
+        select_return_diffusers(995, "conference", floor_area_ft2=724.0)
 
 
 @pytest.mark.parametrize("kwargs", [
@@ -63,8 +55,8 @@ def test_return_quantity_follows_floor_area_when_given():
     {"floor_area_ft2": float("nan")},
     {"floor_area_ft2": 724.0, "max_area_per_return_ft2": 0.0},
 ])
-def test_return_area_inputs_are_validated(kwargs):
-    with pytest.raises(ValueError):
+def test_return_selection_stays_disabled_until_manufacturer_data_is_verified(kwargs):
+    with pytest.raises(ValueError, match="No return CCD selection"):
         select_return_diffusers(995, "conference", **kwargs)
 
 
