@@ -146,9 +146,7 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
             "static_pressure_basis_verified": (
                 point.get("static_pressure_basis_verified") is True
             ),
-            "pressure_loss_basis_verified": (
-                point.get("pressure_loss_basis_verified") is True
-            ),
+            "pressure_loss_basis_verified": point.get("pressure_loss_basis_verified"),
             "source_table_id": source.get("table_id"),
             "source_row_id": source.get("row_id"),
             "nc_numeric": nc_numeric,
