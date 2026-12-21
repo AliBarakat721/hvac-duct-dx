@@ -494,3 +494,39 @@ def test_round_legacy_comparison_reports_known_nc_pressure_and_throw_deltas():
         and item["source_value"] == "14-12"
         for item in differences
     )
+
+
+
+def test_round_ccd_inverted_throw_label_is_reported_raw_without_normalization():
+    from copy import deepcopy
+
+    from catalog.al_andalosia_2026 import (
+        compare_round_ccd_with_legacy,
+        load_packaged_catalog,
+    )
+
+    dataset, _ = load_packaged_catalog()
+    source_point = next(
+        point for point in dataset["operating_points"]
+        if point["family"] == "round_ccd_supply"
+        and point["model_id"] == "CCD-18"
+        and point["neck_velocity_value"] == 700
+    )
+    original_label = source_point["throw_label"]
+    original_source = deepcopy(source_point["source"])
+
+    differences = compare_round_ccd_with_legacy(dataset)
+    throw_deltas = [
+        item for item in differences
+        if item["model_id"] == "CCD-18"
+        and item["neck_velocity"] == 700
+        and item["field"] == "throw_label_unparsed"
+    ]
+
+    assert len(throw_deltas) == 1
+    assert throw_deltas[0]["source_value"] == "14-12"
+    assert throw_deltas[0]["source"]["pdf_page"] == 8
+    assert source_point["throw_label"] == original_label == "14-12"
+    assert source_point["source"] == original_source
+    assert "throw_min" not in source_point
+    assert "throw_max" not in source_point
