@@ -23,7 +23,7 @@ from integration.project_relationships import ProjectRelationshipRegistry
 from integration.project_room_service import ProjectRoomService, RoomCandidate
 from project_persistence import (
     create_project_document, load_project, restore_project_relationships,
-    restore_project_state, restore_room_registry, save_project,
+    restore_project_state, restore_room_registry, restore_selections, save_project,
 )
 from room_engineering import RoomEngineering
 
@@ -433,12 +433,13 @@ def test_allocations_save_reopen_and_legacy_project_compatibility(tmp_path):
 
     # Re-validate restored allocation records against restored rooms and selections
     restored_recs = [AirflowAllocationRecord.from_dict(r) for r in restored_cart["SYS-1"]["room_allocation_records"]]
+    restored_selections = {item.key: item for item in restore_selections(loaded)}
     revalidated = validate_multi_room_allocations(
         restored_recs,
-        project_room_service=service,
-        confirmed_selections=ctx.confirmed_selections,
+        project_room_service=restored_rooms,
+        confirmed_selections=restored_selections,
         cart=restored_cart,
-        project_relationships=ctx.project_relationships,
+        project_relationships=restored_relationships,
         project_key="PROJ-1",
     )
     assert revalidated.valid is True
