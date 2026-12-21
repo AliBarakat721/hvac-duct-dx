@@ -405,7 +405,7 @@ def validate_project_document(document: Any) -> dict:
     by the application.
     """
     document = _require_object(document, "Project document")
-    _reject_non_finite_numbers(document)
+    _reject_non_finite_numbers(document.get("engineering_data", {}), "engineering_data")
     if document.get("format") != PROJECT_FORMAT:
         raise ProjectFileError(
             f"Unsupported project format {document.get('format')!r}.")
