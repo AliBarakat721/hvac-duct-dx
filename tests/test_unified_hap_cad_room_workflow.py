@@ -7,6 +7,8 @@ and the Phase 3 equipment requirement must resolve to the same ProjectRoom.
 from copy import deepcopy
 from pathlib import Path
 
+import pytest
+
 from duct_design.cad.models import CadEntity, CadEntityKind, CadImport
 from equipment_selection.room_adapter import requirement_from_room_engineering
 from integration.cad_relationship_adapters import CadDrawingIdentity
