@@ -825,6 +825,159 @@ class DuctDesignTab(QWidget):
             },
         }, indent=2)
 
+
+    def calculate_complete_fan_circuit(
+        self, system_id: str, *, show_dialog: bool = True
+    ) -> bool:
+        """Recalculate both current P4 sides, resolve project identities, and snapshot the pair."""
+        try:
+            if not isinstance(system_id, str) or not system_id.strip():
+                raise EngineeringWorkflowError("Select a valid project system first.")
+            networks = self._project_p4_state.get("networks")
+            if not isinstance(networks, dict):
+                raise EngineeringWorkflowError("The project has no canonical P4 network registry.")
+
+            matching: dict[str, list[tuple[str, dict]]] = {"SUPPLY": [], "RETURN": []}
+            for network_id, raw_entry in networks.items():
+                if not isinstance(raw_entry, dict):
+                    continue
+                entry_system = str(raw_entry.get("system_id") or "").strip()
+                snapshot = raw_entry.get("result_snapshot")
+                if entry_system != system_id or not isinstance(snapshot, dict):
+                    continue
+                network_type = str(snapshot.get("network_type") or "").upper()
+                if network_type not in matching:
+                    continue
+                state, reason = self.project_network_workspace._status(raw_entry)
+                if state != "CURRENT":
+                    raise EngineeringWorkflowError(
+                        f"{network_type} network {network_id!r} is not current: {reason}"
+                    )
+                matching[network_type].append((str(network_id), raw_entry))
+
+            if len(matching["SUPPLY"]) != 1 or len(matching["RETURN"]) != 1:
+                raise EngineeringWorkflowError(
+                    f"System {system_id!r} must have exactly one CURRENT SUPPLY and one CURRENT RETURN network."
+                )
+
+            def recalculate(entry: dict) -> tuple[EngineeringCalculationResult, dict]:
+                snapshot = entry["result_snapshot"]
+                provenance = snapshot.get("provenance")
+                if not isinstance(provenance, dict):
+                    raise EngineeringWorkflowError("P4 network snapshot has no calculation provenance.")
+                calculation_inputs = provenance.get("calculation_inputs")
+                if not isinstance(calculation_inputs, dict):
+                    raise EngineeringWorkflowError("P4 snapshot is missing reproducible calculation inputs.")
+                fan_boundary = calculation_inputs.get("fan_boundary")
+                options = calculation_inputs.get("options")
+                fittings = calculation_inputs.get("fittings")
+                network = entry.get("network")
+                if not all(isinstance(value, dict) for value in (fan_boundary, options, network)):
+                    raise EngineeringWorkflowError(
+                        "P4 network snapshot is missing network, options, or Fan Boundary inputs."
+                    )
+                if not isinstance(fittings, list):
+                    raise EngineeringWorkflowError("P4 fitting input snapshot must be a list.")
+                payload = {
+                    "network": network,
+                    "options": options,
+                    "fittings": fittings,
+                    "fan_boundary": fan_boundary,
+                }
+                result = self.engineering_controller.calculate_from_json(
+                    json.dumps(payload, ensure_ascii=False)
+                )
+                if to_primitive(result.network_result) != snapshot.get("network_result"):
+                    raise EngineeringWorkflowError(
+                        f"Network {result.network_result.network_id!r} no longer reproduces its saved P4 result."
+                    )
+                if to_primitive(result.critical_path) != snapshot.get("critical_path"):
+                    raise EngineeringWorkflowError(
+                        f"Network {result.network_result.network_id!r} critical-path evidence is stale."
+                    )
+                if to_primitive(result.fitting_results) != snapshot.get("fitting_results"):
+                    raise EngineeringWorkflowError(
+                        f"Network {result.network_result.network_id!r} fitting evidence is stale."
+                    )
+                if result.critical_path is None or result.critical_path.status.value != "COMPLETE":
+                    raise EngineeringWorkflowError(
+                        f"Network {result.network_result.network_id!r} has no complete all-terminal pressure analysis."
+                    )
+                return result, fan_boundary
+
+            supply_id, supply_entry = matching["SUPPLY"][0]
+            return_id, return_entry = matching["RETURN"][0]
+            supply_result, supply_boundary = recalculate(supply_entry)
+            return_result, return_boundary = recalculate(return_entry)
+            if supply_boundary != return_boundary:
+                raise EngineeringWorkflowError(
+                    "SUPPLY and RETURN do not share the same saved Fan Boundary definition."
+                )
+            try:
+                fan_boundary = FanBoundaryInput(**supply_boundary)
+            except TypeError as exc:
+                raise EngineeringWorkflowError(f"Saved Fan Boundary input is invalid: {exc}") from exc
+
+            if self._project_relationships is None:
+                raise EngineeringWorkflowError(
+                    "The live ProjectRelationshipRegistry is unavailable; canonical room pairing is blocked."
+                )
+            paired_result = self.engineering_controller.orchestrator.calculate_complete_fan_pressure_from_project_registry(
+                supply_result.critical_path,
+                return_result.critical_path,
+                project_relationships=self._project_relationships,
+                system_id=system_id,
+                supply_design_airflow_cfm=supply_result.network_result.calculated_airflow_cfm,
+                return_design_airflow_cfm=return_result.network_result.calculated_airflow_cfm,
+                fan_boundary=fan_boundary,
+            )
+            result_status = paired_result.status.value
+            self._complete_fan_result_snapshot = {
+                "status": (
+                    "CURRENT"
+                    if result_status == "COMPLETE_MODELLED"
+                    else result_status
+                ),
+                "system_id": system_id,
+                "supply_network_id": supply_id,
+                "return_network_id": return_id,
+                "supply_p4_input_fingerprint": supply_entry["result_snapshot"].get("input_fingerprint"),
+                "return_p4_input_fingerprint": return_entry["result_snapshot"].get("input_fingerprint"),
+                "supply_design_airflow_cfm": supply_result.network_result.calculated_airflow_cfm,
+                "return_design_airflow_cfm": return_result.network_result.calculated_airflow_cfm,
+                "fan_pressure_result": to_primitive(paired_result),
+            }
+            self.complete_fan_output.setPlainText(
+                json.dumps(self._complete_fan_result_snapshot, indent=2, ensure_ascii=False)
+            )
+            if result_status == "COMPLETE_MODELLED":
+                self.complete_fan_status.setText(
+                    f"{system_id}: paired circuit modelled. "
+                    f"Total component loss {paired_result.component_pressure_loss_inwg:.3f} in.w.g.; "
+                    f"external static {paired_result.fan_external_static_pressure_inwg if paired_result.fan_external_static_pressure_inwg is not None else 'UNVERIFIED'}."
+                )
+            else:
+                self.complete_fan_status.setText(
+                    f"{system_id}: {result_status}. Review diagnostics; no complete pressure acceptance is claimed."
+                )
+            self.project_changed.emit()
+            return result_status == "COMPLETE_MODELLED"
+        except (EngineeringWorkflowError, ValueError, TypeError, KeyError) as exc:
+            self._complete_fan_result_snapshot = None
+            self.complete_fan_output.clear()
+            self.complete_fan_status.setText(f"Paired fan calculation blocked: {exc}")
+            if show_dialog:
+                QMessageBox.warning(self, "Complete fan circuit not calculated", str(exc))
+            return False
+        except Exception as exc:
+            logger.exception("Unexpected complete fan circuit calculation failure")
+            self._complete_fan_result_snapshot = None
+            self.complete_fan_output.clear()
+            self.complete_fan_status.setText(f"Paired fan calculation failed: {exc}")
+            if show_dialog:
+                QMessageBox.critical(self, "Complete fan circuit failed", str(exc))
+            return False
+
     def calculate_connected_network(self, *, show_dialog: bool = True) -> bool:
         """UI action -> controller -> orchestrator -> domain engines -> result model."""
         try:
