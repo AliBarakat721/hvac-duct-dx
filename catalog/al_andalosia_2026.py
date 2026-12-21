@@ -145,11 +145,17 @@ def validate_dataset(
 
         pressure = point.get("pressure_value")
         if pressure is not None:
-            if pressure < 0:
-                errors.append(f"{prefix}.pressure_value cannot be negative")
+            basis = point.get("pressure_basis")
+            sign = point.get("pressure_sign_convention")
+            if pressure < 0 and basis != "static_pressure":
+                errors.append(f"{prefix}.pressure_value cannot be negative outside signed static pressure")
+            if basis == "static_pressure" and pressure < 0 and sign != "negative_gauge_magnitude":
+                errors.append(f"{prefix}: negative static pressure requires negative_gauge_magnitude sign convention")
+            if basis == "static_pressure" and pressure > 0 and sign == "negative_gauge_magnitude":
+                errors.append(f"{prefix}: negative_gauge_magnitude static pressure must retain a negative sign")
             if point.get("pressure_unit") not in _PRESSURE_UNITS:
                 errors.append(f"{prefix}.pressure_unit must be Pa or in.wg")
-            if point.get("pressure_basis") not in _PRESSURE_BASES:
+            if basis not in _PRESSURE_BASES:
                 errors.append(f"{prefix}.pressure_basis is missing or invalid")
         velocity_pressure = point.get("velocity_pressure_value")
         if velocity_pressure is not None:
