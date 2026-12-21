@@ -1267,6 +1267,7 @@ class CadIntegrationPage(QWidget):
         self._p6_snapshot = None
         self._p6_package = None
         self._p6_routing_result = None
+        self._p6_p4_ready_network_ids.clear()
         self.p6_preview.clear_package()
         self.p6_segment_selector.clear()
         self.p6_segment_selector.setEnabled(False)
@@ -1473,6 +1474,7 @@ class CadIntegrationPage(QWidget):
             return False
         self._p6_routing_result = updated
         self._p6_package = package
+        self._p6_p4_ready_network_ids.clear()
         self.p6_ashrae_button.setEnabled(bool(package.fitting_schedule))
         self.p6_apply_network_combo.clear()
         self.p6_apply_network_combo.setEnabled(False)
