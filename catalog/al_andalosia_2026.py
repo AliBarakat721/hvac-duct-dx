@@ -177,10 +177,11 @@ def validate_dataset(
         if sound_metric == "NC":
             if not isinstance(sound, str):
                 errors.append(f"{prefix}: NC must remain a label/string, not a dB(A) number")
-        elif sound is not None and (
-            not isinstance(sound, (int, float)) or not math.isfinite(sound)
+        elif sound is not None and not (
+            isinstance(sound, (int, float)) and math.isfinite(sound)
+            or isinstance(sound, str) and re.fullmatch(r"<\\s*\\d+(?:\\.\\d+)?", sound)
         ):
-            errors.append(f"{prefix}.sound_value must be numeric for non-NC metrics")
+            errors.append(f"{prefix}.sound_value must be numeric or a printed upper-bound label")
         if sound_metric in {"LwA", "sound_power_dBA"} and point.get("sound_basis") != "sound_power":
             errors.append(f"{prefix}: sound power metric requires sound_basis='sound_power'")
         if sound_metric == "sound_pressure_dBA" and point.get("sound_basis") != "sound_pressure":
@@ -198,6 +199,24 @@ def validate_dataset(
                 errors.append(f"{prefix}.{field} must be positive when present")
         if point.get("throw_label") is not None and not isinstance(point.get("throw_label"), str):
             errors.append(f"{prefix}.throw_label must preserve the printed source label as text")
+        throw_points = point.get("throw_points", [])
+        if not isinstance(throw_points, list):
+            errors.append(f"{prefix}.throw_points must be a list")
+        else:
+            for throw_index, throw_point in enumerate(throw_points, start=1):
+                if not isinstance(throw_point, Mapping):
+                    errors.append(f"{prefix}.throw_points[{throw_index}] must be an object")
+                    continue
+                distance = throw_point.get("distance_value")
+                terminal_velocity = throw_point.get("terminal_velocity_value")
+                if not isinstance(distance, (int, float)) or distance <= 0:
+                    errors.append(f"{prefix}.throw_points[{throw_index}].distance_value must be positive")
+                if throw_point.get("distance_unit") not in {"m", "ft"}:
+                    errors.append(f"{prefix}.throw_points[{throw_index}].distance_unit is invalid")
+                if not isinstance(terminal_velocity, (int, float)) or terminal_velocity <= 0:
+                    errors.append(f"{prefix}.throw_points[{throw_index}].terminal_velocity_value must be positive")
+                if throw_point.get("terminal_velocity_unit") not in _VELOCITY_UNITS:
+                    errors.append(f"{prefix}.throw_points[{throw_index}].terminal_velocity_unit is invalid")
 
     return errors
 
