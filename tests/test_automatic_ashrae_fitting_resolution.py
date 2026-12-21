@@ -643,6 +643,31 @@ def test_routed_package_rejects_any_unresolved_fitting_in_network():
         package.fitting_inputs_for_network("N")
 
 
+def test_routed_package_rejects_duplicate_or_mismatched_resolution_identities():
+    entries = (_package_schedule_entry("N:F1"), _package_schedule_entry("N:F2"))
+    duplicate = RoutedCadPackage(
+        geometry=SimpleNamespace(entities=(object(),)),
+        fitting_schedule=entries,
+        fitting_resolutions=(
+            SimpleNamespace(fitting_id="N:F1", fitting_input=object(), status="RESOLVED"),
+            SimpleNamespace(fitting_id="N:F1", fitting_input=object(), status="RESOLVED"),
+        ),
+    )
+    with pytest.raises(ValueError, match="duplicate fitting identities"):
+        duplicate.fitting_inputs_for_network("N")
+
+    mismatched = RoutedCadPackage(
+        geometry=SimpleNamespace(entities=(object(),)),
+        fitting_schedule=entries,
+        fitting_resolutions=(
+            SimpleNamespace(fitting_id="N:F1", fitting_input=object(), status="RESOLVED"),
+            SimpleNamespace(fitting_id="N:OTHER", fitting_input=object(), status="RESOLVED"),
+        ),
+    )
+    with pytest.raises(ValueError, match="do not match the fitting schedule"):
+        mismatched.fitting_inputs_for_network("N")
+
+
 def test_routed_package_returns_empty_for_network_without_fitting_schedule():
     package = RoutedCadPackage(
         geometry=SimpleNamespace(entities=(object(),)),
