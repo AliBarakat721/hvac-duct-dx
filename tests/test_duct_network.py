@@ -884,8 +884,12 @@ def test_round_network_rejects_conflicting_rectangular_dimensions():
         source_node_id="SRC",
     )
 
-    with pytest.raises(DuctNetworkValidationError):
-        validate_network(network)
+    validation = validate_network(network)
+    assert not validation.is_valid
+    assert any(
+        item.code == "conflicting_duct_dimensions"
+        for item in validation.diagnostics
+    )
 
 
 
