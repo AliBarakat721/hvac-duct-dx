@@ -294,7 +294,7 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                             if calculator_cfm != total_cfm else "")),
                         directional_flow_cfm_each=side_flow,
                         catalog_ak_raw_ft2=(
-                            _SQUARE_AK_RAW_FT2[size] if family == "4SCD" else None
+                            _SQUARE_AK_RAW_FT2.get(size) if family == "4SCD" else None
                         ),
                         calculator_ak_ft2=(
                             float(row["AK"])
