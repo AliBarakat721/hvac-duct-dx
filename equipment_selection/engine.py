@@ -101,7 +101,7 @@ class EquipmentSelectionEngine:
                 row = (False, 9999.0, model, klass, rated_cap, 0, 0, power, indoor,
                        outdoor_model, indoor_dims, outdoor_dims, 0, "—", 0,
                        fan_fallback_reason, label, eer, metadata)
-                results.append(self._result(row, mid, model, request, operating_point_evidence))
+                results.append(self._result(row, mid, model, request))
                 continue
 
             # Evaluate airflow and cooling at the same required ESP. The catalog
