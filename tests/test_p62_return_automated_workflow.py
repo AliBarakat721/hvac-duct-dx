@@ -158,13 +158,14 @@ def test_automated_return_design_does_not_replace_missing_grille_loss_with_zero(
 
 
 
-def test_qt_automated_duct_design_calculates_return_critical_path(qt_app):
+def test_qt_automated_duct_design_calculates_return_critical_path():
     """The actual Duct Design page must run the same RETURN engineering pipeline."""
     import json
     from dataclasses import asdict
 
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
     from duct_design.qt_page import DuctDesignTab
 
     network = _return_network()
@@ -190,6 +191,7 @@ def test_qt_automated_duct_design_calculates_return_critical_path(qt_app):
         },
         "fittings": [],
     }
+    qt_app = QApplication.instance() or QApplication([])
     page = DuctDesignTab()
     page.engineering_input.setPlainText(json.dumps(payload))
     QTest.mouseClick(page.calculate_network_button, Qt.MouseButton.LeftButton)
