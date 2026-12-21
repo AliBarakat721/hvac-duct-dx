@@ -6,9 +6,7 @@ Al-Andalosia PDF bundle dated 2026-12-21.
 ## Files
 
 - `manifest.json`: inventory of all 34 PDFs, byte sizes, page counts and SHA-256.
-- `operating_points.json`: normalized operating-point dataset. It currently contains
-  45 SCD1/SCD2 supply points, 168 SCD1/SCD2 return points, 120 SCD3 one-/two-/three-way points and 90 Round CCD supply points, transcribed from
-  their cited PDF pages. Other tables remain pending.
+- `operating_points.json`: normalized, source-faithful operating-point dataset. It contains 630 prior records (252 SCD1/SCD2 supply, 168 SCD1/SCD2 return, 120 SCD3 and 90 legacy Round CCD) plus 90 new RCD supply points, for 720 records total. The new RCD transcription is kept as a distinct source revision; the prior Round CCD rows are not overwritten.
 - `../../../al_andalosia_2026.py`: dataset validation and strict selection gate.
 
 ## Application registration
@@ -49,7 +47,7 @@ It checks the archive checksum, exact PDF filename set, each PDF SHA-256, byte s
 ## Incremental data policy
 
 This PR is the first **data-foundation phase**, not a claim that the manufacturer's
-full catalog has been transcribed. The current 423 source rows are retained as a
+full catalog has been transcribed. The current 720 source rows are retained as a
 partial, versioned dataset. Missing product families and tables will be added in
 later data updates as their source pages are transcribed and reviewed.
 
@@ -77,6 +75,13 @@ Each future update must:
 
 The bundle contains 34 PDFs. Most are scanned/image-only and have no embedded
 text layer. The page inventory is complete, but row-level transcription and
-visual verification remain incomplete. The current 423 rows are a partial
+visual verification remain incomplete. The current 720 rows are a partial
 source transcription, not a complete or supplier-approved catalog. Do not infer
 missing values from OCR or from a different Al-Andalosia document revision.
+
+
+## New RCD transcription (2026-12-21)
+
+The user-supplied `round_diffuser.pdf` transcription adds 90 points (9 sizes × 10 neck velocities) under family `round_ceiling_diffuser_supply`, model `RCD`. Its declared SHA-256 is preserved in `manifest.json` under `transcription_sources`; the PDF bytes were not available in this repository session for independent re-hashing. It is intentionally separate from the older 90-point `round_ccd_supply` table and does not replace those records.
+
+The table is source-faithful and remains `transcribed_pending_review`, with `automatic_selection_approved=false`. The 18-inch / 700-FPM throw `14-12`, the 14-inch / 300-FPM pressure typography `.034`, and the `<20` NC labels are preserved. The 12-inch / 300-FPM point has a documented airflow check discrepancy: printed 225 CFM versus An × Vn = 235.5 CFM. See `docs/AL_ANDALOSIA_SQUARE_ROUND_AUDIT.md`.
