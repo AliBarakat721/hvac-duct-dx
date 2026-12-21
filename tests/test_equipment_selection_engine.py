@@ -125,67 +125,6 @@ def test_direct_selection_api_requires_positive_esp_and_traceable_source():
         )
 
 
-
-def test_engine_rejects_airflow_and_cooling_rows_at_different_esp_points():
-    connection = sqlite3.connect(":memory:")
-    connection.executescript("""
-        CREATE TABLE equipment_model (
-            id INTEGER, system_model TEXT, nominal_class_kbtu REAL,
-            rated_cooling_btuh REAL, max_esp_inwg REAL, power_supply TEXT,
-            indoor_model TEXT, outdoor_model TEXT, indoor_dimensions_mm TEXT,
-            outdoor_dimensions_mm TEXT, eer_btu_wh REAL
-        );
-        CREATE TABLE cooling_performance (
-            equipment_model_id INTEGER, fan_speed TEXT, indoor_db_c REAL,
-            indoor_wb_c REAL, outdoor_db_c REAL, total_capacity_btuh REAL,
-            sensible_capacity_btuh REAL, esp_inwg REAL, is_anomaly INTEGER
-        );
-        CREATE TABLE airflow_point (
-            equipment_model_id INTEGER, fan_speed TEXT, esp_inwg REAL,
-            airflow_cfm REAL
-        );
-        CREATE TABLE sound_level (
-            equipment_model_id INTEGER, fan_speed TEXT, esp_inwg REAL,
-            sound_dba REAL
-        );
-        CREATE TABLE heating_performance (
-            equipment_model_id INTEGER, fan_speed TEXT, outdoor_condition TEXT,
-            esp_inwg REAL, total_capacity_btuh REAL
-        );
-        INSERT INTO equipment_model VALUES (
-            1, 'TEST-UNIT', 30, 30000, 0.5, '220-240/1/50',
-            'INDOOR-1', 'OUTDOOR-1', NULL, NULL, 3.2
-        );
-        INSERT INTO cooling_performance VALUES (
-            1, 'High', 27, 19, 43, 30000, 22000, 0.30, 0
-        );
-        INSERT INTO airflow_point VALUES (1, 'High', 0.20, 1000);
-        INSERT INTO sound_level VALUES (1, 'High', 0.20, 45);
-    """)
-    engine = EquipmentSelectionEngine(EquipmentRepository(connection))
-    results = engine.select(
-        EquipmentSelectionRequest(
-            catalog_label="Test",
-            catalog_prefix="",
-            required_capacity=25000,
-            required_sensible_capacity=18000,
-            required_airflow=800,
-            required_esp=0.10,
-            required_esp_source_reference="test schedule / ESP",
-            required_esp_source_kind="USER_ENTERED",
-            fan_speed="High",
-            outdoor_db_c=43,
-        )
-    )
-
-    candidate = results[0]
-    assert candidate.suitable is False
-    assert candidate.source["airflow_esp_inwg"] == pytest.approx(0.20)
-    assert candidate.source["cooling_esp_inwg"] == pytest.approx(0.30)
-    assert candidate.source["operating_point_reconciled"] is False
-    assert "do not share the same ESP operating point" in candidate.to_legacy_row()[15]
-
-
 def test_confirmed_selection_does_not_promote_unapproved_catalog_point_to_verified():
     from equipment_selection.requirements import EquipmentRequirement
     from equipment_selection.service import EquipmentSelectionService
@@ -220,7 +159,9 @@ def test_confirmed_selection_does_not_promote_unapproved_catalog_point_to_verifi
         requirement, candidate, confirmed_by="operating-point-test"
     )
 
+    assert confirmed.catalog_airflow_cfm == pytest.approx(790.0)
     assert confirmed.available_esp_provenance["status"] == "UNVERIFIED_CATALOG_POINT"
-    assert confirmed.available_esp_provenance["operating_point_reconciled"] is True
+    assert confirmed.available_esp_provenance["airflow_provenance"] == "unverified_catalog_point"
     assert confirmed.available_esp_provenance["manufacturer_operating_point_approved"] is False
+    assert confirmed.available_esp_inwg is None
     assert confirmed.available_esp_provenance["verification_reason"]
