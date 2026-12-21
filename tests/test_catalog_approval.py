@@ -235,3 +235,23 @@ def test_source_sha256_is_computed_from_exact_bytes_not_caller_supplied_digest()
     assert source_bytes_sha256(payload) == hashlib.sha256(payload).hexdigest()
     with pytest.raises(CatalogApprovalError, match="source_bytes"):
         source_bytes_sha256("a" * 64)  # type: ignore[arg-type]
+
+
+
+def test_ledger_uses_same_database_connection_without_changing_row_factory():
+    connection = sqlite3.connect(":memory:")
+    original_factory = connection.row_factory
+    ledger = CatalogApprovalLedger(connection)
+    assert connection.row_factory is original_factory
+    tables = {
+        row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        ).fetchall()
+    }
+    assert {
+        "catalog_source_revision",
+        "catalog_family_approval",
+        "catalog_approval_audit",
+    }.issubset(tables)
+    assert ledger.verify_audit_chain()
+    connection.close()
