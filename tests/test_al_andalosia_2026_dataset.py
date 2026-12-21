@@ -355,3 +355,35 @@ def test_scd3_two_way_and_three_way_tables_are_separate_variants():
     )
     assert anomaly["sound_value"] == 37
     assert "non-monotonic" in anomaly["notes"]
+
+
+def test_archive_verifier_checks_archive_pdf_hash_size_and_page_count(tmp_path):
+    import hashlib
+    import zipfile
+
+    import fitz
+
+    from scripts.verify_al_andalosia_2026_archive import verify_archive
+
+    document = fitz.open()
+    document.new_page()
+    pdf_bytes = document.tobytes()
+    document.close()
+
+    archive_path = tmp_path / "source.zip"
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.writestr("vendor/square.pdf", pdf_bytes)
+
+    manifest = {
+        "source_archive": {"sha256": hashlib.sha256(archive_path.read_bytes()).hexdigest()},
+        "source_documents": [{
+            "filename": "square.pdf",
+            "sha256": hashlib.sha256(pdf_bytes).hexdigest(),
+            "size_bytes": len(pdf_bytes),
+            "page_count": 1,
+        }],
+    }
+    assert verify_archive(archive_path, manifest) == []
+
+    manifest["source_documents"][0]["sha256"] = "0" * 64
+    assert any("SHA-256 mismatch" in error for error in verify_archive(archive_path, manifest))
