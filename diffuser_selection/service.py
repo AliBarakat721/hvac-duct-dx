@@ -282,6 +282,31 @@ def _operating_point_at_flow(
                     if low_value is not None and high_value is not None else None
                 )
             point["airflow_cfm"] = target_cfm
+            # An interpolated point is only as trustworthy as both endpoints.
+            # Never inherit approval/verification from the lower endpoint alone.
+            point["automatic_selection_approved"] = (
+                low.get("automatic_selection_approved") is True
+                and high.get("automatic_selection_approved") is True
+            )
+            point["family_engine_approved"] = (
+                low.get("family_engine_approved") is True
+                and high.get("family_engine_approved") is True
+            )
+            point["verification_status"] = (
+                "verified"
+                if str(low.get("verification_status") or "").strip().casefold() == "verified"
+                and str(high.get("verification_status") or "").strip().casefold() == "verified"
+                else "unverified"
+            )
+            point["nc_basis_verified"] = (
+                low.get("nc_basis_verified") is True
+                and high.get("nc_basis_verified") is True
+            )
+            point["throw_basis_verified"] = (
+                low.get("throw_basis_verified") is True
+                and high.get("throw_basis_verified") is True
+            )
+            point["interpolation_approval_policy"] = "both_bracketing_operating_points_must_be_approved"
             # NC is not linearly interpolated: it is logarithmic/acoustic and
             # vendor ratings are reported as bands. Use the worse (higher)
             # verified endpoint as a conservative screening value.
