@@ -64,7 +64,7 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             point.get("family", "") for point in dataset.get("operating_points", [])
             if point.get("family") not in OWNER_REVIEWED_FAMILIES
         }),
-        "source_pdf_count": len(manifest.get("source_documents", [])) + len(manifest.get("transcription_sources", [])),
+        "source_pdf_count": len(manifest.get("source_documents", [])),
         "archive_pdf_count": len(manifest.get("source_documents", [])),
         "transcription_source_count": len(manifest.get("transcription_sources", [])),
     }
@@ -101,7 +101,8 @@ def create_review_dialog(parent=None):
         f"pending families: {', '.join(metadata['source_data_review_pending_families']) or 'none'}"
     )
     summary = QLabel(
-        f"{metadata['record_count']} source records · {metadata['source_pdf_count']} PDFs · "
+        f"{metadata['record_count']} source records · {metadata['source_pdf_count']} archive PDFs + "
+        f"{metadata['transcription_source_count']} separately supplied transcription source(s) · "
         f"{owner_review} · {validation} · {approval}"
     )
     summary.setWordWrap(True)
