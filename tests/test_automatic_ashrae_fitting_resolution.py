@@ -689,9 +689,39 @@ def _package_schedule_entry(fitting_id: str, network_id: str = "N"):
     )
 
 
+def _typed_package_fitting_input(fitting_id: str):
+    from duct_design.fitting.models import (
+        CoefficientSource, CoefficientValidity, FittingCoefficient,
+        FittingGeometry, FittingInput, FittingType, ReferenceVelocity,
+    )
+
+    coefficient = FittingCoefficient(
+        coefficient_id=f"{fitting_id}:K",
+        fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        k=0.5,
+        reference_velocity=ReferenceVelocity.INLET,
+        source=CoefficientSource.USER_SUPPLIED,
+        source_reference="unit-test typed fitting",
+        validity=CoefficientValidity.PROVISIONAL,
+    )
+    return FittingInput(
+        fitting_id=fitting_id,
+        segment_id="S",
+        fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        airflow_cfm=500.0,
+        air_density_kg_m3=1.2,
+        coefficient=coefficient,
+        geometry=FittingGeometry(
+            inlet_width_in=12.0, inlet_height_in=12.0,
+            outlet_width_in=12.0, outlet_height_in=12.0,
+            angle_deg=90.0, radius_in=18.0,
+        ),
+    )
+
+
 def test_routed_package_exposes_only_complete_network_fitting_sets():
-    fitting_n = object()
-    fitting_m = object()
+    fitting_n = _typed_package_fitting_input("N:F1")
+    fitting_m = _typed_package_fitting_input("M:F1")
     package = RoutedCadPackage(
         geometry=SimpleNamespace(entities=(object(),)),
         fitting_schedule=(
