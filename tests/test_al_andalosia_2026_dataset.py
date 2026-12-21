@@ -530,3 +530,28 @@ def test_round_ccd_inverted_throw_label_is_reported_raw_without_normalization():
     assert source_point["source"] == original_source
     assert "throw_min" not in source_point
     assert "throw_max" not in source_point
+
+
+def test_throw_points_reject_non_finite_and_boolean_physics_values():
+    from catalog.al_andalosia_2026 import validate_dataset
+
+    invalid_values = (float("nan"), float("inf"), float("-inf"), True)
+    for invalid in invalid_values:
+        dataset = _dataset()
+        point = dataset["operating_points"][0]
+        point["throw_points"] = [{
+            "distance_value": invalid,
+            "distance_unit": "m",
+            "terminal_velocity_value": 0.25,
+            "terminal_velocity_unit": "m/s",
+        }]
+        issues = validate_dataset(dataset, _manifest())
+        assert any("distance_value must be a finite positive number" in issue for issue in issues)
+
+        point["throw_points"][0]["distance_value"] = 2.0
+        point["throw_points"][0]["terminal_velocity_value"] = invalid
+        issues = validate_dataset(dataset, _manifest())
+        assert any(
+            "terminal_velocity_value must be a finite positive number" in issue
+            for issue in issues
+        )
