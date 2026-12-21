@@ -83,6 +83,9 @@ class EquipmentSelectionEngine:
                 if "3-Phase" in request.phase_filter and not (power or "").startswith("380"):
                     continue
 
+            # Initialize evidence before every early-exit path. Models without
+            # published fan speeds must return a rejected candidate, not crash.
+            operating_point_evidence = None
             fan_to_use, fan_fallback_reason = self._resolve_fan_speed(
                 t_air, t_cool, mid, request.fan_speed
             )
@@ -284,7 +287,11 @@ class EquipmentSelectionEngine:
                 WHERE equipment_model_id=? AND fan_speed=?
                 ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
             """, (mid, fan_to_use, request.required_esp - eps, request.required_esp)).fetchone()
-            sound = sound_row[0] if sound_row else 0
+            sound = (
+                sound_row[0]
+                if sound_row is not None and sound_row[0] is not None
+                else None
+            )
             try:
                 heat_row = self.repository.execute(f"""
                     SELECT total_capacity_btuh FROM {t_heat}
@@ -354,8 +361,17 @@ class EquipmentSelectionEngine:
                 ok_esp = maxesp is None or maxesp >= request.required_esp
                 if not ok_esp:
                     reasons.append(f"ESP max {maxesp:.2f}")
-            ok_sound = (sound <= request.max_sound_dba) \
-                if (request.max_sound_dba > 0 and sound > 0) else True
+            ok_sound = (
+                sound is not None and float(sound) <= request.max_sound_dba
+            ) if request.max_sound_dba > 0 else True
+            if request.max_sound_dba > 0 and sound is None:
+                reasons.append(
+                    "sound level is required but missing from the selected catalog data"
+                )
+            elif request.max_sound_dba > 0 and sound is not None and sound > request.max_sound_dba:
+                reasons.append(
+                    f"sound {sound:.1f} dB(A) exceeds limit {request.max_sound_dba:.1f} dB(A)"
+                )
             ok_heat = heat_cap >= reqh if reqh else True
             if not ok_cap and not anomaly_excluded:
                 reasons.append(f"capacity short {request.required_capacity - cap:,.0f}")
