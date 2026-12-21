@@ -1,6 +1,16 @@
 """Fan pressure-budget models and calculation API."""
 
-from .boundary import (\n    EQUIPMENT_BOUNDARY_COMPONENT_TYPES,\n    FanBoundaryInventory,\n    FanBoundaryInventoryDiagnostic,\n    FanBoundaryInventoryItem,\n    FanBoundaryInventoryValidation,\n    FanEquipmentArrangement,\n    InventoryDisposition,\n    validate_fan_boundary_inventory,\n)\nfrom .engine import (
+from .boundary import (
+    EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+    FanBoundaryInventory,
+    FanBoundaryInventoryDiagnostic,
+    FanBoundaryInventoryItem,
+    FanBoundaryInventoryValidation,
+    FanEquipmentArrangement,
+    InventoryDisposition,
+    validate_fan_boundary_inventory,
+)
+from .engine import (
     FanPressureCalculationError,
     calculate_fan_pressure,
     pressure_path_from_critical_path,
@@ -24,13 +34,20 @@ from .models import (
 
 __all__ = [
     "BoundaryClassification",
+    "EQUIPMENT_BOUNDARY_COMPONENT_TYPES",
+    "FanBoundaryInventory",
+    "FanBoundaryInventoryDiagnostic",
+    "FanBoundaryInventoryItem",
+    "FanBoundaryInventoryValidation",
     "FanCalculationStatus",
+    "FanEquipmentArrangement",
     "FanPressureCalculationError",
     "FanPressureDiagnostic",
     "FanPressureInput",
     "FanPressurePath",
     "FanPressureResult",
     "FanSystemType",
+    "InventoryDisposition",
     "PressureBudgetLine",
     "PressureComponentType",
     "PressureContribution",
@@ -39,5 +56,6 @@ __all__ = [
     "calculate_fan_pressure",
     "pressure_path_from_critical_path",
     "pressure_to_inwg",
+    "validate_fan_boundary_inventory",
     "velocity_pressure_inwg",
 ]
