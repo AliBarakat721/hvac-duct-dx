@@ -194,3 +194,19 @@ def test_unreviewed_equipment_boundary_inventory_blocks_complete_budget():
     assert result.status is FanCalculationStatus.INCOMPLETE
     assert result.fan_external_static_pressure_inwg is None
     assert any(item.code.startswith("fan-boundary-") for item in result.diagnostics)
+
+
+def test_equipment_component_airflow_must_match_selected_fan_operating_point():
+    contribution = PressureContribution(
+        component_id="AHU-FILTER-1",
+        component_type=PressureComponentType.FILTER,
+        pressure_loss=0.10,
+        pressure_unit=PressureUnit.IN_WG,
+        airflow_cfm=900.0,
+        data_source=PressureDataSource.MANUFACTURER,
+        boundary=BoundaryClassification.INTERNAL,
+        source_reference="AHU manufacturer selection data",
+        source_revision="catalog-rev-2026-01",
+    )
+    with pytest.raises(ValueError, match="airflow does not reconcile"):
+        _calculate(equipment_contributions=(contribution,))
