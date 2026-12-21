@@ -240,3 +240,45 @@ def test_invalid_request_fields_are_rejected_without_raising(overrides, expected
 
     assert result.status is DiffuserSelectionStatus.INVALID_REQUEST
     assert any(expected in reason for reason in result.rejection_reasons)
+
+
+def test_default_registry_exposes_2026_source_for_review_but_not_selection():
+    from diffuser_selection.service import default_diffuser_registry
+
+    registry = default_diffuser_registry()
+    catalog = registry.get("al_andalosia_air_outlets_2026")
+
+    assert len(catalog.records) == 630
+    assert catalog.enabled is False
+    assert catalog.source_file.endswith("operating_points.json")
+    assert all(
+        point["verification_status"] != "verified"
+        for point in catalog.records
+    )
+    assert all(point["throw_max_ft"] is None for point in catalog.records)
+    assert any(point["throw_label"] for point in catalog.records)
+    assert any(point["source_pdf_page"] for point in catalog.records)
+
+    # Explicitly requesting the disabled catalog still cannot bypass its
+    # disabled state or the per-point verification gate.
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=50,
+        equipment_airflow_cfm=995,
+        catalog_id="al_andalosia_air_outlets_2026",
+        family="square_scd1_scd2_supply",
+    ))
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+
+
+def test_2026_catalog_conversion_keeps_nc_and_throw_source_labels_raw():
+    from diffuser_selection.service import _al_andalosia_2026_selection_records
+
+    records = _al_andalosia_2026_selection_records()
+    assert len(records) == 630
+    nc_label = next(point for point in records if point["nc_label"] == "<15")
+    assert nc_label["nc_numeric"] is None
+    assert nc_label["throw_max_ft"] is None
+    assert nc_label["throw_label"]
+    assert nc_label["source_pdf"]
+    assert nc_label["source_table_id"]
+    assert nc_label["source_row_id"]
