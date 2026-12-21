@@ -15,7 +15,10 @@ from .engine import JetFamily, calculate_throw
 
 
 _FAMILY_MAP = {
+    # Legacy normalized name and the current Al-Andalosia 2026 canonical
+    # family both describe a round ceiling diffuser with radial discharge.
     "ccd-supply": JetFamily.CCD_RADIAL,
+    "round_ccd_supply": JetFamily.CCD_RADIAL,
     "4scd": JetFamily.FOUR_WAY_CEILING,
 }
 
@@ -24,7 +27,7 @@ def _neck_area_m2(family: str, neck_size: str) -> float | None:
     values = [float(value) for value in re.findall(r"\d+(?:\.\d+)?", neck_size)]
     if not values:
         return None
-    if family == "ccd-supply":
+    if family in {"ccd-supply", "round_ccd_supply"}:
         diameter_m = values[0] * 0.0254
         return math.pi * diameter_m ** 2 / 4.0
     if family == "4scd":
