@@ -712,7 +712,7 @@ class DiffuserSelectionService:
         try:
             PressureBasis(request.pressure_basis)
         except (TypeError, ValueError):
-            errors.append("pressure_basis must be 'total' or 'static'")
+            errors.append("pressure_basis must be 'total', 'static', or 'pressure_loss'")
         if request.pressure_limit_mode is not None:
             try:
                 PressureLimitMode(request.pressure_limit_mode)
