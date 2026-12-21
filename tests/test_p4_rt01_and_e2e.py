@@ -577,6 +577,14 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         assert len(restored_ts_b_links) == 1
         assert restored_ts_b_links[0].network_id == "SUP-E2E"
         assert restored_ts_b_links[0].node_id == "NB"
+        saved_relationship_payloads = {
+            row["relationship_id"]: row for row in saved_relationships
+        }
+        restored_relationship_payloads = {
+            rel.relationship_id: rel.to_dict()
+            for rel in w2.project_relationships.relationships
+        }
+        assert restored_relationship_payloads == saved_relationship_payloads
         assert w2.cad_page._engineering_result is not None
         assert w2.cad_page._engineering_result.input_fingerprint == (
             before_report_document["engineering_data"]["cad"]["result_snapshot"]["input_fingerprint"]
