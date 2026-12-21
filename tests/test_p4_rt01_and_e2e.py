@@ -540,7 +540,8 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         before_report_document = load_project(project_path)
         saved_relationships = before_report_document["engineering_data"]["project_relationships"]["relationships"]
         assert any(
-            row.get("terminal_id") == "TS-B"
+            row.get("relationship_type") == "terminal_network"
+            and row.get("terminal_id") == "TS-B"
             and row.get("network_id") == "SUP-E2E"
             and row.get("node_id") == "NB"
             for row in saved_relationships
