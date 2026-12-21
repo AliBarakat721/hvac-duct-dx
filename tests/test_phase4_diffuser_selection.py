@@ -279,7 +279,7 @@ def test_2026_catalog_conversion_keeps_nc_and_throw_source_labels_raw():
     from diffuser_selection.service import _al_andalosia_2026_selection_records
 
     records = _al_andalosia_2026_selection_records()
-    assert len(records) == 630
+    assert len(records) == 720
     nc_label = next(point for point in records if point["nc_label"] == "<15")
     assert nc_label["nc_numeric"] is None
     assert nc_label["throw_max_ft"] is None
