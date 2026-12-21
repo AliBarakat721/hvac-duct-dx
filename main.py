@@ -2491,7 +2491,7 @@ class App(QMainWindow):
         fan pressure result and complete system budget.
         """
         from copy import deepcopy
-        from duct_design.orchestrator import to_primitive
+        from duct_design.orchestrator import FanBoundaryInput, to_primitive
 
         state = deepcopy(self._p4_state)
         networks = state.get("networks")
@@ -2503,6 +2503,10 @@ class App(QMainWindow):
         except (ValueError, TypeError, KeyError):
             current_boundary = None
             invalid_input = True
+        default_boundary = to_primitive(FanBoundaryInput())
+        effective_current_boundary = (
+            current_boundary if isinstance(current_boundary, dict) else default_boundary
+        )
         affected_systems = set()
         changed = False
         for entry in networks.values():
@@ -2512,7 +2516,14 @@ class App(QMainWindow):
             provenance = snapshot.get("provenance") if isinstance(snapshot, dict) else None
             inputs = provenance.get("calculation_inputs") if isinstance(provenance, dict) else None
             saved_boundary = inputs.get("fan_boundary") if isinstance(inputs, dict) else None
-            if invalid_input or saved_boundary != current_boundary:
+            # The untouched editor represents the same default boundary
+            # that the orchestrator uses internally. Do not mark that
+            # default-only snapshot stale merely because the UI exposes it as
+            # None (meaning "no explicit boundary supplied").
+            default_only_unchanged = (
+                current_boundary is None and saved_boundary == default_boundary
+            )
+            if invalid_input or (saved_boundary != current_boundary and not default_only_unchanged):
                 if isinstance(snapshot, dict):
                     # Fan-plane references, velocities, inventory and equipment
                     # contributions affect the fan calculation, not duct sizing
@@ -2531,13 +2542,9 @@ class App(QMainWindow):
                         saved_boundary.get("air_density_unit", "kg/m3")
                         if isinstance(saved_boundary, dict) else None
                     )
-                    current_density = (
-                        current_boundary.get("air_density_kg_m3")
-                        if isinstance(current_boundary, dict) else None
-                    )
-                    current_density_unit = (
-                        current_boundary.get("air_density_unit", "kg/m3")
-                        if isinstance(current_boundary, dict) else None
+                    current_density = effective_current_boundary.get("air_density_kg_m3")
+                    current_density_unit = effective_current_boundary.get(
+                        "air_density_unit", "kg/m3"
                     )
                     try:
                         from duct_design.air_density import validate_air_density
