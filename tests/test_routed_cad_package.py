@@ -60,10 +60,11 @@ def _result():
 def test_width_outlines_and_fitting_schedule_are_generated():
     package = build_routed_cad_package(_result(), (_network(),))
     assert package.is_complete
-    assert len(package.geometry.entities) == 10
+    assert len(package.geometry.entities) == 14
     notes = [item for item in package.geometry.entities if item.geometry_kind == "TEXT"]
-    assert len(notes) == 4
+    assert len(notes) == 5
     assert sum(item.text == "PRELIMINARY - NOT FOR CONSTRUCTION" for item in notes) == 1
+    assert sum(item.text == "ROUTE CLEARANCE: 50 mm" for item in notes) == 1
     assert sum(item.text == "18 x 12 in" for item in notes) == 1
     assert sum(item.text == "12 x 8 in" for item in notes) == 1
     assert sum(item.text == "14 x 10 in" for item in notes) == 1
@@ -186,11 +187,14 @@ def test_package_exports_through_real_dxf_writer_with_traceable_geometry(tmp_pat
     assert document.header["$INSUNITS"] == 6
     assert len(modelspace.query("LWPOLYLINE")) == 6
     assert len(modelspace.query(f'LWPOLYLINE[layer=="{SUPPLY_OUTLINE_LAYER}"]')) == 3
-    assert len(written.entities) == 10
+    assert len(written.entities) == 14
+    assert len(modelspace.query("LWPOLYLINE")) == 9
     text_entities = modelspace.query("TEXT")
-    assert len(text_entities) == 4
+    assert len(text_entities) == 5
     warning = next(item for item in text_entities if item.dxf.text == "PRELIMINARY - NOT FOR CONSTRUCTION")
     assert warning.dxf.layer == "P6_PRELIMINARY_NOTE"
+    clearance_note = next(item for item in text_entities if item.dxf.text == "ROUTE CLEARANCE: 50 mm")
+    assert clearance_note.dxf.layer == "P6_CLEARANCE_NOTE"
     size_labels = [item.dxf.text for item in text_entities if item.dxf.layer == "P6_DUCT_SIZE_LABEL"]
     assert set(size_labels) == {"18 x 12 in", "12 x 8 in", "14 x 10 in"}
     assert all(trace.sources for trace in written.entities)
