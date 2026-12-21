@@ -46,7 +46,8 @@ These are corrected transcription errors against the same source PDF, not a seco
 - **Throw:** 18-inch at 700 FPM prints `14-12`. Preserve it verbatim; do not infer `14-21`.
 - **Pressure typography:** 14-inch at 300 FPM prints `.034`; preserve raw typography and numeric 0.034.
 - **NC:** all `<20` labels remain strings, not numeric values.
-- The page-5 sound-level definitions include inverted labels `700 -600` and `900 -700`; retain them as source-definition anomalies.
+- **Sound-level range definitions — source PDF page 5 / printed page 3.** The table prints descending neck-velocity ranges `700 -600`, `900 -700`, `1100 -900` and `1600-1100`. Preserve the labels verbatim; do not reverse them silently.
+- **Throw terminal-velocity basis conflict.** Page 5 defines minimum Throw at 200 FPM (70-FPM residual) and maximum Throw at 100 FPM (35-FPM residual), but the note below the performance table on page 8 says `Terminal Velocity = 50 FPM`. Preserve both statements and do not use a Throw value as a verified max-throw constraint until the manufacturer clarifies the intended basis.
 
 The user-reported alias `round_diffuser.pdf` / SHA-256 `3cb402a1b9c7cf8405ef7d78809117865c3bb83b0f5de79ebefc425da7311749` is retained in manifest metadata as an alternate fingerprint, but it was not independently matched to archive bytes. Every operating point now references the exact archive PDF and verified SHA-256 above.
 
