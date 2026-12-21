@@ -513,3 +513,16 @@ def test_al_andalosia_2026_selection_requires_live_ledger_approval_for_exact_sou
     invalidated = service.select(request)
     assert invalidated.status is DiffuserSelectionStatus.NO_CANDIDATE
     connection.close()
+
+
+
+def test_diffuser_catalog_rejects_manifest_digest_that_does_not_match_source_bytes():
+    with pytest.raises(ValueError, match="does not match the exact source_bytes"):
+        DiffuserCatalog(
+            catalog_id="al_andalosia_air_outlets_2026",
+            manufacturer="Al-Andalosia",
+            version="mismatch",
+            records=(),
+            source_sha256="0" * 64,
+            source_bytes=b"actual source archive bytes",
+        )
