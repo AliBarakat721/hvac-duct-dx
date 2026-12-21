@@ -198,7 +198,7 @@ def test_2026_adapter_path_is_separate_from_legacy_catalog_rows():
     )
 
     new_records = adapter.canonical_2026_records(context)
-    assert len(new_records) == 45
+    assert len(new_records) == 135
     assert len(adapter.catalog_rows()) == 348  # legacy source remains available
     assert new_records[0].extensions["al_andalosia:size_label"] == "6 x 6"
     assert new_records[0].extensions["al_andalosia:throw_label"] == "3-4-8"
@@ -250,3 +250,46 @@ def test_square_scd1_scd2_page_7_transcription_has_45_source_rows():
     assert all(point["sound_metric"] == "NC" for point in points)
     assert all(isinstance(point["sound_value"], str) for point in points)
     assert all("throw_min" not in point and "throw_max" not in point for point in points)
+
+
+def test_round_ccd_page_6_transcription_and_legacy_differences_are_explicit():
+    from diffuser_catalog_records import operating_points as legacy_points
+    from catalog.al_andalosia_2026 import load_packaged_catalog, validate_dataset
+
+    dataset, manifest = load_packaged_catalog()
+    round_points = [
+        point for point in dataset["operating_points"]
+        if point["family"] == "round_ccd_supply"
+    ]
+    assert len(round_points) == 90
+    assert validate_dataset(dataset, manifest) == []
+
+    current = next(
+        point for point in round_points
+        if point["model_id"] == "CCD-6" and point["neck_velocity_value"] == 800
+    )
+    legacy = next(
+        point for point in legacy_points()
+        if point.model_id == "CCD-6" and point.neck_velocity_fpm == 800
+    )
+    assert current["sound_value"] == "30"
+    assert legacy.nc_label == "25"  # retained as a regression discrepancy
+
+    current_18 = next(
+        point for point in round_points
+        if point["model_id"] == "CCD-18" and point["neck_velocity_value"] == 300
+    )
+    legacy_18 = next(
+        point for point in legacy_points()
+        if point.model_id == "CCD-18" and point.neck_velocity_fpm == 300
+    )
+    assert current_18["pressure_value"] == 0.05
+    assert legacy_18.total_pressure_inwg == 0.033
+
+    anomalous = next(
+        point for point in round_points
+        if point["model_id"] == "CCD-18" and point["neck_velocity_value"] == 700
+    )
+    assert anomalous["throw_label"] == "14-12"
+    assert "throw_min" not in anomalous
+    assert anomalous["throw_definition_status"] == "source_anomaly_manual_review"
