@@ -175,11 +175,16 @@ post-v1 work. See `docs/HAP_ARCHITECTURE_GAP_ANALYSIS.md` and
 `docs/ASHRAE_ENGINEERING_BASIS.md`.
 
 Detailed 3D equipment geometry and a dedicated draggable project outdoor-unit
-canvas remain future UI work. Outdoor-unit state is persisted, and the
-project-coordinate DXF exporter is available as a Python API
-(`symbols.project_export.export_project_dxf`), but it is not currently
-connected to a project-level GUI action. The Room DXF and Cart DXF schedule
-actions are separate exports.
+canvas remain future UI work. The **Unified Project CAD Export** action is
+available from the File menu and Selection Cart. It uses a typed project
+snapshot and export service, writes only verified project-coordinate geometry,
+and requires confirmation before a partial export. P4 network topology alone
+does not create a spatial duct route: a duct route is emitted only when matching,
+verified CAD route geometry is available. Missing or stale geometry is reported
+rather than invented. This is a project-coordinate DXF workflow, not fabrication
+or construction approval. The lower-level
+`symbols.project_export.export_project_dxf` API remains separate from the
+desktop export workflow. Room DXF and Cart schedule exports also remain separate.
 
 See `CONTRIBUTING.md` for development rules and data-handling requirements.
 See [`docs/PACKAGING_AND_CI.md`](docs/PACKAGING_AND_CI.md) for isolated

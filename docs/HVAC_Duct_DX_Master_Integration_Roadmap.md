@@ -213,32 +213,65 @@ RT-01 uses separate, provenance-controlled quantities: the verified equipment ca
 
 ## P5 — Unified Project CAD Export
 
-### Existing foundation
-`docs/REPOSITORY_INTEGRATION_REVIEW.md` states that `symbols.project_export.export_project_dxf()` is a supported Python API with unit coverage, but it is not yet invoked by a production GUI action. Room DXF export and Cart DXF schedule export are separate operations and must not be described as unified project export.
+### Implemented production workflow
 
-### Work packages
-1. Audit the existing project-export API, canonical room geometry, project-level Outdoor Unit placements, CAD/network geometry, and current block/layer conventions before changing export behavior.
-2. Add a deliberate project-level export workflow in the existing application UI.
-3. Build one project-coordinate DXF document from authoritative project data; do not concatenate room DXF files.
-4. Include only entities whose source data and project placement are explicitly available and valid: room outlines/holes, point-only equipment/terminal placements, project-level Outdoor Unit points, and supported duct/network geometry. Do not emit equipment/terminal symbols or footprints.
-5. Preserve units, transforms, holes, layers, and deterministic output. Store rotation only as XDATA on point entities when a verified rotation source exists; otherwise omit it and report it unavailable. Do not default rotation to zero.
-6. Do not invent missing geometry, equipment connections, airflow, or engineering relationships.
-7. Validate that stale/invalid relationships are either excluded with explicit diagnostics or block export according to the export contract.
-8. Protect existing files: require explicit overwrite confirmation and write atomically where supported.
-9. Add export tests for multiple rooms, holes, verified-rotation metadata, project coordinates, Indoor/Outdoor Unit points, supply/return duct entities, missing placements, stale mappings, and deterministic repeat exports.
-10. Add import/export round-trip tests where the supported DXF contract permits comparison.
+The production desktop workflow is implemented through
+`integration.project_cad_export_service.ProjectCadExportService` and
+`main.App.export_unified_project_cad()`. Users can invoke it from the File
+menu or the Selection Cart. It is distinct from Room DXF and Cart schedule
+exports, and it builds one project-coordinate DXF from a typed snapshot rather
+than concatenating room files.
 
-### P5 acceptance
-- A user can invoke one clearly named project-level DXF export action.
-- Output represents the complete supported project coordinate space, not a concatenation of per-room files.
-- Unsupported/missing/stale data is reported; no geometry or relationships are guessed.
-- Equipment and terminal representations are points, with verified rotation retained as metadata only.
-- Existing Room DXF and Cart schedule export behavior remains unchanged.
-- Export is deterministic and protected against accidental overwrite.
+The workflow composes canonical project rooms, P2 relationships, confirmed
+equipment selections, project components, P4 state, dependency fingerprints,
+verified CAD drawing contexts, and explicitly verified room-layout placements.
+It validates readiness before writing, reports unavailable objects and
+findings, blocks structurally invalid exports, and requires confirmation before
+a partial export.
 
-### Future work package — P5.3 verified symbols and footprints (NOT STARTED)
-- Prerequisites: a verified placement source, a verified rotation source, and a verified footprint source.
-- Do not begin symbol or footprint export until all three prerequisites are available and validated.
+### Verified scope and constraints
+
+- Canonical room boundaries and holes are exported from the project room
+  service, with metre coordinates and deterministic project layers.
+- Equipment and terminal locations are emitted as point entities only when
+  persisted placement evidence is explicitly verified against the current
+  canonical room geometry revision. Verified rotation is metadata only; absent
+  rotation is not defaulted.
+- CAD entities require resolved relationship identity, current drawing/session
+  revision and matching content fingerprint, supported geometry, and verified
+  unit conversion.
+- P4 network topology, segment lengths, and calculated airflow are engineering
+  data, not spatial route geometry. A duct route is emitted only from a matching
+  verified CAD spatial-route reference. No polyline is inferred from topology.
+- Missing, stale, ambiguous, or unsupported objects are reported as unavailable;
+  they are not silently fabricated. The UI blocks invalid exports and asks for
+  explicit confirmation before a partial export.
+- Existing Room DXF and Cart schedule exports remain separate.
+- The export is a coordination/project-coordinate artifact, not a fabrication,
+  construction, or engineering approval.
+
+### Verification already present
+
+The repository includes focused P5 suites for snapshot validation, geometry
+generation, DXF writing, service integration, source evidence, UI entry points,
+and save/reopen round-trip behavior. The UI tests exercise the actual
+`main.App.export_unified_project_cad()` path, including blocked readiness,
+partial-export confirmation/cancellation, overwrite protection, and successful
+DXF creation from verified persisted sources. The P5 implementation document
+records 99 passing tests for its focused suite at the time of that verification;
+rerun the full current-main CI before release.
+
+### Remaining acceptance
+
+1. Run the full CI suite on the current integration head.
+2. Perform manual DXF inspection in the target CAD application using a real
+   multi-room project; verify units, coordinates, holes, XDATA provenance,
+   omitted objects, and route geometry.
+3. Run the workflow interactively on Fedora and Windows at 100%, 125%, and
+   150% display scaling, including blocked and partial-readiness dialogs.
+4. Keep P5.3 verified symbols/footprints deferred until verified placement,
+   rotation, and footprint sources are available.
+
 
 ---
 
