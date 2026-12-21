@@ -1112,12 +1112,18 @@ class App(QMainWindow):
     def _refresh_catalog_verification_status(self):
         """Display catalog provenance after verification in a worker thread."""
         if not hasattr(self, "catalog_status_indicator"):
-            self.catalog_status_indicator = QLabel()
+            self.catalog_status_indicator = QPushButton("Catalogs: review")
             self.catalog_status_indicator.setObjectName("catalogStatusIndicator")
             self.catalog_status_indicator.setMinimumWidth(0)
-            self.catalog_status_indicator.setMaximumWidth(220)
+            self.catalog_status_indicator.setMaximumWidth(260)
             self.catalog_status_indicator.setSizePolicy(
                 QSizePolicy.Maximum, QSizePolicy.Preferred
+            )
+            self.catalog_status_indicator.setToolTip(
+                "Open the Al-Andalosia 2026 source diffuser review table."
+            )
+            self.catalog_status_indicator.clicked.connect(
+                self._show_al_andalosia_2026_review
             )
             self.statusBar().addPermanentWidget(self.catalog_status_indicator)
         if self._catalog_verification_worker is not None:
@@ -1148,6 +1154,22 @@ class App(QMainWindow):
         self.catalog_status_indicator.setToolTip(format_status_tooltip(results))
         self.catalog_status_indicator.setStyleSheet(
             "color: #fbbf24;" if warning else "color: #86efac;")
+
+    def _show_al_andalosia_2026_review(self):
+        """Open the read-only source review without enabling selection."""
+        try:
+            from catalog.al_andalosia_2026_review import create_review_dialog
+
+            dialog = create_review_dialog(self)
+            dialog.exec()
+        except Exception as exc:
+            logging.getLogger(__name__).exception(
+                "Could not open Al-Andalosia diffuser review")
+            QMessageBox.warning(
+                self,
+                "Diffuser catalog review unavailable",
+                f"The Al-Andalosia 2026 review could not be opened: {exc}",
+            )
 
     def _on_catalog_verification_error(self, message):
         self.catalog_status_indicator.setText("Catalogs: error")
