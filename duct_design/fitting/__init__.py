@@ -8,6 +8,11 @@ from .database import (
     AshraeFittingDatabase,
     AshraeInput,
     AshraeOutput,
+    AutomaticFittingResolutionError,
+    FittingResolutionRule,
+    AutomaticFittingResolution,
+    resolve_fitting_schedule,
+    reviewed_rectangular_90_elbow_rule,
     coefficient_from_evaluation,
     fitting_input_from_evaluation,
 )
@@ -39,6 +44,9 @@ from .models import (
 __all__ = [
     "AshraeDatabaseError", "AshraeEvaluation", "AshraeEvaluationError",
     "AshraeFitting", "AshraeFittingDatabase", "AshraeInput", "AshraeOutput",
+    "AutomaticFittingResolutionError", "FittingResolutionRule",
+    "AutomaticFittingResolution", "resolve_fitting_schedule",
+    "reviewed_rectangular_90_elbow_rule",
     "CoefficientSource", "CoefficientValidity", "FittingApplicabilityResult",
     "FittingApplicabilityStatus", "FittingCalculationError",
     "FittingCalculationStatus", "FittingCoefficient", "FittingGeometry",
