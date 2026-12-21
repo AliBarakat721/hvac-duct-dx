@@ -1129,6 +1129,15 @@ class App(QMainWindow):
                 self._show_al_andalosia_2026_review
             )
             self.statusBar().addPermanentWidget(self.catalog_status_indicator)
+            self.catalog_approval_button = QPushButton("Family approvals")
+            self.catalog_approval_button.setObjectName("catalogApprovalButton")
+            self.catalog_approval_button.setToolTip(
+                "Manage source-bound supplier verification and independent engineering approvals."
+            )
+            self.catalog_approval_button.clicked.connect(
+                self._show_catalog_approval_management
+            )
+            self.statusBar().addPermanentWidget(self.catalog_approval_button)
         if self._catalog_verification_worker is not None:
             return
         self.catalog_status_indicator.setText("Catalogs: verifying…")
@@ -1172,6 +1181,22 @@ class App(QMainWindow):
                 self,
                 "Diffuser catalog review unavailable",
                 f"The Al-Andalosia 2026 review could not be opened: {exc}",
+            )
+
+    def _show_catalog_approval_management(self):
+        """Open the source-bound approval workflow on the live application DB."""
+        try:
+            from catalog.approval_ui import create_approval_dialog
+
+            dialog = create_approval_dialog(self.conn, self)
+            dialog.exec()
+        except Exception as exc:
+            logging.getLogger(__name__).exception(
+                "Could not open catalog family approval workflow")
+            QMessageBox.warning(
+                self,
+                "Catalog approval unavailable",
+                f"The family approval workflow could not be opened: {exc}",
             )
 
     def _on_catalog_verification_error(self, message):
