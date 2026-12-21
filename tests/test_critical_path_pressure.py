@@ -364,15 +364,15 @@ def test_terminal_pressure_accumulation_overflow_fails_closed():
         "OVERFLOW", NetworkType.SUPPLY,
         (DuctNode("SRC", NodeType.SOURCE), DuctNode("T", NodeType.TERMINAL)),
         (DuctNetworkSegment("S1", "SRC", "T", 30, width_in=12, height_in=12),),
-        (DuctTerminal("TERM", "T", 500, pressure_loss_inwg=8e307),), "SRC",
+        (DuctTerminal("TERM", "T", 500, pressure_loss_inwg=1e308),), "SRC",
     )
     network, sized = calculate(network)
     segment = sized.segments[0]
     overflowing_sizing = replace(
         segment.sizing_result,
-        straight_friction_loss_inwg=8e307,
+        straight_friction_loss_inwg=1e308,
         fitting_loss_inwg=0.0,
-        total_modeled_loss_inwg=8e307,
+        total_modeled_loss_inwg=1e308,
     )
     sized = replace(
         sized,
