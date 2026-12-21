@@ -1101,10 +1101,10 @@ def run_integrated_duct_network(
         verified_selections = tuple(
             s
             for s in sels
-            if getattr(s, "available_esp_provenance", {}).get("status")
-            == "VERIFIED_CATALOG_OPERATING_POINT"
-            and getattr(s, "available_esp_provenance", {}).get("value_inwg")
-            == s.available_esp_inwg
+            if available_esp_evidence_is_valid(
+                s.available_esp_inwg,
+                getattr(s, "available_esp_provenance", {}),
+            )
         )
         verified_selections = tuple(
             selection for selection in verified_selections
