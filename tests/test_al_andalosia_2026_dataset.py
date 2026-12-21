@@ -196,3 +196,25 @@ def test_2026_adapter_path_is_separate_from_legacy_catalog_rows():
 
     assert adapter.canonical_2026_records(context) == []
     assert adapter.catalog_rows()  # the legacy source remains available
+
+
+def test_legacy_return_points_keep_signed_static_pressure_in_adapter_extensions():
+    from catalog.adapters.al_andalosia import AlAndalosiaAdapter
+    from catalog.adapters.base import AdapterContext
+
+    adapter = AlAndalosiaAdapter()
+    context = AdapterContext(
+        catalog_id="al_andalosia_diffusers",
+        catalog_name="Al-Andalosia legacy diffuser catalog",
+        catalog_version="legacy",
+        source_document="diffuser_catalog_records.py",
+    )
+    records = adapter.canonical_records(context)
+    returned = next(
+        record for record in records
+        if record.extensions.get("al_andalosia:family") == "CCD-return"
+    )
+
+    assert returned.extensions["al_andalosia:pressure_basis"] == "static_pressure"
+    assert returned.extensions["al_andalosia:pressure_value"] < 0
+    assert returned.extensions["al_andalosia:static_pressure_basis_verified"] is False
