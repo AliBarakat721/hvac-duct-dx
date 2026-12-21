@@ -371,6 +371,7 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         "invalid_boundary_velocity",
         "invalid_system_type",
         "incomplete_system_paths",
+        "incomplete_terminal_pressure_budget",
         "missing_supply_or_return_path",
         "duplicate_or_invalid_path_id",
         "invalid_path_airflow",
