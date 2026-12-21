@@ -685,6 +685,13 @@ def test_round_duct_cad_envelope_and_fitting_schedule_preserve_round_shape(tmp_p
     assert elbow.outlet_shape == "ROUND"
     assert elbow.inlet_width_in == pytest.approx(12.0)
     assert elbow.inlet_height_in == pytest.approx(12.0)
+    assert elbow.inlet_segment_id == "R1"
+    size_labels = [
+        item for item in package.geometry.entities
+        if item.layer == "P6_DUCT_SIZE_LABEL"
+    ]
+    assert len(size_labels) == 1
+    assert size_labels[0].text == "D=12 in"
 
     csv_path = write_fitting_schedule_csv(package, tmp_path / "round_schedule.csv")
     text = csv_path.read_text(encoding="utf-8-sig")
