@@ -142,6 +142,13 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
                 if point.get("pressure_basis") == "static_pressure" else None,
             "pressure_loss_inwg": pressure_inwg
                 if point.get("pressure_basis") == "pressure_loss" else None,
+            "pressure_sign_convention": point.get("pressure_sign_convention"),
+            "static_pressure_basis_verified": (
+                point.get("static_pressure_basis_verified") is True
+            ),
+            "pressure_loss_basis_verified": (
+                point.get("pressure_loss_basis_verified") is True
+            ),
             "source_table_id": source.get("table_id"),
             "source_row_id": source.get("row_id"),
             "nc_numeric": nc_numeric,
