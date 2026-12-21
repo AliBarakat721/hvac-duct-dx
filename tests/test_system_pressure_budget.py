@@ -21,14 +21,14 @@ from duct_design.network.pressure_analysis import (
 
 def _critical_path(network_id, network_type, straight, fitting, terminal):
     segment = PressureSegmentResult(
-        segment_id=f"{network_id}-SEG-1",
+        segment_id="SEG-1",
         airflow_cfm=1000.0,
         straight_loss_inwg=straight,
         fitting_loss_inwg=fitting,
         total_loss_inwg=straight + fitting,
     )
     terminal_path = PressureTerminalPath(
-        terminal_id=f"{network_id}-TERM-1",
+        terminal_id="TERM-1",
         node_id=f"{network_id}-NODE-1",
         segment_ids=(segment.segment_id,),
         segment_losses=(segment,),
@@ -94,6 +94,9 @@ def test_complete_system_budget_combines_supply_and_return_critical_paths_once()
     assert result.status is FanCalculationStatus.COMPLETE_MODELLED
     assert result.fesp_is_authoritative is False
     assert {line.network_id for line in result.lines} == {"SUP-NET", "RET-NET"}
+    component_ids = [line.component_id for line in result.lines]
+    assert len(component_ids) == len(set(component_ids))
+    assert all(component_id.startswith(("SUP-NET:", "RET-NET:")) for component_id in component_ids)
 
 
 def test_complete_system_budget_rejects_missing_return_network():
