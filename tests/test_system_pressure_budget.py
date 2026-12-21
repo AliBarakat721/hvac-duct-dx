@@ -43,6 +43,9 @@ def _critical_path(network_id, network_type, straight, fitting, terminal):
         fitting_loss_inwg=fitting,
         total_loss_inwg=straight + fitting + terminal,
         terminal_pressure_loss_inwg=terminal,
+        terminal_pressure_data_source="MANUFACTURER",
+        terminal_pressure_source_reference="Test diffuser catalog",
+        terminal_pressure_source_revision="rev-1",
     )
     return CriticalPathAnalysisResult(
         network_id=network_id,
