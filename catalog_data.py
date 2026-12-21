@@ -5,8 +5,8 @@ see diffuser_catalog_records.py for source-traceable normalized records.
 Square diffuser NC colour bands are transcribed from a catalogue copy; the
 room-attenuation note appears to specify 10 dB, but provenance is unconfirmed.
 The 4SCD table copy prints AK=0.13 ft² for 18x18, an anomalous value withheld
-from normalized numeric records. 0.977/1.13 ft² values belong to 4CCD
-round-neck tables and are not transferable to 4SCD. The SCD 3 acoustic column
+from normalized numeric records. 0.977/1.13 ft² belong to 16-inch 4CCD
+round-neck rows; 18×18/21×21 are square-neck fit dimensions, not 4SCD sizes. The SCD 3 acoustic column
 is dB(A), not NC; flow-unit/throw basis requires source-revision confirmation."""
 CEILING_TABLE = {8: (800, 20), 10: (2000, 26), 12: (3000, 30),
                  14: (5000, 30), 16: (6400, 30)}
