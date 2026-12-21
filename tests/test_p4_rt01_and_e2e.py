@@ -518,6 +518,10 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
             "sensible_btu": 22800.0, "cfm": 995.0, "heating_btu": 9300.0,
             "esp": 0.08, "status": "Added", "model": chosen.model,
         }]
+        # CAD integration may have advanced the application's relationship
+        # registry after the calculation context was created; merge from the
+        # latest app registry before reasserting the explicit TS-B mapping.
+        ctx.project_relationships = w1.project_relationships
         # Keep the explicit terminal-to-network relationship in the final
         # application registry after CAD import and network integration.
         map_terminal_to_network(
