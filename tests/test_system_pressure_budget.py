@@ -8,6 +8,13 @@ from duct_design.fan import (
     FanBoundaryInventory,
     FanCalculationStatus,
     FanEquipmentArrangement,
+    FanBoundaryInventoryItem,
+    InventoryDisposition,
+    BoundaryClassification,
+    PressureComponentType,
+    PressureContribution,
+    PressureDataSource,
+    PressureUnit,
     calculate_complete_system_pressure_budget,
 )
 from duct_design.network.models import NetworkType
@@ -131,3 +138,43 @@ def test_incomplete_fan_boundary_keeps_budget_non_authoritative():
     assert result.fan_external_static_pressure_inwg is None
     assert result.status is FanCalculationStatus.PRELIMINARY
     assert result.fesp_is_authoritative is False
+
+
+
+def test_installed_internal_equipment_loss_is_counted_once_but_excluded_from_external_static():
+    inventory = FanBoundaryInventory(
+        fan_id="AHU-1-FAN",
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        reviewed_component_types=EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+        components=(
+            FanBoundaryInventoryItem(
+                component_id="AHU-FILTER-1",
+                component_type=PressureComponentType.FILTER,
+                disposition=InventoryDisposition.INSTALLED,
+                boundary=BoundaryClassification.INTERNAL,
+            ),
+        ),
+    )
+    filter_contribution = PressureContribution(
+        component_id="AHU-FILTER-1",
+        component_type=PressureComponentType.FILTER,
+        pressure_loss=0.10,
+        pressure_unit=PressureUnit.IN_WG,
+        airflow_cfm=1000.0,
+        data_source=PressureDataSource.MANUFACTURER,
+        boundary=BoundaryClassification.INTERNAL,
+        source_reference="AHU manufacturer selection data",
+        source_revision="catalog-rev-2026-01",
+    )
+    result = _calculate(
+        boundary_inventory=inventory,
+        equipment_contributions=(filter_contribution,),
+    )
+
+    assert result.supply_pressure_loss_inwg == pytest.approx(0.55)
+    assert result.return_pressure_loss_inwg == pytest.approx(0.34)
+    assert result.component_pressure_loss_inwg == pytest.approx(0.89)
+    assert result.fan_total_pressure_inwg == pytest.approx(0.89)
+    assert result.fan_external_static_pressure_inwg == pytest.approx(0.79)
