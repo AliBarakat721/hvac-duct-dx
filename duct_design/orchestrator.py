@@ -269,6 +269,112 @@ class EngineeringOrchestrator:
         )
         return calculate_fan_pressure(fan_input)
 
+
+    def calculate_complete_fan_pressure_from_project_registry(
+        self,
+        supply_analysis: CriticalPathAnalysisResult,
+        return_analysis: CriticalPathAnalysisResult,
+        *,
+        project_relationships: Any,
+        system_id: str,
+        supply_design_airflow_cfm: float,
+        return_design_airflow_cfm: float,
+        fan_boundary: FanBoundaryInput = FanBoundaryInput(),
+    ) -> FanPressureResult:
+        """Resolve canonical room identities from the live project registry.
+
+        Every terminal must have exactly one RESOLVED ROOM_TERMINAL and
+        TERMINAL_NETWORK relationship, plus a matching RESOLVED ROOM_NETWORK
+        relationship. Stale, ambiguous, missing, or cross-system mappings fail
+        closed before the pressure engine is called.
+        """
+        from integration.project_relationships import (
+            AirTerminalKind, RelationshipStatus, RelationshipType,
+        )
+
+        registry_relationships = getattr(project_relationships, "relationships", None)
+        if not isinstance(registry_relationships, tuple):
+            raise EngineeringWorkflowError(
+                "A ProjectRelationshipRegistry with immutable relationships is required."
+            )
+
+        def resolve_network(analysis: CriticalPathAnalysisResult) -> dict[str, str]:
+            expected_kind = (
+                AirTerminalKind.DIFFUSER
+                if analysis.network_type is NetworkType.SUPPLY
+                else AirTerminalKind.RETURN_GRILLE
+            )
+            room_by_terminal: dict[str, str] = {}
+            for terminal_path in analysis.terminal_paths:
+                terminal_id = terminal_path.terminal_id
+                terminal_network = [
+                    rel for rel in registry_relationships
+                    if rel.relationship_type is RelationshipType.TERMINAL_NETWORK
+                    and rel.terminal_id == terminal_id
+                ]
+                if (
+                    len(terminal_network) != 1
+                    or terminal_network[0].status is not RelationshipStatus.RESOLVED
+                    or terminal_network[0].network_id != analysis.network_id
+                    or terminal_network[0].node_id != terminal_path.node_id
+                    or (
+                        terminal_network[0].system_id is not None
+                        and terminal_network[0].system_id != system_id
+                    )
+                ):
+                    raise EngineeringWorkflowError(
+                        f"Terminal {terminal_id!r} has missing, stale, ambiguous, or mismatched "
+                        "TERMINAL_NETWORK relationship for this network/node/system."
+                    )
+
+                room_terminal = [
+                    rel for rel in registry_relationships
+                    if rel.relationship_type is RelationshipType.ROOM_TERMINAL
+                    and rel.terminal_id == terminal_id
+                ]
+                if (
+                    len(room_terminal) != 1
+                    or room_terminal[0].status is not RelationshipStatus.RESOLVED
+                    or room_terminal[0].system_id != system_id
+                    or room_terminal[0].air_terminal_kind is not expected_kind
+                    or not room_terminal[0].room_id
+                ):
+                    raise EngineeringWorkflowError(
+                        f"Terminal {terminal_id!r} has missing, stale, ambiguous, or cross-system "
+                        "ROOM_TERMINAL relationship."
+                    )
+                room_id = room_terminal[0].room_id
+                room_network = [
+                    rel for rel in registry_relationships
+                    if rel.relationship_type is RelationshipType.ROOM_NETWORK
+                    and rel.room_id == room_id
+                    and rel.network_id == analysis.network_id
+                    and rel.system_id == system_id
+                ]
+                if (
+                    len(room_network) != 1
+                    or room_network[0].status is not RelationshipStatus.RESOLVED
+                ):
+                    raise EngineeringWorkflowError(
+                        f"Room {room_id!r} has no unique current ROOM_NETWORK relationship "
+                        f"for network {analysis.network_id!r} and system {system_id!r}."
+                    )
+                room_by_terminal[terminal_id] = room_id
+            return room_by_terminal
+
+        supply_rooms = resolve_network(supply_analysis)
+        return_rooms = resolve_network(return_analysis)
+        return self.calculate_complete_fan_pressure(
+            supply_analysis,
+            return_analysis,
+            canonical_supply_room_by_terminal=supply_rooms,
+            canonical_return_room_by_terminal=return_rooms,
+            system_id=system_id,
+            supply_design_airflow_cfm=supply_design_airflow_cfm,
+            return_design_airflow_cfm=return_design_airflow_cfm,
+            fan_boundary=fan_boundary,
+        )
+
     def calculate(
         self,
         network: DuctNetwork,
