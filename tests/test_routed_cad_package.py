@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import csv
+from types import SimpleNamespace
+
 import ezdxf
 import pytest
 
 from duct_design.routing.cad_package import (
     write_fitting_schedule_csv,
+    RoutedCadPackage,
     SUPPLY_OUTLINE_LAYER,
     build_routed_cad_package,
 )
@@ -295,3 +299,46 @@ def test_obstacle_conversion_rejects_multiple_unregistered_drawing_frames():
     )
     with pytest.raises(ValueError, match="exactly one aligned CAD drawing"):
         route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
+
+
+def test_fitting_schedule_csv_exposes_resolved_and_unresolved_engineering_status(tmp_path):
+    preliminary = build_routed_cad_package(_result(), (_network(),))
+    resolutions = tuple(
+        SimpleNamespace(
+            fitting_id=item.fitting_id,
+            status=(
+                "RESOLVED_PROVISIONAL"
+                if item.fitting_type == "ELBOW_90_RECTANGULAR"
+                else "INSUFFICIENT_DATA"
+            ),
+            message=(
+                "ASHRAE coefficient evaluated; provisional."
+                if item.fitting_type == "ELBOW_90_RECTANGULAR"
+                else "Tee needs separate main-path and branch-path losses."
+            ),
+            ashrae_key="CR3-1" if item.fitting_type == "ELBOW_90_RECTANGULAR" else None,
+            coefficient_k=0.5 if item.fitting_type == "ELBOW_90_RECTANGULAR" else None,
+            pressure_loss_pa=12.0 if item.fitting_type == "ELBOW_90_RECTANGULAR" else None,
+            pressure_loss_inwg=0.048 if item.fitting_type == "ELBOW_90_RECTANGULAR" else None,
+            applicability_status="PROVISIONAL" if item.fitting_type == "ELBOW_90_RECTANGULAR" else None,
+            fitting_input=object() if item.fitting_type == "ELBOW_90_RECTANGULAR" else None,
+        )
+        for item in preliminary.fitting_schedule
+    )
+    package = RoutedCadPackage(
+        geometry=preliminary.geometry,
+        fitting_schedule=preliminary.fitting_schedule,
+        fitting_resolutions=resolutions,
+    )
+    destination = write_fitting_schedule_csv(package, tmp_path / "resolved.csv")
+    with destination.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+
+    elbow = next(row for row in rows if row["fitting_type"] == "ELBOW_90_RECTANGULAR")
+    tee = next(row for row in rows if row["fitting_type"] == "RECTANGULAR_TEE")
+    assert elbow["resolution_status"] == "RESOLVED_PROVISIONAL"
+    assert elbow["ashrae_key"] == "CR3-1"
+    assert float(elbow["coefficient_k"]) == pytest.approx(0.5)
+    assert tee["resolution_status"] == "INSUFFICIENT_DATA"
+    assert "main-path and branch-path" in tee["resolution_message"]
+    assert tee["coefficient_k"] == ""
