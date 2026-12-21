@@ -22,7 +22,7 @@ def _source():
     return {
         "catalog_id": "demo",
         "source_revision": "rev-A",
-        "source_sha256": "a" * 64,
+        "source_bytes": b"exact source archive revision A",
         "fingerprint": dataset_fingerprint(dataset),
         "actor": "catalog-owner",
     }
@@ -80,7 +80,7 @@ def test_automatic_selection_requires_both_approval_stages_and_exact_source():
         "catalog_id": source["catalog_id"],
         "family": "square_scd1_scd2_supply",
         "source_revision": source["source_revision"],
-        "source_sha256": source["source_sha256"],
+        "source_bytes": source["source_bytes"],
         "fingerprint": source["fingerprint"],
     }
     assert not ledger.is_approved_for_selection(**args)
@@ -107,7 +107,7 @@ def test_source_change_invalidates_active_family_approval():
         "catalog_id": source["catalog_id"],
         "family": "square_scd1_scd2_supply",
         "source_revision": source["source_revision"],
-        "source_sha256": source["source_sha256"],
+        "source_bytes": source["source_bytes"],
         "fingerprint": source["fingerprint"],
     }
     ledger.approve_family(
@@ -121,7 +121,7 @@ def test_source_change_invalidates_active_family_approval():
     changed = {
         **source,
         "source_revision": "rev-B",
-        "source_sha256": "b" * 64,
+        "source_bytes": b"exact source archive revision B",
         "fingerprint": hashlib.sha256(b"dataset-rev-b").hexdigest(),
         "actor": "catalog-owner",
     }
@@ -142,7 +142,7 @@ def test_supplier_reverification_resets_family_engineering_approval():
         "catalog_id": source["catalog_id"],
         "family": "square_scd1_scd2_supply",
         "source_revision": source["source_revision"],
-        "source_sha256": source["source_sha256"],
+        "source_bytes": source["source_bytes"],
         "fingerprint": source["fingerprint"],
     }
     ledger.approve_family(
@@ -196,7 +196,7 @@ def test_source_change_invalidates_supplier_verification_before_family_approval(
     changed = {
         **source,
         "source_revision": "rev-B",
-        "source_sha256": "c" * 64,
+        "source_bytes": b"another source archive revision B",
         "fingerprint": hashlib.sha256(b"dataset-rev-b").hexdigest(),
         "actor": "catalog-owner",
     }
@@ -206,3 +206,32 @@ def test_source_change_invalidates_supplier_verification_before_family_approval(
     assert events[-1]["detail"]["invalidated_families"] == ["square_scd1_scd2_supply"]
     connection.close()
 
+
+
+
+def test_family_approval_rejects_same_actor_even_with_case_variation():
+    connection, ledger = _ledger()
+    source = _source()
+    ledger.register_source_revision(**source)
+    _supplier(ledger, source)
+    with pytest.raises(CatalogApprovalError, match="different person"):
+        ledger.approve_family(
+            catalog_id=source["catalog_id"],
+            family="square_scd1_scd2_supply",
+            source_revision=source["source_revision"],
+            source_bytes=source["source_bytes"],
+            fingerprint=source["fingerprint"],
+            approver=" CATALOG-OWNER ",
+            rationale="Attempted self-approval.",
+            evidence_refs=("evidence/engineering-review.pdf",),
+        )
+    connection.close()
+
+
+def test_source_sha256_is_computed_from_exact_bytes_not_caller_supplied_digest():
+    from catalog.approval import source_bytes_sha256
+
+    payload = b"manufacturer-controlled source archive"
+    assert source_bytes_sha256(payload) == hashlib.sha256(payload).hexdigest()
+    with pytest.raises(CatalogApprovalError, match="source_bytes"):
+        source_bytes_sha256("a" * 64)  # type: ignore[arg-type]
