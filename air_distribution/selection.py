@@ -160,9 +160,18 @@ def evaluate_selected_diffuser_screening(
             )
     else:
         result["catalog_height_airflow_status"] = height_limit.get("status")
-    if family == "3scd":
+    unsupported_square_families = {
+        "3scd",
+        "square_scd1_scd2_supply",
+        "square_scd1_scd2_return",
+        "square_scd3",
+    }
+    if family in unsupported_square_families:
         result["status"] = "unsupported_generic_coefficient"
-        warnings.append("No generic ASHRAE Kc3 is published here for the three-way ceiling pattern.")
+        warnings.append(
+            "No validated generic ASHRAE Kc3 mapping is available for this "
+            "catalog family/variant; no coefficient is inferred."
+        )
         return result
     jet_family = _FAMILY_MAP.get(family)
     if jet_family is None:
