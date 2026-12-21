@@ -581,6 +581,15 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
 
         assert w2.save_project(str(project_path)) is True
         after_report_document = load_project(project_path)
+        before_relationships = before_report_document["engineering_data"]["project_relationships"].get("relationships", [])
+        after_relationships = after_report_document["engineering_data"]["project_relationships"].get("relationships", [])
+        before_relationship_signature = sorted(json.dumps(item, sort_keys=True) for item in before_relationships)
+        after_relationship_signature = sorted(json.dumps(item, sort_keys=True) for item in after_relationships)
+        assert before_relationship_signature == after_relationship_signature, (
+            "Project relationship registry changed during save/reopen: "
+            f"added={sorted(set(after_relationship_signature) - set(before_relationship_signature))}, "
+            f"removed={sorted(set(before_relationship_signature) - set(after_relationship_signature))}"
+        )
         after_report_headers, after_report_rows, after_report_summary = (
             project_report_table(after_report_document)
         )
@@ -595,6 +604,11 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
                     row[0] == "Other Engineering Data"
                     and row[3] == "[]"
                     and row[1] in {"diagnostics", "cad_drawing_sources"}
+                )
+                and not (
+                    row[0] == "Other Engineering Data"
+                    and row[1] == "project_relationships"
+                    and row[2].startswith("relationships[")
                 )
             ]
         assert before_report_headers == after_report_headers
