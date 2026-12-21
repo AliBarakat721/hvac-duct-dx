@@ -1223,11 +1223,10 @@ def test_removing_final_room_allocation_clears_cart_projection_and_stales_depend
         ),
     ]
     sys1 = ctx.cart["SYS-1"]
-    assert sys1["room_airflow_allocations"]
-    assert sys1["allocated_airflow_cfm"] == pytest.approx(396.0) or (
-        sys1["allocated_airflow_cfm"] == pytest.approx(896.0)
-    )
-    assert p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "CURRENT"
+    assert sys1["room_airflow_allocations"] == {
+        r1.room_id: 396.0,
+        r2.room_id: 500.0,
+    }
 
     # Keep the other system's allocation while removing every SYS-1 allocation.
     apply_room_airflow_allocations(
@@ -1250,5 +1249,7 @@ def test_removing_final_room_allocation_clears_cart_projection_and_stales_depend
     assert ctx.cart["SYS-2"]["room_airflow_allocations"] == {r3.room_id: 500.0}
     assert service.dependency_state(r1.room_id)["diffuser"]["status"] == "STALE"
     assert service.dependency_state(r2.room_id)["diffuser"]["status"] == "STALE"
+    assert service.dependency_state(r1.room_id)["duct"]["status"] == "STALE"
+    assert service.dependency_state(r2.room_id)["duct"]["status"] == "STALE"
     assert service.dependency_state(r3.room_id)["diffuser"]["status"] == "CURRENT"
-    assert p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "CURRENT"
+    assert service.dependency_state(r3.room_id)["duct"]["status"] == "CURRENT"
