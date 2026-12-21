@@ -1130,28 +1130,14 @@ class ReturnDiffuserResult:
 
 def return_diffuser_performance(size_in: int, cfm_each: float
                                 ) -> ReturnDiffuserResult:
-    """Return CCD performance is unavailable pending verified AK/CFM basis."""
-    raise ValueError("Return CCD performance unavailable: manufacturer AK/CFM basis is unverified.")
-    try:
-        row = _cd.RETURN_CCD[size_in]
-    except KeyError as exc:
-        raise ValueError(f"Unsupported return CCD size: {size_in}") from exc
-    if not math.isfinite(cfm_each) or cfm_each <= 0:
-        raise ValueError("Return diffuser airflow must be finite and positive")
-    velocity = cfm_each / row["area"]
-    if not _cd.RETURN_VELOCITY_FPM[0] <= velocity <= _cd.RETURN_VELOCITY_FPM[-1]:
-        raise ValueError("Return diffuser velocity is outside catalogue range")
-    pressure = _interp(velocity, _cd.RETURN_VELOCITY_FPM, row["pt"])
-    nc = _interp(velocity, _cd.RETURN_VELOCITY_FPM, row["nc"])
-    nc_label = "<20" if nc < 20 else f"{nc:.0f}"
-    return ReturnDiffuserResult(
-        quantity=1,
-        size_in=size_in,
-        cfm_each=cfm_each,
-        velocity_fpm=velocity,
-        pressure_drop_inwg=pressure,
-        nc=nc,
-        nc_label=nc_label,
+    """Return CCD performance is unavailable pending a verified AK/CFM basis.
+
+    The manufacturer table currently available to the application does not
+    publish a verified effective area or airflow basis for return CCDs.
+    Do not infer airflow from gross neck area or reuse supply-side data.
+    """
+    raise ValueError(
+        "Return CCD performance unavailable: manufacturer AK/CFM basis is unverified."
     )
 
 
@@ -1162,68 +1148,14 @@ def select_return_diffusers(
         floor_area_ft2: float | None = None,
         max_area_per_return_ft2: float = MAX_AREA_PER_DIFFUSER_FT2
         ) -> ReturnDiffuserResult:
-    """Automatic return selection is disabled pending verified manufacturer AK/CFM data."""
-    raise ValueError("No return CCD selection: manufacturer AK/CFM performance basis is unverified.")
-    if not math.isfinite(total_return_cfm) or total_return_cfm <= 0:
-        raise ValueError("Total return airflow must be finite and positive")
-    if not math.isfinite(max_dp) or max_dp < 0:
-        raise ValueError("Maximum return diffuser pressure must be finite and non-negative")
-    nc_limit = (
-        APPLICATION_NC.get(application, 35) if max_nc is None else max_nc)
-    if not math.isfinite(nc_limit) or nc_limit < 0:
-        raise ValueError("Maximum return diffuser NC must be finite and non-negative")
-    _, table4_cap, _, _ = ceiling_limits(ceiling_height_ft)
-    maximum_each = _cd.RETURN_VELOCITY_FPM[-1] * max(
-        row["area"] for row in _cd.RETURN_CCD.values())
-    minimum_quantity = max(1, math.ceil(total_return_cfm / maximum_each))
-    if floor_area_ft2 is not None:
-        if (isinstance(floor_area_ft2, bool) or not math.isfinite(floor_area_ft2)
-                or floor_area_ft2 < 0):
-            raise ValueError("Return floor area must be finite and non-negative")
-        if (isinstance(max_area_per_return_ft2, bool)
-                or not math.isfinite(max_area_per_return_ft2)
-                or max_area_per_return_ft2 <= 0):
-            raise ValueError(
-                "max_area_per_return_ft2 must be finite and greater than zero")
-        minimum_quantity = max(
-            minimum_quantity,
-            math.ceil(floor_area_ft2 / max_area_per_return_ft2 - 1e-9))
-    minimum_each = _cd.RETURN_VELOCITY_FPM[0] * min(
-        row["area"] for row in _cd.RETURN_CCD.values())
-    max_quantity = max(minimum_quantity, int(total_return_cfm / minimum_each))
-    candidates = []
-    for quantity in range(minimum_quantity, max_quantity + 1):
-        cfm_each = total_return_cfm / quantity
-        for size_in, row in _cd.RETURN_CCD.items():
-            velocity = cfm_each / row["area"]
-            if not (_cd.RETURN_VELOCITY_FPM[0] <= velocity
-                    <= _cd.RETURN_VELOCITY_FPM[-1]):
-                continue
-            pressure = _interp(velocity, _cd.RETURN_VELOCITY_FPM, row["pt"])
-            nc = _interp(velocity, _cd.RETURN_VELOCITY_FPM, row["nc"])
-            if nc <= nc_limit and pressure <= max_dp:
-                candidates.append((
-                    quantity, pressure, nc, row["area"], size_in,
-                    cfm_each, velocity))
-    if not candidates:
-        raise ValueError(
-            "No return CCD selection meets NC, pressure, and catalogue velocity limits")
-    quantity, pressure, nc, _, size_in, cfm_each, velocity = min(candidates)
-    warnings = ()
-    if cfm_each > table4_cap:
-        warnings = (
-            (f"Return airflow {cfm_each:.0f} CFM per diffuser exceeds the "
-             f"Table 4 supply-only reference of {table4_cap} CFM; review required."),
-        )
-    return ReturnDiffuserResult(
-        quantity=quantity,
-        size_in=size_in,
-        cfm_each=cfm_each,
-        velocity_fpm=velocity,
-        pressure_drop_inwg=pressure,
-        nc=nc,
-        nc_label="<20" if nc < 20 else f"{nc:.0f}",
-        warnings=warnings,
+    """Automatic return CCD selection is disabled until source data is verified.
+
+    A manual return specification may be placed by the room designer, but the
+    application must not rank or calculate return performance from unverified
+    AK/CFM assumptions.
+    """
+    raise ValueError(
+        "No return CCD selection: manufacturer AK/CFM performance basis is unverified."
     )
 
 

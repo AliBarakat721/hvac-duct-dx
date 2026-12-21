@@ -14,6 +14,7 @@ from diffuser_calculator import (
     rank_options,
     ray_distance_to_walls,
     return_face_half_extent_m,
+    return_diffuser_performance,
     select_return_diffusers,
 )
 from room_geometry import RoomGeometry
@@ -33,6 +34,11 @@ def _select(geometry, cfm, type_label, application="office_priv"):
         diffuser_face_half_extent_m(sel))
     assert placement.success
     return sel, placement.positions_m
+
+
+def test_return_performance_fails_closed_without_verified_ak_cfm():
+    with pytest.raises(ValueError, match="manufacturer AK/CFM basis is unverified"):
+        return_diffuser_performance(12, 250)
 
 
 def test_automatic_return_selection_fails_closed_without_verified_ak_cfm():
