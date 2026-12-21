@@ -285,7 +285,7 @@ class CatalogApprovalLedger:
         evidence = _evidence(evidence_refs)
         self._assert_current(
             catalog_id=catalog_id, source_revision=source_revision,
-            source_sha256=source_sha256, fingerprint=fingerprint,
+            source_bytes=source_bytes, fingerprint=fingerprint,
         )
         now = utc_now()
         with self.connection:
@@ -359,7 +359,7 @@ class CatalogApprovalLedger:
         evidence = _evidence(evidence_refs)
         self._assert_current(
             catalog_id=catalog_id, source_revision=source_revision,
-            source_sha256=source_sha256, fingerprint=fingerprint,
+            source_bytes=source_bytes, fingerprint=fingerprint,
         )
         row = self.connection.execute(
             f"""SELECT * FROM {_APPROVAL_TABLE}
@@ -409,7 +409,7 @@ class CatalogApprovalLedger:
         try:
             self._assert_current(
                 catalog_id=catalog_id, source_revision=source_revision,
-                source_sha256=source_sha256, fingerprint=fingerprint,
+                source_bytes=source_bytes, fingerprint=fingerprint,
             )
         except CatalogApprovalError:
             return False
