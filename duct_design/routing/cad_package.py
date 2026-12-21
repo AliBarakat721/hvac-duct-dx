@@ -429,12 +429,20 @@ def write_fitting_schedule_csv(
         "outlet_height_in", "status", "resolution_status", "resolution_message",
         "ashrae_key", "coefficient_k", "pressure_loss_pa", "pressure_loss_inwg",
         "applicability_status",
+        "source_version", "source_database_sha256",
+        "evaluation_inputs", "evaluation_input_units", "evaluation_outputs",
+        "evaluation_output_units", "fitting_geometry", "air_density_kg_m3",
+        "air_density_unit", "reference_velocity", "reference_velocity_fpm",
     )
     with path.open(mode, encoding="utf-8-sig", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         for item in package.fitting_schedule:
             resolution = resolution_by_id.get(item.fitting_id)
+            fitting_input = resolution.fitting_input if resolution else None
+            coefficient = fitting_input.coefficient if fitting_input else None
+            geometry = fitting_input.geometry if fitting_input else None
+            reference_velocity = fitting_input.reference_velocity if fitting_input else None
             writer.writerow({
                 "fitting_id": item.fitting_id,
                 "network_id": item.network_id,
@@ -458,6 +466,17 @@ def write_fitting_schedule_csv(
                 "pressure_loss_pa": resolution.pressure_loss_pa if resolution else "",
                 "pressure_loss_inwg": resolution.pressure_loss_inwg if resolution else "",
                 "applicability_status": resolution.applicability_status if resolution else "",
+                "source_version": coefficient.source_version if coefficient else "",
+                "source_database_sha256": coefficient.source_database_sha256 if coefficient else "",
+                "evaluation_inputs": repr(coefficient.evaluation_inputs) if coefficient else "",
+                "evaluation_input_units": repr(coefficient.evaluation_input_units) if coefficient else "",
+                "evaluation_outputs": repr(coefficient.evaluation_outputs) if coefficient else "",
+                "evaluation_output_units": repr(coefficient.evaluation_output_units) if coefficient else "",
+                "fitting_geometry": repr(geometry) if geometry else "",
+                "air_density_kg_m3": fitting_input.air_density_kg_m3 if fitting_input else "",
+                "air_density_unit": fitting_input.air_density_unit if fitting_input else "",
+                "reference_velocity": reference_velocity.value if reference_velocity else "",
+                "reference_velocity_fpm": fitting_input.reference_velocity_fpm if fitting_input else "",
             })
     return path
 
