@@ -2880,7 +2880,12 @@ class App(QMainWindow):
             calculation_inputs = provenance.get("calculation_inputs") if isinstance(provenance, dict) else None
             fan_boundary = calculation_inputs.get("fan_boundary") if isinstance(calculation_inputs, dict) else None
             options = calculation_inputs.get("options") if isinstance(calculation_inputs, dict) else None
-            if not isinstance(fan_boundary, dict) or not isinstance(options, dict):
+            fittings = calculation_inputs.get("fittings") if isinstance(calculation_inputs, dict) else None
+            if (
+                not isinstance(fan_boundary, dict)
+                or not isinstance(options, dict)
+                or not isinstance(fittings, (list, tuple))
+            ):
                 continue
             value = fan_boundary.get("air_density_kg_m3")
             unit = fan_boundary.get("air_density_unit", "kg/m3")
