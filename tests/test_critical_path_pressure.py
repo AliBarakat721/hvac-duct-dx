@@ -357,3 +357,31 @@ def test_public_api_exports_analysis_function():
 
     assert duct_design.analyze_critical_path is analyze_critical_path
     assert "analyze_critical_path" in duct_design.__all__
+
+
+def test_terminal_pressure_accumulation_overflow_fails_closed():
+    network = DuctNetwork(
+        "OVERFLOW", NetworkType.SUPPLY,
+        (DuctNode("SRC", NodeType.SOURCE), DuctNode("T", NodeType.TERMINAL)),
+        (DuctNetworkSegment("S1", "SRC", "T", 30, width_in=12, height_in=12),),
+        (DuctTerminal("TERM", "T", 500, pressure_loss_inwg=8e307),), "SRC",
+    )
+    network, sized = calculate(network)
+    segment = sized.segments[0]
+    overflowing_sizing = replace(
+        segment.sizing_result,
+        straight_friction_loss_inwg=8e307,
+        fitting_loss_inwg=0.0,
+        total_modeled_loss_inwg=8e307,
+    )
+    sized = replace(
+        sized,
+        segments=(replace(segment, sizing_result=overflowing_sizing),),
+    )
+
+    result = analyze_critical_path(network, sized)
+
+    assert result.status is PressureAnalysisStatus.INVALID
+    assert not result.pressure_budget_complete
+    assert result.critical_path_pressure_loss_inwg is None
+    assert any(item.code == "path_pressure_overflow" for item in result.diagnostics)
