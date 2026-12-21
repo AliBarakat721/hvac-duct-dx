@@ -12,6 +12,7 @@ from typing import Any
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QGroupBox,
     QInputDialog,
@@ -38,6 +39,7 @@ class ProjectNetworkWorkspace(QWidget):
     relationship_removal_requested = Signal(str)
     return_mapping_requested = Signal(str, str, str, str)
     fitting_inputs_edit_requested = Signal(str, object)
+    complete_fan_calculation_requested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -89,6 +91,26 @@ class ProjectNetworkWorkspace(QWidget):
         actions.addStretch()
         root.addLayout(actions)
 
+        complete_group = QGroupBox("Complete Fan Circuit — Supply + Return")
+        complete_layout = QHBoxLayout(complete_group)
+        self.complete_fan_system_combo = QComboBox()
+        self.complete_fan_system_combo.setObjectName("completeFanSystemCombo")
+        self.complete_fan_system_combo.setMinimumWidth(180)
+        complete_layout.addWidget(self.complete_fan_system_combo)
+        self.calculate_complete_fan_button = QPushButton("Calculate Paired Fan Circuit")
+        self.calculate_complete_fan_button.setObjectName("calculateCompleteFanCircuitButton")
+        self.calculate_complete_fan_button.setEnabled(False)
+        self.calculate_complete_fan_button.clicked.connect(
+            lambda checked=False: self._emit_complete_fan_calculation()
+        )
+        complete_layout.addWidget(self.calculate_complete_fan_button)
+        self.complete_fan_status = QLabel(
+            "Requires one current, validated SUPPLY and RETURN network for the same project system."
+        )
+        self.complete_fan_status.setWordWrap(True)
+        complete_layout.addWidget(self.complete_fan_status, 1)
+        root.addWidget(complete_group)
+
         content = QHBoxLayout()
         content.setSpacing(12)
         self.network_tree = QTreeWidget()
@@ -120,6 +142,49 @@ class ProjectNetworkWorkspace(QWidget):
             for record in DuctCatalogRepository().list_fitting_coefficients()
             if record.get("fitting_id")
         }
+
+
+    def _refresh_complete_fan_systems(self, networks: Mapping[str, Any]) -> None:
+        candidates: dict[str, dict[str, list[str]]] = {}
+        for network_id, raw_entry in networks.items():
+            entry = self._mapping(raw_entry)
+            snapshot = self._mapping(entry.get("result_snapshot"))
+            status, _ = self._status(entry)
+            if status != "CURRENT":
+                continue
+            system_id = str(entry.get("system_id") or snapshot.get("system_id") or "").strip()
+            network_type = str(
+                snapshot.get("network_type")
+                or self._mapping(entry.get("network")).get("network_type")
+                or ""
+            ).upper()
+            if not system_id or network_type not in {"SUPPLY", "RETURN"}:
+                continue
+            candidates.setdefault(system_id, {"SUPPLY": [], "RETURN": []})[network_type].append(
+                str(network_id)
+            )
+
+        self.complete_fan_system_combo.blockSignals(True)
+        self.complete_fan_system_combo.clear()
+        for system_id, sides in sorted(candidates.items()):
+            if len(sides["SUPPLY"]) == 1 and len(sides["RETURN"]) == 1:
+                self.complete_fan_system_combo.addItem(system_id, system_id)
+        self.complete_fan_system_combo.blockSignals(False)
+        available = self.complete_fan_system_combo.count() > 0
+        self.calculate_complete_fan_button.setEnabled(available)
+        if available:
+            self.complete_fan_status.setText(
+                "Both sides are current. Recalculation and canonical relationship checks run before pairing."
+            )
+        else:
+            self.complete_fan_status.setText(
+                "No system currently has exactly one CURRENT SUPPLY and one CURRENT RETURN network."
+            )
+
+    def _emit_complete_fan_calculation(self) -> None:
+        system_id = self.complete_fan_system_combo.currentData()
+        if isinstance(system_id, str) and system_id.strip():
+            self.complete_fan_calculation_requested.emit(system_id)
 
     @staticmethod
     def _mapping(value: Any) -> Mapping[str, Any]:
@@ -208,6 +273,7 @@ class ProjectNetworkWorkspace(QWidget):
         state = deepcopy(dict(p4_state)) if isinstance(p4_state, Mapping) else {}
         networks = self._mapping(state.get("networks"))
         self._network_state = state
+        self._refresh_complete_fan_systems(networks)
         raw_relationships = (
             getattr(relationships, "relationships", None)
             if relationships is not None else None
