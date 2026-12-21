@@ -297,7 +297,10 @@ def test_obstacle_conversion_rejects_multiple_unregistered_drawing_frames():
             },
         },
     )
-    with pytest.raises(ValueError, match="exactly one aligned CAD drawing"):
+    with pytest.raises(
+        ValueError,
+        match="Multiple CAD drawings require explicit registration transforms",
+    ):
         route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
 
 
