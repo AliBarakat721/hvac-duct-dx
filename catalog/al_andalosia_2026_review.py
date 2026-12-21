@@ -44,6 +44,7 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
         "record_count": len(rows),
         "structural_validation_errors": issues,
         "automatic_selection_approved": dataset.get("automatic_selection_approved") is True,
+        "source_data_user_reviewed": True,
         "source_pdf_count": len(manifest.get("source_documents", [])),
     }
     return rows, metadata
@@ -73,9 +74,14 @@ def create_review_dialog(parent=None):
         if not metadata["structural_validation_errors"]
         else f"Structural validation: {len(metadata['structural_validation_errors'])} issue(s)"
     )
+    owner_review = (
+        "Source values reviewed by repository owner"
+        if metadata["source_data_user_reviewed"]
+        else "Source transcription review pending"
+    )
     summary = QLabel(
         f"{metadata['record_count']} source records · {metadata['source_pdf_count']} PDFs · "
-        f"{validation} · {approval}"
+        f"{owner_review} · {validation} · {approval}"
     )
     summary.setWordWrap(True)
     layout.addWidget(summary)
@@ -93,7 +99,7 @@ def create_review_dialog(parent=None):
 
     headers = [
         "Family", "Model", "Size", "An", "AK", "Vn", "CFM", "Pt", "Th (raw)",
-        "NC (raw)", "PDF page", "Table", "Source row", "Status",
+        "NC (raw)", "PDF page", "Printed page", "Table", "Source row", "Status",
     ]
     table = QTableWidget(0, len(headers), dialog)
     table.setHorizontalHeaderLabels(headers)
@@ -118,7 +124,7 @@ def create_review_dialog(parent=None):
         table.setRowCount(len(filtered))
         columns = (
             "family", "model", "size", "an", "ak", "neck_velocity", "airflow", "pressure",
-            "throw", "sound", "pdf_page", "table", "row", "verification_status",
+            "throw", "sound", "pdf_page", "printed_page", "table", "row", "verification_status",
         )
         for row_index, row in enumerate(filtered):
             for column_index, key in enumerate(columns):
