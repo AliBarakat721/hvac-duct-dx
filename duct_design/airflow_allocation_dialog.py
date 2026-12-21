@@ -94,6 +94,10 @@ class AirflowAllocationDialog(QDialog):
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         root.addWidget(self.table)
+        self.summary_label = QLabel("No airflow allocations entered.")
+        self.summary_label.setObjectName("airflowAllocationSummary")
+        self.summary_label.setWordWrap(True)
+        root.addWidget(self.summary_label)
 
         form = QFormLayout()
         self.equipment_combo = QComboBox()
@@ -266,6 +270,68 @@ class AirflowAllocationDialog(QDialog):
         self.table.resizeColumnsToContents()
         self.remove_button.setEnabled(bool(self._records))
         self.add_button.setText("Add / Update Allocation")
+        self._update_summary()
+
+    def _update_summary(self) -> None:
+        """Show live room variance and equipment capacity without inventing inputs."""
+        equipment_totals = {equipment_id: 0.0 for equipment_id in self._equipment}
+        room_totals = {room_id: 0.0 for room_id in self._rooms}
+        for record in self._records:
+            try:
+                airflow = float(record.get("allocated_airflow"))
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(airflow) or airflow <= 0:
+                continue
+            equipment_id = str(record.get("equipment_id") or "")
+            room_id = str(record.get("project_room_id") or "")
+            if equipment_id in equipment_totals:
+                equipment_totals[equipment_id] += airflow
+            if room_id in room_totals:
+                room_totals[room_id] += airflow
+
+        lines = ["Equipment capacity and room airflow reconciliation:"]
+        for equipment_id, equipment in sorted(self._equipment.items()):
+            allocated = equipment_totals[equipment_id]
+            capacity = equipment.get("equipment_airflow_cfm")
+            try:
+                capacity_value = float(capacity)
+            except (TypeError, ValueError):
+                capacity_value = None
+            label = equipment.get("model") or equipment_id
+            if capacity_value is None or not math.isfinite(capacity_value) or capacity_value <= 0:
+                lines.append(
+                    f"{label}: {allocated:,.2f} CFM allocated; verified equipment airflow unavailable."
+                )
+                continue
+            tolerance = max(1.0, capacity_value * 0.01)
+            remaining = capacity_value - allocated
+            status = "OVER CAPACITY" if allocated > capacity_value + tolerance else "within capacity"
+            lines.append(
+                f"{label}: {allocated:,.2f} / {capacity_value:,.2f} CFM; "
+                f"{remaining:,.2f} CFM remaining; {status}."
+            )
+
+        for room_id, room in sorted(self._rooms.items()):
+            allocated = room_totals[room_id]
+            required = room.get("required_airflow_cfm")
+            room_label = room.get("name") or room_id
+            try:
+                required_value = float(required) if required is not None else None
+            except (TypeError, ValueError):
+                required_value = None
+            if required_value is None or not math.isfinite(required_value) or required_value <= 0:
+                lines.append(
+                    f"{room_label}: {allocated:,.2f} CFM allocated; HAP requirement unavailable "
+                    "(not inferred)."
+                )
+                continue
+            delta = allocated - required_value
+            lines.append(
+                f"{room_label}: {allocated:,.2f} CFM allocated vs "
+                f"{required_value:,.2f} CFM HAP; variance {delta:+,.2f} CFM."
+            )
+        self.summary_label.setText("\\n".join(lines))
 
     def _accept_if_nonempty(self) -> None:
         if not self._records:
