@@ -112,7 +112,6 @@ def test_invalid_or_zero_airflow_is_explicitly_handled(airflow):
             calculate_fitting_loss(fitting(airflow_cfm=airflow))
 
 
-@pytest.mark.parametrize("k", [-0.1, math.nan, math.inf])
 def test_source_database_sha256_must_be_a_valid_hex_digest_when_supplied():
     bad = coefficient(source_database_sha256="not-a-sha256")
     with pytest.raises(FittingCalculationError, match="64-character hexadecimal digest"):
@@ -123,6 +122,7 @@ def test_source_database_sha256_must_be_a_valid_hex_digest_when_supplied():
     assert result.fitting_id == "F1"
 
 
+@pytest.mark.parametrize("k", [-0.1, math.nan, math.inf])
 def test_invalid_k_is_rejected(k):
     with pytest.raises(FittingCalculationError, match="K"):
         calculate_fitting_loss(fitting(coefficient=coefficient(k=k)))
