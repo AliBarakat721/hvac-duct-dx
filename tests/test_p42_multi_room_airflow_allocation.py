@@ -144,6 +144,28 @@ def test_one_equipment_serving_multiple_rooms_valid_and_unallocated_remainder():
     assert report.room_summaries[room_b.room_id].delta_from_required_cfm == pytest.approx(20.0)
 
 
+def test_cart_equipment_without_indoor_unit_identity_is_blocked():
+    service, ctx, room_a, _, _ = _setup_rooms()
+    confirm_equipment_selection(
+        ctx,
+        _selection(room_a.room_id, "SYS-1", sel_id="SEL-1", eq_id="EQ-1", cfm=500.0),
+        indoor_unit_id="IDU-1",
+    )
+    broken_cart = dict(ctx.cart)
+    broken_item = dict(broken_cart["SYS-1"])
+    broken_item.pop("indoor_unit_id", None)
+    broken_cart["SYS-1"] = broken_item
+    report = validate_multi_room_allocations(
+        [AirflowAllocationRecord("EQ-1", room_a.room_id, 400.0, "CFM", system_id="SYS-1")],
+        project_room_service=service,
+        confirmed_selections=ctx.confirmed_selections,
+        cart=broken_cart,
+        project_relationships=ctx.project_relationships,
+    )
+    assert not report.valid
+    assert any(item.code == "missing_indoor_unit_identity" for item in report.diagnostics)
+
+
 def test_multiple_equipment_serving_one_room():
     service, ctx, room_a, _, _ = _setup_rooms()
     confirm_equipment_selection(
