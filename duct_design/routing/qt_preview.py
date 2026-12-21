@@ -69,6 +69,8 @@ class RoutedDuctPreviewWidget(QWidget):
         self._package = package
         self.scene.clear()
         for entity in package.geometry.entities:
+            if entity.geometry_kind == "TEXT":
+                continue
             path = QPainterPath()
             first_x, first_y = entity.points_m[0]
             path.moveTo(first_x, -first_y)
@@ -118,7 +120,8 @@ class RoutedDuctPreviewWidget(QWidget):
             self.view.fitInView(self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
         resolved = sum(item.fitting_input is not None for item in package.fitting_resolutions)
         self.status.setText(
-            f"Read-only plan preview: {len(package.geometry.entities)} CAD entities; "
+            f"PRELIMINARY - NOT FOR CONSTRUCTION. Read-only plan preview: "
+            f"{len(package.geometry.entities)} CAD entities; "
             f"{len(package.fitting_schedule)} fitting schedule entries; "
             f"{resolved}/{len(package.fitting_schedule)} fitting loss result(s) resolved. "
             "ASHRAE coefficients remain provisional; this view is not fabrication approval."
