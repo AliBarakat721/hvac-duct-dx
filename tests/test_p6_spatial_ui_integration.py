@@ -373,3 +373,24 @@ def test_cad_page_runs_round_route_resize_and_clearance_workflow():
 
     page.close()
     app.processEvents()
+
+
+def test_p6_obstacle_layer_classification_survives_project_save_restore():
+    app = QApplication.instance() or QApplication([])
+    source = CadIntegrationPage()
+    restored = CadIntegrationPage()
+    try:
+        source.p6_obstacle_layers.setPlainText("A-WALL, A-COLUMN")
+        payload = source.to_project_data()
+
+        assert payload["p6_obstacle_layers"] == "A-WALL, A-COLUMN"
+        assert restored.restore_project_data(payload)
+        assert restored.p6_obstacle_layers.toPlainText() == "A-WALL, A-COLUMN"
+        # Derived route geometry is intentionally invalidated on restore and
+        # must be regenerated from the restored inputs/current project snapshot.
+        assert not restored.p6_export_button.isEnabled()
+        assert not restored.p6_schedule_button.isEnabled()
+    finally:
+        source.close()
+        restored.close()
+        app.processEvents()
