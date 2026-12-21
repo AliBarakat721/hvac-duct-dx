@@ -8,7 +8,7 @@ Al-Andalosia PDF bundle dated 2026-12-21.
 - `manifest.json`: inventory of all 34 PDFs, byte sizes, page counts and SHA-256.
 - `operating_points.json`: normalized operating-point dataset. It is intentionally
   empty until individual rows are transcribed and source-checked.
-- `../../../../al_andalosia_2026.py`: dataset validation and strict selection gate.
+- `../../../al_andalosia_2026.py`: dataset validation and strict selection gate.
 
 ## Import policy
 
