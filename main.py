@@ -1069,6 +1069,12 @@ class App(QMainWindow):
         self.duct_design_page.return_airflow_edit_requested.connect(
             self._on_p4_return_airflow_edit_requested
         )
+        self.duct_design_page.return_pressure_edit_requested.connect(
+            self._on_p4_return_pressure_edit_requested
+        )
+        self.duct_design_page.fan_boundary_input.textChanged.connect(
+            self._on_fan_boundary_input_changed
+        )
         self.duct_design_page.network_recalculation_requested.connect(
             self._on_p4_network_recalculation_requested
         )
@@ -2370,19 +2376,162 @@ class App(QMainWindow):
         )
         return True
 
+    def _on_p4_return_pressure_edit_requested(
+        self,
+        system_id: str,
+        return_grille_id: str,
+        pressure_loss_inwg: float,
+        data_source: str,
+        source_reference: str,
+        source_revision: str,
+    ) -> bool:
+        """Persist explicit return-grille pressure evidence and invalidate dependent results."""
+        from copy import deepcopy
+        from integration.p4_dependency_coordinator import (
+            invalidate_for_return_change,
+            update_p4_return_terminal_pressure_loss,
+        )
+
+        next_state = deepcopy(self._p4_state)
+        ctx = self._equipment_context()
+        previous_dependencies = deepcopy(ctx.unified_dependencies)
+        previous_room_snapshot = ctx.project_room_service.create_snapshot()
+        previous_relationships = ctx.project_relationships
+        try:
+            network_id = update_p4_return_terminal_pressure_loss(
+                next_state,
+                system_id=system_id,
+                return_grille_id=return_grille_id,
+                pressure_loss_inwg=pressure_loss_inwg,
+                data_source=data_source,
+                source_reference=source_reference,
+                source_revision=source_revision,
+            )
+            record = next(
+                item for item in next_state.get("return_terminals", [])
+                if isinstance(item, dict)
+                and str(item.get("system_id") or "") == str(system_id)
+                and str(item.get("return_grille_id") or "") == str(return_grille_id)
+            )
+            room_id = str(record.get("project_room_id") or "").strip()
+            if not room_id:
+                raise ValueError("The selected return grille has no canonical room mapping.")
+            reason = (
+                f"Return pressure loss for grille {return_grille_id!r} changed to "
+                f"{float(pressure_loss_inwg):g} in.w.g.; recalculate its RETURN network."
+            )
+            invalidate_for_return_change(
+                ctx,
+                next_state,
+                room_id=room_id,
+                reason=reason,
+                network_ids=(network_id,),
+                source_value={
+                    "system_id": str(system_id),
+                    "return_grille_id": str(return_grille_id),
+                    "pressure_loss_inwg": float(pressure_loss_inwg),
+                    "data_source": str(data_source),
+                    "source_reference": str(source_reference),
+                    "source_revision": str(source_revision),
+                },
+            )
+        except (StopIteration, KeyError, TypeError, ValueError, RuntimeError) as exc:
+            ctx.unified_dependencies.clear()
+            ctx.unified_dependencies.update(previous_dependencies)
+            ctx.project_relationships = previous_relationships
+            ctx.project_room_service.restore_snapshot(previous_room_snapshot)
+            self.status.setText(f"Return pressure update blocked: {exc}")
+            QMessageBox.warning(self, "Return Pressure Update Blocked", str(exc))
+            return False
+
+        self._p4_state = next_state
+        self._unified_dependencies = ctx.unified_dependencies
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
+        self._mark_project_dirty()
+        self.status.setText(
+            f"Return grille {return_grille_id} pressure loss updated to "
+            f"{float(pressure_loss_inwg):g} in.w.g. ({data_source}; {source_reference}; "
+            f"{source_revision}). Network {network_id} and system fan budget are STALE."
+        )
+        return True
+
+
+    def _on_fan_boundary_input_changed(self) -> None:
+        """Mark canonical P4 results stale when the shared fan boundary is edited."""
+        from copy import deepcopy
+        from duct_design.orchestrator import to_primitive
+
+        state = deepcopy(self._p4_state)
+        networks = state.get("networks")
+        if not isinstance(networks, dict) or not networks:
+            return
+        try:
+            current_boundary = to_primitive(self.duct_design_page.fan_boundary_model())
+            invalid_input = False
+        except (ValueError, TypeError, KeyError):
+            current_boundary = None
+            invalid_input = True
+        affected_systems = set()
+        changed = False
+        for entry in networks.values():
+            if not isinstance(entry, dict):
+                continue
+            snapshot = entry.get("result_snapshot")
+            provenance = snapshot.get("provenance") if isinstance(snapshot, dict) else None
+            inputs = provenance.get("calculation_inputs") if isinstance(provenance, dict) else None
+            saved_boundary = inputs.get("fan_boundary") if isinstance(inputs, dict) else None
+            if invalid_input or saved_boundary != current_boundary:
+                if isinstance(snapshot, dict):
+                    snapshot["dependency_status"] = "STALE"
+                    snapshot["stale_reason"] = (
+                        "Fan boundary inputs changed or are invalid; recalculate the affected "
+                        "network and complete system fan budget."
+                    )
+                system_id = str(entry.get("system_id") or "").strip()
+                if system_id:
+                    affected_systems.add(system_id)
+                changed = True
+        budgets = state.get("system_fan_budgets")
+        if isinstance(budgets, dict):
+            for system_id in affected_systems:
+                budget = budgets.get(system_id)
+                if isinstance(budget, dict):
+                    budget["dependency_status"] = "STALE"
+                    budget["stale_reason"] = "Shared fan boundary inputs changed."
+        if changed:
+            self._p4_state = state
+            self.duct_design_page.set_project_network_state(
+                self._p4_state, self.project_relationships
+            )
+            self._mark_project_dirty()
+            self.status.setText(
+                "Fan boundary inputs changed. Canonical P4 network results and system fan budgets "
+                "are STALE until recalculated."
+            )
+
     def _on_p4_network_recalculation_requested(self, network_id: str) -> bool:
         """Recalculate a persisted canonical network using the P4 orchestrator."""
         from integration.cad_p4_application import (
             CadP4ApplicationError,
             recalculate_p4_network,
+            recalculate_p4_system,
         )
 
         ctx = self._equipment_context()
         try:
-            result = recalculate_p4_network(
+            fan_boundary = self.duct_design_page.fan_boundary_model()
+            system_result = recalculate_p4_system(
                 ctx,
                 self._p4_state,
                 network_id=network_id,
+                fan_boundary=fan_boundary,
+                cad_drawings=self._current_cad_drawing_contexts(),
+            )
+            result = system_result or recalculate_p4_network(
+                ctx,
+                self._p4_state,
+                network_id=network_id,
+                fan_boundary=fan_boundary,
                 cad_drawings=self._current_cad_drawing_contexts(),
             )
         except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
@@ -2396,11 +2545,24 @@ class App(QMainWindow):
         self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
         self._mark_project_dirty()
         self._refresh_relationship_diagnostics()
-        self.status.setText(
-            f"Canonical network {network_id} recalculated. "
-            f"Dependency status: {result.outcome.dependency_status}. "
-            "Review critical-path, fan-boundary, and ESP evidence before design release."
-        )
+        if system_result is not None:
+            fan = system_result.fan_result
+            self.status.setText(
+                f"System {system_result.system_id} recalculated from Supply "
+                f"{system_result.supply_network_id} and Return {system_result.return_network_id}. "
+                f"Supply loss: {fan.supply_pressure_loss_inwg} in.w.g.; "
+                f"Return loss: {fan.return_pressure_loss_inwg} in.w.g.; "
+                f"Equipment loss: {fan.equipment_pressure_loss_inwg} in.w.g.; "
+                f"Fan total: {fan.fan_total_pressure_inwg} in.w.g.; "
+                f"FESP: {fan.fan_external_static_pressure_inwg} in.w.g. "
+                f"({fan.status.value}; modeled, not certified)."
+            )
+        else:
+            self.status.setText(
+                f"Canonical network {network_id} recalculated. "
+                f"Dependency status: {result.outcome.dependency_status}. "
+                "Add the matching Supply or Return network to compose the complete system fan budget."
+            )
         return True
 
 
