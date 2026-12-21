@@ -18,7 +18,7 @@ Every approval is bound to all three identifiers:
 - `source_sha256`: SHA-256 computed inside the ledger from the exact source archive/document bytes. A caller-provided digest is not accepted.
 - `dataset_fingerprint`: deterministic SHA-256 of the normalized dataset content.
 
-The archive digest and normalized dataset fingerprint are intentionally separate. A changed archive or a changed transcription invalidates the previous approval.
+The archive digest and normalized dataset fingerprint are intentionally separate. Both are computed internally: the archive digest from exact source bytes and the dataset fingerprint from the actual normalized dataset mapping. Callers cannot substitute claimed hash strings. A changed archive or a changed transcription invalidates the previous approval.
 
 `catalog.approval.dataset_fingerprint(dataset)` computes the deterministic JSON fingerprint. It rejects non-finite JSON numbers rather than silently hashing non-standard JSON.
 
@@ -26,7 +26,7 @@ The archive digest and normalized dataset fingerprint are intentionally separate
 
 For each `(catalog_id, family)`:
 
-1. Register the current source identity with `CatalogApprovalLedger.register_source_revision(..., source_bytes=...)`. The ledger hashes the exact non-empty source archive/document bytes itself; callers cannot supply a claimed archive digest.
+1. Register the current source identity with `CatalogApprovalLedger.register_source_revision(..., source_bytes=...)`. The ledger hashes the exact non-empty source archive/document bytes and serializes the supplied normalized dataset to compute its fingerprint; callers cannot supply claimed hash strings.
 2. Record written supplier confirmation with `record_supplier_verification(...)`. The record requires a supplier reference, confirmed supplier revision, performance test basis, definitions confirmed, and at least one evidence reference.
 3. Record the independent engineering decision with `approve_family(...)`. This is rejected unless supplier verification exists for the exact family and exact source identity.
 4. Query `is_approved_for_selection(...)` at the selection boundary. It returns true only when both stages match the currently registered source identity and the approval record is active.
@@ -51,6 +51,6 @@ The existing automatic-selection gate from PR #147 remains fail-closed: each ope
 
 ## Persistence and integration
 
-The ledger accepts an application-owned writable SQLite connection and creates additive approval/audit tables. Supplier verification and family engineering approval must use distinct stable actor identities; case and surrounding whitespace do not create a distinct identity. The archive SHA-256 is computed from the exact source bytes passed at ingestion, separately from the normalized dataset fingerprint. It does not open, select, or mutate an application database path implicitly. The application integration must pass the same writable database connection used for catalog governance, rather than writing to a packaged read-only database or creating a second registry.
+The ledger accepts an application-owned writable SQLite connection and creates additive approval/audit tables. Supplier verification and family engineering approval must use distinct stable actor identities; case and surrounding whitespace do not create a distinct identity. The archive SHA-256 and normalized dataset fingerprint are both computed from the exact source bytes and dataset mapping passed at ingestion. It does not open, select, or mutate an application database path implicitly. The application integration must pass the same writable database connection used for catalog governance, rather than writing to a packaged read-only database or creating a second registry.
 
 The runtime integration borrows the existing application-owned writable SQLite connection from `ProjectEquipmentContext.database_connection` (or the equivalent explicit `approval_connection` argument to `run_room_diffuser_selection`). That exact connection is passed to `CatalogApprovalLedger` by `DiffuserSelectionService`, so no second registry/database is created. The ledger uses savepoints and does not change the connection's row factory or commit an outer application transaction; the application retains connection and transaction ownership. The selection engine queries the ledger for the exact catalog, family, source revision, source bytes, and normalized dataset fingerprint before promoting any 2026 operating point to verified/approved state. Missing connection, missing original source archive bytes, missing revision/fingerprint, or absent/invalidated approvals all fail closed. The default packaged 2026 bundle does not contain the original 52 MB source ZIP, so it remains disabled and cannot be automatically selected until the original bytes are made available and independently verified. UI workflows and family approval status presentation remain follow-up work.
