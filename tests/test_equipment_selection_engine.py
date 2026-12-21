@@ -216,9 +216,10 @@ def test_airflow_and_cooling_are_resolved_from_the_same_esp_operating_point():
 
     rejected = next(result for result in results if result.model_number == "NO-COMMON-MODEL")
     assert "operating_point_evidence" not in rejected.source
-    assert rejected.source["airflow_esp_inwg"] is None
-    assert rejected.source["cooling_esp_inwg"] is None
-    assert rejected.airflow == 0
+    assert rejected.source["airflow_esp_inwg"] == pytest.approx(0.30)
+    assert rejected.source["cooling_esp_inwg"] == pytest.approx(0.40)
+    assert rejected.source["operating_point_aligned"] is False
+    assert rejected.airflow == pytest.approx(1000)
     assert not rejected.suitable
     assert "no common ESP operating point" in rejected.to_legacy_row()[15]
     connection.close()
