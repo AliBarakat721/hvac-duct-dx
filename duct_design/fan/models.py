@@ -146,3 +146,5 @@ class FanPressureResult:
     lines: tuple[PressureBudgetLine, ...]
     diagnostics: tuple[FanPressureDiagnostic, ...]
     assumptions: tuple[str, ...]
+    supply_design_airflow_cfm: float | None = None
+    return_design_airflow_cfm: float | None = None
