@@ -47,7 +47,7 @@ Return CCD pressure remains a signed negative static-pressure value plus a separ
 
 ### Acoustic data
 
-- A `dB(A)` field is not an NC value.
+- A `dB(A)` field is not an NC value. The separate SCD3/AND-GI-SCD3 reproduction's dB(A) column is not mapped to the 3SCD CFM/FPM table.
 - Legacy `<20` sentinels are labels, not measured numeric NC=19.
 - Colour-band interpretations are not numeric NC test results.
 - LwA, octave-band values and room attenuation must not be invented or interchanged.
@@ -62,7 +62,7 @@ Available catalogue copies conflict on terminal-velocity descriptions (including
 
 ### 3SCD and unsupported families
 
-3SCD records remain separate from 4SCD. The app does not infer missing directional airflow for every throw side, nor borrow 4SCD AK or geometric area. 4CCD round-neck performance remains outside the current normalized operational families; do not map it to square 4SCD records.
+The 3SCD table (printed p.14) independently reports total CFM, neck velocity in FPM, AK, side-A per-side CFM and separate throw ranges for sides A/B. Side-B per-side CFM is not published, so full directional airflow remains incomplete and automatic selection stays blocked. 3SCD uses its own AK evidence; it does not borrow 4SCD AK or geometric area. Its 18×18 AK=0.13 ft² is anomalous and withheld. A separate SCD3/AND-GI-SCD3 source with a dB(A) column is a different source/model and is not mapped to this 3SCD table or NC. 4CCD round-neck performance remains outside the current normalized operational families; do not map its fit dimensions to square 4SCD/3SCD models.
 
 ### Catalog values and automatic selection
 
