@@ -185,13 +185,17 @@ class AshraeFittingResolutionDialog(QDialog):
             density_by_network = {
                 network_id: self._numeric(edit.text(), f"Air density for {network_id}")
                 for network_id, edit in self._density_edits.items()
+                if edit.text().strip()
             }
             rules = {}
             for fitting in self.package.fitting_schedule:
                 if fitting.fitting_type != "ELBOW_90_RECTANGULAR":
                     continue
                 raw_radius = self._radius_edits[fitting.fitting_id].text().strip()
-                radius = self._numeric(raw_radius, f"{fitting.fitting_id} centerline radius")
+                radius = (
+                    self._numeric(raw_radius, f"{fitting.fitting_id} centerline radius")
+                    if raw_radius else None
+                )
                 rules[fitting.fitting_id] = reviewed_rectangular_90_elbow_rule(
                     radius_in=radius,
                 )
