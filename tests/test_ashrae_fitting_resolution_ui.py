@@ -70,7 +70,10 @@ def test_ashrae_dialog_resolves_reviewed_elbows_and_explains_unsupported_tee():
     elbows = [item for item in package.fitting_schedule if item.fitting_type == "ELBOW_90_RECTANGULAR"]
     tees = [item for item in package.fitting_schedule if item.fitting_type == "RECTANGULAR_TEE"]
     assert len(elbows) == 2
-    assert all(resolved[item.fitting_id].status == "RESOLVED_PROVISIONAL" for item in elbows)
+    assert all(
+        resolved[item.fitting_id].status == "RESOLVED_PROVISIONAL"
+        for item in elbows
+    ), [resolved[item.fitting_id].message for item in elbows]
     assert len(tees) == 1
     assert resolved[tees[0].fitting_id].status == "INSUFFICIENT_DATA"
     assert "main-path and branch-path" in resolved[tees[0].fitting_id].message
@@ -89,7 +92,7 @@ def test_ashrae_dialog_keeps_other_fitting_results_when_one_radius_is_missing():
     dialog._radius_edits[elbows[0].fitting_id].setText("18")
     assert dialog.resolve()
     results = {item.fitting_id: item for item in dialog.package.fitting_resolutions}
-    assert results[elbows[0].fitting_id].status == "RESOLVED_PROVISIONAL"
+    assert results[elbows[0].fitting_id].status == "RESOLVED_PROVISIONAL", results[elbows[0].fitting_id].message
     assert results[elbows[1].fitting_id].status == "INSUFFICIENT_DATA"
     assert "explicit numeric input" in results[elbows[1].fitting_id].message
     dialog.close()
