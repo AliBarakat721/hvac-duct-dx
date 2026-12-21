@@ -38,9 +38,10 @@ class RoutedDuctPreviewWidget(QWidget):
         self.view.setMinimumHeight(280)
         self.status = QLabel("No routed duct package loaded.")
         self.status.setWordWrap(True)
-        self.schedule = QTableWidget(0, 11, self)
+        self.schedule = QTableWidget(0, 14, self)
         self.schedule.setHorizontalHeaderLabels((
-            "Fitting ID", "Type", "Node", "Segments", "Location (m)",
+            "Fitting ID", "Type", "Node", "Connected segments",
+            "Inlet segment", "Outlet segment", "Branch segment", "Location (m)",
             "Topology status", "Resolver status", "ASHRAE key", "K",
             "ΔP (Pa)", "Engineering explanation",
         ))
@@ -100,6 +101,9 @@ class RoutedDuctPreviewWidget(QWidget):
                 fitting.fitting_type,
                 fitting.node_id or "—",
                 ", ".join(fitting.connected_segment_ids),
+                fitting.inlet_segment_id or "—",
+                fitting.outlet_segment_id or "—",
+                fitting.branch_segment_id or "—",
                 f"({fitting.location_m[0]:.3f}, {fitting.location_m[1]:.3f})",
                 fitting.status,
                 resolution.status if resolution else "NOT_RUN",
