@@ -21,7 +21,10 @@ from integration.equipment_cart_integration import (
 )
 from integration.project_relationships import ProjectRelationshipRegistry
 from integration.project_room_service import ProjectRoomService, RoomCandidate
-from project_persistence import create_project_document, load_project, restore_project_state, save_project
+from project_persistence import (
+    create_project_document, load_project, restore_project_relationships,
+    restore_project_state, restore_room_registry, save_project,
+)
 from room_engineering import RoomEngineering
 
 
@@ -154,6 +157,7 @@ def test_multiple_equipment_serving_one_room():
         project_room_service=service,
         confirmed_selections=ctx.confirmed_selections,
         cart=ctx.cart,
+        project_relationships=ctx.project_relationships,
         project_key="PROJ-1",
         allow_cross_system=True,
     )
@@ -164,6 +168,34 @@ def test_multiple_equipment_serving_one_room():
         "EQ-1": pytest.approx(400.0),
         "EQ-2": pytest.approx(300.0),
     }
+
+
+    # The same room must have one authoritative required-airflow value,
+    # regardless of how many confirmed equipment units contribute to it.
+    conflicting = validate_multi_room_allocations(
+        [
+            AirflowAllocationRecord(
+                "EQ-1", room_a.room_id, 400.0, "CFM",
+                system_id="SYS-1", room_required_airflow_cfm=500.0,
+            ),
+            AirflowAllocationRecord(
+                "EQ-2", room_a.room_id, 300.0, "CFM",
+                system_id="SYS-1-AUX", room_required_airflow_cfm=600.0,
+            ),
+        ],
+        project_room_service=service,
+        confirmed_selections=ctx.confirmed_selections,
+        cart=ctx.cart,
+        project_relationships=ctx.project_relationships,
+        project_key="PROJ-1",
+        allow_cross_system=True,
+    )
+    assert not conflicting.valid
+    assert any(
+        item.code == "conflicting_room_required_airflow"
+        and item.project_room_id == room_a.room_id
+        for item in conflicting.diagnostics
+    )
 
 
 def test_negative_controls_for_allocations():
@@ -183,6 +215,22 @@ def test_negative_controls_for_allocations():
     )
     assert not missing.valid
     assert any(d.code == "missing_room_allocation" and d.project_room_id == room_b.room_id for d in missing.diagnostics)
+
+    # Completeness is derived from the confirmed Indoor Unit relationships;
+    # callers cannot accidentally bypass it by omitting expected_rooms_by_equipment.
+    relationship_derived_missing = validate_multi_room_allocations(
+        [AirflowAllocationRecord("EQ-1", room_a.room_id, 396.0, "CFM", system_id="SYS-1")],
+        project_room_service=service,
+        confirmed_selections=ctx.confirmed_selections,
+        cart=ctx.cart,
+        project_relationships=ctx.project_relationships,
+        project_key="PROJ-1",
+    )
+    assert not relationship_derived_missing.valid
+    assert any(
+        d.code == "missing_room_allocation" and d.project_room_id == room_b.room_id
+        for d in relationship_derived_missing.diagnostics
+    )
 
     # 2. Unknown project_room_id
     unknown = validate_multi_room_allocations(
@@ -211,6 +259,23 @@ def test_negative_controls_for_allocations():
         )
         assert not bad.valid
         assert any(d.code == "non_positive_airflow" for d in bad.diagnostics)
+
+    # Invalid room-required airflow must be rejected independently of the
+    # allocated airflow value.
+    for required in (math.nan, math.inf, -100.0, True, "invalid"):
+        invalid_required = validate_multi_room_allocations(
+            [{
+                "equipment_id": "EQ-1", "project_room_id": room_a.room_id,
+                "allocated_airflow": 100.0, "airflow_unit": "CFM",
+                "room_required_airflow_cfm": required,
+            }],
+            project_room_service=service,
+            confirmed_selections=ctx.confirmed_selections,
+            cart=ctx.cart,
+            project_relationships=ctx.project_relationships,
+        )
+        assert not invalid_required.valid
+        assert any(d.code == "invalid_required_airflow" for d in invalid_required.diagnostics)
 
     # 5. Over-capacity allocation (never auto-adjusted!)
     over = validate_multi_room_allocations(
@@ -347,6 +412,17 @@ def test_allocations_save_reopen_and_legacy_project_compatibility(tmp_path):
     save_project(path, doc)
     loaded = load_project(path)
     restored_cart, _, _, _ = restore_project_state(loaded)
+    restored_registry_payload = restore_room_registry(loaded)
+    restored_rooms = ProjectRoomService()
+    restored_rooms.restore_dict(restored_registry_payload, project_key="PROJ-1")
+    restored_relationships = restore_project_relationships(loaded)
+    assert restored_rooms.get("SYS-1", room_a.room_id) is not None
+    assert restored_rooms.get("SYS-1", room_b.room_id) is not None
+    assert any(
+        rel.indoor_unit_id == "IDU-1"
+        and rel.room_id in {room_a.room_id, room_b.room_id}
+        for rel in restored_relationships.relationships
+    )
 
     assert restored_cart["SYS-1"]["equipment_served_systems"] == [room_a.room_id, room_b.room_id]
     assert restored_cart["SYS-1"]["room_airflow_allocations"] == {
