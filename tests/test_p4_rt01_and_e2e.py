@@ -455,6 +455,10 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         )
         record_p4_network_outcome(w1._p4_state, sup_net, out_sup)
         record_p4_network_outcome(w1._p4_state, ret_net, out_ret)
+        # The integrated calculation may reconcile canonical relationships;
+        # persist the returned registry with the application state as the real
+        # App recalculation handler does.
+        w1.project_relationships = ctx.project_relationships
 
         cad_source = tmp_path / "p4-composite.dxf"
         cad_document = ezdxf.new("R2013")
