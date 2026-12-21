@@ -284,6 +284,7 @@ def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
     assert page.p6_schedule_button.isEnabled()
     assert page.p6_preview.scene.items()
     assert "PRELIMINARY - NOT FOR CONSTRUCTION" in page.p6_preview.status.text()
+    assert "registered obstacles" in page.p6_preview.status.text()
     page.p6_waypoints.setPlainText(
         json.dumps([[0.0, 0.0], [0.0, 1.0], [10.0, 1.0], [10.0, 0.0]])
     )
@@ -296,10 +297,11 @@ def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
     assert page.export_spatial_routes(str(target))
     document = ezdxf.readfile(target)
     assert document.header["$INSUNITS"] == 6
-    assert len(document.modelspace().query("LWPOLYLINE")) == 2
+    assert len(document.modelspace().query("LWPOLYLINE")) == 4
     text_entities = document.modelspace().query("TEXT")
-    assert len(text_entities) == 2
+    assert len(text_entities) == 3
     assert sum(item.dxf.text == "PRELIMINARY - NOT FOR CONSTRUCTION" for item in text_entities) == 1
+    assert sum(item.dxf.text == "ROUTE CLEARANCE: 50 mm" for item in text_entities) == 1
     selected_width, selected_height = page._p6_dimension_overrides[("SUP-1", "SEG-1")]
     expected_size_label = f"{selected_width:g} x {selected_height:g} in"
     assert sum(item.dxf.text == expected_size_label for item in text_entities) == 1
