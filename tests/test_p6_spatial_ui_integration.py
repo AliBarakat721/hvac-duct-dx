@@ -301,7 +301,18 @@ def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
     assert page.export_spatial_routes(str(target))
     document = ezdxf.readfile(target)
     assert document.header["$INSUNITS"] == 6
-    assert len(document.modelspace().query("LWPOLYLINE")) == 5
+    polyline_layers = sorted(
+        entity.dxf.layer
+        for entity in document.modelspace().query("LWPOLYLINE")
+    )
+    assert polyline_layers == sorted(
+        [
+            "HVAC_DUCT_SUPPLY",
+            "HVAC_DUCT_SUPPLY_OUTLINE",
+            "P6_CLEARANCE_ENVELOPE",
+            "P6_CLEARANCE_OBSTACLE",
+        ]
+    )
     assert any(
         entity.dxf.layer == "P6_CLEARANCE_OBSTACLE"
         for entity in document.modelspace().query("LWPOLYLINE")
