@@ -276,7 +276,7 @@ def analyze_critical_path(
             pressure_budget_complete = False
             terminal_loss = None
             total = None
-        if terminal_loss is not None and terminal_loss > 0 and not (
+        if terminal_loss is not None and not (
             isinstance(terminal.pressure_loss_data_source, str)
             and terminal.pressure_loss_data_source.strip()
             and isinstance(terminal.pressure_loss_source_reference, str)
@@ -284,8 +284,9 @@ def analyze_critical_path(
             and isinstance(terminal.pressure_loss_source_revision, str)
             and terminal.pressure_loss_source_revision.strip()
         ):
-            # Preserve the duct analysis, but do not claim a complete terminal
-            # pressure budget. The Fan Engine emits the actionable provenance diagnostic.
+            # A zero loss is still an engineering input and must be sourced;
+            # otherwise it could hide a missing terminal resistance. Preserve
+            # the duct analysis, but do not claim a complete pressure budget.
             pressure_budget_complete = False
         if total is not None and terminal_loss is not None:
             combined_total = _sum_losses((total, float(terminal_loss)))
