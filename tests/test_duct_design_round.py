@@ -104,7 +104,7 @@ def test_round_turbulent_case_matches_independent_darcy_reference_values(monkeyp
     monkeypatch.setattr(
         round_module, "air_properties",
         lambda _temperature_c, _absolute_pressure_kpa: (
-            1.2041183163746156, 1.8134624959591882
+            1.2041183163746156, 1.8134624959591882e-5
         ),
     )
     result = evaluate_round_duct(
