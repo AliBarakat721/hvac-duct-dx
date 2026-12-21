@@ -329,8 +329,8 @@ def validate_multi_room_allocations(
         )
 
     equipment_index = _confirmed_equipment_index(confirmed_selections, cart)
-    # Confirmed ROOM_INDOOR_UNIT links are authoritative for rooms served by
-    # each Indoor Unit. The cart list is only a diagnostic fallback.
+    # Only confirmed ROOM_INDOOR_UNIT links define the rooms served by an
+    # Indoor Unit. Cart fields and caller lists are never authoritative here.
     derived_expected_rooms: dict[str, tuple[str, ...]] = {}
     for eq_id, meta in equipment_index.items():
         if eq_id != meta.get("equipment_id"):
