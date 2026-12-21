@@ -414,9 +414,15 @@ class EngineeringOrchestrator:
         contributions and the typed boundary inventory are included once in
         the combined fan budget, not duplicated in the independent network runs.
         """
-        if not isinstance(supply_network, DuctNetwork) or NetworkType(supply_network.network_type) is not NetworkType.SUPPLY:
+        if (
+            not isinstance(supply_network, DuctNetwork)
+            or NetworkType(supply_network.network_type) is not NetworkType.SUPPLY
+        ):
             raise EngineeringWorkflowError("supply_network must be a SUPPLY DuctNetwork.")
-        if not isinstance(return_network, DuctNetwork) or NetworkType(return_network.network_type) is not NetworkType.RETURN:
+        if (
+            not isinstance(return_network, DuctNetwork)
+            or NetworkType(return_network.network_type) is not NetworkType.RETURN
+        ):
             raise EngineeringWorkflowError("return_network must be a RETURN DuctNetwork.")
         if fan_boundary.inventory is None:
             raise EngineeringWorkflowError(
