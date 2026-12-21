@@ -53,14 +53,14 @@ def calculate_complete_system_pressure_budget(
         raise TypeError("supply must be a CriticalPathAnalysisResult.")
     if not isinstance(return_path, CriticalPathAnalysisResult):
         raise TypeError("return_path must be a CriticalPathAnalysisResult.")
-    if supply.network_type is not NetworkType.SUPPLY:
+    if supply.network_type != NetworkType.SUPPLY:
         raise ValueError("Supply critical path must belong to a SUPPLY network.")
-    if return_path.network_type is not NetworkType.RETURN:
+    if return_path.network_type != NetworkType.RETURN:
         raise ValueError("Return critical path must belong to a RETURN network.")
     if supply.network_id == return_path.network_id:
         raise ValueError("Supply and Return networks must have distinct network IDs.")
     for label, analysis in (("Supply", supply), ("Return", return_path)):
-        if analysis.status is not PressureAnalysisStatus.COMPLETE:
+        if analysis.status != PressureAnalysisStatus.COMPLETE:
             raise ValueError(f"{label} critical path is not complete.")
         if not analysis.critical_terminal_id or not analysis.pressure_budget_complete:
             raise ValueError(f"{label} critical path pressure budget is incomplete.")
@@ -126,13 +126,27 @@ def calculate_complete_system_pressure_budget(
         not isinstance(item, PressureContribution) for item in equipment_contributions
     ):
         raise TypeError("equipment_contributions must be a tuple of PressureContribution.")
-    if any(
-        item.component_type not in EQUIPMENT_BOUNDARY_COMPONENT_TYPES
-        for item in equipment_contributions
-    ):
-        raise ValueError(
-            "equipment_contributions may contain only equipment-boundary component types."
-        )
+    for item in equipment_contributions:
+        if item.component_type not in EQUIPMENT_BOUNDARY_COMPONENT_TYPES:
+            raise ValueError(
+                "equipment_contributions may contain only equipment-boundary component types."
+            )
+        flow = item.airflow_cfm
+        if (
+            isinstance(flow, bool) or not isinstance(flow, (int, float))
+            or not math.isfinite(flow) or flow <= 0
+        ):
+            raise ValueError(
+                f"Equipment contribution {item.component_id!r} requires positive finite airflow."
+            )
+        if not math.isclose(
+            float(flow), float(design_airflow_cfm),
+            rel_tol=0.0, abs_tol=float(airflow_tolerance_cfm),
+        ):
+            raise ValueError(
+                f"Equipment contribution {item.component_id!r} airflow does not "
+                "reconcile with the selected fan operating point."
+            )
     supply_fan_path = replace(
         supply_fan_path,
         contributions=(*supply_fan_path.contributions, *equipment_contributions),
