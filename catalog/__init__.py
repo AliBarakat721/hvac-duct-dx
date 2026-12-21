@@ -21,7 +21,7 @@ from .adapters import (
     MiracoAdapter,
     default_adapter_registry,
 )
-from .approval import CatalogApprovalError, CatalogApprovalLedger, dataset_fingerprint
+from .approval import CatalogApprovalError, CatalogApprovalLedger, dataset_fingerprint, source_bytes_sha256
 from .errors import (
     CatalogError,
     CatalogImportError,
@@ -122,6 +122,7 @@ __all__ = [
     "coerce_record",
     "count_records",
     "dataset_fingerprint",
+    "source_bytes_sha256",
     "default_adapter_registry",
     "describe_schema",
     "detect_format",
