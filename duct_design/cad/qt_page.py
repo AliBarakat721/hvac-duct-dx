@@ -681,12 +681,25 @@ class CadIntegrationPage(QWidget):
             aliases[source_id] = canonical_id
             aliases[str(row.get("room_id") or source_id)] = canonical_id
             name = str(row.get("name") or f"CAD Room {source_id}").strip()
+            height_raw = row.get("height_m")
+            ceiling_height_m = None if height_raw is None else float(height_raw)
+            if ceiling_height_m is not None and (
+                not math.isfinite(ceiling_height_m) or ceiling_height_m <= 0
+            ):
+                raise ValueError(
+                    f"CAD room {source_id!r} has an invalid ceiling height {height_raw!r} m."
+                )
             normalized = dict(row)
             normalized.update({
                 "cad_room_id": source_id,
                 "canonical_room_id": canonical_id,
                 "room_id": canonical_id,
                 "name": name,
+                "height_m": ceiling_height_m,
+                "ceiling_height_status": "missing" if ceiling_height_m is None else "source_provided",
+                "missing_engineering_fields": (
+                    ["ceiling_height_m"] if ceiling_height_m is None else []
+                ),
             })
             normalized_rows.append(normalized)
             mappings.append(CadRoomMapping(
@@ -697,8 +710,12 @@ class CadIntegrationPage(QWidget):
                 source_entity_handles=(str(row["handle"]),),
                 source_identifiers={"cad_room_handle": str(row["handle"])},
                 source_layers=(),
-                ceiling_height_m=float(row.get("height_m", 3.0)),
-                metadata={"cad_room_area_m2": assignment.get("area_m2")},
+                ceiling_height_m=ceiling_height_m,
+                metadata={
+                    "cad_room_area_m2": assignment.get("area_m2"),
+                    "ceiling_height_status": "missing" if ceiling_height_m is None else "source_provided",
+                    "missing_engineering_fields": ["ceiling_height_m"] if ceiling_height_m is None else [],
+                },
             ))
         result = synchronize_cad_rooms(
             CadRoomSynchronization(
