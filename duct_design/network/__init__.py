@@ -10,7 +10,6 @@ from .models import (
     DuctNetworkSegment,
     DuctNetworkSegmentResult,
     DuctShape,
-    DuctShape,
     DuctNode,
     DuctTerminal,
     DuctTerminalResult,
