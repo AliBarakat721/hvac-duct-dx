@@ -248,7 +248,7 @@ def test_default_registry_exposes_2026_source_for_review_but_not_selection():
     registry = default_diffuser_registry()
     catalog = registry.get("al_andalosia_air_outlets_2026")
 
-    assert len(catalog.records) == 720
+    assert len(catalog.records) == 630
     assert catalog.enabled is False
     assert catalog.source_file.endswith("operating_points.json")
     assert all(
@@ -261,7 +261,7 @@ def test_default_registry_exposes_2026_source_for_review_but_not_selection():
     assert sum(point["source_data_user_reviewed"] for point in catalog.records) == 540
     assert all(
         not point["source_data_user_reviewed"]
-        for point in catalog.records if point["family"] in {"round_ccd_supply", "round_ceiling_diffuser_supply"}
+        for point in catalog.records if point["family"] in {"round_ccd_supply"}
     )
 
     # Explicitly requesting the disabled catalog still cannot bypass its
@@ -279,7 +279,7 @@ def test_2026_catalog_conversion_keeps_nc_and_throw_source_labels_raw():
     from diffuser_selection.service import _al_andalosia_2026_selection_records
 
     records = _al_andalosia_2026_selection_records()
-    assert len(records) == 720
+    assert len(records) == 630
     nc_label = next(point for point in records if point["nc_label"] == "<15")
     assert nc_label["nc_numeric"] is None
     assert nc_label["throw_max_ft"] is None
@@ -290,15 +290,17 @@ def test_2026_catalog_conversion_keeps_nc_and_throw_source_labels_raw():
 
 
 
-def test_new_rcd_round_records_are_linked_to_selection_service_but_blocked():
+
+
+def test_round_ccd_records_are_linked_to_selection_service_and_blocked():
     from diffuser_selection.service import _al_andalosia_2026_selection_records, default_diffuser_registry
     records = _al_andalosia_2026_selection_records()
-    rcd = [p for p in records if p["family"] == "round_ceiling_diffuser_supply"]
-    assert len(rcd) == 90
-    sample = next(p for p in rcd if p["neck_size"] == "12 in" and p["neck_velocity_fpm"] == 300)
+    round_points = [p for p in records if p["family"] == "round_ccd_supply"]
+    assert len(round_points) == 90
+    sample = next(p for p in round_points if p["neck_size"] == "12 in" and p["neck_velocity_fpm"] == 300)
     assert sample["airflow_cfm"] == 225
-    assert sample["airflow_basis"] == "gross_neck_area_An_times_neck_velocity"
-    assert sample["source_pdf_sha256"] == "3cb402a1b9c7cf8405ef7d78809117865c3bb83b0f5de79ebefc425da7311749"
+    assert sample["airflow_basis"] == "printed_per_diffuser_total; neck_velocity_reference=An"
+    assert sample["source_pdf_sha256"] == "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4"
     assert sample["an_ft2"] == 0.785
     assert sample["ak_ft2"] == 0.38
     assert sample["velocity_pressure_inwg"] == 0.007
@@ -308,11 +310,11 @@ def test_new_rcd_round_records_are_linked_to_selection_service_but_blocked():
     assert sample["automatic_selection_approved"] is False
     registry = default_diffuser_registry()
     catalog = registry.get("al_andalosia_air_outlets_2026")
-    assert len(catalog.records) == 720
+    assert len(catalog.records) == 630
     assert catalog.enabled is False
     result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
         room_id="G01", equipment_id="AHU-1", room_airflow_cfm=225,
         equipment_airflow_cfm=995, catalog_id="al_andalosia_air_outlets_2026",
-        family="round_ceiling_diffuser_supply",
+        family="round_ccd_supply",
     ))
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
