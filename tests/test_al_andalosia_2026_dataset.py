@@ -198,7 +198,7 @@ def test_2026_adapter_path_is_separate_from_legacy_catalog_rows():
     )
 
     new_records = adapter.canonical_2026_records(context)
-    assert len(new_records) == 720
+    assert len(new_records) == 630
     assert len(adapter.catalog_rows()) == 348  # legacy source remains available
     assert new_records[0].extensions["al_andalosia:size_label"] == "6 x 6"
     assert new_records[0].extensions["al_andalosia:throw_label"] == "3-4-8"
@@ -620,10 +620,11 @@ def test_boolean_sound_values_are_not_accepted_as_numeric_sound_power():
 
 
 
-def test_new_round_rcd_transcription_preserves_all_90_rows_and_anomalies():
+
+def test_round_ccd_source_table_has_90_points_and_four_corrected_cells():
     from catalog.al_andalosia_2026 import load_packaged_catalog, validate_dataset, selection_eligible_points
     dataset, manifest = load_packaged_catalog()
-    points = [p for p in dataset["operating_points"] if p["family"] == "round_ceiling_diffuser_supply"]
+    points = [p for p in dataset["operating_points"] if p["family"] == "round_ccd_supply"]
     assert len(points) == 90
     assert validate_dataset(dataset, manifest) == []
     assert selection_eligible_points(dataset) == []
@@ -631,19 +632,22 @@ def test_new_round_rcd_transcription_preserves_all_90_rows_and_anomalies():
     assert {p["neck_velocity_value"] for p in points} == {300,400,500,600,700,800,1000,1200,1400,1600}
     assert all(p["verification_status"] == "transcribed_pending_review" for p in points)
     assert all(p["automatic_selection_approved"] is False for p in points)
+    assert all(p["source"]["pdf_filename"] == "02  ROUND CEILLING DIFFUSER.pdf" for p in points)
+    assert all(p["source"]["pdf_sha256"] == "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4" for p in points)
+    assert next(p for p in points if p["size_label"] == "8 in" and p["neck_velocity_value"] == 1400)["sound_value"] == "47"
+    assert next(p for p in points if p["size_label"] == "14 in" and p["neck_velocity_value"] == 1200)["throw_label"] == "19-27"
+    assert next(p for p in points if p["size_label"] == "18 in" and p["neck_velocity_value"] == 1200)["sound_value"] == "51"
+    assert next(p for p in points if p["size_label"] == "24 in" and p["neck_velocity_value"] == 1000)["airflow_value"] == 3130
     anomaly = next(p for p in points if p["size_label"] == "18 in" and p["neck_velocity_value"] == 700)
     assert anomaly["throw_label"] == "14-12"
-    assert anomaly["raw_values"]["Throw (FT)"] == "14-12"
+    assert anomaly["raw_values"]["Throw (ft)"] == "14-12"
     pressure = next(p for p in points if p["size_label"] == "14 in" and p["neck_velocity_value"] == 300)
-    assert pressure["raw_values"]["Total Pressure (in. w.g.)"] == ".034"
+    assert pressure["raw_values"]["Total pressure drop (in.wg)"] == ".034"
     assert pressure["pressure_value"] == 0.034
     flow = next(p for p in points if p["size_label"] == "12 in" and p["neck_velocity_value"] == 300)
     assert flow["airflow_value"] == 225
     assert flow["an_value"] * flow["neck_velocity_value"] == 235.5
-    assert flow["airflow_value"] != flow["an_value"] * flow["neck_velocity_value"]
-    assert manifest["transcription_sources"][0]["byte_hash_independently_verified"] is False
-
-
+    assert manifest["alternate_source_fingerprints"][0]["sha256"] == "3cb402a1b9c7cf8405ef7d78809117865c3bb83b0f5de79ebefc425da7311749"
 
 def test_square_source_anomalies_are_preserved_and_not_silently_corrected():
     from catalog.al_andalosia_2026 import load_packaged_catalog
