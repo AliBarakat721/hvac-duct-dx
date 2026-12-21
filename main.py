@@ -824,9 +824,15 @@ class DiffuserCandidateComparisonDialog(QDialog):
             nc_limit = getattr(candidate, "max_nc_limit", None)
             if nc_limit is None:
                 nc_limit = rationale.get("room_nc_limit")
+            nc_value = candidate.nc_estimated
             nc_ok = (
-                nc_limit is None
-                or candidate.nc_estimated <= float(nc_limit) + 1e-9)
+                nc_value is not None
+                and (nc_limit is None
+                     or nc_value <= float(nc_limit) + 1e-9)
+            )
+            if nc_value is None:
+                warnings.append(
+                    "Numeric NC is not published; acoustic compliance cannot be verified.")
             table4_warnings = [
                 warning for warning in warnings
                 if "Table 4" in warning or warning.startswith("Supply ΔT ")
@@ -851,7 +857,9 @@ class DiffuserCandidateComparisonDialog(QDialog):
                 f"{candidate.cfm_per_unit:,.0f}",
                 f"{candidate.neck_velocity_fpm:,.0f}",
                 f"{candidate.pressure_drop_inwg:.3f} ({'Pass' if candidate.pressure_ok else 'Review'})",
-                f"{candidate.nc_estimated:.0f} ({'Pass' if nc_ok else 'Review'})",
+                (f"NC {nc_value:.0f} ({'Pass' if nc_ok else 'Review'})"
+                 if nc_value is not None
+                 else str(getattr(candidate, "nc_label", None) or "Not published (Review)")),
                 (f"{candidate.adpi_ratio_min:.2f}–{candidate.adpi_ratio:.2f} "
                  f"({'Pass' if candidate.adpi_ok else 'Review'}; band {band[0]}–{band[1]})"),
                 table4_status,
