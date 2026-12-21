@@ -79,11 +79,17 @@ and source revision. Missing, duplicated, unknown, undeclared, or mismatched
 items fail closed. `PressureContribution` and `PressureBudgetLine` now preserve
 source reference and revision in the calculation trace.
 
-This increment adds the typed validation contract and focused tests. It does
-**not yet wire the inventory into the Qt Fan Boundary editor or make it the
-authoritative status gate inside the orchestrator**; that integration is the
-next P6.2-B step. The legacy caller-supplied completeness flag is not upgraded
-by this change and must not be represented as verified inventory evidence.
+The follow-on integration now exposes a dedicated Qt Fan Boundary JSON
+editor, persists/restores its content with project data, and passes its typed
+inventory plus source-backed equipment contributions through the
+`EngineeringWorkflowController` into the orchestrator. The orchestrator
+validates the inventory against the selected fan ID, reference planes, and
+actual pressure-path contributions. Missing or invalid inventory produces an
+`INCOMPLETE` Fan Pressure status and suppresses external-static output.
+The legacy caller-supplied `known_components_complete` Boolean is ignored
+when parsing workflow JSON and cannot authorize Fan Pressure. A focused
+integration test proves that setting the legacy Boolean to true without a
+validated inventory remains blocked.
 
 ### P6.2-C — Fan pressure calculation semantics
 
