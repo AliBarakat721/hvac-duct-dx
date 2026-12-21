@@ -11,6 +11,7 @@ from integration import (
     synchronize_cad_rooms,
 )
 from integration.cad_relationship_adapters import CadDrawingIdentity
+from integration.cad_room_synchronization import ceiling_height_from_cad_row
 
 
 SQUARE = ((0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0))
@@ -50,6 +51,15 @@ def mapping(
         exterior_polygon_m=polygon, source_entity_handles=handles,
         source_layers=("WALLS",),
     )
+
+
+def test_missing_cad_ceiling_height_remains_missing_and_invalid_values_reject():
+    assert ceiling_height_from_cad_row({}) is None
+    assert ceiling_height_from_cad_row({"height_m": None}) is None
+    assert ceiling_height_from_cad_row({"height_m": 3.2}) == pytest.approx(3.2)
+    for value in (0, -1, float("nan"), float("inf"), True, "not-a-height"):
+        with pytest.raises(ValueError):
+            ceiling_height_from_cad_row({"height_m": value})
 
 
 def test_explicit_mapping_preserves_canonical_identity_and_provenance():
