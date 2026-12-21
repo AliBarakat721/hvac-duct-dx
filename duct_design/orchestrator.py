@@ -300,6 +300,8 @@ class EngineeringOrchestrator:
                         fan_boundary.inventory,
                         (fan_path,),
                         expected_fan_id=fan_boundary.fan_id,
+                        expected_inlet_reference=fan_boundary.inlet_reference,
+                        expected_outlet_reference=fan_boundary.outlet_reference,
                     )
                 inventory_verified = bool(
                     inventory_validation is not None
@@ -493,7 +495,7 @@ def _fan_boundary_inventory_from_mapping(raw: Mapping[str, Any] | None) -> FanBo
         raise TypeError("fan_boundary.inventory must be an object")
     items = tuple(
         FanBoundaryInventoryItem(
-            component_id=str(item["component_id"]),
+            component_id=item["component_id"],
             component_type=PressureComponentType(item["component_type"]),
             disposition=InventoryDisposition(item["disposition"]),
             boundary=(
@@ -504,10 +506,10 @@ def _fan_boundary_inventory_from_mapping(raw: Mapping[str, Any] | None) -> FanBo
         for item in raw.get("components", ())
     )
     return FanBoundaryInventory(
-        fan_id=str(raw["fan_id"]),
+        fan_id=raw.get("fan_id"),
         arrangement=FanEquipmentArrangement(raw["arrangement"]),
-        inlet_reference=str(raw["inlet_reference"]),
-        outlet_reference=str(raw["outlet_reference"]),
+        inlet_reference=raw.get("inlet_reference"),
+        outlet_reference=raw.get("outlet_reference"),
         reviewed_component_types=tuple(
             PressureComponentType(item) for item in raw.get("reviewed_component_types", ())
         ),
