@@ -1,0 +1,188 @@
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+
+import pytest
+
+from catalog.approval import (
+    CatalogApprovalError,
+    CatalogApprovalLedger,
+    dataset_fingerprint,
+)
+
+
+def _ledger():
+    connection = sqlite3.connect(":memory:")
+    return connection, CatalogApprovalLedger(connection)
+
+
+def _source():
+    dataset = {"catalog_id": "demo", "operating_points": [{"flow": 400}]}
+    return {
+        "catalog_id": "demo",
+        "source_revision": "rev-A",
+        "source_sha256": "a" * 64,
+        "fingerprint": dataset_fingerprint(dataset),
+        "actor": "catalog-owner",
+    }
+
+
+def _supplier(ledger, source):
+    return ledger.record_supplier_verification(
+        **source,
+        family="square_scd1_scd2_supply",
+        supplier_name="Al-Andalosia",
+        supplier_reference="SUP-EMAIL-2026-01",
+        supplier_revision="Controlled PDF Rev A",
+        test_basis="Manufacturer test report reference MFR-TEST-01",
+        definitions_confirmed=(
+            "Total pressure definition",
+            "NC rating basis",
+            "Throw terminal velocity basis",
+        ),
+        evidence_refs=("evidence/supplier-confirmation.pdf",),
+    )
+
+
+def test_dataset_fingerprint_is_deterministic_and_sensitive_to_changes():
+    original = {"b": 2, "a": [1, 3]}
+    assert dataset_fingerprint(original) == dataset_fingerprint({"a": [1, 3], "b": 2})
+    assert dataset_fingerprint(original) != dataset_fingerprint({"a": [1, 4], "b": 2})
+
+
+def test_family_requires_supplier_verification_before_engineering_approval():
+    connection, ledger = _ledger()
+    source = _source()
+    ledger.register_source_revision(**source)
+
+    with pytest.raises(CatalogApprovalError, match="supplier verification"):
+        ledger.approve_family(
+            catalog_id=source["catalog_id"],
+            family="square_scd1_scd2_supply",
+            source_revision=source["source_revision"],
+            source_sha256=source["source_sha256"],
+            fingerprint=source["fingerprint"],
+            approver="HVAC reviewer",
+            rationale="Reviewed against the controlled manufacturer test basis.",
+            evidence_refs=("evidence/engineering-review.pdf",),
+        )
+    connection.close()
+
+
+def test_automatic_selection_requires_both_approval_stages_and_exact_source():
+    connection, ledger = _ledger()
+    source = _source()
+    ledger.register_source_revision(**source)
+    _supplier(ledger, source)
+
+    args = {
+        "catalog_id": source["catalog_id"],
+        "family": "square_scd1_scd2_supply",
+        "source_revision": source["source_revision"],
+        "source_sha256": source["source_sha256"],
+        "fingerprint": source["fingerprint"],
+    }
+    assert not ledger.is_approved_for_selection(**args)
+
+    ledger.approve_family(
+        **args,
+        approver="Independent HVAC approver",
+        rationale="Family performance definitions and source rows reviewed.",
+        evidence_refs=("evidence/family-approval.pdf",),
+    )
+    assert ledger.is_approved_for_selection(**args)
+    assert not ledger.is_approved_for_selection(
+        **{**args, "fingerprint": hashlib.sha256(b"changed").hexdigest()}
+    )
+    connection.close()
+
+
+def test_source_change_invalidates_active_family_approval():
+    connection, ledger = _ledger()
+    source = _source()
+    ledger.register_source_revision(**source)
+    _supplier(ledger, source)
+    args = {
+        "catalog_id": source["catalog_id"],
+        "family": "square_scd1_scd2_supply",
+        "source_revision": source["source_revision"],
+        "source_sha256": source["source_sha256"],
+        "fingerprint": source["fingerprint"],
+    }
+    ledger.approve_family(
+        **args,
+        approver="Independent HVAC approver",
+        rationale="Approved exact source revision.",
+        evidence_refs=("evidence/approval.pdf",),
+    )
+    assert ledger.is_approved_for_selection(**args)
+
+    changed = {
+        **source,
+        "source_revision": "rev-B",
+        "source_sha256": "b" * 64,
+        "fingerprint": hashlib.sha256(b"dataset-rev-b").hexdigest(),
+        "actor": "catalog-owner",
+    }
+    assert ledger.register_source_revision(**changed)
+    assert not ledger.is_approved_for_selection(**args)
+    events = ledger.audit_events(catalog_id="demo")
+    assert events[-1]["event_type"] == "source_changed"
+    assert events[-1]["detail"]["invalidated_families"] == ["square_scd1_scd2_supply"]
+    connection.close()
+
+
+def test_supplier_reverification_resets_family_engineering_approval():
+    connection, ledger = _ledger()
+    source = _source()
+    ledger.register_source_revision(**source)
+    _supplier(ledger, source)
+    args = {
+        "catalog_id": source["catalog_id"],
+        "family": "square_scd1_scd2_supply",
+        "source_revision": source["source_revision"],
+        "source_sha256": source["source_sha256"],
+        "fingerprint": source["fingerprint"],
+    }
+    ledger.approve_family(
+        **args,
+        approver="Independent HVAC approver",
+        rationale="Initial approval.",
+        evidence_refs=("evidence/approval.pdf",),
+    )
+    assert ledger.is_approved_for_selection(**args)
+
+    _supplier(ledger, source)
+    assert not ledger.is_approved_for_selection(**args)
+    connection.close()
+
+
+def test_missing_supplier_evidence_fails_closed():
+    connection, ledger = _ledger()
+    source = _source()
+    ledger.register_source_revision(**source)
+    with pytest.raises(CatalogApprovalError, match="evidence reference"):
+        ledger.record_supplier_verification(
+            **source,
+            family="round_ccd_supply",
+            supplier_name="Al-Andalosia",
+            supplier_reference="SUP-1",
+            supplier_revision="Rev A",
+            test_basis="Test basis",
+            definitions_confirmed=("Throw basis",),
+            evidence_refs=(),
+        )
+    connection.close()
+
+
+def test_audit_chain_is_hash_linked_and_append_only():
+    connection, ledger = _ledger()
+    source = _source()
+    ledger.register_source_revision(**source)
+    _supplier(ledger, source)
+
+    assert ledger.verify_audit_chain()
+    with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+        connection.execute("DELETE FROM catalog_approval_audit")
+    connection.close()
