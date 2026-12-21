@@ -380,6 +380,15 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
                     )
         paired_circuits = []
         for room_id, sides in by_room.items():
+            if not sides[FanSystemType.SUPPLY] or not sides[FanSystemType.RETURN]:
+                missing_side = (
+                    FanSystemType.RETURN if sides[FanSystemType.SUPPLY]
+                    else FanSystemType.SUPPLY
+                )
+                diagnostics.append(_component_diagnostic(
+                    "unpaired_room_circuit",
+                    f"Room {room_id} has no {missing_side.value} path; COMPLETE requires both sides for every represented room.",
+                ))
             if sides[FanSystemType.SUPPLY] and sides[FanSystemType.RETURN]:
                 supply_path = min(sides[FanSystemType.SUPPLY], key=lambda item: (-item[1], item[0].path_id))
                 return_path = min(sides[FanSystemType.RETURN], key=lambda item: (-item[1], item[0].path_id))
@@ -427,7 +436,7 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         "system_identity_mismatch",
         "fan_identity_mismatch",
         "no_complete_room_circuit",
-
+        "unpaired_room_circuit",
         "invalid_component_id",
         "invalid_pressure_loss",
         "invalid_component_airflow",
