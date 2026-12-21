@@ -108,6 +108,25 @@ def _candidate_selection():
     return selection
 
 
+def test_candidate_comparison_handles_missing_numeric_nc(qapp):
+    from main import DiffuserCandidateComparisonDialog
+
+    candidate = SimpleNamespace(
+        model="3SCD-18", size_label='18×18"', qty=2,
+        cfm_per_unit=450, neck_velocity_fpm=200,
+        pressure_drop_inwg=0.019, nc_estimated=None,
+        nc_label="Not published (dB(A), not NC)",
+        max_nc_limit=None, rationale={}, warnings=[],
+        delta_t_f=None, delta_t_limit_f=None,
+        adpi_ok=True, pressure_ok=True,
+        adpi_ratio_min=0.5, adpi_ratio=0.7,
+    )
+    dialog = DiffuserCandidateComparisonDialog([candidate])
+    assert "Not published" in dialog.table.item(0, 6).text()
+    assert dialog.table.item(0, 9).text() == "Review"
+    dialog.close()
+
+
 def test_initial_button_state_is_disabled_in_shell(qapp):
     from PySide6.QtWidgets import QPushButton
     button = QPushButton("Apply Fallback")
