@@ -31,7 +31,7 @@ ROOM_POLYGON = ((0.0, 0.0), (5.0, 0.0), (5.0, 4.0), (0.0, 4.0))
 
 def test_hap_and_selected_cad_room_feed_same_canonical_equipment_requirement():
     assert HAP_FIXTURE.is_file()
-    parsed, hap_result = import_hap_report(HAP_FIXTURE)
+    _parsed, hap_result = import_hap_report(HAP_FIXTURE)
     assert hap_result.rooms
     hap_room = hap_result.rooms[0]
     source_room_id = str(
