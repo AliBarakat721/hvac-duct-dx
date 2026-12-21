@@ -198,9 +198,21 @@ class CadViewerAdapter:
         scale = UNIT_SCALES[self.resolved_units]
         result = []
         selected_rows = sorted({index.row() for index in self.viewer.table.selectedIndexes()})
-        for row in selected_rows:
-            if not 0 <= row < len(self.viewer.rooms):
-                continue
+        # Detection Preview has already applied the user's per-room Keep/Reject
+        # choices to viewer.rooms. In the embedded workspace those kept rooms
+        # are the accepted candidate set; requiring a second, unrelated table
+        # selection silently discarded them. Explicit table selection remains
+        # an override when the user wants only a subset of the kept rooms.
+        if selected_rows:
+            room_rows = [
+                row for row in selected_rows
+                if 0 <= row < len(self.viewer.rooms)
+            ]
+            selection_source = "manual_table_selection"
+        else:
+            room_rows = list(range(len(self.viewer.rooms)))
+            selection_source = "detection_kept_rooms"
+        for row in room_rows:
             room = self.viewer.rooms[row]
             exterior = tuple((float(x) * scale, float(y) * scale) for x, y in room.points)
             holes = tuple(tuple((float(x) * scale, float(y) * scale) for x, y in hole)
@@ -217,7 +229,8 @@ class CadViewerAdapter:
                 source_layers=layers,
                 validation_status=str(getattr(room, "status", "valid")),
                 metadata={"resolved_units": self.resolved_units,
-                          "source_unit_scale_m": scale},
+                          "source_unit_scale_m": scale,
+                          "candidate_selection_source": selection_source},
             ))
         return tuple(result)
 
