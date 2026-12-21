@@ -286,7 +286,12 @@ def test_resolver_rejects_elbow_geometry_that_disagrees_with_reference_segment()
 def test_resolver_rejects_elbow_geometry_that_disagrees_with_routed_schedule():
     item = _schedule()
     item.inlet_width_in = 10.0
-    rule = _rule()
+    rule = _rule(geometry_bindings={
+        "inlet_width_in": 12.0,
+        "inlet_height_in": "inlet_height_in",
+        "angle_deg": 90.0,
+        "radius_in": 18.0,
+    })
     result = resolve_fitting_schedule(
         (item,), (_network(),), _FakeDatabase(),
         {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
