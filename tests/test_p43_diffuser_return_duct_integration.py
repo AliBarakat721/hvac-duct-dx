@@ -1,4 +1,3 @@
-    assert diff_a.diffuser_result.candidate["pressure_assessment"]["mode"] == "unspecified"
 """P4.3 tests: Diffuser, independent return, terminal identity, and duct network integration."""
 from __future__ import annotations
 
