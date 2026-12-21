@@ -87,3 +87,14 @@ The 207 additional points from PDF pages 10–14 (printed pages 8–12) were tra
 | 10–14 | All sizes | NC at low neck velocities | `<15` where printed | Retain as literal NC upper-bound string; never coerce to 0 or 15. |
 
 No interpolation, extrapolation, throw parsing, endpoint reordering, pressure smoothing, or inferred AK correction is applied. The supplied transcription was not independently re-rendered from PDF bytes in this PR; the manifest SHA-256 identifies the source PDF already present in the uploaded bundle, not a newly recalculated digest in this change.
+
+
+## New user-supplied Round Ceiling Diffuser transcription — RCD
+
+| PDF | Pages | Extracted data | Review status | Engineering action |
+|---|---:|---|---|---|
+| `round_diffuser.pdf` (separately supplied transcription source) | 11 | Fixed horizontal-pattern RCD; page 8 / printed page 6; 9 sizes × 10 neck velocities = 90 supply points | `transcribed_pending_review`; automatic selection disabled | Kept as a separate revision from the bundled legacy Round CCD table. The declared SHA-256 is recorded in `manifest.json` but the PDF bytes were not available for independent re-hashing. Preserve Throw `14-12`, Pt `.034`, and NC `<20`; review the 12-inch / 300-FPM airflow discrepancy (225 printed vs 235.5 from An×Vn). Compare with the prior Round CCD table and resolve the four changed cells before any future approval. |
+
+## Square-family audit boundary
+
+The 540 square records remain source-owner-reviewed only; this does not imply supplier verification or automatic-selection approval. Preserve source strings such as AK `b`, Throw `14-12-35`, and Throw `41-51--72`; keep withheld AK values null in normalized numeric fields; do not infer throw endpoints or map dB(A) sound power to NC. Signed negative return static pressure is a different basis from supply total pressure and must not be treated as a pressure inversion. Known 3SCD directional-flow and 18×18 AK questions remain explicitly gated.
