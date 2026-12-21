@@ -11,6 +11,8 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any, Mapping, Sequence
 
+from equipment_selection.persistence import available_esp_evidence_is_valid
+
 from .engine import DuctDesignOptions
 from .network import (
     CriticalPathAnalysisResult,
@@ -222,11 +224,7 @@ def verify_equipment_esp(
     """Compare modeled critical duct loss with the equipment ESP contract."""
     available = _finite(equipment.get("available_esp_inwg"))
     evidence = equipment.get("available_esp_provenance")
-    if not (
-        isinstance(evidence, Mapping)
-        and evidence.get("status") == "VERIFIED_CATALOG_OPERATING_POINT"
-        and _finite(evidence.get("value_inwg")) == available
-    ):
+    if not available_esp_evidence_is_valid(available, evidence):
         available = None
     critical = critical_path.critical_path_pressure_loss_inwg
     if tolerance_inwg < 0 or not math.isfinite(tolerance_inwg):
@@ -245,9 +243,7 @@ def verify_equipment_esp(
     if (
         available is None
         or available < 0
-        or not isinstance(evidence, Mapping)
-        or evidence.get("status") != "VERIFIED_CATALOG_OPERATING_POINT"
-        or _finite(evidence.get("value_inwg")) != available
+        or not available_esp_evidence_is_valid(available, evidence)
     ):
         return EspVerification(EspVerificationStatus.UNVERIFIED, None, critical, None,
                                ("verified airflow operating-point ESP evidence is unavailable or inconsistent",))
