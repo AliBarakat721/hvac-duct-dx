@@ -197,10 +197,10 @@ def test_automatic_selection_requires_explicit_catalog_and_family_approval(
         "airflow_cfm": 400, "total_pressure_inwg": 0.1,
         "throw_max_ft": 12, "nc_numeric": 25,
         "verification_status": "verified",
-        "automatic_selection_approved": True,
-        "family_engine_approved": True,
         "nc_basis_verified": True, "throw_basis_verified": True,
     }
+    # Approval flags are deliberately absent unless each parameterized case
+    # explicitly supplies them; absence must fail closed just like False.
     record.update(approval_fields)
     registry = DiffuserCatalogRegistry((DiffuserCatalog(
         catalog_id="approval", manufacturer="Vendor", version="1", records=(record,),
