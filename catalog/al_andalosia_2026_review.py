@@ -23,6 +23,8 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             "model": point.get("model_id", ""),
             "variant": point.get("variant", ""),
             "size": raw.get("SIZE", point.get("size_label", "")),
+            "an": raw.get("An", point.get("an_value", "")),
+            "ak": raw.get("AK", point.get("ak_value", "")),
             "neck_velocity": raw.get("Vn", point.get("neck_velocity_value", "")),
             "airflow": raw.get("CFM", point.get("airflow_value", "")),
             "pressure": raw.get("Pt", point.get("pressure_value", "")),
@@ -90,7 +92,7 @@ def create_review_dialog(parent=None):
     layout.addLayout(filters)
 
     headers = [
-        "Family", "Model", "Size", "Vn", "CFM", "Pt", "Th (raw)",
+        "Family", "Model", "Size", "An", "AK", "Vn", "CFM", "Pt", "Th (raw)",
         "NC (raw)", "PDF page", "Table", "Source row", "Status",
     ]
     table = QTableWidget(0, len(headers), dialog)
@@ -115,7 +117,7 @@ def create_review_dialog(parent=None):
         table.setSortingEnabled(False)
         table.setRowCount(len(filtered))
         columns = (
-            "family", "model", "size", "neck_velocity", "airflow", "pressure",
+            "family", "model", "size", "an", "ak", "neck_velocity", "airflow", "pressure",
             "throw", "sound", "pdf_page", "table", "row", "verification_status",
         )
         for row_index, row in enumerate(filtered):
