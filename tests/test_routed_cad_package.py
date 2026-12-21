@@ -546,6 +546,13 @@ def test_routed_schedule_typed_fitting_is_added_to_p4_segment_loss_exactly_once(
         FittingType, NetworkType, NodeType, ReferenceVelocity,
     )
     from duct_design.fitting.ashrae_database.auto_resolver import AutomaticFittingResolution
+    from duct_design.fan.boundary import (
+        EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+        FanBoundaryInventory,
+        FanBoundaryInventoryItem,
+        FanEquipmentArrangement,
+        InventoryDisposition,
+    )
 
     network_snapshot = DuctNetworkExportSnapshot(
         network_id="SUP-TYPED-FITTING",
@@ -656,6 +663,21 @@ def test_routed_schedule_typed_fitting_is_added_to_p4_segment_loss_exactly_once(
         (DuctTerminal("T1", "C", 1000.0, pressure_loss_inwg=0.0),),
         "A",
     )
+    fan_inventory = FanBoundaryInventory(
+        fan_id="FAN-1",
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        reviewed_component_types=tuple(EQUIPMENT_BOUNDARY_COMPONENT_TYPES),
+        components=tuple(
+            FanBoundaryInventoryItem(
+                f"NOT-INSTALLED-{kind.value}",
+                kind,
+                InventoryDisposition.NOT_INSTALLED,
+            )
+            for kind in EQUIPMENT_BOUNDARY_COMPONENT_TYPES
+        ),
+    )
     result = EngineeringOrchestrator().calculate(
         network,
         DuctDesignOptions(
@@ -668,6 +690,7 @@ def test_routed_schedule_typed_fitting_is_added_to_p4_segment_loss_exactly_once(
             inlet_reference="fan inlet plane", outlet_reference="fan outlet plane",
             inlet_velocity_fpm=1500.0, outlet_velocity_fpm=1500.0,
             boundaries_defined=True, known_components_complete=True,
+            inventory=fan_inventory,
         ),
     )
 
