@@ -1,0 +1,120 @@
+"""System-level pressure budget adapter regression tests."""
+from dataclasses import replace
+
+import pytest
+
+from duct_design.fan import (
+    FanCalculationStatus,
+    calculate_complete_system_pressure_budget,
+)
+from duct_design.network.models import NetworkType
+from duct_design.network.pressure_analysis import (
+    CriticalPathAnalysisResult,
+    PressureAnalysisStatus,
+    PressureSegmentResult,
+    PressureTerminalPath,
+)
+
+
+def _critical_path(network_id, network_type, straight, fitting, terminal):
+    segment = PressureSegmentResult(
+        segment_id=f"{network_id}-SEG-1",
+        airflow_cfm=1000.0,
+        straight_loss_inwg=straight,
+        fitting_loss_inwg=fitting,
+        total_loss_inwg=straight + fitting,
+    )
+    terminal_path = PressureTerminalPath(
+        terminal_id=f"{network_id}-TERM-1",
+        node_id=f"{network_id}-NODE-1",
+        segment_ids=(segment.segment_id,),
+        segment_losses=(segment,),
+        straight_loss_inwg=straight,
+        fitting_loss_inwg=fitting,
+        total_loss_inwg=straight + fitting + terminal,
+        terminal_pressure_loss_inwg=terminal,
+    )
+    return CriticalPathAnalysisResult(
+        network_id=network_id,
+        network_type=network_type,
+        pressure_unit="in.w.g.",
+        critical_terminal_id=terminal_path.terminal_id,
+        critical_path_segment_ids=(segment.segment_id,),
+        critical_path_pressure_loss_inwg=straight + fitting + terminal,
+        critical_path_segments=(segment,),
+        terminal_paths=(terminal_path,),
+        diagnostics=(),
+        status=PressureAnalysisStatus.COMPLETE,
+        pressure_budget_complete=True,
+    )
+
+
+def _calculate(supply=None, return_path=None, **overrides):
+    kwargs = {
+        "fan_id": "AHU-1-FAN",
+        "design_airflow_cfm": 1000.0,
+        "supply_airflow_cfm": 1000.0,
+        "return_airflow_cfm": 1000.0,
+        "fan_inlet_reference": "fan inlet plane",
+        "fan_outlet_reference": "fan outlet plane",
+        "air_density_kg_m3": 1.204,
+        "inlet_velocity_fpm": 0.0,
+        "outlet_velocity_fpm": 0.0,
+        "boundaries_defined": True,
+        "known_components_complete": True,
+    }
+    kwargs.update(overrides)
+    return calculate_complete_system_pressure_budget(
+        supply or _critical_path("SUP-NET", NetworkType.SUPPLY, 0.30, 0.10, 0.05),
+        return_path if return_path is not None else _critical_path(
+            "RET-NET", NetworkType.RETURN, 0.20, 0.10, 0.04
+        ),
+        **kwargs,
+    )
+
+
+def test_complete_system_budget_combines_supply_and_return_critical_paths_once():
+    result = _calculate()
+
+    assert result.supply_pressure_loss_inwg == pytest.approx(0.45)
+    assert result.return_pressure_loss_inwg == pytest.approx(0.34)
+    assert result.component_pressure_loss_inwg == pytest.approx(0.79)
+    assert result.fan_total_pressure_inwg == pytest.approx(0.79)
+    assert result.fan_external_static_pressure_inwg == pytest.approx(0.79)
+    assert result.status is FanCalculationStatus.COMPLETE_MODELLED
+    assert result.fesp_is_authoritative is False
+    assert {line.network_id for line in result.lines} == {"SUP-NET", "RET-NET"}
+
+
+def test_complete_system_budget_rejects_missing_return_network():
+    with pytest.raises(TypeError, match="return_path must be a CriticalPathAnalysisResult"):
+        _calculate(return_path="missing")
+
+
+def test_complete_system_budget_rejects_incomplete_return_pressure_evidence():
+    return_path = replace(
+        _critical_path("RET-NET", NetworkType.RETURN, 0.2, 0.1, 0.04),
+        pressure_budget_complete=False,
+    )
+    with pytest.raises(ValueError, match="Return critical path pressure budget is incomplete"):
+        _calculate(return_path=return_path)
+
+
+def test_complete_system_budget_rejects_supply_return_airflow_imbalance():
+    with pytest.raises(ValueError, match="Return airflow does not reconcile"):
+        _calculate(return_airflow_cfm=950.0)
+
+
+def test_complete_system_budget_rejects_wrong_network_types():
+    wrong_return = _critical_path("RET-NET", NetworkType.SUPPLY, 0.2, 0.1, 0.04)
+    with pytest.raises(ValueError, match="Return critical path must belong"):
+        _calculate(return_path=wrong_return)
+
+
+def test_incomplete_fan_boundary_keeps_budget_non_authoritative():
+    result = _calculate(boundaries_defined=False, known_components_complete=False)
+
+    assert result.component_pressure_loss_inwg == pytest.approx(0.79)
+    assert result.fan_external_static_pressure_inwg is None
+    assert result.status is FanCalculationStatus.PRELIMINARY
+    assert result.fesp_is_authoritative is False
