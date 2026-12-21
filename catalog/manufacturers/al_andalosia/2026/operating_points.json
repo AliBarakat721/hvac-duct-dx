@@ -5075,11 +5075,7 @@
         "NC": "41"
       },
       "notes": "Source prints throw label 14-12; preserved verbatim and excluded from numeric throw range pending supplier correction.",
-      "throw_min": 14,
-      "throw_max": 12,
-      "throw_unit": "ft",
-      "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_definition_status": "source_anomaly_manual_review"
     },
     {
       "model_id": "CCD-18",
