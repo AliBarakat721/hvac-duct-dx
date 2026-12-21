@@ -19,6 +19,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol, TypeAlias, runtime_checkable
 
+from equipment_selection.persistence import available_esp_evidence_is_valid
+
 ScalarValue: TypeAlias = str | int | float | bool | None
 FrozenValue: TypeAlias = (
     ScalarValue | tuple["FrozenValue", ...] | Mapping[str, "FrozenValue"]
