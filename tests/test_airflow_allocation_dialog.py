@@ -100,3 +100,37 @@ def test_allocation_dialog_does_not_offer_rooms_from_other_system(qapp):
         assert dialog.room_combo.itemData(0) == "ROOM-1"
     finally:
         dialog.close()
+
+
+def test_duplicate_canonical_room_options_preserve_exact_hap_requirement(qapp):
+    from duct_design.airflow_allocation_dialog import AirflowAllocationDialog
+
+    equipment, rooms = _options()
+    rooms.append({
+        "project_room_id": "ROOM-1",
+        "system_id": "SYS-1",
+        "name": "Office",
+        "required_airflow_cfm": None,
+        "room_source": "CAD",
+        "hap_source": None,
+    })
+    dialog = AirflowAllocationDialog(equipment, rooms)
+    try:
+        assert dialog.room_combo.count() == 1
+        assert "420.00 CFM" in dialog.required_label.text()
+    finally:
+        dialog.close()
+
+
+def test_duplicate_canonical_room_options_reject_conflicting_hap_requirements(qapp):
+    from duct_design.airflow_allocation_dialog import AirflowAllocationDialog
+
+    equipment, rooms = _options()
+    rooms.append({
+        "project_room_id": "ROOM-1",
+        "system_id": "SYS-1",
+        "name": "Office",
+        "required_airflow_cfm": 430.0,
+    })
+    with pytest.raises(ValueError, match="Conflicting HAP airflow requirements"):
+        AirflowAllocationDialog(equipment, rooms)
