@@ -4,7 +4,10 @@ from dataclasses import replace
 import pytest
 
 from duct_design.fan import (
+    EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+    FanBoundaryInventory,
     FanCalculationStatus,
+    FanEquipmentArrangement,
     calculate_complete_system_pressure_budget,
 )
 from duct_design.network.models import NetworkType
@@ -61,7 +64,14 @@ def _calculate(supply=None, return_path=None, **overrides):
         "inlet_velocity_fpm": 0.0,
         "outlet_velocity_fpm": 0.0,
         "boundaries_defined": True,
-        "known_components_complete": True,
+        "boundary_inventory": FanBoundaryInventory(
+            fan_id="AHU-1-FAN",
+            arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+            inlet_reference="fan inlet plane",
+            outlet_reference="fan outlet plane",
+            reviewed_component_types=EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+            components=(),
+        ),
     }
     kwargs.update(overrides)
     return calculate_complete_system_pressure_budget(
@@ -112,7 +122,7 @@ def test_complete_system_budget_rejects_wrong_network_types():
 
 
 def test_incomplete_fan_boundary_keeps_budget_non_authoritative():
-    result = _calculate(boundaries_defined=False, known_components_complete=False)
+    result = _calculate(boundaries_defined=False)
 
     assert result.component_pressure_loss_inwg == pytest.approx(0.79)
     assert result.fan_external_static_pressure_inwg is None
