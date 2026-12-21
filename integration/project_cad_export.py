@@ -1024,6 +1024,8 @@ class DuctSegmentSnapshot:
     fitting_k: float = 0.0
     cad_ref: CadSpatialGeometryRef | None = None
     geometry_availability: DataAvailability = DataAvailability.CAD_GEOMETRY_UNAVAILABLE
+    duct_shape: str = "RECTANGULAR"
+    diameter_in: float | None = None
 
     def __post_init__(self) -> None:
         for req_name in ("segment_id", "start_node_id", "end_node_id"):
@@ -1033,6 +1035,18 @@ class DuctSegmentSnapshot:
         object.__setattr__(self, "width_in", _optional_finite_float(self.width_in, "width_in"))
         object.__setattr__(self, "height_in", _optional_finite_float(self.height_in, "height_in"))
         object.__setattr__(self, "fitting_k", _finite_float(self.fitting_k, "fitting_k"))
+        shape = _require_text(self.duct_shape, "duct_shape").upper()
+        if shape not in {"RECTANGULAR", "ROUND"}:
+            raise ValueError("duct_shape must be RECTANGULAR or ROUND.")
+        object.__setattr__(self, "duct_shape", shape)
+        object.__setattr__(self, "diameter_in", _optional_finite_float(self.diameter_in, "diameter_in"))
+        if shape == "ROUND":
+            if self.width_in is not None or self.height_in is not None:
+                raise ValueError("ROUND duct snapshots cannot define rectangular width/height.")
+            if self.diameter_in is not None and self.diameter_in <= 0:
+                raise ValueError("Round duct diameter must be positive.")
+        elif self.diameter_in is not None:
+            raise ValueError("RECTANGULAR duct snapshots cannot define a round diameter.")
         geometry_availability = _coerce_enum(
             self.geometry_availability, DataAvailability, "geometry_availability"
         )
@@ -2852,6 +2866,8 @@ def build_project_cad_export_snapshot(
                 width_in=_optional_finite_float(segment.get("width_in"), "segment.width_in"),
                 height_in=_optional_finite_float(segment.get("height_in"), "segment.height_in"),
                 fitting_k=_finite_float(segment.get("fitting_k", 0.0), "segment.fitting_k"),
+                duct_shape=_require_text(segment.get("duct_shape", "RECTANGULAR"), "segment.duct_shape"),
+                diameter_in=_optional_finite_float(segment.get("diameter_in"), "segment.diameter_in"),
                 cad_ref=segment_ref,
                 geometry_availability=(
                     DataAvailability.AVAILABLE
