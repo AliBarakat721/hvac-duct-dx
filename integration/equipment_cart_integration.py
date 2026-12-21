@@ -621,9 +621,22 @@ def confirm_equipment_selection(
             "available_unit_cfm": catalog_cfm,
             "equipment_airflow_cfm": catalog_cfm,
             "airflow_unit": "CFM",
-            "available_unit_cfm_status": "verified_catalog_operating_point",
+            "available_unit_cfm_status": (
+                "verified_catalog_operating_point"
+                if (
+                    selection.available_esp_provenance.get("airflow_provenance") == "verified"
+                    and selection.available_esp_provenance.get("manufacturer_operating_point_approved") is True
+                    and bool(selection.catalog_sha256)
+                )
+                else "unverified_catalog_point"
+                if catalog_cfm is not None
+                else "unavailable"
+            ),
             "airflow_source": f"confirmed selection {selection.catalog_id} v{selection.catalog_version}",
-            "airflow_provenance": "confirmed_catalog_operating_point",
+            "airflow_provenance": str(
+                selection.available_esp_provenance.get("airflow_provenance")
+                or "missing_catalog_point_approval"
+            ),
             "airflow_esp_inwg": available_esp,
             "available_esp_provenance": dict(
                 selection.available_esp_provenance or {}

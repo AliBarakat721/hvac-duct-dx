@@ -91,8 +91,9 @@ def test_ui_workflow_confirms_and_persists_selection(qapp, tmp_path):
         assert selection.catalog_id == chosen.catalog_id
         assert selection.provenance.get("catalog_sha256")
         assert selection.available_esp_provenance["status"] == (
-            "VERIFIED_CATALOG_OPERATING_POINT"
+            "UNVERIFIED_CATALOG_POINT"
         )
+        assert selection.available_esp_provenance["manufacturer_operating_point_approved"] is False
         assert selection.required_esp_provenance["status"] == "SOURCE_RECORDED"
         assert selection.required_esp_provenance["source_reference"] == (
             "HAP test fixture / system schedule"
