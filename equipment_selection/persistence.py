@@ -106,7 +106,7 @@ def _valid_operating_point_detail(evidence: Mapping[str, Any], target_esp: float
             return False
         if method == "catalog_exact":
             source_values = table.get("source_values")
-            return (
+            if not (
                 math.isclose(lower, target, rel_tol=0.0, abs_tol=1e-6)
                 and math.isclose(upper, target, rel_tol=0.0, abs_tol=1e-6)
                 and isinstance(source_values, (list, tuple))
@@ -115,7 +115,16 @@ def _valid_operating_point_detail(evidence: Mapping[str, Any], target_esp: float
                     isinstance(v, (int, float)) and not isinstance(v, bool)
                     and math.isfinite(float(v)) for v in source_values
                 )
-            )
+                and math.isclose(result, float(source_values[0]), rel_tol=1e-9, abs_tol=1e-6)
+            ):
+                return False
+            if count == 2:
+                try:
+                    sensible = float(table.get("sensible_capacity_btuh"))
+                except (TypeError, ValueError, OverflowError):
+                    return False
+                return math.isclose(sensible, float(source_values[1]), rel_tol=1e-9, abs_tol=1e-6)
+            return True
         if method == "linear_bracketed":
             low_values = table.get("lower_source_values")
             high_values = table.get("upper_source_values")
@@ -123,7 +132,7 @@ def _valid_operating_point_detail(evidence: Mapping[str, Any], target_esp: float
                 fraction = float(table.get("interpolation_fraction"))
             except (TypeError, ValueError, OverflowError):
                 return False
-            return (
+            if not (
                 lower < target < upper
                 and upper > lower
                 and 0.0 < fraction < 1.0
@@ -140,7 +149,21 @@ def _valid_operating_point_detail(evidence: Mapping[str, Any], target_esp: float
                     and math.isfinite(float(v))
                     for v in (*low_values, *high_values)
                 )
+            ):
+                return False
+            interpolated = tuple(
+                float(low) + fraction * (float(high) - float(low))
+                for low, high in zip(low_values, high_values)
             )
+            if not math.isclose(result, interpolated[0], rel_tol=1e-9, abs_tol=1e-6):
+                return False
+            if count == 2:
+                try:
+                    sensible = float(table.get("sensible_capacity_btuh"))
+                except (TypeError, ValueError, OverflowError):
+                    return False
+                return math.isclose(sensible, interpolated[1], rel_tol=1e-9, abs_tol=1e-6)
+            return True
         return False
 
     airflow = evidence.get("airflow")
