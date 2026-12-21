@@ -283,6 +283,10 @@ def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
     assert page.p6_export_button.isEnabled()
     assert page.p6_schedule_button.isEnabled()
     assert page.p6_preview.scene.items()
+    assert any(
+        item.layer == "P6_CLEARANCE_OBSTACLE"
+        for item in page._p6_package.geometry.entities
+    )
     assert "PRELIMINARY - NOT FOR CONSTRUCTION" in page.p6_preview.status.text()
     assert "registered obstacles" in page.p6_preview.status.text()
     page.p6_waypoints.setPlainText(
@@ -297,7 +301,22 @@ def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
     assert page.export_spatial_routes(str(target))
     document = ezdxf.readfile(target)
     assert document.header["$INSUNITS"] == 6
-    assert len(document.modelspace().query("LWPOLYLINE")) == 4
+    polyline_layers = sorted(
+        entity.dxf.layer
+        for entity in document.modelspace().query("LWPOLYLINE")
+    )
+    assert polyline_layers == sorted(
+        [
+            "HVAC_DUCT_SUPPLY",
+            "HVAC_DUCT_SUPPLY_OUTLINE",
+            "P6_CLEARANCE_ENVELOPE",
+            "P6_CLEARANCE_OBSTACLE",
+        ]
+    )
+    assert any(
+        entity.dxf.layer == "P6_CLEARANCE_OBSTACLE"
+        for entity in document.modelspace().query("LWPOLYLINE")
+    )
     text_entities = document.modelspace().query("TEXT")
     assert len(text_entities) == 3
     assert sum(item.dxf.text == "PRELIMINARY - NOT FOR CONSTRUCTION" for item in text_entities) == 1
@@ -365,3 +384,24 @@ def test_cad_page_runs_round_route_resize_and_clearance_workflow():
 
     page.close()
     app.processEvents()
+
+
+def test_p6_obstacle_layer_classification_survives_project_save_restore():
+    app = QApplication.instance() or QApplication([])
+    source = CadIntegrationPage()
+    restored = CadIntegrationPage()
+    try:
+        source.p6_obstacle_layers.setPlainText("A-WALL, A-COLUMN")
+        payload = source.to_project_data()
+
+        assert payload["p6_obstacle_layers"] == "A-WALL, A-COLUMN"
+        assert restored.restore_project_data(payload)
+        assert restored.p6_obstacle_layers.toPlainText() == "A-WALL, A-COLUMN"
+        # Derived route geometry is intentionally invalidated on restore and
+        # must be regenerated from the restored inputs/current project snapshot.
+        assert not restored.p6_export_button.isEnabled()
+        assert not restored.p6_schedule_button.isEnabled()
+    finally:
+        source.close()
+        restored.close()
+        app.processEvents()
