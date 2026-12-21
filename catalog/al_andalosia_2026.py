@@ -179,7 +179,7 @@ def validate_dataset(
                 errors.append(f"{prefix}: NC must remain a label/string, not a dB(A) number")
         elif sound is not None and not (
             isinstance(sound, (int, float)) and math.isfinite(sound)
-            or isinstance(sound, str) and re.fullmatch(r"<\\s*\\d+(?:\\.\\d+)?", sound)
+            or isinstance(sound, str) and re.fullmatch(r"<\s*\d+(?:\.\d+)?", sound)
         ):
             errors.append(f"{prefix}.sound_value must be numeric or a printed upper-bound label")
         if sound_metric in {"LwA", "sound_power_dBA"} and point.get("sound_basis") != "sound_power":
