@@ -59,8 +59,6 @@ def test_school_dxf_import_room_detection_user_acceptance_and_canonical_registra
         # candidates. The actual DetectPreviewDialog and _detect_done callback
         # are retained; only the blocking modal event loop is replaced.
         main_module = adapter._cad_module
-        original_exec = main_module.DetectPreviewDialog.exec
-
         def accept_preview(dialog):
             dialog.accept_btn.click()
             return dialog.result()
@@ -102,7 +100,7 @@ def test_school_dxf_import_room_detection_user_acceptance_and_canonical_registra
         # Import/detection/acceptance must not silently invent engineering
         # assignments. A canonical room is not yet an HAP room, equipment,
         # diffuser, or network relationship.
-        assert service.get_room(canonical_room.project_room_id) == canonical_room
+        assert service.find_room(canonical_room.project_room_id) == canonical_room
     finally:
         adapter.close()
         qapp.processEvents()
