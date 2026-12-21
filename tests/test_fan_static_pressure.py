@@ -390,6 +390,36 @@ def test_complete_external_static_uses_governing_valid_paired_room_not_total_pre
     assert result.fan_external_static_pressure_inwg == pytest.approx(0.9)
 
 
+def test_complete_external_static_selects_external_critical_parallel_paths_within_same_room():
+    paths = [
+        # SUPPLY-A has the highest total loss, but SUPPLY-B has the highest
+        # external-only loss. They are parallel alternatives in the same room.
+        path("SUPPLY-A", FanSystemType.SUPPLY,
+             component("SUPPLY-A-EXT", 0.1),
+             component("SUPPLY-A-INT", 0.8, boundary=BoundaryClassification.INTERNAL),
+             airflow=500, room_id="ROOM-1", system_id="SYS", fan_id="FAN-1"),
+        path("SUPPLY-B", FanSystemType.SUPPLY,
+             component("SUPPLY-B-EXT", 0.5),
+             component("SUPPLY-B-INT", 0.0, boundary=BoundaryClassification.INTERNAL),
+             airflow=500, room_id="ROOM-1", system_id="SYS", fan_id="FAN-1"),
+        path("RETURN-A", FanSystemType.RETURN,
+             component("RETURN-A-EXT", 0.2),
+             component("RETURN-A-INT", 0.0, boundary=BoundaryClassification.INTERNAL),
+             airflow=1000, room_id="ROOM-1", system_id="SYS", fan_id="FAN-1"),
+    ]
+    result = calculate_fan_pressure(fan_input(
+        FanSystemType.COMPLETE,
+        paths,
+        supply_design_airflow_cfm=1000,
+        return_design_airflow_cfm=1000,
+    ))
+    assert result.status is FanCalculationStatus.COMPLETE_MODELLED
+    # Total-pressure governing SUPPLY-A (0.9) + RETURN-A (0.2).
+    assert result.component_pressure_loss_inwg == pytest.approx(1.1)
+    # External-static governing SUPPLY-B (0.5) + RETURN-A (0.2).
+    assert result.fan_external_static_pressure_inwg == pytest.approx(0.7)
+
+
 def test_complete_uses_independent_supply_and_return_design_airflows():
     paths = [
         path("S1", FanSystemType.SUPPLY, component("S1-D", 0.4, airflow=900), airflow=900,
