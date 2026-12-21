@@ -178,6 +178,22 @@ def test_return_budget_requires_explicit_return_path():
     assert result.supply_pressure_loss_inwg is None
 
 
+
+def test_complete_fails_closed_when_any_represented_room_lacks_one_airside():
+    paths = [
+        path("SA", FanSystemType.SUPPLY, component("SA", 0.5), room_id="A",
+             system_id="SYS", fan_id="FAN-1"),
+        path("RA", FanSystemType.RETURN, component("RA", 0.2), room_id="A",
+             system_id="SYS", fan_id="FAN-1"),
+        path("SB", FanSystemType.SUPPLY, component("SB", 0.3), room_id="B",
+             system_id="SYS", fan_id="FAN-1"),
+    ]
+    result = calculate_fan_pressure(fan_input(FanSystemType.COMPLETE, paths))
+    assert result.status is FanCalculationStatus.INCOMPLETE
+    assert any(item.code == "unpaired_room_circuit" for item in result.diagnostics)
+    assert result.component_pressure_loss_inwg is None
+
+
 def test_complete_requires_both_supply_and_return_paths():
     result = calculate_fan_pressure(fan_input(FanSystemType.COMPLETE, [path("SUP", FanSystemType.SUPPLY, component("S", 0.5))]))
     assert result.status is FanCalculationStatus.INCOMPLETE
