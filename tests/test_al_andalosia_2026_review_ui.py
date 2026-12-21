@@ -51,3 +51,6 @@ def test_round_ccd_rows_match_source_corrections_and_remain_pending():
     assert any(row["size"] == "24 in" and row["neck_velocity"] == "1000"
                and row["airflow"] == "3130" for row in round_rows)
     assert any(row["velocity_pressure"] == "0.007" for row in round_rows)
+    assert all(row["pdf"] == "02  ROUND CEILLING DIFFUSER.pdf" for row in round_rows)
+    flagged = next(row for row in round_rows if row["size"] == "12 in" and row["neck_velocity"] == "300")
+    assert "235.5" in flagged["notes"]
