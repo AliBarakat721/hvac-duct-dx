@@ -63,6 +63,8 @@ class PressureContribution:
     network_id: str | None = None
     segment_id: str | None = None
     reference_velocity_fpm: float | None = None
+    source_reference: str | None = None
+    source_revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +110,8 @@ class PressureBudgetLine:
     network_id: str | None
     segment_id: str | None
     reference_velocity_fpm: float | None
+    source_reference: str | None = None
+    source_revision: str | None = None
 
 
 @dataclass(frozen=True)
