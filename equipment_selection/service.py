@@ -415,7 +415,9 @@ class EquipmentSelectionService:
             catalog_sensible_capacity_btuh=evaluation.catalog_sensible_capacity_btuh,
             catalog_airflow_cfm=evaluation.catalog_airflow_cfm,
             catalog_max_esp_inwg=evaluation.catalog_max_esp_inwg,
-            available_esp_inwg=evaluation.available_esp_inwg,
+            available_esp_inwg=(
+                evaluation.available_esp_inwg if verified_operating_point else None
+            ),
             status=str(evaluation.status),
             warnings=tuple(evaluation.warnings),
             ranking_explanation=evaluation.ranking_explanation,
