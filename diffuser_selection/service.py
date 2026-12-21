@@ -512,6 +512,7 @@ class DiffuserSelectionService:
                             and catalog.dataset_fingerprint
                             and catalog.source_dataset is not None
                             and compute_dataset_fingerprint(catalog.source_dataset) == catalog.dataset_fingerprint
+                            and self.approval_ledger.verify_audit_chain()
                             and self.approval_ledger.is_approved_for_selection(
                                 catalog_id=catalog.catalog_id,
                                 family=str(record.get("family") or ""),
