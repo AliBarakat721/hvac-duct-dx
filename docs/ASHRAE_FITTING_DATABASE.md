@@ -39,6 +39,23 @@ are still checked for SQLite integrity and expose their calculated digest.
 The database must contain the `Version`, `Menu`, `Input`, `Output`, `Equation`,
 `Constants`, `TblFile`, `TblBlock`, and `TblDataPoint` tables.
 
+The read-only audit reports three different relationship checks separately:
+- `menu_key_orphans_by_table` counts rows in the ASHRAE child/source tables whose
+  `Key` has no matching `Menu.Key`. This is a logical relationship audit;
+  the source schema does not necessarily declare these links as SQLite foreign
+  keys. Do not describe this count as `PRAGMA foreign_key_check` output.
+- `menu_parent_orphans` counts broken `Menu.Parent` links. Looking up a fitting
+  with a broken ancestor now fails explicitly instead of returning a truncated
+  hierarchy.
+- `declared_foreign_key_violations` and
+  `declared_foreign_key_violation_details` report actual SQLite
+  `PRAGMA foreign_key_check` results for constraints that are declared.
+
+These diagnostics do not rewrite or delete source records and do not make
+unrelated source anomalies silently usable. The evaluator still fails closed
+when a requested fitting lacks the equations, outputs, or complete table data
+needed for that calculation.
+
 ## Python API
 
 ```python
