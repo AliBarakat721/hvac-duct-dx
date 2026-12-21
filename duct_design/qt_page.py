@@ -68,12 +68,12 @@ class DuctDesignTab(QWidget):
         root.setContentsMargins(22, 20, 22, 22)
         root.setSpacing(12)
 
-        title = QLabel("Rectangular Duct Design")
+        title = QLabel("Duct Design Workspace")
         title.setObjectName("pageTitle")
         root.addWidget(title)
         subtitle = QLabel(
-            "Preliminary sizing for independent constant-flow sections using an "
-            "equal-friction round equivalent and Darcy–Weisbach losses."
+            "Preliminary rectangular and round duct sizing with connected-network "
+            "airflow aggregation, Darcy–Weisbach losses, and explicit engineering limits."
         )
         subtitle.setObjectName("pageSub")
         subtitle.setWordWrap(True)
