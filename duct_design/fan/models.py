@@ -37,6 +37,7 @@ class PressureComponentType(StrEnum):
 
 class PressureDataSource(StrEnum):
     UNKNOWN = "UNKNOWN"
+    USER_PROVIDED = "USER_PROVIDED"
     CALCULATED = "CALCULATED"
     MANUFACTURER = "MANUFACTURER"
     MEASURED = "MEASURED"
