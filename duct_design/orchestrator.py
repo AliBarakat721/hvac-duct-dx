@@ -21,6 +21,7 @@ from .fan.boundary import (
     InventoryDisposition,
 )
 from .fan.engine import calculate_fan_pressure, pressure_path_from_critical_path
+from .fan.system_budget import calculate_complete_system_pressure_budget
 from .fan.models import (
     BoundaryClassification, FanPressureDiagnostic, FanPressureInput,
     FanPressureResult, FanSystemType, FanCalculationStatus,
@@ -76,6 +77,17 @@ class EngineeringCalculationResult:
     dependency_status: str = "CURRENT"
     dependency_reason: str | None = None
     dependency_revisions: Mapping[str, int] | None = None
+
+
+@dataclass(frozen=True)
+class CompleteSystemCalculationResult:
+    """One Supply + Return calculation snapshot and its combined fan budget."""
+
+    supply: EngineeringCalculationResult
+    return_network: EngineeringCalculationResult
+    fan_result: FanPressureResult
+    input_fingerprint: str
+    result_fingerprint: str
 
 
 @dataclass(frozen=True)
@@ -378,6 +390,112 @@ class EngineeringOrchestrator:
             fan_result=fan_result,
             input_fingerprint=input_fingerprint,
             pressure_balancing=pressure_balancing,
+            result_fingerprint=result_fingerprint,
+        )
+
+
+    def calculate_complete_system(
+        self,
+        supply_network: DuctNetwork,
+        return_network: DuctNetwork,
+        options: DuctDesignOptions,
+        *,
+        design_airflow_cfm: float,
+        supply_fittings: tuple[FittingInput, ...] = (),
+        return_fittings: tuple[FittingInput, ...] = (),
+        fan_boundary: FanBoundaryInput = FanBoundaryInput(),
+        fingerprint_context: Mapping[str, Any] | None = None,
+        airflow_tolerance_cfm: float = 1.0,
+    ) -> CompleteSystemCalculationResult:
+        """Calculate both airside networks and compose one fan pressure budget.
+
+        The selected equipment operating-point airflow is the Supply/fan-discharge
+        airflow. Return airflow is an independent explicit network input and may
+        differ when outdoor-air, relief, or exhaust balance requires it. Equipment
+        pressure contributions and the typed boundary inventory are included once
+        in the combined fan budget, not duplicated in the independent network runs.
+        """
+        if (
+            not isinstance(supply_network, DuctNetwork)
+            or NetworkType(supply_network.network_type) is not NetworkType.SUPPLY
+        ):
+            raise EngineeringWorkflowError("supply_network must be a SUPPLY DuctNetwork.")
+        if (
+            not isinstance(return_network, DuctNetwork)
+            or NetworkType(return_network.network_type) is not NetworkType.RETURN
+        ):
+            raise EngineeringWorkflowError("return_network must be a RETURN DuctNetwork.")
+        if fan_boundary.inventory is None:
+            raise EngineeringWorkflowError(
+                "A reviewed FanBoundaryInventory is required for complete-system ESP."
+            )
+        try:
+            density = validate_air_density(
+                fan_boundary.air_density_kg_m3, fan_boundary.air_density_unit,
+            )
+        except ValueError as exc:
+            raise EngineeringWorkflowError(f"Fan Boundary air density is invalid: {exc}") from exc
+
+        # Individual runs produce the canonical sized paths. Their local fan
+        # snapshots are deliberately provisional: equipment inventory and
+        # equipment losses are applied exactly once by the combined budget.
+        network_boundary = replace(
+            fan_boundary, inventory=None, equipment_contributions=(),
+        )
+        supply_result = self.calculate(
+            supply_network, options, fittings=supply_fittings,
+            fan_boundary=network_boundary, fingerprint_context=fingerprint_context,
+        )
+        return_result = self.calculate(
+            return_network, options, fittings=return_fittings,
+            fan_boundary=network_boundary, fingerprint_context=fingerprint_context,
+        )
+        if supply_result.critical_path is None or return_result.critical_path is None:
+            raise EngineeringWorkflowError(
+                "Both Supply and Return networks must produce a critical-path result."
+            )
+        try:
+            fan_result = calculate_complete_system_pressure_budget(
+                supply_result.critical_path,
+                return_result.critical_path,
+                fan_id=fan_boundary.fan_id,
+                design_airflow_cfm=design_airflow_cfm,
+                supply_airflow_cfm=supply_result.network_result.calculated_airflow_cfm,
+                return_airflow_cfm=return_result.network_result.calculated_airflow_cfm,
+                fan_inlet_reference=fan_boundary.inlet_reference,
+                fan_outlet_reference=fan_boundary.outlet_reference,
+                air_density_kg_m3=density,
+                inlet_velocity_fpm=fan_boundary.inlet_velocity_fpm,
+                outlet_velocity_fpm=fan_boundary.outlet_velocity_fpm,
+                boundaries_defined=fan_boundary.boundaries_defined,
+                boundary_inventory=fan_boundary.inventory,
+                equipment_contributions=fan_boundary.equipment_contributions,
+                airflow_tolerance_cfm=airflow_tolerance_cfm,
+            )
+        except (TypeError, ValueError) as exc:
+            raise EngineeringWorkflowError(
+                f"Complete-system fan pressure budget could not be verified: {exc}"
+            ) from exc
+
+        input_fingerprint = _stable_fingerprint({
+            "schema": "hvac-duct-dx:complete-system-input:v1",
+            "supply_input": supply_result.input_fingerprint,
+            "return_input": return_result.input_fingerprint,
+            "design_airflow_cfm": design_airflow_cfm,
+            "fan_boundary": fan_boundary,
+            "airflow_tolerance_cfm": airflow_tolerance_cfm,
+        })
+        result_fingerprint = _stable_fingerprint({
+            "schema": "hvac-duct-dx:complete-system-result:v1",
+            "supply_result": supply_result.result_fingerprint,
+            "return_result": return_result.result_fingerprint,
+            "fan_result": fan_result,
+        })
+        return CompleteSystemCalculationResult(
+            supply=supply_result,
+            return_network=return_result,
+            fan_result=fan_result,
+            input_fingerprint=input_fingerprint,
             result_fingerprint=result_fingerprint,
         )
 
