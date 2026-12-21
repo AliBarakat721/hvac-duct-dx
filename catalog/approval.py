@@ -51,6 +51,8 @@ def _required_text(value: str, field: str) -> str:
 
 
 def _evidence(values: Iterable[str]) -> list[str]:
+    if isinstance(values, (str, bytes)):
+        raise CatalogApprovalError("evidence and confirmation values must be a collection, not one string")
     result = sorted({str(value).strip() for value in values if str(value).strip()})
     if not result:
         raise CatalogApprovalError("at least one evidence reference is required")
