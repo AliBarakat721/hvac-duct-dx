@@ -144,6 +144,8 @@ def _size_segment(
             air_temperature_c=options.air_temperature_c,
             absolute_pressure_kpa=options.absolute_pressure_kpa,
             roughness_mm=options.roughness_mm,
+            roughness_material=options.roughness_material,
+            roughness_condition=options.roughness_condition,
         )
         round_input = RoundDuctInput(
             tag=segment_id, airflow_cfm=airflow_cfm,
