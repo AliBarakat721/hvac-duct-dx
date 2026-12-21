@@ -460,6 +460,11 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         )
         record_p4_network_outcome(w1._p4_state, sup_net, out_sup)
         record_p4_network_outcome(w1._p4_state, ret_net, out_ret)
+        for network_id in ("SUP-E2E", "RET-E2E"):
+            snapshot = w1._p4_state["networks"][network_id]["result_snapshot"]
+            assert snapshot["fan_result_dependency_status"] == (
+                "CURRENT" if snapshot["fan_result"] is not None else "UNAVAILABLE"
+            )
         # Persist both mutable integration outputs returned through the
         # calculation context, exactly as the App recalculation handler does.
         w1.project_relationships = ctx.project_relationships
