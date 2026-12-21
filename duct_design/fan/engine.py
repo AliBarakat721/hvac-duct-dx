@@ -234,6 +234,7 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         missing = ", ".join(sorted(item.value for item in required_types - present_types))
         diagnostics.append(_component_diagnostic(
             "incomplete_system_paths",
+        "incomplete_terminal_pressure_budget",
             f"{system_type} calculation is missing required pressure path type(s): {missing}.",
         ))
     if system_type is FanSystemType.COMPLETE and present_types != {FanSystemType.SUPPLY, FanSystemType.RETURN}:
