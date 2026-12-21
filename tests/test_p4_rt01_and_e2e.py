@@ -522,6 +522,8 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         # registry after the calculation context was created; merge from the
         # latest app registry before reasserting the explicit TS-B mapping.
         ctx.project_relationships = w1.project_relationships
+        ctx.project_key = str(project_path.resolve())
+        w1.project_room_service.rebind_project_context(ctx.project_key)
         # Keep the explicit terminal-to-network relationship in the final
         # application registry after CAD import and network integration.
         map_terminal_to_network(
