@@ -7,9 +7,6 @@ import math
 from dataclasses import asdict, replace
 from enum import Enum
 
-from ..round import RoundDuctInput, RoundDuctOptions, RoundDuctResult, evaluate_round_duct, size_round_duct
-from .models import DuctShape
-
 from ..engine import (
     DuctDesignCalculationError,
     DuctDesignOptions,
@@ -20,6 +17,10 @@ from ..engine import (
     validate_design_options,
     validate_design_inputs,
 )
+from ..round import (
+    RoundDuctInput, RoundDuctOptions, RoundDuctResult,
+    evaluate_round_duct, size_round_duct,
+)
 from .flow_solver import _solve_topology
 from .models import (
     AirflowSource,
@@ -28,6 +29,7 @@ from .models import (
     DuctNetwork,
     DuctNetworkResult,
     DuctNetworkSegmentResult,
+    DuctShape,
     DuctTerminalResult,
     NetworkDiagnostic,
     NetworkType,
