@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 import math
+import sqlite3
 from typing import Any
 
 from airflow_utils import (
@@ -306,6 +307,7 @@ def run_room_diffuser_selection(
     room_required_airflow_cfm: float | None = None,
     diffuser_placements: Sequence[Mapping[str, Any]] = (),
     diffuser_service: DiffuserSelectionService | None = None,
+    approval_connection: sqlite3.Connection | None = None,
     catalog_id: str | None = None,
     family: str | None = None,
     quantity: int = 1,
@@ -419,7 +421,13 @@ def run_room_diffuser_selection(
             ),
         },
     )
-    service = diffuser_service or DiffuserSelectionService()
+    if diffuser_service is not None and approval_connection is not None:
+        raise DuctNetworkIntegrationError(
+            "Pass either diffuser_service or approval_connection, not both."
+        )
+    service = diffuser_service or DiffuserSelectionService(
+        approval_connection=approval_connection
+    )
     result = service.select(
         request,
         room_registry=ctx.project_room_service if ctx.project_room_service.has_rooms else None,
