@@ -465,6 +465,117 @@ def test_fitting_schedule_csv_exposes_resolved_and_unresolved_engineering_status
     assert tee["coefficient_k"] == ""
 
 
+
+def test_routed_schedule_typed_fitting_is_added_to_p4_segment_loss_exactly_once():
+    from duct_design import (
+        CoefficientSource, CoefficientValidity, DuctDesignOptions, DuctNetwork,
+        DuctNetworkSegment, DuctNode, DuctTerminal, EngineeringOrchestrator,
+        FanBoundaryInput, FittingCoefficient, FittingGeometry, FittingInput,
+        FittingType, NetworkType, NodeType, ReferenceVelocity,
+    )
+    from duct_design.fitting.ashrae_database.auto_resolver import AutomaticFittingResolution
+
+    network_snapshot = DuctNetworkExportSnapshot(
+        network_id="SUP-TYPED-FITTING",
+        network_type="SUPPLY",
+        source_node_id="SRC",
+        nodes=(
+            DuctNodeSnapshot("SRC", "SOURCE"),
+            DuctNodeSnapshot("TERM", "TERMINAL"),
+        ),
+        segments=(
+            DuctSegmentSnapshot(
+                "SEG-1", "SRC", "TERM", 7.0 / 0.3048, 1000.0, 12.0, 8.0,
+            ),
+        ),
+    )
+    routing = ProjectRoutingResult((
+        RoutedNetwork("SUP-TYPED-FITTING", "SUPPLY", (
+            RoutedSegment(
+                "SEG-1", ((0.0, 0.0), (3.0, 0.0), (3.0, 4.0)),
+                7.0, 1, 12.0 * 0.0254,
+            ),
+        ), ()),
+    ))
+    preliminary = build_routed_cad_package(routing, (network_snapshot,))
+    entry = next(item for item in preliminary.fitting_schedule if item.fitting_type == "ELBOW_90_RECTANGULAR")
+    coefficient = FittingCoefficient(
+        coefficient_id="ASHRAE-CR3-1",
+        fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        k=0.5,
+        reference_velocity=ReferenceVelocity.INLET,
+        source=CoefficientSource.VERIFIED_REFERENCE,
+        source_reference="ASHRAE Duct Fitting Database CR3-1",
+        validity=CoefficientValidity.PROVISIONAL,
+        source_version="4.0.0",
+        source_database_sha256="b27461a5757f9a8ef72dbf6c69ccb6399fa7e7bddb6fdd810d77080c9ad3879d",
+    )
+    fitting_input = FittingInput(
+        fitting_id=entry.fitting_id,
+        segment_id="SEG-1",
+        fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        airflow_cfm=1000.0,
+        air_density_kg_m3=1.2,
+        coefficient=coefficient,
+        geometry=FittingGeometry(
+            inlet_width_in=12.0, inlet_height_in=8.0,
+            outlet_width_in=12.0, outlet_height_in=8.0,
+            angle_deg=90.0, radius_in=18.0,
+        ),
+    )
+    resolution = AutomaticFittingResolution(
+        fitting_id=entry.fitting_id,
+        status="RESOLVED_PROVISIONAL",
+        message="Typed coefficient and inlet reference velocity supplied.",
+        ashrae_key="CR3-1",
+        coefficient_k=0.5,
+        fitting_input=fitting_input,
+    )
+    package = RoutedCadPackage(
+        geometry=preliminary.geometry,
+        fitting_schedule=preliminary.fitting_schedule,
+        fitting_resolutions=(resolution,),
+    )
+    resolved_fittings = package.fitting_inputs_for_network("SUP-TYPED-FITTING")
+    assert len(resolved_fittings) == 1
+    assert resolved_fittings[0].coefficient.reference_velocity is ReferenceVelocity.INLET
+
+    network = DuctNetwork(
+        "SUP-TYPED-FITTING",
+        NetworkType.SUPPLY,
+        (DuctNode("SRC", NodeType.SOURCE), DuctNode("TERM", NodeType.TERMINAL)),
+        (DuctNetworkSegment("SEG-1", "SRC", "TERM", 7.0 / 0.3048, width_in=12.0, height_in=8.0),),
+        (DuctTerminal("T1", "TERM", 1000.0, pressure_loss_inwg=0.0),),
+        "SRC",
+    )
+    result = EngineeringOrchestrator().calculate(
+        network,
+        DuctDesignOptions(
+            max_velocity_fpm=100000, max_friction_inwg_100ft=10,
+            min_width_in=8, max_width_in=48, min_height_in=8, max_height_in=24,
+        ),
+        fittings=resolved_fittings,
+        fan_boundary=FanBoundaryInput(
+            fan_id="FAN-1", air_density_kg_m3=1.2,
+            inlet_reference="fan inlet plane", outlet_reference="fan outlet plane",
+            inlet_velocity_fpm=0.0, outlet_velocity_fpm=0.0,
+            boundaries_defined=True, known_components_complete=True,
+        ),
+    )
+
+    assert len(result.fitting_results) == 1
+    fitting_loss = result.fitting_results[0].pressure_loss_inwg
+    assert fitting_loss > 0
+    segment_loss = result.network_result.segments[0].sizing_result.fitting_loss_inwg
+    assert segment_loss == pytest.approx(fitting_loss)
+    assert result.critical_path.critical_path_pressure_loss_inwg == pytest.approx(
+        result.network_result.segments[0].sizing_result.total_modeled_loss_inwg
+    )
+    assert result.fan_result.component_pressure_loss_inwg == pytest.approx(
+        result.critical_path.critical_path_pressure_loss_inwg
+    )
+
+
 def test_package_validates_reselected_dimensions_without_inventing_tee_ports():
     base = _result().networks[0]
     resized_routes = (
