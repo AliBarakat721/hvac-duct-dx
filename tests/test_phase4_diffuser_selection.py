@@ -297,6 +297,8 @@ def test_new_rcd_round_records_are_linked_to_selection_service_but_blocked():
     assert len(rcd) == 90
     sample = next(p for p in rcd if p["neck_size"] == "12 in" and p["neck_velocity_fpm"] == 300)
     assert sample["airflow_cfm"] == 225
+    assert sample["airflow_basis"] == "gross_neck_area_An_times_neck_velocity"
+    assert sample["source_pdf_sha256"] == "3cb402a1b9c7cf8405ef7d78809117865c3bb83b0f5de79ebefc425da7311749"
     assert sample["an_ft2"] == 0.785
     assert sample["ak_ft2"] == 0.38
     assert sample["velocity_pressure_inwg"] == 0.007
