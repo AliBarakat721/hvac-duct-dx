@@ -1069,6 +1069,12 @@ class App(QMainWindow):
         self.duct_design_page.return_airflow_edit_requested.connect(
             self._on_p4_return_airflow_edit_requested
         )
+        self.duct_design_page.return_pressure_edit_requested.connect(
+            self._on_p4_return_pressure_edit_requested
+        )
+        self.duct_design_page.fan_boundary_input.textChanged.connect(
+            self._on_fan_boundary_input_changed
+        )
         self.duct_design_page.network_recalculation_requested.connect(
             self._on_p4_network_recalculation_requested
         )
@@ -1935,8 +1941,12 @@ class App(QMainWindow):
         from integration.airflow_allocation import (
             AirflowAllocationRecord,
             apply_room_airflow_allocations,
+            resolve_room_allocation_records,
         )
-        from integration.p4_dependency_coordinator import set_p4_allocations
+        from integration.p4_dependency_coordinator import (
+            invalidate_for_airflow_allocation_change,
+            set_p4_allocations,
+        )
 
         equipment_options = []
         room_options = []
@@ -2006,9 +2016,15 @@ class App(QMainWindow):
                     and str(getattr(hap_room, "system_id", "") or "") == system_id
                     else None
                 )
+                hap_airflow_valid = bool(
+                    hap_airflow is not None
+                    and hap_airflow.value is not None
+                    and getattr(hap_airflow, "state", None) == "extracted"
+                    and str(getattr(hap_airflow, "unit", "")).strip() == "m³/s"
+                )
                 required = (
                     float(hap_airflow.value) * CFM_PER_M3_S
-                    if hap_airflow is not None and hap_airflow.value is not None
+                    if hap_airflow_valid
                     else None
                 )
                 room_options.append({
@@ -2021,15 +2037,23 @@ class App(QMainWindow):
                     "hap_source_report": getattr(hap_room, "source_report", None),
                     "hap_airflow_provenance": (
                         {
+                            "present": True,
+                            "state": getattr(hap_airflow, "state", None),
+                            "unit": getattr(hap_airflow, "unit", None),
                             "source": getattr(hap_airflow, "source", None),
                             "source_section": getattr(hap_airflow, "source_section", None),
                             "source_line": getattr(hap_airflow, "source_line", None),
                             "raw_value": getattr(hap_airflow, "raw_value", None),
                             "raw_unit": getattr(hap_airflow, "raw_unit", None),
-                            "normalized_value_m3_s": float(hap_airflow.value),
-                            "conversion_factor_to_cfm": CFM_PER_M3_S,
+                            "normalized_value_m3_s": (
+                                float(hap_airflow.value) if hap_airflow_valid else None
+                            ),
+                            "conversion_factor_to_cfm": (
+                                CFM_PER_M3_S if hap_airflow_valid else None
+                            ),
+                            "validation": "accepted" if hap_airflow_valid else "blocked",
                         }
-                        if hap_airflow is not None and hap_airflow.value is not None
+                        if hap_airflow is not None
                         else {"present": False}
                     ),
                 })
@@ -2044,10 +2068,30 @@ class App(QMainWindow):
             )
             return False
 
+        # Hydrate the editor from the canonical Cart allocation records. The
+        # P4 list is only a downstream persistence mirror, never the editor's
+        # source of truth.
+        allocation_systems = sorted({
+            str(item.get("system_id") or "")
+            for item in equipment_options
+            if str(item.get("system_id") or "")
+        })
+        previous_payload = []
+        for allocation_system in allocation_systems:
+            resolved = resolve_room_allocation_records(
+                self.cart,
+                self._p4_state or {},
+                allocation_system,
+            )
+            previous_payload.extend(
+                item for item in resolved
+                if str(item.get("system_id") or "") == allocation_system
+            )
+
         dialog = AirflowAllocationDialog(
             equipment_options,
             room_options,
-            (self._p4_state or {}).get("airflow_allocations", ()),
+            previous_payload,
             self,
         )
         if dialog.exec() != QDialog.Accepted:
@@ -2060,7 +2104,7 @@ class App(QMainWindow):
             )
             previous = tuple(
                 AirflowAllocationRecord.from_dict(item)
-                for item in (self._p4_state or {}).get("airflow_allocations", ())
+                for item in previous_payload
             )
             context = self._equipment_context()
             from integration.project_relationships import (
@@ -2114,27 +2158,16 @@ class App(QMainWindow):
                 room_id for equipment_id, room_id in previous_by_pair
                 if (equipment_id, room_id) not in next_by_pair
             )
-            for room_id in changed_rooms:
-                saved = (self._p4_state or {}).get("diffuser_results", {}).get(room_id)
-                if isinstance(saved, dict):
-                    saved["dependency_status"] = "STALE"
-                    saved["stale_reason"] = (
-                        "Room airflow allocation changed; recalculate diffuser selection."
-                    )
-                    if isinstance(saved.get("diffuser_result"), dict):
-                        saved["diffuser_result"]["dependency_status"] = "STALE"
-                        saved["diffuser_result"]["dependency_reason"] = saved["stale_reason"]
-            for network_entry in ((self._p4_state or {}).get("networks") or {}).values():
-                if not isinstance(network_entry, dict):
-                    continue
-                snapshot = network_entry.get("result_snapshot")
-                if not isinstance(snapshot, dict):
-                    continue
-                if set(snapshot.get("mapped_room_ids") or ()).intersection(changed_rooms):
-                    snapshot["dependency_status"] = "STALE"
-                    snapshot["stale_reason"] = (
-                        "Room airflow allocation changed; recalculate the affected network."
-                    )
+            if changed_rooms:
+                invalidate_for_airflow_allocation_change(
+                    context,
+                    self._p4_state,
+                    affected_room_ids=tuple(sorted(changed_rooms)),
+                    reason=(
+                        "Room airflow allocation changed; recalculate diffuser "
+                        "selection and affected Supply/Return networks."
+                    ),
+                )
             set_p4_allocations(self._p4_state, allocations)
         except (KeyError, TypeError, ValueError, RuntimeError) as exc:
             QMessageBox.warning(
@@ -2370,19 +2403,212 @@ class App(QMainWindow):
         )
         return True
 
+    def _on_p4_return_pressure_edit_requested(
+        self,
+        system_id: str,
+        return_grille_id: str,
+        pressure_loss_inwg: float,
+        data_source: str,
+        source_reference: str,
+        source_revision: str,
+    ) -> bool:
+        """Persist explicit return-grille pressure evidence and invalidate dependent results."""
+        from copy import deepcopy
+        from integration.p4_dependency_coordinator import (
+            invalidate_for_return_change,
+            update_p4_return_terminal_pressure_loss,
+        )
+
+        next_state = deepcopy(self._p4_state)
+        ctx = self._equipment_context()
+        previous_dependencies = deepcopy(ctx.unified_dependencies)
+        previous_room_snapshot = ctx.project_room_service.create_snapshot()
+        previous_relationships = ctx.project_relationships
+        try:
+            network_id = update_p4_return_terminal_pressure_loss(
+                next_state,
+                system_id=system_id,
+                return_grille_id=return_grille_id,
+                pressure_loss_inwg=pressure_loss_inwg,
+                data_source=data_source,
+                source_reference=source_reference,
+                source_revision=source_revision,
+            )
+            record = next(
+                item for item in next_state.get("return_terminals", [])
+                if isinstance(item, dict)
+                and str(item.get("system_id") or "") == str(system_id)
+                and str(item.get("return_grille_id") or "") == str(return_grille_id)
+            )
+            room_id = str(record.get("project_room_id") or "").strip()
+            if not room_id:
+                raise ValueError("The selected return grille has no canonical room mapping.")
+            reason = (
+                f"Return pressure loss for grille {return_grille_id!r} changed to "
+                f"{float(pressure_loss_inwg):g} in.w.g.; recalculate its RETURN network."
+            )
+            invalidate_for_return_change(
+                ctx,
+                next_state,
+                room_id=room_id,
+                reason=reason,
+                network_ids=(network_id,),
+                source_value={
+                    "system_id": str(system_id),
+                    "return_grille_id": str(return_grille_id),
+                    "pressure_loss_inwg": float(pressure_loss_inwg),
+                    "data_source": str(data_source),
+                    "source_reference": str(source_reference),
+                    "source_revision": str(source_revision),
+                },
+            )
+        except (StopIteration, KeyError, TypeError, ValueError, RuntimeError) as exc:
+            ctx.unified_dependencies.clear()
+            ctx.unified_dependencies.update(previous_dependencies)
+            ctx.project_relationships = previous_relationships
+            ctx.project_room_service.restore_snapshot(previous_room_snapshot)
+            self.status.setText(f"Return pressure update blocked: {exc}")
+            QMessageBox.warning(self, "Return Pressure Update Blocked", str(exc))
+            return False
+
+        self._p4_state = next_state
+        self._unified_dependencies = ctx.unified_dependencies
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
+        self._mark_project_dirty()
+        self.status.setText(
+            f"Return grille {return_grille_id} pressure loss updated to "
+            f"{float(pressure_loss_inwg):g} in.w.g. ({data_source}; {source_reference}; "
+            f"{source_revision}). Network {network_id} and system fan budget are STALE."
+        )
+        return True
+
+
+    def _on_fan_boundary_input_changed(self) -> None:
+        """Invalidate fan-pressure results separately from duct-network results.
+
+        Only air-density changes affect the network's fitting-loss calculation;
+        fan planes, velocities, inventory and equipment contributions affect the
+        fan pressure result and complete system budget.
+        """
+        from copy import deepcopy
+        from duct_design.orchestrator import FanBoundaryInput, to_primitive
+
+        state = deepcopy(self._p4_state)
+        networks = state.get("networks")
+        if not isinstance(networks, dict) or not networks:
+            return
+        try:
+            current_boundary = to_primitive(self.duct_design_page.fan_boundary_model())
+            invalid_input = False
+        except (ValueError, TypeError, KeyError):
+            current_boundary = None
+            invalid_input = True
+        default_boundary = to_primitive(FanBoundaryInput())
+        effective_current_boundary = (
+            current_boundary if isinstance(current_boundary, dict) else default_boundary
+        )
+        affected_systems = set()
+        changed = False
+        for entry in networks.values():
+            if not isinstance(entry, dict):
+                continue
+            snapshot = entry.get("result_snapshot")
+            provenance = snapshot.get("provenance") if isinstance(snapshot, dict) else None
+            inputs = provenance.get("calculation_inputs") if isinstance(provenance, dict) else None
+            saved_boundary = inputs.get("fan_boundary") if isinstance(inputs, dict) else None
+            # The untouched editor represents the same default boundary
+            # that the orchestrator uses internally. Do not mark that
+            # default-only snapshot stale merely because the UI exposes it as
+            # None (meaning "no explicit boundary supplied").
+            default_only_unchanged = (
+                current_boundary is None and saved_boundary == default_boundary
+            )
+            if invalid_input or (saved_boundary != current_boundary and not default_only_unchanged):
+                if isinstance(snapshot, dict):
+                    # Fan-plane references, velocities, inventory and equipment
+                    # contributions affect the fan calculation, not duct sizing
+                    # or the Supply/Return critical path. Keep network freshness
+                    # independent and track the fan sub-result explicitly.
+                    snapshot["fan_result_dependency_status"] = "STALE"
+                    snapshot["fan_result_stale_reason"] = (
+                        "Fan boundary inputs changed or are invalid; recalculate "
+                        "the fan pressure result and complete system fan budget."
+                    )
+                    saved_density = (
+                        saved_boundary.get("air_density_kg_m3")
+                        if isinstance(saved_boundary, dict) else None
+                    )
+                    saved_density_unit = (
+                        saved_boundary.get("air_density_unit", "kg/m3")
+                        if isinstance(saved_boundary, dict) else None
+                    )
+                    current_density = effective_current_boundary.get("air_density_kg_m3")
+                    current_density_unit = effective_current_boundary.get(
+                        "air_density_unit", "kg/m3"
+                    )
+                    try:
+                        from duct_design.air_density import validate_air_density
+                        density_changed = invalid_input or saved_density is None or current_density is None
+                        if not density_changed:
+                            density_changed = not math.isclose(
+                                validate_air_density(saved_density, saved_density_unit),
+                                validate_air_density(current_density, current_density_unit),
+                                rel_tol=1e-9,
+                                abs_tol=1e-12,
+                            )
+                    except (TypeError, ValueError):
+                        density_changed = True
+                    if density_changed:
+                        snapshot["dependency_status"] = "STALE"
+                        snapshot["stale_reason"] = (
+                            "Fan-boundary air density changed or is invalid; recalculate "
+                            "the affected duct network and system fan budget."
+                        )
+                system_id = str(entry.get("system_id") or "").strip()
+                if system_id:
+                    affected_systems.add(system_id)
+                changed = True
+        budgets = state.get("system_fan_budgets")
+        if isinstance(budgets, dict):
+            for system_id in affected_systems:
+                budget = budgets.get(system_id)
+                if isinstance(budget, dict):
+                    budget["dependency_status"] = "STALE"
+                    budget["stale_reason"] = "Shared fan boundary inputs changed."
+        if changed:
+            self._p4_state = state
+            self.duct_design_page.set_project_network_state(
+                self._p4_state, self.project_relationships
+            )
+            self._mark_project_dirty()
+            self.status.setText(
+                "Fan boundary inputs changed. Fan pressure results and system fan budgets "
+                "are STALE; duct sizing remains current unless air density changed."
+            )
+
     def _on_p4_network_recalculation_requested(self, network_id: str) -> bool:
         """Recalculate a persisted canonical network using the P4 orchestrator."""
         from integration.cad_p4_application import (
             CadP4ApplicationError,
             recalculate_p4_network,
+            recalculate_p4_system,
         )
 
         ctx = self._equipment_context()
         try:
-            result = recalculate_p4_network(
+            fan_boundary = self.duct_design_page.fan_boundary_model()
+            system_result = recalculate_p4_system(
                 ctx,
                 self._p4_state,
                 network_id=network_id,
+                fan_boundary=fan_boundary,
+                cad_drawings=self._current_cad_drawing_contexts(),
+            )
+            result = system_result or recalculate_p4_network(
+                ctx,
+                self._p4_state,
+                network_id=network_id,
+                fan_boundary=fan_boundary,
                 cad_drawings=self._current_cad_drawing_contexts(),
             )
         except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
@@ -2396,11 +2622,24 @@ class App(QMainWindow):
         self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
         self._mark_project_dirty()
         self._refresh_relationship_diagnostics()
-        self.status.setText(
-            f"Canonical network {network_id} recalculated. "
-            f"Dependency status: {result.outcome.dependency_status}. "
-            "Review critical-path, fan-boundary, and ESP evidence before design release."
-        )
+        if system_result is not None:
+            fan = system_result.fan_result
+            self.status.setText(
+                f"System {system_result.system_id} recalculated from Supply "
+                f"{system_result.supply_network_id} and Return {system_result.return_network_id}. "
+                f"Supply loss: {fan.supply_pressure_loss_inwg} in.w.g.; "
+                f"Return loss: {fan.return_pressure_loss_inwg} in.w.g.; "
+                f"Equipment loss: {fan.equipment_pressure_loss_inwg} in.w.g.; "
+                f"Fan total: {fan.fan_total_pressure_inwg} in.w.g.; "
+                f"FESP: {fan.fan_external_static_pressure_inwg} in.w.g. "
+                f"({fan.status.value}; modeled, not certified)."
+            )
+        else:
+            self.status.setText(
+                f"Canonical network {network_id} recalculated. "
+                f"Dependency status: {result.outcome.dependency_status}. "
+                "Add the matching Supply or Return network to compose the complete system fan budget."
+            )
         return True
 
 

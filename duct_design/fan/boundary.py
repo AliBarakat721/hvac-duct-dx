@@ -15,6 +15,7 @@ from .models import (
     FanPressurePath,
     PressureComponentType,
     PressureContribution,
+    PressureDataSource,
 )
 
 EQUIPMENT_BOUNDARY_COMPONENT_TYPES = (
@@ -194,9 +195,12 @@ def validate_fan_boundary_inventory(
         try:
             contribution_type = PressureComponentType(contribution.component_type)
             contribution_boundary = BoundaryClassification(contribution.boundary)
+            contribution_source = PressureDataSource(contribution.data_source)
         except (TypeError, ValueError):
-            add("invalid_component_pressure_metadata", "Pressure contribution type or boundary is unsupported.", component_id)
+            add("invalid_component_pressure_metadata", "Pressure contribution type, boundary, or source is unsupported.", component_id)
             continue
+        if contribution_source is PressureDataSource.UNKNOWN:
+            add("unknown_pressure_data_source", "Installed component pressure requires an explicit manufacturer, measured, calculated, or user-provided source classification.", component_id)
         if contribution_type is not component_type:
             add("component_type_mismatch", "Inventory and pressure contribution component types differ.", component_id)
         if contribution_boundary is not item_boundary:

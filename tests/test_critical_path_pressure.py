@@ -69,7 +69,7 @@ def branch_network(*, reverse=False, network_type=NetworkType.SUPPLY):
         DuctNetworkSegment("LOW", "J", "T1N", 40, width_in=12, height_in=12, fitting_k=0.1),
         DuctNetworkSegment("HIGH", "J", "T2N", 10, width_in=8, height_in=8, fitting_k=3.0),
     )
-    terminals = (DuctTerminal("T1", "T1N", 400, pressure_loss_inwg=0.0), DuctTerminal("T2", "T2N", 400, pressure_loss_inwg=0.0))
+    terminals = (DuctTerminal("T1", "T1N", 400, pressure_loss_inwg=0.0, pressure_loss_data_source="USER_PROVIDED", pressure_loss_source_reference="critical-path test fixture", pressure_loss_source_revision="fixture-1"), DuctTerminal("T2", "T2N", 400, pressure_loss_inwg=0.0, pressure_loss_data_source="USER_PROVIDED", pressure_loss_source_reference="critical-path test fixture", pressure_loss_source_revision="fixture-1"))
     if reverse:
         nodes, segments, terminals = tuple(reversed(nodes)), tuple(reversed(segments)), tuple(reversed(terminals))
     return DuctNetwork("PRESSURE", network_type, nodes, segments, terminals, "SRC")
@@ -85,7 +85,7 @@ def test_single_path_sums_straight_fitting_and_total_without_double_counting():
         "ONE", NetworkType.SUPPLY,
         (DuctNode("SRC", NodeType.SOURCE), DuctNode("T", NodeType.TERMINAL)),
         (DuctNetworkSegment("S1", "SRC", "T", 30, width_in=12, height_in=12, fitting_k=1.0),),
-        (DuctTerminal("TERM", "T", 500, pressure_loss_inwg=0.0),), "SRC",
+        (DuctTerminal("TERM", "T", 500, pressure_loss_inwg=0.0, pressure_loss_data_source="USER_PROVIDED", pressure_loss_source_reference="critical-path test fixture", pressure_loss_source_revision="fixture-1"),), "SRC",
     )
     network, sized = calculate(network)
     result = analyze_critical_path(network, sized)
@@ -385,6 +385,28 @@ def test_public_api_exports_analysis_function():
 
     assert duct_design.analyze_critical_path is analyze_critical_path
     assert "analyze_critical_path" in duct_design.__all__
+
+
+def test_explicit_zero_terminal_loss_without_provenance_is_not_complete():
+    network, sized = calculate()
+    zero_terminal = replace(
+        network.terminals[0],
+        pressure_loss_inwg=0.0,
+        pressure_loss_data_source=None,
+        pressure_loss_source_reference=None,
+        pressure_loss_source_revision=None,
+    )
+    network = replace(
+        network,
+        terminals=(zero_terminal, *network.terminals[1:]),
+    )
+
+    result = analyze_critical_path(network, sized)
+
+    assert not result.pressure_budget_complete
+    path = next(item for item in result.terminal_paths if item.terminal_id == zero_terminal.terminal_id)
+    assert path.terminal_pressure_loss_inwg == 0.0
+    assert path.total_loss_inwg is not None
 
 
 def test_terminal_pressure_accumulation_overflow_fails_closed():

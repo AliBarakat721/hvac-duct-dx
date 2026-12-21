@@ -114,7 +114,6 @@ def pressure_path_from_critical_path(
     if (
         terminal_path is not None
         and terminal_path.terminal_pressure_loss_inwg is not None
-        and terminal_path.terminal_pressure_loss_inwg > 0
     ):
         terminal_airflow_cfm = airflow_cfm
         if terminal_path.segment_losses:
@@ -131,15 +130,21 @@ def pressure_path_from_critical_path(
                     "Critical terminal path has no valid terminal airflow."
                 )
             terminal_airflow_cfm = terminal_segment.airflow_cfm
+        try:
+            terminal_source = PressureDataSource(terminal_path.terminal_pressure_data_source)
+        except (TypeError, ValueError):
+            terminal_source = PressureDataSource.UNKNOWN
         contributions.append(PressureContribution(
             component_id=f"{analysis.critical_terminal_id}:terminal",
             component_type=PressureComponentType.TERMINAL,
             pressure_loss=terminal_path.terminal_pressure_loss_inwg,
             pressure_unit=PressureUnit.IN_WG,
             airflow_cfm=terminal_airflow_cfm,
-            data_source=PressureDataSource.MANUFACTURER,
+            data_source=terminal_source,
             boundary=boundary,
             network_id=analysis.network_id,
+            source_reference=terminal_path.terminal_pressure_source_reference,
+            source_revision=terminal_path.terminal_pressure_source_revision,
         ))
     return FanPressurePath(
         path_id=path_id or f"{analysis.network_id}:{analysis.critical_terminal_id}",
@@ -199,6 +204,10 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         diagnostics.append(_component_diagnostic("invalid_fan_id", "Fan ID must be a non-empty string."))
     if not _finite_positive(fan_input.design_airflow_cfm):
         diagnostics.append(_component_diagnostic("invalid_design_airflow", "Design airflow must be finite and positive."))
+    if fan_input.supply_design_airflow_cfm is not None and not _finite_positive(fan_input.supply_design_airflow_cfm):
+        diagnostics.append(_component_diagnostic("invalid_supply_design_airflow", "Supply design airflow must be finite and positive."))
+    if fan_input.return_design_airflow_cfm is not None and not _finite_positive(fan_input.return_design_airflow_cfm):
+        diagnostics.append(_component_diagnostic("invalid_return_design_airflow", "Return design airflow must be finite and positive."))
     if not _finite_positive(fan_input.air_density_kg_m3):
         diagnostics.append(_component_diagnostic("invalid_air_density", "Air density must be finite and positive."))
     if not _finite_nonnegative(fan_input.inlet_velocity_fpm) or not _finite_nonnegative(fan_input.outlet_velocity_fpm):
@@ -211,6 +220,13 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         diagnostics.append(_component_diagnostic("invalid_system_type", "Fan system type is not supported."))
 
     inventory_complete = False
+    if not isinstance(fan_input.equipment_contributions, tuple) or any(
+        not isinstance(item, PressureContribution) for item in fan_input.equipment_contributions
+    ):
+        diagnostics.append(_component_diagnostic(
+            "invalid_equipment_contributions",
+            "Equipment contributions must be a tuple of typed PressureContribution records.",
+        ))
     if fan_input.boundary_inventory is None:
         diagnostics.append(_component_diagnostic(
             "fan-boundary-inventory-missing",
@@ -222,9 +238,18 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
             "Fan Boundary Inventory must be a typed FanBoundaryInventory instance.",
         ))
     else:
+        inventory_paths = tuple(selected_paths)
+        if fan_input.equipment_contributions:
+            inventory_paths += (FanPressurePath(
+                path_id=f"{fan_input.fan_id}:equipment",
+                system_type=FanSystemType.SUPPLY,
+                network_id=None,
+                design_airflow_cfm=fan_input.design_airflow_cfm,
+                contributions=fan_input.equipment_contributions,
+            ),)
         inventory_validation = validate_fan_boundary_inventory(
             fan_input.boundary_inventory,
-            tuple(selected_paths),
+            inventory_paths,
             expected_fan_id=fan_input.fan_id,
             expected_inlet_reference=fan_input.fan_inlet_reference,
             expected_outlet_reference=fan_input.fan_outlet_reference,
@@ -324,6 +349,19 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
             if component.reference_velocity_fpm is not None and not _finite_nonnegative(component.reference_velocity_fpm):
                 diagnostics.append(_component_diagnostic("invalid_reference_velocity", f"Component {component.component_id} reference velocity is invalid.", component.component_id, path.path_id))
                 continue
+            if component_type is PressureComponentType.TERMINAL and (
+                source is PressureDataSource.UNKNOWN
+                or not isinstance(component.source_reference, str)
+                or not component.source_reference.strip()
+                or not isinstance(component.source_revision, str)
+                or not component.source_revision.strip()
+            ):
+                diagnostics.append(_component_diagnostic(
+                    "missing_terminal_pressure_provenance",
+                    f"Terminal {component.component_id} pressure loss lacks valid source/reference/revision evidence.",
+                    component.component_id,
+                    path.path_id,
+                ))
             path_total += loss_inwg
             if boundary is BoundaryClassification.EXTERNAL:
                 path_external_total += loss_inwg
@@ -346,6 +384,41 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         else:
             diagnostics.append(_component_diagnostic("path_pressure_overflow", f"Path {path.path_id} pressure total is not finite.", path_id=path.path_id))
 
+    equipment_total = 0.0
+    equipment_external_total = 0.0
+    for component in fan_input.equipment_contributions:
+        if component.component_id in component_ids:
+            diagnostics.append(_component_diagnostic("duplicate_component_id", f"Duplicate pressure component ID {component.component_id}.", component.component_id))
+        component_ids.add(component.component_id)
+        if not _finite_nonnegative(component.pressure_loss) or not _finite_positive(component.airflow_cfm):
+            diagnostics.append(_component_diagnostic("invalid_equipment_pressure", f"Equipment component {component.component_id!r} requires finite non-negative pressure and positive airflow.", component.component_id))
+            continue
+        try:
+            loss_inwg = pressure_to_inwg(component.pressure_loss, component.pressure_unit)
+            component_type = PressureComponentType(component.component_type)
+            source = PressureDataSource(component.data_source)
+            boundary = BoundaryClassification(component.boundary)
+        except (FanPressureCalculationError, TypeError, ValueError) as exc:
+            diagnostics.append(_component_diagnostic("invalid_equipment_metadata", str(exc), component.component_id))
+            continue
+        equipment_total += loss_inwg
+        if boundary is BoundaryClassification.EXTERNAL:
+            equipment_external_total += loss_inwg
+        lines.append(PressureBudgetLine(
+            component_id=component.component_id,
+            component_type=component_type,
+            system_type=FanSystemType.COMPLETE,
+            pressure_loss_inwg=loss_inwg,
+            airflow_cfm=component.airflow_cfm,
+            data_source=source,
+            boundary=boundary,
+            network_id=component.network_id,
+            segment_id=component.segment_id,
+            reference_velocity_fpm=component.reference_velocity_fpm,
+            source_reference=component.source_reference,
+            source_revision=component.source_revision,
+        ))
+
     # Parallel terminal paths carry portions of fan airflow. Validate the sum
     # per airside system rather than requiring each branch to carry total flow.
     for path_type in required_types:
@@ -356,9 +429,22 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         ]
         if type_paths and _finite_positive(fan_input.design_airflow_cfm):
             path_airflow_total = math.fsum(path.design_airflow_cfm for path in type_paths)
+            target_airflow = (
+                fan_input.supply_design_airflow_cfm
+                if path_type is FanSystemType.SUPPLY
+                else fan_input.return_design_airflow_cfm
+            )
+            if target_airflow is None:
+                target_airflow = fan_input.design_airflow_cfm
+            if not _finite_positive(target_airflow):
+                diagnostics.append(_component_diagnostic(
+                    "invalid_side_design_airflow",
+                    f"{path_type.value} design airflow must be finite and positive.",
+                ))
+                continue
             if not math.isclose(
                 path_airflow_total,
-                fan_input.design_airflow_cfm,
+                target_airflow,
                 rel_tol=1e-3,
                 abs_tol=1.0,
             ):
@@ -366,8 +452,8 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
                     "path_airflow_mismatch",
                     (
                         f"Sum of {path_type.value} path airflows "
-                        f"({path_airflow_total:g} CFM) does not match fan design "
-                        f"airflow ({fan_input.design_airflow_cfm:g} CFM)."
+                        f"({path_airflow_total:g} CFM) does not match declared "
+                        f"{path_type.value} design airflow ({target_airflow:g} CFM)."
                     ),
                 ))
 
@@ -384,7 +470,7 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
     selected_critical_paths = [
         item for item in (supply_critical, return_critical) if item is not None
     ]
-    component_total = math.fsum(item[1] for item in selected_critical_paths)
+    component_total = math.fsum(item[1] for item in selected_critical_paths) + equipment_total
     # External static can be governed by a different branch when internal
     # equipment losses differ, so select external-only critical paths separately.
     external_critical_paths = [
@@ -392,11 +478,14 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         for paths in path_totals.values()
         if paths
     ]
-    external_total = math.fsum(item[2] for item in external_critical_paths)
+    external_total = math.fsum(item[2] for item in external_critical_paths) + equipment_external_total
 
     blocking_codes = {
         "invalid_fan_id",
         "invalid_design_airflow",
+        "invalid_supply_design_airflow",
+        "invalid_return_design_airflow",
+        "invalid_side_design_airflow",
         "invalid_air_density",
         "invalid_boundary_velocity",
         "invalid_system_type",
@@ -411,6 +500,10 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         "invalid_pressure_loss",
         "invalid_component_airflow",
         "invalid_component_metadata",
+        "invalid_equipment_contributions",
+        "invalid_equipment_pressure",
+        "invalid_equipment_metadata",
+        "missing_terminal_pressure_provenance",
         "invalid_reference_velocity",
             "path_pressure_overflow",
             "missing_pressure_contribution",
@@ -480,6 +573,12 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         lines=tuple(sorted(lines, key=lambda item: item.component_id)),
         diagnostics=tuple(sorted(diagnostics, key=lambda item: (item.code, item.path_id or "", item.component_id or "", item.message))),
         assumptions=assumptions,
+        equipment_pressure_loss_inwg=equipment_total if not has_blocking_diagnostics else None,
+        return_design_airflow_cfm=(
+            fan_input.return_design_airflow_cfm
+            if fan_input.return_design_airflow_cfm is not None
+            else None
+        ),
     )
 
 

@@ -861,8 +861,8 @@ def test_mixed_round_rectangular_critical_path_sums_each_shape_pressure_loss():
     network = DuctNetwork(
         source.network_id, source.network_type, source.nodes, segments,
         (
-            DuctTerminal("T1", "T1_NODE", 1000, pressure_loss_inwg=0.05),
-            DuctTerminal("T2", "T2_NODE", 1500, pressure_loss_inwg=0.08),
+            DuctTerminal("T1", "T1_NODE", 1000, pressure_loss_inwg=0.05, pressure_loss_data_source="MANUFACTURER", pressure_loss_source_reference="Diffuser catalog", pressure_loss_source_revision="rev-1"),
+            DuctTerminal("T2", "T2_NODE", 1500, pressure_loss_inwg=0.08, pressure_loss_data_source="MANUFACTURER", pressure_loss_source_reference="Diffuser catalog", pressure_loss_source_revision="rev-1"),
         ),
         source.source_node_id,
     )
@@ -997,7 +997,7 @@ def test_critical_path_includes_terminal_loss_and_marks_complete_budget():
 
     network = replace(
         _simple_network(),
-        terminals=(DuctTerminal("T1", "T1_NODE", 1000, pressure_loss_inwg=0.05),),
+        terminals=(DuctTerminal("T1", "T1_NODE", 1000, pressure_loss_inwg=0.05, pressure_loss_data_source="MANUFACTURER", pressure_loss_source_reference="Diffuser catalog", pressure_loss_source_revision="rev-1"),),
     )
     result = calculate_duct_network(network, _options())
     analysis = analyze_critical_path(network, result)
@@ -1078,7 +1078,7 @@ def test_explicit_return_critical_path_follows_grille_to_fan_direction():
             DuctNetworkSegment("RET-1", "GRILLE", "FAN", 30, fitting_k=0.5),
         ),
         terminals=(
-            DuctTerminal("RG-1", "GRILLE", 500, pressure_loss_inwg=0.03),
+            DuctTerminal("RG-1", "GRILLE", 500, pressure_loss_inwg=0.03, pressure_loss_data_source="MANUFACTURER", pressure_loss_source_reference="Return grille catalog", pressure_loss_source_revision="rev-1"),
         ),
         source_node_id="FAN",
         sink_node_id="FAN",

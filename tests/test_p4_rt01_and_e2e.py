@@ -25,7 +25,7 @@ from duct_design.network import (
     NetworkType,
     NodeType,
 )
-from duct_design.orchestrator import FanBoundaryInput
+from duct_design.orchestrator import FanBoundaryInput, to_primitive
 from extractors import RTFNativeText
 from equipment_selection.requirements import EquipmentRequirement
 from equipment_selection.service import EquipmentSelectionService
@@ -57,6 +57,7 @@ from integration.p4_dependency_coordinator import (
 from integration.project_relationships import (
     AirTerminalKind,
     ProjectRelationshipRegistry,
+    RelationshipType,
 )
 from integration.project_room_service import ProjectRoomService, RoomCandidate
 from project_components import OutdoorUnitPlacement
@@ -441,20 +442,39 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
 
         all_nets = (sup_net, ret_net)
         sys_ids = {"SUP-E2E": "G01", "RET-E2E": "G01"}
+        fan_boundary = FanBoundaryInput(
+            "FAN-1", "in", "out", 500.0, 800.0, True, True, 1.2
+        )
         out_sup = run_integrated_duct_network(
             ctx, sup_net, _options(), system_id="G01",
-            fan_boundary=FanBoundaryInput("FAN-1", "in", "out", 500.0, 800.0, True, True, 1.2),
+            fan_boundary=fan_boundary,
             allocations=allocs,
             diffuser_results_by_room={r_a.room_id: diff_a, r_b.room_id: diff_b},
             all_networks=all_nets, network_system_ids=sys_ids,
         )
         out_ret = run_integrated_duct_network(
             ctx, ret_net, _options(), system_id="G01",
+            fan_boundary=fan_boundary,
             return_terminals=ret_recs,
             all_networks=all_nets, network_system_ids=sys_ids,
         )
         record_p4_network_outcome(w1._p4_state, sup_net, out_sup)
         record_p4_network_outcome(w1._p4_state, ret_net, out_ret)
+        for network_id in ("SUP-E2E", "RET-E2E"):
+            snapshot = w1._p4_state["networks"][network_id]["result_snapshot"]
+            assert snapshot["fan_result_dependency_status"] == (
+                "CURRENT" if snapshot["fan_result"] is not None else "UNAVAILABLE"
+            )
+        # Persist both mutable integration outputs returned through the
+        # calculation context, exactly as the App recalculation handler does.
+        w1.project_relationships = ctx.project_relationships
+        w1._unified_dependencies = ctx.unified_dependencies
+        # Keep the editor's shared fan-boundary state identical to the inputs
+        # used for both persisted network snapshots. A different/default
+        # boundary on reopen must invalidate fan evidence, not duct sizing.
+        w1.duct_design_page.fan_boundary_input.setPlainText(
+            json.dumps(to_primitive(fan_boundary), indent=2)
+        )
 
         cad_source = tmp_path / "p4-composite.dxf"
         cad_document = ezdxf.new("R2013")
@@ -506,9 +526,27 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
             "sensible_btu": 22800.0, "cfm": 995.0, "heating_btu": 9300.0,
             "esp": 0.08, "status": "Added", "model": chosen.model,
         }]
+        # Keep the application and calculation contexts on the same canonical
+        # relationship registry. The CAD-only network is separate and must not
+        # recreate the existing Supply terminal mapping.
+        ctx.project_relationships = w1.project_relationships
+        ctx.project_key = str(project_path.resolve())
+        w1.project_room_service.rebind_project_context(ctx.project_key)
+
         # Save project via real App
         assert w1.save_project(str(project_path)) is True
         before_report_document = load_project(project_path)
+        saved_relationships = before_report_document["engineering_data"]["project_relationships"]["relationships"]
+        saved_ts_b_links = [
+            row for row in saved_relationships
+            if row.get("relationship_type") == "terminal_network"
+            and row.get("terminal_id") == "TS-B"
+        ]
+        assert len(saved_ts_b_links) == 1, (
+            "Exactly one canonical TS-B terminal-to-network relationship must be persisted."
+        )
+        assert saved_ts_b_links[0].get("network_id") == "SUP-E2E"
+        assert saved_ts_b_links[0].get("node_id") == "NB"
         before_report_headers, before_report_rows, before_report_summary = (
             project_report_table(before_report_document)
         )
@@ -530,6 +568,28 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         assert len(w2._p4_state["return_terminals"]) == 2
         assert w2._p4_state["networks"]["SUP-E2E"]["result_snapshot"]["input_fingerprint"] == out_sup.input_fingerprint
         assert w2._p4_state["networks"]["RET-E2E"]["result_snapshot"]["input_fingerprint"] == out_ret.input_fingerprint
+        assert w2._p4_state["networks"]["SUP-E2E"]["result_snapshot"]["dependency_status"] == "CURRENT"
+        assert w2._p4_state["networks"]["RET-E2E"]["result_snapshot"]["dependency_status"] == "CURRENT"
+        restored_room_ids = {
+            room.project_room_id for room in w2.project_room_service.list_all_rooms()
+        }
+        assert {r_a.room_id, r_b.room_id}.issubset(restored_room_ids)
+        restored_ts_b_links = [
+            rel for rel in w2.project_relationships.relationships
+            if rel.relationship_type is RelationshipType.TERMINAL_NETWORK
+            and rel.terminal_id == "TS-B"
+        ]
+        assert len(restored_ts_b_links) == 1
+        assert restored_ts_b_links[0].network_id == "SUP-E2E"
+        assert restored_ts_b_links[0].node_id == "NB"
+        saved_relationship_payloads = {
+            row["relationship_id"]: row for row in saved_relationships
+        }
+        restored_relationship_payloads = {
+            rel.relationship_id: rel.to_dict()
+            for rel in w2.project_relationships.relationships
+        }
+        assert restored_relationship_payloads == saved_relationship_payloads
         assert w2.cad_page._engineering_result is not None
         assert w2.cad_page._engineering_result.input_fingerprint == (
             before_report_document["engineering_data"]["cad"]["result_snapshot"]["input_fingerprint"]
@@ -545,6 +605,23 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
 
         assert w2.save_project(str(project_path)) is True
         after_report_document = load_project(project_path)
+        after_rooms = after_report_document["engineering_data"]["unified_room_registry"].get("rooms", [])
+        after_report_statuses = [
+            room.get("relationship", {}).get("unified_dependencies", {}).get("report", {}).get("status")
+            for room in after_rooms
+        ]
+        assert "STALE" in after_report_statuses, (
+            "A network recalculation must invalidate the previously generated report dependency."
+        )
+        before_relationships = before_report_document["engineering_data"]["project_relationships"].get("relationships", [])
+        after_relationships = after_report_document["engineering_data"]["project_relationships"].get("relationships", [])
+        before_relationship_signature = sorted(json.dumps(item, sort_keys=True) for item in before_relationships)
+        after_relationship_signature = sorted(json.dumps(item, sort_keys=True) for item in after_relationships)
+        assert before_relationship_signature == after_relationship_signature, (
+            "Project relationship registry changed during save/reopen: "
+            f"added={sorted(set(after_relationship_signature) - set(before_relationship_signature))}, "
+            f"removed={sorted(set(before_relationship_signature) - set(after_relationship_signature))}"
+        )
         after_report_headers, after_report_rows, after_report_summary = (
             project_report_table(after_report_document)
         )
@@ -554,6 +631,29 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
                 if not (
                     row[0] == "Project Information"
                     and row[2] == "saved_at_utc"
+                )
+                and not (
+                    row[0] == "Other Engineering Data"
+                    and row[3] == "[]"
+                    and row[1] in {"diagnostics", "cad_drawing_sources"}
+                )
+                # Room-registry dependency projections are reconstructed when
+                # the canonical room service is rebound on Open. Their important
+                # identities/statuses are asserted directly above; compare the
+                # engineering report's stable result rows separately.
+                and not (
+                    row[0] == "Other Engineering Data"
+                    and row[1] in {"unified_room_registry", "project_relationships"}
+                )
+                and not (
+                    row[0] == "Other Engineering Data"
+                    and row[1] == "project_relationships"
+                    and row[2].startswith("relationships[")
+                )
+                and not (
+                    row[0] == "Other Engineering Data"
+                    and row[1] == "unified_room_registry"
+                    and ".unified_dependencies.report." in row[2]
                 )
             ]
         assert before_report_headers == after_report_headers

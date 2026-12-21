@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
+import math
 from typing import Any, Mapping
 
 from diffuser_selection import DiffuserSelectionResult, DiffuserSelectionStatus
@@ -25,6 +26,8 @@ from duct_design.fitting.models import (
 )
 from duct_design.network import DuctNetwork
 from duct_design.orchestrator import FanBoundaryInput, fan_boundary_from_mapping, network_from_mapping, to_primitive
+from duct_design.air_density import validate_air_density
+from duct_design.fan.system_budget import calculate_complete_system_pressure_budget
 from integration.airflow_allocation import AirflowAllocationRecord
 from integration.cad_relationship_adapters import (
     CadDrawingIdentity,
@@ -67,6 +70,18 @@ class CadP4ApplicationError(ValueError):
 class CadP4ApplicationResult:
     network: DuctNetwork
     outcome: Any
+    relationships: Any
+    p4_state: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class CadP4SystemCalculationResult:
+    system_id: str
+    supply_network_id: str
+    return_network_id: str
+    supply_outcome: Any
+    return_outcome: Any
+    fan_result: Any
     relationships: Any
     p4_state: dict[str, Any]
 
@@ -582,9 +597,198 @@ def recalculate_p4_network(
     )
 
 
+def recalculate_p4_system(
+    ctx: ProjectEquipmentContext,
+    p4_state: Mapping[str, Any],
+    *,
+    network_id: str,
+    options: DuctDesignOptions | None = None,
+    fan_boundary: FanBoundaryInput | None = None,
+    cad_drawings: tuple[CadDrawingContext, ...] | None = None,
+) -> CadP4SystemCalculationResult | None:
+    """Recalculate both airside networks and persist one composed fan budget.
+
+    Returns None when the selected system does not yet have exactly one Supply
+    and one Return network, allowing the UI to keep the single-network workflow
+    during staged project setup. Once both exist, missing provenance or fan
+    boundary evidence is a hard block rather than a partial system-level pass.
+    """
+    target_id = str(network_id or "").strip()
+    if not target_id:
+        raise CadP4ApplicationError("Select a canonical P4 network to recalculate.")
+    networks, system_ids = _persisted_networks(p4_state)
+    by_id = {item.network_id: item for item in networks}
+    selected = by_id.get(target_id)
+    if selected is None:
+        raise CadP4ApplicationError(f"Canonical P4 network {target_id!r} is unavailable.")
+    system_id = system_ids[target_id]
+    system_networks = [
+        item for item in networks if system_ids.get(item.network_id) == system_id
+    ]
+    supply_networks = [item for item in system_networks if item.network_type.value == "SUPPLY"]
+    return_networks = [item for item in system_networks if item.network_type.value == "RETURN"]
+    if not supply_networks or not return_networks:
+        return None
+    if len(supply_networks) != 1 or len(return_networks) != 1:
+        raise CadP4ApplicationError(
+            f"System {system_id!r} has {len(supply_networks)} Supply and "
+            f"{len(return_networks)} Return networks. Complete fan composition "
+            "requires one explicitly grouped Supply/Return pair per fan."
+        )
+    supply_network = supply_networks[0]
+    return_network = return_networks[0]
+    entries = p4_state.get("networks") or {}
+    supply_entry = entries.get(supply_network.network_id)
+    return_entry = entries.get(return_network.network_id)
+    if not isinstance(supply_entry, Mapping) or not isinstance(return_entry, Mapping):
+        raise CadP4ApplicationError("Both Supply and Return networks require saved calculation inputs.")
+    supply_options, supply_fittings, supply_boundary = _saved_calculation_inputs(supply_entry)
+    return_options, return_fittings, return_boundary = _saved_calculation_inputs(return_entry)
+    selected_boundary = fan_boundary or supply_boundary
+    if to_primitive(selected_boundary) != to_primitive(fan_boundary or return_boundary):
+        raise CadP4ApplicationError(
+            "Supply and Return networks do not share the same explicit fan-boundary inventory."
+        )
+    if selected_boundary.inventory is None:
+        raise CadP4ApplicationError(
+            "A reviewed FanBoundaryInventory is required before composing complete-system ESP."
+        )
+    effective_options = options
+    previous_dependencies = deepcopy(ctx.unified_dependencies)
+    previous_relationships = ctx.project_relationships
+    previous_room_snapshot = ctx.project_room_service.create_snapshot()
+    try:
+        supply_result = recalculate_p4_network(
+            ctx,
+            p4_state,
+            network_id=supply_network.network_id,
+            options=effective_options or supply_options,
+            fittings=supply_fittings,
+            fan_boundary=selected_boundary,
+            cad_drawings=cad_drawings,
+        )
+        return_result = recalculate_p4_network(
+            ctx,
+            supply_result.p4_state,
+            network_id=return_network.network_id,
+            options=effective_options or return_options,
+            fittings=return_fittings,
+            fan_boundary=selected_boundary,
+            cad_drawings=cad_drawings,
+        )
+        supply_calc = supply_result.outcome.engineering_result
+        return_calc = return_result.outcome.engineering_result
+        if supply_result.outcome.dependency_status != "CURRENT" or return_result.outcome.dependency_status != "CURRENT":
+            raise CadP4ApplicationError("Supply or Return network dependencies are stale.")
+        selections = tuple(
+            item for item in ctx.confirmed_selections.values()
+            if str(getattr(item, "system_id", "")) == system_id
+        )
+        if not selections:
+            raise CadP4ApplicationError(
+                f"System {system_id!r} has no confirmed equipment operating point."
+            )
+        equipment_flows = []
+        for selection in selections:
+            evidence = getattr(selection, "available_esp_provenance", {}) or {}
+            flow = evidence.get("airflow_cfm") if isinstance(evidence, Mapping) else None
+            if (
+                not isinstance(evidence, Mapping)
+                or evidence.get("status") != "VERIFIED_CATALOG_OPERATING_POINT"
+                or isinstance(flow, bool)
+                or not isinstance(flow, (int, float))
+                or not math.isfinite(float(flow))
+                or float(flow) <= 0
+            ):
+                raise CadP4ApplicationError(
+                    f"Equipment {getattr(selection, 'equipment_id', 'unknown')!r} "
+                    "has no verified fan operating-point airflow."
+                )
+            equipment_flows.append(float(flow))
+        design_airflow_cfm = math.fsum(equipment_flows)
+        supply_airflow_cfm = float(supply_calc.network_result.calculated_airflow_cfm)
+        return_airflow_cfm = float(return_calc.network_result.calculated_airflow_cfm)
+        if not math.isclose(supply_airflow_cfm, design_airflow_cfm, rel_tol=1e-3, abs_tol=1.0):
+            raise CadP4ApplicationError(
+                f"Supply network airflow {supply_airflow_cfm:g} CFM does not match "
+                f"the confirmed equipment operating point {design_airflow_cfm:g} CFM."
+            )
+        density_kg_m3 = validate_air_density(
+            selected_boundary.air_density_kg_m3,
+            selected_boundary.air_density_unit,
+        )
+        fan_result = calculate_complete_system_pressure_budget(
+            supply_calc.critical_path,
+            return_calc.critical_path,
+            fan_id=selected_boundary.fan_id,
+            design_airflow_cfm=design_airflow_cfm,
+            supply_airflow_cfm=supply_airflow_cfm,
+            return_airflow_cfm=return_airflow_cfm,
+            fan_inlet_reference=selected_boundary.inlet_reference,
+            fan_outlet_reference=selected_boundary.outlet_reference,
+            air_density_kg_m3=density_kg_m3,
+            inlet_velocity_fpm=selected_boundary.inlet_velocity_fpm,
+            outlet_velocity_fpm=selected_boundary.outlet_velocity_fpm,
+            boundaries_defined=selected_boundary.boundaries_defined,
+            boundary_inventory=selected_boundary.inventory,
+            equipment_contributions=selected_boundary.equipment_contributions,
+        )
+        fan_status = getattr(fan_result.status, "value", str(fan_result.status))
+        fan_budget_dependency_status = (
+            "BLOCKED" if fan_status == "INCOMPLETE" else "CURRENT"
+        )
+        fan_budget_block_reason = (
+            (
+                "; ".join(item.message for item in fan_result.diagnostics)
+                or "Required fan pressure evidence is incomplete"
+            )
+            if fan_status == "INCOMPLETE" else None
+        )
+        next_state = return_result.p4_state
+        next_state.setdefault("system_fan_budgets", {})[system_id] = {
+            "system_id": system_id,
+            "fan_id": selected_boundary.fan_id,
+            "supply_network_id": supply_network.network_id,
+            "return_network_id": return_network.network_id,
+            "supply_input_fingerprint": supply_result.outcome.input_fingerprint,
+            "return_input_fingerprint": return_result.outcome.input_fingerprint,
+            "dependency_status": fan_budget_dependency_status,
+            "stale_reason": fan_budget_block_reason,
+            "fan_result": to_primitive(fan_result),
+        }
+    except Exception:
+        ctx.unified_dependencies.clear()
+        ctx.unified_dependencies.update(previous_dependencies)
+        ctx.project_relationships = previous_relationships
+        ctx.project_room_service.restore_snapshot(previous_room_snapshot)
+        raise
+    return CadP4SystemCalculationResult(
+        system_id=system_id,
+        supply_network_id=supply_network.network_id,
+        return_network_id=return_network.network_id,
+        supply_outcome=supply_result.outcome,
+        return_outcome=return_result.outcome,
+        fan_result=fan_result,
+        relationships=ctx.project_relationships,
+        p4_state=next_state,
+    )
+
+
 __all__ = [
     "CadP4ApplicationError",
     "CadP4ApplicationResult",
+    "CadP4SystemCalculationResult",
     "integrate_cad_network_into_p4",
     "recalculate_p4_network",
+    "recalculate_p4_system",
+]
+
+
+__all__ = [
+    "CadP4ApplicationError",
+    "CadP4ApplicationResult",
+    "CadP4SystemCalculationResult",
+    "integrate_cad_network_into_p4",
+    "recalculate_p4_network",
+    "recalculate_p4_system",
 ]

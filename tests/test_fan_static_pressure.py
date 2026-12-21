@@ -254,7 +254,12 @@ def test_critical_path_adapter_reuses_straight_and_fitting_losses_once():
         "N", NetworkType.SUPPLY,
         (DuctNode("SRC", NodeType.SOURCE), DuctNode("TERM", NodeType.TERMINAL)),
         (DuctNetworkSegment("S1", "SRC", "TERM", 30, width_in=12, height_in=12, fitting_k=0.5),),
-        (DuctTerminal("T1", "TERM", 1000, pressure_loss_inwg=0.0),), "SRC",
+        (DuctTerminal(
+            "T1", "TERM", 1000, pressure_loss_inwg=0.0,
+            pressure_loss_data_source="CALCULATED",
+            pressure_loss_source_reference="Explicit zero-loss adapter fixture",
+            pressure_loss_source_revision="test-v1",
+        ),), "SRC",
     )
     options = DuctDesignOptions(max_velocity_fpm=100000, max_friction_inwg_100ft=10, min_width_in=8, max_width_in=12, min_height_in=8, max_height_in=12)
     sized = calculate_duct_network(network, options)
@@ -262,7 +267,7 @@ def test_critical_path_adapter_reuses_straight_and_fitting_losses_once():
     supply = pressure_path_from_critical_path(analysis, airflow_cfm=1000)
     result = calculate_fan_pressure(fan_input(FanSystemType.SUPPLY, [supply]))
     sized_segment = sized.segments[0].sizing_result
-    assert len(result.lines) == 2
+    assert len(result.lines) == 3
     assert result.component_pressure_loss_inwg == pytest.approx(sized_segment.total_modeled_loss_inwg)
     assert result.component_pressure_loss_inwg != pytest.approx(sized_segment.straight_friction_loss_inwg + sized_segment.fitting_loss_inwg + sized_segment.total_modeled_loss_inwg)
 
@@ -272,7 +277,10 @@ def test_critical_path_adapter_includes_terminal_pressure_loss():
         "N-TERMINAL", NetworkType.SUPPLY,
         (DuctNode("SRC", NodeType.SOURCE), DuctNode("TERM", NodeType.TERMINAL)),
         (DuctNetworkSegment("S1", "SRC", "TERM", 30, width_in=12, height_in=12),),
-        (DuctTerminal("T1", "TERM", 1000, pressure_loss_inwg=0.15),), "SRC",
+        (DuctTerminal("T1", "TERM", 1000, pressure_loss_inwg=0.15,
+            pressure_loss_data_source="MANUFACTURER",
+            pressure_loss_source_reference="Diffuser manufacturer catalog",
+            pressure_loss_source_revision="rev-1"),), "SRC",
     )
     options = DuctDesignOptions(max_velocity_fpm=100000, max_friction_inwg_100ft=10, min_width_in=8, max_width_in=12, min_height_in=8, max_height_in=12)
     sized = calculate_duct_network(network, options)

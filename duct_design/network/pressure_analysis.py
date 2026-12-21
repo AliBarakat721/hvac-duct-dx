@@ -48,6 +48,9 @@ class PressureTerminalPath:
     total_loss_inwg: float | None
     terminal_pressure_loss_inwg: float | None = None
     difference_from_critical_inwg: float | None = None
+    terminal_pressure_data_source: str | None = None
+    terminal_pressure_source_reference: str | None = None
+    terminal_pressure_source_revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -243,6 +246,9 @@ def analyze_critical_path(
                 fitting_loss_inwg=None,
                 total_loss_inwg=None,
                 terminal_pressure_loss_inwg=terminal.pressure_loss_inwg,
+                terminal_pressure_data_source=terminal.pressure_loss_data_source,
+                terminal_pressure_source_reference=terminal.pressure_loss_source_reference,
+                terminal_pressure_source_revision=terminal.pressure_loss_source_revision,
             ))
             continue
         straight = _sum_losses(tuple(item.straight_loss_inwg for item in segment_losses))
@@ -270,6 +276,18 @@ def analyze_critical_path(
             pressure_budget_complete = False
             terminal_loss = None
             total = None
+        if terminal_loss is not None and not (
+            isinstance(terminal.pressure_loss_data_source, str)
+            and terminal.pressure_loss_data_source.strip()
+            and isinstance(terminal.pressure_loss_source_reference, str)
+            and terminal.pressure_loss_source_reference.strip()
+            and isinstance(terminal.pressure_loss_source_revision, str)
+            and terminal.pressure_loss_source_revision.strip()
+        ):
+            # A zero loss is still an engineering input and must be sourced;
+            # otherwise it could hide a missing terminal resistance. Preserve
+            # the duct analysis, but do not claim a complete pressure budget.
+            pressure_budget_complete = False
         if total is not None and terminal_loss is not None:
             combined_total = _sum_losses((total, float(terminal_loss)))
             if combined_total is None:
@@ -293,6 +311,9 @@ def analyze_critical_path(
             terminal_pressure_loss_inwg=(
                 float(terminal_loss) if terminal_loss is not None else None
             ),
+            terminal_pressure_data_source=terminal.pressure_loss_data_source,
+            terminal_pressure_source_reference=terminal.pressure_loss_source_reference,
+            terminal_pressure_source_revision=terminal.pressure_loss_source_revision,
         ))
 
     complete_paths = [item for item in terminal_paths if item.total_loss_inwg is not None]

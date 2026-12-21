@@ -1066,6 +1066,7 @@ def _validate_p4_state(
     state = _require_object(raw, "engineering_data.p4_state")
     allowed_keys = {
         "airflow_allocations", "return_terminals", "diffuser_results", "networks",
+        "system_fan_budgets",
     }
     unknown = set(state) - allowed_keys
     if unknown:
@@ -1168,6 +1169,73 @@ def _validate_p4_state(
                 if not isinstance(fp_val, str) or not fp_val.strip():
                     raise ProjectFileError(
                         f"p4_state.networks[{net_id!r}].result_snapshot.{fp_key} is required.")
+
+
+    system_budgets = state.get("system_fan_budgets", {})
+    if not isinstance(system_budgets, dict):
+        raise ProjectFileError("p4_state.system_fan_budgets must be an object.")
+    for system_id, raw_budget in system_budgets.items():
+        if not isinstance(system_id, str) or not system_id.strip():
+            raise ProjectFileError("p4_state.system_fan_budgets keys must be non-empty system IDs.")
+        budget = _require_object(raw_budget, f"p4_state.system_fan_budgets[{system_id!r}]")
+        if str(budget.get("system_id") or "") != system_id:
+            raise ProjectFileError(
+                f"p4_state.system_fan_budgets[{system_id!r}].system_id mismatch."
+            )
+        supply_id = budget.get("supply_network_id")
+        return_id = budget.get("return_network_id")
+        if supply_id not in parsed_networks or return_id not in parsed_networks:
+            raise ProjectFileError(
+                f"p4_state.system_fan_budgets[{system_id!r}] references missing Supply/Return networks."
+            )
+        if (
+            parsed_networks[supply_id].network_type.value != "SUPPLY"
+            or parsed_networks[return_id].network_type.value != "RETURN"
+            or str(networks[supply_id].get("system_id") or "") != system_id
+            or str(networks[return_id].get("system_id") or "") != system_id
+        ):
+            raise ProjectFileError(
+                f"p4_state.system_fan_budgets[{system_id!r}] must reference the matching Supply/Return pair."
+            )
+        dependency_status = budget.get("dependency_status")
+        if dependency_status not in DEPENDENCY_STATUSES:
+            raise ProjectFileError(
+                f"p4_state.system_fan_budgets[{system_id!r}] has invalid dependency_status."
+            )
+        fan_result = _require_object(
+            budget.get("fan_result"),
+            f"p4_state.system_fan_budgets[{system_id!r}].fan_result",
+        )
+        if str(fan_result.get("fan_id") or "") != str(budget.get("fan_id") or ""):
+            raise ProjectFileError(
+                f"p4_state.system_fan_budgets[{system_id!r}] fan_id does not match its result."
+            )
+        if fan_result.get("fesp_is_authoritative") is not False:
+            raise ProjectFileError(
+                f"p4_state.system_fan_budgets[{system_id!r}] cannot claim certified/authoritative FESP."
+            )
+        if dependency_status == "CURRENT" and fan_result.get("status") == "INCOMPLETE":
+            raise ProjectFileError(
+                f"Current system fan budget {system_id!r} cannot contain an INCOMPLETE fan result."
+            )
+        if dependency_status == "CURRENT":
+            for network_id, fp_key in (
+                (supply_id, "supply_input_fingerprint"),
+                (return_id, "return_input_fingerprint"),
+            ):
+                snapshot = networks[network_id].get("result_snapshot")
+                if not isinstance(snapshot, Mapping):
+                    raise ProjectFileError(
+                        f"Current system fan budget {system_id!r} requires current network snapshots."
+                    )
+                if snapshot.get("dependency_status") != "CURRENT":
+                    raise ProjectFileError(
+                        f"Current system fan budget {system_id!r} references a stale network."
+                    )
+                if budget.get(fp_key) != snapshot.get("input_fingerprint"):
+                    raise ProjectFileError(
+                        f"Current system fan budget {system_id!r} has stale {fp_key}."
+                    )
 
     if relationships is not None and parsed_networks:
         reg = ProjectRelationshipRegistry.from_dict(relationships)

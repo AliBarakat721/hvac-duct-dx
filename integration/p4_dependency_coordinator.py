@@ -12,7 +12,7 @@ import math
 from typing import Any
 
 from duct_design.network import DuctNetwork, NetworkType, validate_network
-from duct_design.orchestrator import to_primitive
+from duct_design.orchestrator import network_from_mapping, to_primitive
 from integration.airflow_allocation import AirflowAllocationRecord
 from integration.dependency_invalidation import (
     DEPENDENCY_STATUSES,
@@ -39,6 +39,8 @@ def empty_p4_state() -> dict[str, Any]:
         "return_terminals": [],
         "diffuser_results": {},
         "networks": {},
+        "system_fan_budgets": {},
+
     }
 
 
@@ -110,11 +112,23 @@ def _stale_p4_results(
                     rec["diffuser_result"]["dependency_reason"] = reason
     if stale_duct:
         networks = p4_state.setdefault("networks", {})
+        affected_systems = set()
         for net_id in network_ids:
             entry = networks.get(net_id)
-            if isinstance(entry, dict) and isinstance(entry.get("result_snapshot"), dict):
-                entry["result_snapshot"]["dependency_status"] = "STALE"
-                entry["result_snapshot"]["stale_reason"] = reason
+            if isinstance(entry, dict):
+                system_id = str(entry.get("system_id") or "").strip()
+                if system_id:
+                    affected_systems.add(system_id)
+                if isinstance(entry.get("result_snapshot"), dict):
+                    entry["result_snapshot"]["dependency_status"] = "STALE"
+                    entry["result_snapshot"]["stale_reason"] = reason
+        system_budgets = p4_state.get("system_fan_budgets")
+        if isinstance(system_budgets, dict):
+            for system_id in affected_systems:
+                budget = system_budgets.get(system_id)
+                if isinstance(budget, dict):
+                    budget["dependency_status"] = "STALE"
+                    budget["stale_reason"] = reason
 
 
 def _invalidate_room_nodes(
@@ -185,6 +199,10 @@ def record_p4_network_outcome(
         "result_fingerprint_schema": calc.result_fingerprint_schema,
         "dependency_status": outcome.dependency_status,
         "stale_reason": outcome.stale_reason,
+        "fan_result_dependency_status": (
+            "CURRENT" if calc.fan_result is not None else "UNAVAILABLE"
+        ),
+        "fan_result_stale_reason": None,
         "mapped_room_ids": list(outcome.mapped_room_ids),
         "terminal_mappings": deepcopy(list(outcome.terminal_mappings)),
         "provenance": deepcopy(dict(outcome.provenance)),
@@ -195,6 +213,11 @@ def record_p4_network_outcome(
         "fitting_results": to_primitive(calc.fitting_results),
         "fan_result": to_primitive(calc.fan_result) if calc.fan_result else None,
     }
+    # Any network recalculation invalidates the composed fan budget for its system.
+    # It must be recomputed from the current Supply and Return snapshots.
+    system_budgets = p4_state.get("system_fan_budgets")
+    if isinstance(system_budgets, dict):
+        system_budgets.pop(outcome.system_id, None)
     p4_state.setdefault("networks", {})[network.network_id] = {
         "system_id": outcome.system_id,
         "network": to_primitive(network),
@@ -362,6 +385,90 @@ def update_p4_return_terminal_airflow(
     return record.network_id
 
 
+def update_p4_return_terminal_pressure_loss(
+    p4_state: dict[str, Any],
+    *,
+    system_id: str,
+    return_grille_id: str,
+    pressure_loss_inwg: float,
+    data_source: str,
+    source_reference: str,
+    source_revision: str,
+) -> str:
+    """Persist one explicitly sourced return-grille pressure loss and stale its network."""
+    if isinstance(pressure_loss_inwg, bool):
+        raise ValueError("Return terminal pressure loss must be finite and non-negative.")
+    try:
+        loss = float(pressure_loss_inwg)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Return terminal pressure loss must be finite and non-negative.") from exc
+    if not math.isfinite(loss) or loss < 0:
+        raise ValueError("Return terminal pressure loss must be finite and non-negative.")
+    source = str(data_source or "").strip().upper()
+    if source not in {"MANUFACTURER", "MEASURED", "CALCULATED", "USER_PROVIDED"}:
+        raise ValueError("Choose MANUFACTURER, MEASURED, CALCULATED, or USER_PROVIDED evidence.")
+    reference = str(source_reference or "").strip()
+    revision = str(source_revision or "").strip()
+    if not reference or not revision:
+        raise ValueError("Return terminal pressure evidence requires a source reference and revision.")
+
+    system = str(system_id or "").strip()
+    grille = str(return_grille_id or "").strip()
+    records = p4_state.get("return_terminals")
+    if not system or not grille or not isinstance(records, list):
+        raise ValueError("System ID, return grille ID, and P4 return records are required.")
+    matches = [
+        (index, raw) for index, raw in enumerate(records)
+        if isinstance(raw, Mapping)
+        and str(raw.get("system_id") or "") == system
+        and str(raw.get("return_grille_id") or "") == grille
+    ]
+    if len(matches) != 1:
+        raise ValueError(
+            f"Expected exactly one P4 return record for {system!r}/{grille!r}; found {len(matches)}."
+        )
+    index, raw = matches[0]
+    from integration.duct_network_integration import ReturnAirTerminalRecord
+    record = ReturnAirTerminalRecord.from_dict(raw)
+    if not record.network_id or not record.terminal_id:
+        raise ValueError("Map the return grille to a canonical network terminal before editing pressure loss.")
+    updated = replace(
+        record,
+        pressure_loss_inwg=loss,
+        pressure_loss_provenance={
+            "source": source,
+            "reference": reference,
+            "revision": revision,
+        },
+        revision=record.revision + 1,
+    )
+    networks = p4_state.get("networks")
+    entry = networks.get(record.network_id) if isinstance(networks, dict) else None
+    if not isinstance(entry, dict) or not isinstance(entry.get("network"), Mapping):
+        raise ValueError(f"Canonical return network {record.network_id!r} is unavailable.")
+    network = network_from_mapping(entry["network"])
+    if (
+        network.network_type is not NetworkType.RETURN
+        or str(entry.get("system_id") or "") != system
+        or record.terminal_id not in {item.terminal_id for item in network.terminals}
+    ):
+        raise ValueError(
+            "Return pressure evidence must target a mapped terminal in the matching RETURN network."
+        )
+    records[index] = updated.to_dict()
+    snapshot = entry.get("result_snapshot")
+    if isinstance(snapshot, dict):
+        snapshot["dependency_status"] = "STALE"
+        snapshot["stale_reason"] = (
+            f"Return pressure loss for grille {grille!r} changed to {loss:g} in.w.g.; "
+            "recalculate the RETURN network and complete system fan budget."
+        )
+    system_budgets = p4_state.get("system_fan_budgets")
+    if isinstance(system_budgets, dict):
+        system_budgets.pop(system, None)
+    return record.network_id
+
+
 def set_p4_return_terminals(
     p4_state: dict[str, Any],
     return_terminals: Sequence[ReturnAirTerminalRecord],
@@ -372,6 +479,33 @@ def set_p4_return_terminals(
 # ---------------------------------------------------------------------------
 # Dependency-aware invalidation handlers covering all 15 P4.4 events
 # ---------------------------------------------------------------------------
+
+def invalidate_for_airflow_allocation_change(
+    ctx: ProjectEquipmentContext,
+    p4_state: dict[str, Any],
+    *,
+    affected_room_ids: Sequence[str],
+    reason: str,
+) -> set[str]:
+    """Invalidate P4 result snapshots for changed room airflow allocations.
+
+    ``apply_room_airflow_allocations`` is the authoritative dependency-graph
+    invalidation path. This coordinator function synchronizes its downstream
+    P4 UI/result projections and covers both Supply and Return networks
+    without incrementing the dependency graph a second time.
+    """
+    rooms = {str(room_id) for room_id in affected_room_ids if room_id}
+    networks = _affected_networks_for_rooms(ctx, p4_state, rooms)
+    _stale_p4_results(
+        p4_state,
+        room_ids=rooms,
+        network_ids=networks,
+        stale_diffuser=True,
+        stale_duct=True,
+        reason=reason,
+    )
+    return networks
+
 
 def invalidate_for_equipment_change(
     ctx: ProjectEquipmentContext,
@@ -583,6 +717,7 @@ def invalidate_for_cad_change(
 
 __all__ = [
     "empty_p4_state",
+    "invalidate_for_airflow_allocation_change",
     "invalidate_for_cad_change",
     "invalidate_for_diffuser_change",
     "invalidate_for_equipment_change",

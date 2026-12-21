@@ -174,8 +174,19 @@ class ReturnAirTerminalRecord:
     project_key: str | None = None
     revision: int = 1
     provenance: Mapping[str, Any] = field(default_factory=dict)
+    pressure_loss_inwg: float | None = None
+    pressure_loss_provenance: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        if self.pressure_loss_inwg is not None and (
+            isinstance(self.pressure_loss_inwg, bool)
+            or not isinstance(self.pressure_loss_inwg, (int, float))
+            or not math.isfinite(self.pressure_loss_inwg)
+            or self.pressure_loss_inwg < 0
+        ):
+            raise DuctNetworkIntegrationError("Return terminal pressure loss must be finite and non-negative in.w.g.")
+        if not isinstance(self.pressure_loss_provenance, Mapping):
+            raise DuctNetworkIntegrationError("Return terminal pressure-loss provenance must be an object.")
         if not str(self.return_grille_id or "").strip():
             raise DuctNetworkIntegrationError("return_grille_id is required.")
         if not str(self.project_room_id or "").strip():
@@ -216,6 +227,8 @@ class ReturnAirTerminalRecord:
             "source": self.source,
             "project_key": self.project_key,
             "revision": int(self.revision),
+            "pressure_loss_inwg": self.pressure_loss_inwg,
+            "pressure_loss_provenance": dict(self.pressure_loss_provenance),
             "provenance": {
                 **dict(self.provenance),
                 "conversion_factor_to_cfm": factor,
@@ -239,6 +252,8 @@ class ReturnAirTerminalRecord:
             project_key=(str(payload["project_key"]).strip() if payload.get("project_key") else None),
             revision=int(payload.get("revision", 1) or 1),
             provenance=dict(payload.get("provenance") or {}),
+            pressure_loss_inwg=payload.get("pressure_loss_inwg"),
+            pressure_loss_provenance=dict(payload.get("pressure_loss_provenance") or {}),
         )
 
 
@@ -1007,6 +1022,21 @@ def run_integrated_duct_network(
         }
 
     calculation_network = network
+    if net_type is NetworkType.RETURN:
+        by_grille = {item.return_grille_id: item for item in validated_returns}
+        by_terminal = {item.terminal_id: item for item in validated_returns if item.terminal_id}
+        enriched_terminals = []
+        for terminal in network.terminals:
+            terminal_record = by_terminal.get(terminal.terminal_id) or by_grille.get(terminal.terminal_id)
+            pressure_provenance = terminal_record.pressure_loss_provenance if terminal_record is not None else {}
+            enriched_terminals.append(replace(
+                terminal,
+                pressure_loss_inwg=terminal_record.pressure_loss_inwg if terminal_record is not None else None,
+                pressure_loss_data_source=str(pressure_provenance.get("source")) if pressure_provenance.get("source") else None,
+                pressure_loss_source_reference=str(pressure_provenance.get("reference")) if pressure_provenance.get("reference") else None,
+                pressure_loss_source_revision=str(pressure_provenance.get("revision")) if pressure_provenance.get("revision") is not None else None,
+            ))
+        calculation_network = replace(network, terminals=tuple(enriched_terminals))
     if net_type is NetworkType.SUPPLY:
         # The terminal loss belongs to the selected diffuser, not to the duct
         # segment. Keep it on the network terminal so critical-path analysis
@@ -1020,8 +1050,32 @@ def run_integrated_duct_network(
             )
             selected = getattr(diffuser_result, "diffuser_result", None)
             pressure_loss = getattr(selected, "pressure_drop_inwg", None)
+            selected_provenance = getattr(selected, "provenance", {}) or {}
+            has_documented_source = (
+                isinstance(selected_provenance, Mapping)
+                and bool(selected_provenance.get("source_file"))
+                and bool(selected_provenance.get("source_sha256"))
+            )
+            is_manufacturer_source = (
+                has_documented_source
+                and bool(selected_provenance.get("manufacturer"))
+                and str(selected_provenance.get("manufacturer")).casefold() != "test fixture only"
+            )
             enriched_terminals.append(replace(
-                terminal, pressure_loss_inwg=pressure_loss,
+                terminal,
+                pressure_loss_inwg=pressure_loss,
+                pressure_loss_data_source=(
+                    "MANUFACTURER" if is_manufacturer_source
+                    else "USER_PROVIDED" if has_documented_source else None
+                ),
+                pressure_loss_source_reference=(
+                    f"{selected_provenance.get('source_file')} page {selected_provenance.get('printed_page')}"
+                    if has_documented_source else None
+                ),
+                pressure_loss_source_revision=(
+                    str(selected_provenance.get("catalog_version") or selected_provenance.get("source_sha256"))
+                    if has_documented_source else None
+                ),
             ))
         calculation_network = replace(
             network, terminals=tuple(enriched_terminals),
