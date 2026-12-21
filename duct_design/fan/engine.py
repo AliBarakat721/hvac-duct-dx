@@ -581,7 +581,7 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
     else:
         status = FanCalculationStatus.COMPLETE_MODELLED
     assumptions = (
-        "Component losses are summed along each path after conversion to in.w.g.; parallel paths are compared and only the governing path is selected. Parallel path airflows are summed per airside system and checked against fan design airflow.",
+        "Component losses are summed along each path after conversion to in.w.g.; parallel paths are compared and only the governing path per room/side is selected. Parallel path airflows are summed independently per airside and checked against that side's declared design airflow.",
         "Fan total pressure includes outlet velocity pressure minus inlet velocity pressure.",
         "For COMPLETE, supply and return are paired by canonical room/system/fan identity; the governing total-pressure room circuit and governing external-only room circuit are each selected from valid paired circuits.",
         "This is a modeled pressure budget, not an unconditional equipment-certified FESP selection.",
