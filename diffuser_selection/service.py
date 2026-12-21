@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import math
 import re
+import sqlite3
 from dataclasses import dataclass, replace
 from typing import Any, Iterable, Mapping
 
 from calculation_context import CalculationContext
 from integration.dependency_invalidation import fingerprint
+from catalog.approval import CatalogApprovalLedger, dataset_fingerprint
 
 from .models import (
     DiffuserSelectionRequest,
@@ -35,6 +37,9 @@ class DiffuserCatalog:
     enabled: bool = True
     source_file: str | None = None
     source_sha256: str | None = None
+    source_revision: str | None = None
+    source_bytes: bytes | None = None
+    dataset_fingerprint: str | None = None
 
 
 class DiffuserCatalogRegistry:
@@ -172,6 +177,20 @@ def default_diffuser_registry() -> DiffuserCatalogRegistry:
     dataset, manifest = load_packaged_catalog()
     source_records = _al_andalosia_2026_selection_records()
     archive = manifest.get("source_archive") or {}
+    archive_name = str(archive.get("filename") or "")
+    archive_resource = files("catalog").joinpath(
+        "manufacturers", "al_andalosia", "2026", archive_name
+    ) if archive_name else None
+    source_bytes = (
+        archive_resource.read_bytes()
+        if archive_resource is not None and archive_resource.is_file()
+        else None
+    )
+    source_digest = (
+        __import__("hashlib").sha256(source_bytes).hexdigest()
+        if source_bytes is not None else None
+    )
+    normalized_fingerprint = dataset_fingerprint(dataset)
     return DiffuserCatalogRegistry((
         DiffuserCatalog(
             catalog_id="al_andalosia_diffusers", manufacturer="Al-Andalosia", version="1",
@@ -184,7 +203,10 @@ def default_diffuser_registry() -> DiffuserCatalogRegistry:
             records=source_records,
             enabled=False,
             source_file="catalog/manufacturers/al_andalosia/2026/operating_points.json",
-            source_sha256=archive.get("sha256"),
+            source_sha256=source_digest,
+            source_revision=str(manifest.get("catalog_version") or dataset.get("version") or ""),
+            source_bytes=source_bytes,
+            dataset_fingerprint=normalized_fingerprint,
         ),
     ))
 
@@ -349,8 +371,23 @@ def request_from_equipment(
 class DiffuserSelectionService:
     """Pure selection engine over registered diffuser operating points."""
 
-    def __init__(self, registry: DiffuserCatalogRegistry | None = None) -> None:
+    def __init__(
+        self,
+        registry: DiffuserCatalogRegistry | None = None,
+        *,
+        approval_connection: sqlite3.Connection | None = None,
+        approval_ledger: CatalogApprovalLedger | None = None,
+    ) -> None:
+        if approval_connection is not None and approval_ledger is not None:
+            raise ValueError("Pass approval_connection or approval_ledger, not both.")
         self.registry = registry or default_diffuser_registry()
+        self.approval_ledger = (
+            approval_ledger
+            if approval_ledger is not None
+            else CatalogApprovalLedger(approval_connection)
+            if approval_connection is not None
+            else None
+        )
 
     def select(
         self,
@@ -439,6 +476,40 @@ class DiffuserSelectionService:
                         outside_curve = True
                         continue
                     record, catalog_capacity, low_flow, high_flow, source_points = operating_point
+                    # The 2026 Al-Andalosia family can only become eligible from
+                    # the source-bound ledger on the same application DB connection.
+                    # Packaged booleans or caller-provided flags are never authority.
+                    if catalog.catalog_id == "al_andalosia_air_outlets_2026":
+                        ledger_approved = bool(
+                            self.approval_ledger is not None
+                            and catalog.source_bytes
+                            and catalog.source_revision
+                            and catalog.dataset_fingerprint
+                            and self.approval_ledger.is_approved_for_selection(
+                                catalog_id=catalog.catalog_id,
+                                family=str(record.get("family") or ""),
+                                source_revision=catalog.source_revision,
+                                source_bytes=catalog.source_bytes,
+                                fingerprint=catalog.dataset_fingerprint,
+                            )
+                        )
+                        if ledger_approved:
+                            def apply_ledger_state(item: Mapping[str, Any]) -> dict[str, Any]:
+                                return {
+                                    **dict(item),
+                                    "verification_status": "verified",
+                                    "automatic_selection_approved": True,
+                                    "family_engine_approved": True,
+                                }
+                            record = apply_ledger_state(record)
+                            source_points = tuple(apply_ledger_state(point) for point in source_points)
+                        else:
+                            quality_rejections.add(
+                                f"{record.get('model_id', 'unknown model')}: "
+                                "source-bound supplier verification and independent family "
+                                "engineering approval are not active for the exact current source"
+                            )
+                            continue
                     # Validate both the resolved operating point and every
                     # source point used to build it. For interpolation, the
                     # resolved point carries the AND-combined approval flags;
