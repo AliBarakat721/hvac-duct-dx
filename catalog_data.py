@@ -2,12 +2,14 @@
 Circular supply/return performance is on printed pp.6-7, 4SCD on p.11,
 and 3SCD on p.14. The calculator arrays remain a legacy representation;
 see diffuser_catalog_records.py for source-traceable normalized records.
-Square diffuser NC colour bands are transcribed from a catalogue copy; the
+Square 4SCD NC colour bands are transcribed from a catalogue copy; the
 room-attenuation note appears to specify 10 dB, but provenance is unconfirmed.
-The 4SCD table copy prints AK=0.13 ft² for 18x18, an anomalous value withheld
-from normalized numeric records. 0.977/1.13 ft² belong to 16-inch 4CCD
-round-neck rows; 18×18/21×21 are square-neck fit dimensions, not 4SCD sizes. The SCD 3 acoustic column
-is dB(A), not NC; flow-unit/throw basis requires source-revision confirmation."""
+The 4SCD and 3SCD tables print AK=0.13 ft² for 18x18, an anomalous value
+withheld from normalized numeric records. 0.977/1.13 ft² belong to 16-inch
+4CCD round-neck rows; 18×18/21×21 are fit dimensions, not square diffuser sizes.
+The 3SCD table (p.14) reports CFM/FPM and side-A CFM, but no side-B CFM or
+numeric NC. A separate SCD3/AND-GI-SCD3 source has a dB(A) column and is not
+mapped to this 3SCD table. Throw terminal-velocity definitions remain unresolved."""
 CEILING_TABLE = {8: (800, 20), 10: (2000, 26), 12: (3000, 30),
                  14: (5000, 30), 16: (6400, 30)}
 VEL8=[200, 300, 400, 500, 600, 700, 800, 900]
