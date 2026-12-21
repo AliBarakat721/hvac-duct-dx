@@ -28,7 +28,11 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
         "neck_size_in": ("neck size", "neck size in", "neck_size", "neck"),
         "face_size_in": ("face size", "face size in", "face_size", "face"),
         "airflow_cfm": ("airflow cfm", "airflow", "cfm"),
+        "airflow_value": ("airflow value",),
+        "airflow_unit": ("airflow unit",),
         "neck_velocity_fpm": ("neck velocity fpm", "neck velocity", "velocity fpm"),
+        "neck_velocity_value": ("neck velocity value",),
+        "neck_velocity_unit": ("neck velocity unit",),
         "pressure_drop_inwg": ("pressure drop inwg", "total pressure inwg",
                                "pressure drop", "total pressure"),
         "throw_ft": ("throw ft", "throw", "throw max ft"),
@@ -52,6 +56,7 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
         "throw_max": ("throw max", "maximum throw"),
         "throw_unit": ("throw unit",),
         "throw_terminal_velocity": ("throw terminal velocity", "terminal velocity"),
+        "throw_terminal_velocity_value": ("throw terminal velocity value",),
         "throw_terminal_velocity_unit": ("terminal velocity unit",),
         "throw_direction": ("throw direction", "direction"),
         "direction_count": ("direction count", "number of directions"),
@@ -133,11 +138,14 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
         # prevents AK/An, pressure bases, throw endpoints and acoustic metrics
         # from being collapsed into unrelated canonical fields.
         extension_fields = (
-            "family", "variant", "neck_area_an", "area_factor_ak",
+            "family", "variant", "airflow_value", "airflow_unit",
+            "neck_velocity_value", "neck_velocity_unit",
+            "neck_area_an", "area_factor_ak",
             "effective_area", "free_area_ratio", "pressure_value",
             "pressure_unit", "pressure_basis", "pressure_sign_convention",
             "throw_min", "throw_max", "throw_unit",
-            "throw_terminal_velocity", "throw_terminal_velocity_unit",
+            "throw_terminal_velocity", "throw_terminal_velocity_value",
+            "throw_terminal_velocity_unit",
             "throw_direction", "direction_count", "directional_airflow",
             "sound_value", "sound_metric", "sound_basis", "slot_count",
             "slot_spacing_mm", "slot_width_mm", "unit_length_mm",
@@ -228,6 +236,68 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
             self.build_record(row, mapping, context, row_number=index)
             for index, row in enumerate(rows, start=2)
         ]
+
+
+    def catalog_rows_2026(self) -> list[dict[str, Any]]:
+        """Load 2026 source rows independently from the legacy operating points."""
+        from ..al_andalosia_2026 import load_packaged_catalog, validate_dataset
+
+        dataset, manifest = load_packaged_catalog()
+        issues = validate_dataset(dataset, manifest)
+        if issues:
+            raise ValueError("invalid Al-Andalosia 2026 dataset: " + "; ".join(issues))
+        return list(dataset.get("operating_points", []))
+
+    def canonical_2026_records(
+        self, context: AdapterContext
+    ) -> list[CanonicalEquipment]:
+        """Build auditable canonical records from 2026 rows without enabling selection."""
+        records: list[CanonicalEquipment] = []
+        for index, point in enumerate(self.catalog_rows_2026(), start=1):
+            source = point["source"]
+            row = {
+                "model": point["model_id"],
+                "category": "diffuser",
+                "family": point["family"],
+                "variant": point.get("variant"),
+                "airflow_value": point.get("airflow_value"),
+                "airflow_unit": point.get("airflow_unit"),
+                "neck_velocity_value": point.get("neck_velocity_value"),
+                "neck_velocity_unit": point.get("neck_velocity_unit"),
+                "pressure_value": point.get("pressure_value"),
+                "pressure_unit": point.get("pressure_unit"),
+                "pressure_basis": point.get("pressure_basis"),
+                "throw_min": point.get("throw_min"),
+                "throw_max": point.get("throw_max"),
+                "throw_unit": point.get("throw_unit"),
+                "throw_terminal_velocity_value": point.get(
+                    "throw_terminal_velocity_value"
+                ),
+                "throw_terminal_velocity_unit": point.get(
+                    "throw_terminal_velocity_unit"
+                ),
+                "throw_direction": point.get("throw_direction"),
+                "direction_count": point.get("direction_count"),
+                "sound_value": point.get("sound_value"),
+                "sound_metric": point.get("sound_metric"),
+                "sound_basis": point.get("sound_basis"),
+                "neck_area_an": point.get("neck_area_an_value"),
+                "area_factor_ak": point.get("area_factor_ak_value"),
+                "effective_area": point.get("effective_area_value"),
+                "verification_status": point["verification_status"],
+                "source_document": source["pdf_filename"],
+                "source_pdf_sha256": source["pdf_sha256"],
+                "pdf_page": source["pdf_page"],
+                "printed_page": source.get("printed_page"),
+                "table_id": source["table_id"],
+                "source_row_id": source["row_id"],
+                "source_row_text": point.get("source_row_text"),
+            }
+            mapping = self.default_mapping(row.keys())
+            records.append(
+                self.build_record(row, mapping, context, row_number=index)
+            )
+        return records
 
 
 def diffuser_catalog_entry(
