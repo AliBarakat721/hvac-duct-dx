@@ -79,17 +79,30 @@ def test_ceiling_limits_are_source_traced_and_match_the_calculator_table():
     assert rows[-1].max_supply_delta_t_f == 30
 
 
-def test_18_in_square_ak_printed_mismatch_is_exposed_as_a_warning():
+def test_18_in_square_ak_anomaly_is_withheld_from_numeric_records():
     row = next(
         item for item in operating_points()
         if item.model_id == "4SCD-18" and item.throw_direction == "each-of-4-sides"
     )
     assert row.catalog_ak_raw_ft2 is None
-    assert row.calculator_ak_ft2 == 1.13
-    assert any(
-        issue.field == "AK" and issue.severity == "WARNING"
+    assert row.calculator_ak_ft2 is None
+    assert not any(
+        issue.field == "AK"
         for issue in validate_operating_points((row,))
     )
+
+
+def test_unambiguous_4scd_ak_transcriptions_are_separate_from_legacy_metadata():
+    expected = {6: 0.13, 9: 0.28, 12: 0.50, 15: 0.79, 21: 1.54, 24: 2.00}
+    records = operating_points()
+    for size, ak in expected.items():
+        row = next(
+            item for item in records
+            if item.model_id == f"4SCD-{size}"
+            and item.throw_direction == "each-of-4-sides"
+        )
+        assert row.catalog_ak_raw_ft2 == ak
+        assert row.calculator_ak_ft2 is None
 
 
 
