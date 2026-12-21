@@ -9,6 +9,8 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from duct_design.engine import DuctDesignOptions
@@ -157,10 +159,10 @@ def test_project_network_ui_calculates_and_persists_paired_fan_circuit(qapp):
         assert workspace.complete_fan_system_combo.currentData() == "SYS-1"
         assert workspace.calculate_complete_fan_button.isEnabled()
 
-        assert page.calculate_complete_fan_circuit("SYS-1", show_dialog=False), (
-            page.complete_fan_status.text()
-        )
+        QTest.mouseClick(workspace.calculate_complete_fan_button, Qt.MouseButton.LeftButton)
+        qapp.processEvents()
         snapshot = page.to_project_data()["complete_fan_result_snapshot"]
+        assert snapshot is not None, page.complete_fan_status.text()
         assert snapshot["status"] == "CURRENT"
         assert snapshot["supply_network_id"] == "SUP-NET"
         assert snapshot["return_network_id"] == "RET-NET"
