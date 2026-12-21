@@ -1411,7 +1411,7 @@ class CadIntegrationPage(QWidget):
             package = build_routed_cad_package(
                 result, snapshot.networks,
                 segment_dimension_overrides_in=dimension_overrides,
-                obstacles=self._p6_obstacles,
+                obstacles=obstacles,
                 clearance_m=self._p6_options.clearance_m,
             )
             self.p6_preview.set_package(package)
@@ -1668,6 +1668,9 @@ class CadIntegrationPage(QWidget):
             "target_units": self.unit_combo.currentData() or "",
             "mapping_json": self.mapping_json.toPlainText(),
             "room_assignments": self._room_assignments,
+            # Obstacle-layer classification is a user-authored project input,
+            # not derived route output; preserve it across native save/open.
+            "p6_obstacle_layers": self.p6_obstacle_layers.toPlainText(),
             "network": to_primitive(self._network) if self._network else None,
             "result_snapshot": to_primitive(self._engineering_result) if self._engineering_result else None,
         }
@@ -1683,6 +1686,10 @@ class CadIntegrationPage(QWidget):
             raise ValueError("Saved CAD source_path must be a string or null.")
         self._source_path = source_path
         self._room_assignments = payload.get("room_assignments", {}) or {}
+        obstacle_layers = payload.get("p6_obstacle_layers", "")
+        if not isinstance(obstacle_layers, str):
+            raise ValueError("Saved p6_obstacle_layers must be a string.")
+        self.p6_obstacle_layers.setPlainText(obstacle_layers)
         self.mapping_json.blockSignals(True)
         self.mapping_json.setPlainText(mapping_json)
         self.mapping_json.blockSignals(False)
