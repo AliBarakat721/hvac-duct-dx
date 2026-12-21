@@ -89,6 +89,7 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
     ambiguous throw labels, and non-numeric NC labels are never guessed.
     """
     from catalog.al_andalosia_2026 import load_packaged_catalog
+    from catalog.review_status import OWNER_REVIEWED_FAMILIES
 
     dataset, _manifest = load_packaged_catalog()
     records: list[Mapping[str, Any]] = []
@@ -125,6 +126,7 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
             "throw_max_ft": None,
             "throw_label": point.get("throw_label"),
             "verification_status": point.get("verification_status"),
+            "source_data_user_reviewed": point.get("family") in OWNER_REVIEWED_FAMILIES,
             "family_engine_approved": point.get("family_engine_approved") is True,
             "nc_basis_verified": False,
             "throw_basis_verified": False,
