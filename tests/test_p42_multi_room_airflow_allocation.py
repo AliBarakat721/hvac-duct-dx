@@ -211,7 +211,7 @@ def test_negative_controls_for_allocations():
     missing = validate_multi_room_allocations(
         [AirflowAllocationRecord("EQ-1", room_a.room_id, 396.0, "CFM", system_id="SYS-1")],
         project_room_service=service, confirmed_selections=ctx.confirmed_selections,
-        project_relationships=ctx.project_relationships,
+        cart=ctx.cart, project_relationships=ctx.project_relationships,
         expected_rooms_by_equipment={"EQ-1": (room_a.room_id, room_b.room_id)},
     )
     assert not missing.valid
