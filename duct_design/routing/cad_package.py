@@ -9,7 +9,7 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Mapping, Sequence
 
 from shapely.geometry import LineString
 
@@ -49,10 +49,48 @@ class FittingScheduleEntry:
 class RoutedCadPackage:
     geometry: ProjectCadGeometry
     fitting_schedule: tuple[FittingScheduleEntry, ...]
+    fitting_resolutions: tuple[Any, ...] = ()
 
     @property
     def is_complete(self) -> bool:
         return bool(self.geometry.entities)
+
+    def fitting_inputs_for_network(self, network_id: str) -> tuple[Any, ...]:
+        """Return one network's complete fitting set, refusing partial results."""
+        if not isinstance(network_id, str) or not network_id.strip():
+            raise ValueError("network_id must be non-empty.")
+        entries = tuple(item for item in self.fitting_schedule if item.network_id == network_id)
+        if not entries:
+            return ()
+        if len(self.fitting_resolutions) != len(self.fitting_schedule):
+            raise ValueError("Fitting schedule has not been resolved against an ASHRAE database.")
+        scheduled_ids = tuple(item.fitting_id for item in self.fitting_schedule)
+        resolution_ids = tuple(item.fitting_id for item in self.fitting_resolutions)
+        if len(set(scheduled_ids)) != len(scheduled_ids):
+            raise ValueError("Fitting schedule contains duplicate fitting identities.")
+        if len(set(resolution_ids)) != len(resolution_ids):
+            raise ValueError("ASHRAE fitting resolutions contain duplicate fitting identities.")
+        if set(resolution_ids) != set(scheduled_ids):
+            raise ValueError("ASHRAE fitting-resolution identities do not match the fitting schedule.")
+        required_ids = {item.fitting_id for item in entries}
+        resolution_by_id = {item.fitting_id: item for item in self.fitting_resolutions}
+        resolutions = tuple(resolution_by_id[item.fitting_id] for item in entries)
+        if len(resolutions) != len(required_ids):
+            raise ValueError(f"Network {network_id!r} fitting resolutions are incomplete.")
+        unresolved = [item for item in resolutions if item.fitting_input is None]
+        if unresolved:
+            details = "; ".join(f"{item.fitting_id}: {item.status} - {item.message}" for item in unresolved)
+            raise ValueError("Fitting schedule is not fully calculable: " + details)
+        return tuple(item.fitting_input for item in resolutions if item.fitting_input is not None)
+
+    @property
+    def fitting_inputs(self) -> tuple[Any, ...]:
+        """Return all networks only when every scheduled fitting is resolved."""
+        return tuple(
+            fitting
+            for network_id in dict.fromkeys(item.network_id for item in self.fitting_schedule)
+            for fitting in self.fitting_inputs_for_network(network_id)
+        )
 
 
 def _segment_dimensions(segment: object) -> tuple[float | None, float | None]:
@@ -145,6 +183,9 @@ def build_routed_cad_package(
     networks: Sequence[DuctNetworkExportSnapshot],
     *,
     outline_resolution: int = 2,
+    ashrae_database: Any | None = None,
+    fitting_resolution_rules: Mapping[str, Any] | None = None,
+    air_density_kg_m3: float | None = None,
 ) -> RoutedCadPackage:
     """Build traceable centerlines, width envelopes, and a topology fitting schedule.
 
@@ -152,6 +193,9 @@ def build_routed_cad_package(
     Junction overlap is retained as a schematic representation. The fitting
     schedule identifies elbows, tees, and size transitions, but does not
     invent fitting lengths, radii, turning vanes, dampers, or loss coefficients.
+    When an ASHRAE database, reviewed rules, and air density are supplied, each
+    schedule entry is resolved. The returned package refuses to expose a partial
+    fitting-input list through its fitting_inputs property.
     """
     if not isinstance(result, ProjectRoutingResult):
         raise TypeError("result must be a ProjectRoutingResult.")
@@ -297,41 +341,30 @@ def build_routed_cad_package(
                         status=status,
                     ))
             elif len(unique) >= 3:
-                run_id = max(
-                    unique,
-                    key=lambda segment_id: (
-                        source_segments[segment_id].airflow_cfm or 0.0,
-                        segment_id,
-                    ),
-                )
-                branch_ids = tuple(item for item in unique if item != run_id)
-                run_size = dimensions[run_id]
-                branch_sizes = tuple(dimensions[item] for item in branch_ids)
-                branch_size = branch_sizes[0]
+                # Topology and airflow magnitude do not prove which physical
+                # ports form the straight-through run and which form the branch.
+                # Preserve the connected segment identities, but do not assign
+                # run/branch dimensions until that relationship is explicit.
+                is_three_port = len(unique) == 3
                 schedule.append(FittingScheduleEntry(
                     fitting_id=f"{routed_network.network_id}:{node_id}:TEE",
                     network_id=routed_network.network_id,
                     fitting_type=(
-                        "RECTANGULAR_TEE" if len(unique) == 3
+                        "RECTANGULAR_TEE" if is_three_port
                         else "UNSUPPORTED_MULTI_PORT_JUNCTION"
                     ),
                     node_id=node_id,
                     segment_id=None,
                     connected_segment_ids=unique,
                     location_m=node_xy[node_id],
-                    inlet_width_in=run_size[0],
-                    inlet_height_in=run_size[1],
-                    outlet_width_in=branch_size[0],
-                    outlet_height_in=branch_size[1],
+                    inlet_width_in=None,
+                    inlet_height_in=None,
+                    outlet_width_in=None,
+                    outlet_height_in=None,
                     status=(
-                        "PRELIMINARY_REQUIRES_BRANCH_ORIENTATION_AND_LOSS_SELECTION"
-                        if (
-                            len(unique) == 3
-                            and source_segments[run_id].airflow_cfm is not None
-                            and all(value is not None for size in (run_size, *branch_sizes) for value in size)
-                            and len(set(branch_sizes)) == 1
-                        )
-                        else "UNSUPPORTED_MULTI_PORT_OR_UNRESOLVED_RUN_OR_BRANCH_SIZES"
+                        "PRELIMINARY_REQUIRES_EXPLICIT_RUN_BRANCH_IDENTIFICATION_AND_LOSS_SELECTION"
+                        if is_three_port
+                        else "UNSUPPORTED_MULTI_PORT_JUNCTION_REQUIRES_MANUAL_REVIEW"
                     ),
                 ))
 
@@ -342,9 +375,25 @@ def build_routed_cad_package(
         unavailable=(),
         findings=(),
     )
+    ordered_schedule = tuple(sorted(schedule, key=lambda item: item.fitting_id))
+    resolution_args = (ashrae_database, fitting_resolution_rules, air_density_kg_m3)
+    if any(value is not None for value in resolution_args) and not all(
+        value is not None for value in resolution_args
+    ):
+        raise ValueError(
+            "ASHRAE auto-resolution requires database, fitting_resolution_rules, and air_density_kg_m3 together."
+        )
+    resolutions: tuple[Any, ...] = ()
+    if ashrae_database is not None:
+        from duct_design.fitting.ashrae_database.auto_resolver import resolve_fitting_schedule
+        resolutions = resolve_fitting_schedule(
+            ordered_schedule, networks, ashrae_database, fitting_resolution_rules,
+            air_density_kg_m3=air_density_kg_m3,
+        )
     return RoutedCadPackage(
         geometry=geometry,
-        fitting_schedule=tuple(sorted(schedule, key=lambda item: item.fitting_id)),
+        fitting_schedule=ordered_schedule,
+        fitting_resolutions=resolutions,
     )
 
 
@@ -363,16 +412,37 @@ def write_fitting_schedule_csv(
     if not path.parent.is_dir():
         raise FileNotFoundError(f"Fitting schedule directory does not exist: {path.parent}")
     mode = "w" if overwrite else "x"
+    scheduled_ids = tuple(item.fitting_id for item in package.fitting_schedule)
+    if len(set(scheduled_ids)) != len(scheduled_ids):
+        raise ValueError("Cannot export duplicate fitting-schedule identities.")
+    if package.fitting_resolutions and len(package.fitting_resolutions) != len(scheduled_ids):
+        raise ValueError("Cannot export a partial ASHRAE fitting-resolution set.")
+    resolution_by_id = {item.fitting_id: item for item in package.fitting_resolutions}
+    if len(resolution_by_id) != len(package.fitting_resolutions):
+        raise ValueError("Cannot export duplicate fitting-resolution identities.")
+    if package.fitting_resolutions and set(resolution_by_id) != set(scheduled_ids):
+        raise ValueError("ASHRAE fitting-resolution identities do not match the fitting schedule.")
     fields = (
         "fitting_id", "network_id", "fitting_type", "node_id", "segment_id",
         "connected_segment_ids", "location_x_m", "location_y_m",
         "inlet_width_in", "inlet_height_in", "outlet_width_in",
-        "outlet_height_in", "status",
+        "outlet_height_in", "status", "resolution_status", "resolution_message",
+        "ashrae_key", "coefficient_k", "pressure_loss_pa", "pressure_loss_inwg",
+        "applicability_status",
+        "source_version", "source_database_sha256",
+        "evaluation_inputs", "evaluation_input_units", "evaluation_outputs",
+        "evaluation_output_units", "fitting_geometry", "air_density_kg_m3",
+        "air_density_unit", "reference_velocity", "reference_velocity_fpm",
     )
     with path.open(mode, encoding="utf-8-sig", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         for item in package.fitting_schedule:
+            resolution = resolution_by_id.get(item.fitting_id)
+            fitting_input = resolution.fitting_input if resolution else None
+            coefficient = fitting_input.coefficient if fitting_input else None
+            geometry = fitting_input.geometry if fitting_input else None
+            reference_velocity = fitting_input.reference_velocity if fitting_input else None
             writer.writerow({
                 "fitting_id": item.fitting_id,
                 "network_id": item.network_id,
@@ -387,6 +457,26 @@ def write_fitting_schedule_csv(
                 "outlet_width_in": item.outlet_width_in,
                 "outlet_height_in": item.outlet_height_in,
                 "status": item.status,
+                "resolution_status": resolution.status if resolution else "NOT_RUN",
+                "resolution_message": resolution.message if resolution else (
+                    "ASHRAE fitting resolution was not requested."
+                ),
+                "ashrae_key": resolution.ashrae_key if resolution else "",
+                "coefficient_k": resolution.coefficient_k if resolution else "",
+                "pressure_loss_pa": resolution.pressure_loss_pa if resolution else "",
+                "pressure_loss_inwg": resolution.pressure_loss_inwg if resolution else "",
+                "applicability_status": resolution.applicability_status if resolution else "",
+                "source_version": coefficient.source_version if coefficient else "",
+                "source_database_sha256": coefficient.source_database_sha256 if coefficient else "",
+                "evaluation_inputs": repr(coefficient.evaluation_inputs) if coefficient else "",
+                "evaluation_input_units": repr(coefficient.evaluation_input_units) if coefficient else "",
+                "evaluation_outputs": repr(coefficient.evaluation_outputs) if coefficient else "",
+                "evaluation_output_units": repr(coefficient.evaluation_output_units) if coefficient else "",
+                "fitting_geometry": repr(geometry) if geometry else "",
+                "air_density_kg_m3": fitting_input.air_density_kg_m3 if fitting_input else "",
+                "air_density_unit": fitting_input.air_density_unit if fitting_input else "",
+                "reference_velocity": reference_velocity.value if reference_velocity else "",
+                "reference_velocity_fpm": fitting_input.reference_velocity_fpm if fitting_input else "",
             })
     return path
 

@@ -401,6 +401,7 @@ class CadIntegrationPage(QWidget):
 
     project_changed = Signal()
     network_calculated = Signal(object, object, object)
+    p6_fitting_package_apply_requested = Signal(str, object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -415,6 +416,8 @@ class CadIntegrationPage(QWidget):
         self._system_id_provider = None
         self._p6_snapshot: ProjectCadExportSnapshot | None = None
         self._p6_snapshot_provider = None
+        self._p6_fan_boundary_density_provider = None
+        self._p6_p4_ready_network_ids: set[str] = set()
         self._p6_package: RoutedCadPackage | None = None
         self._p6_routing_result = None
         self._p6_obstacles = ()
@@ -513,10 +516,31 @@ class CadIntegrationPage(QWidget):
         self.p6_schedule_button.clicked.connect(
             lambda checked=False: self.export_fitting_schedule()
         )
+        self.p6_ashrae_button = QPushButton("Review / resolve ASHRAE fittings")
+        self.p6_ashrae_button.setEnabled(False)
+        self.p6_ashrae_button.clicked.connect(
+            lambda checked=False: self.review_ashrae_fittings()
+        )
         p6_actions.addWidget(self.p6_route_button)
         p6_actions.addWidget(self.p6_export_button)
         p6_actions.addWidget(self.p6_schedule_button)
+        p6_actions.addWidget(self.p6_ashrae_button)
         p6_layout.addLayout(p6_actions)
+        p6_apply_actions = QHBoxLayout()
+        p6_apply_actions.addWidget(QLabel("Apply complete fitting set to P4 network"))
+        self.p6_apply_network_combo = QComboBox()
+        self.p6_apply_network_combo.setEnabled(False)
+        self.p6_apply_network_combo.currentIndexChanged.connect(
+            self._update_p6_apply_availability
+        )
+        p6_apply_actions.addWidget(self.p6_apply_network_combo, 1)
+        self.p6_apply_fittings_button = QPushButton("Apply fitting losses to P4")
+        self.p6_apply_fittings_button.setEnabled(False)
+        self.p6_apply_fittings_button.clicked.connect(
+            lambda checked=False: self.apply_p6_fittings_to_p4()
+        )
+        p6_apply_actions.addWidget(self.p6_apply_fittings_button)
+        p6_layout.addLayout(p6_apply_actions)
         p6_edit_layout = QVBoxLayout()
         p6_edit_label = QLabel(
             "Manual waypoint edit (metres): select a segment, edit its XY point list, "
@@ -1149,11 +1173,102 @@ class CadIntegrationPage(QWidget):
         self.project_changed.emit()
         return True
 
+    def review_ashrae_fittings(self) -> bool:
+        """Open the source-pinned engineering review workflow for routed fittings."""
+        if self._p6_package is None or self._p6_snapshot is None:
+            self.p6_status.setText("Generate a current spatial route package before resolving fittings.")
+            return False
+        from PySide6.QtWidgets import QDialog
+        from duct_design.routing.ashrae_resolution_dialog import AshraeFittingResolutionDialog
+
+        try:
+            densities = (
+                self._p6_fan_boundary_density_provider()
+                if callable(self._p6_fan_boundary_density_provider) else {}
+            )
+        except (TypeError, ValueError, RuntimeError) as exc:
+            self.p6_status.setText(f"Could not read saved P4 Fan Boundary density: {exc}")
+            return False
+        dialog = AshraeFittingResolutionDialog(
+            self._p6_package, self._p6_snapshot.networks, self,
+            air_density_by_network=densities,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return False
+        self._p6_package = dialog.package
+        self._p6_p4_ready_network_ids = set(densities)
+        self.p6_preview.set_package(self._p6_package)
+        self._populate_p6_apply_networks()
+        resolved = sum(item.fitting_input is not None for item in self._p6_package.fitting_resolutions)
+        self.p6_status.setText(
+            f"ASHRAE review completed: {resolved}/{len(self._p6_package.fitting_schedule)} "
+            "fitting(s) have provisional loss results. Unsupported or incomplete fittings "
+            "remain visible and block P4 application for their network. P4 application also "
+            "requires saved calculation options and Fan Boundary data for that network."
+        )
+        return True
+
+    def _populate_p6_apply_networks(self) -> None:
+        self.p6_apply_network_combo.blockSignals(True)
+        self.p6_apply_network_combo.clear()
+        if self._p6_package is not None:
+            for network_id in dict.fromkeys(item.network_id for item in self._p6_package.fitting_schedule):
+                self.p6_apply_network_combo.addItem(network_id, network_id)
+        self.p6_apply_network_combo.blockSignals(False)
+        self.p6_apply_network_combo.setEnabled(self.p6_apply_network_combo.count() > 0)
+        self._update_p6_apply_availability()
+
+    def _update_p6_apply_availability(self, _index: int = -1) -> None:
+        network_id = self.p6_apply_network_combo.currentData()
+        if self._p6_package is None or not network_id:
+            self.p6_apply_fittings_button.setEnabled(False)
+            self.p6_apply_fittings_button.setToolTip("Resolve a complete fitting schedule before applying fitting losses.")
+            return
+        if str(network_id) not in self._p6_p4_ready_network_ids:
+            self.p6_apply_fittings_button.setEnabled(False)
+            self.p6_apply_fittings_button.setToolTip("This network has no saved P4 calculation options and Fan Boundary. Calculate it in Project Networks before applying routed fittings.")
+            return
+        try:
+            fittings = self._p6_package.fitting_inputs_for_network(str(network_id))
+            if not fittings:
+                raise ValueError("The selected network has no resolved fitting inputs.")
+        except (TypeError, ValueError) as exc:
+            self.p6_apply_fittings_button.setEnabled(False)
+            self.p6_apply_fittings_button.setToolTip(str(exc))
+            return
+        self.p6_apply_fittings_button.setEnabled(True)
+        self.p6_apply_fittings_button.setToolTip("Recalculate this canonical P4 network using the complete routed ASHRAE fitting set.")
+
+    def apply_p6_fittings_to_p4(self) -> bool:
+        """Request application-layer recalculation for one fully resolved network."""
+        network_id = self.p6_apply_network_combo.currentData()
+        if self._p6_package is None or not network_id:
+            self.p6_status.setText("Select a routed P4 network with a complete fitting resolution set.")
+            return False
+        try:
+            fittings = self._p6_package.fitting_inputs_for_network(str(network_id))
+            if not fittings:
+                raise ValueError("The selected network has no resolved fitting inputs.")
+        except (TypeError, ValueError) as exc:
+            self.p6_status.setText(f"P4 fitting application blocked: {exc}")
+            self._update_p6_apply_availability()
+            return False
+        self.p6_fitting_package_apply_requested.emit(str(network_id), self._p6_package)
+        self.p6_status.setText(f"Requested P4 recalculation for {network_id} with {len(fittings)} resolved fitting input(s).")
+        return True
+
+    def set_p6_fitting_apply_status(self, success: bool, message: str) -> None:
+        """Display the authoritative result returned by the application layer."""
+        self.p6_status.setText(str(message))
+        if not success:
+            self.p6_apply_fittings_button.setEnabled(False)
+
     def invalidate_spatial_routes(self) -> None:
         """Invalidate derived routes whenever project or CAD mapping inputs change."""
         self._p6_snapshot = None
         self._p6_package = None
         self._p6_routing_result = None
+        self._p6_p4_ready_network_ids.clear()
         self.p6_preview.clear_package()
         self.p6_segment_selector.clear()
         self.p6_segment_selector.setEnabled(False)
@@ -1163,10 +1278,20 @@ class CadIntegrationPage(QWidget):
         self._p6_obstacles = ()
         self.p6_export_button.setEnabled(False)
         self.p6_schedule_button.setEnabled(False)
+        self.p6_ashrae_button.setEnabled(False)
+        self.p6_apply_network_combo.clear()
+        self.p6_apply_network_combo.setEnabled(False)
+        self.p6_apply_fittings_button.setEnabled(False)
         self.p6_route_button.setEnabled(self._p6_snapshot_provider is not None)
         self.p6_status.setText(
             "P6 routes invalidated because project inputs changed; regenerate from a fresh snapshot."
         )
+
+    def set_p4_fan_boundary_density_provider(self, provider) -> None:
+        """Register a provider for the canonical saved fan-boundary densities."""
+        if not callable(provider):
+            raise TypeError("provider must be callable.")
+        self._p6_fan_boundary_density_provider = provider
 
     def set_spatial_routing_snapshot_provider(self, provider) -> None:
         """Register the application-owned provider for a fresh P6 project snapshot."""
@@ -1183,6 +1308,10 @@ class CadIntegrationPage(QWidget):
         self.p6_apply_edit_button.setEnabled(False)
         self.p6_export_button.setEnabled(False)
         self.p6_schedule_button.setEnabled(False)
+        self.p6_ashrae_button.setEnabled(False)
+        self.p6_apply_network_combo.clear()
+        self.p6_apply_network_combo.setEnabled(False)
+        self.p6_apply_fittings_button.setEnabled(False)
         self.p6_route_button.setEnabled(True)
 
     def set_spatial_routing_snapshot(self, snapshot: ProjectCadExportSnapshot) -> None:
@@ -1218,6 +1347,10 @@ class CadIntegrationPage(QWidget):
         self.p6_apply_edit_button.setEnabled(False)
         self.p6_export_button.setEnabled(False)
         self.p6_schedule_button.setEnabled(False)
+        self.p6_ashrae_button.setEnabled(False)
+        self.p6_apply_network_combo.clear()
+        self.p6_apply_network_combo.setEnabled(False)
+        self.p6_apply_fittings_button.setEnabled(False)
         try:
             if self._p6_snapshot_provider is not None:
                 self.set_spatial_routing_snapshot(self._p6_snapshot_provider())
@@ -1259,6 +1392,8 @@ class CadIntegrationPage(QWidget):
             self.p6_preview.clear_package()
             self.p6_export_button.setEnabled(False)
             self.p6_schedule_button.setEnabled(False)
+            self.p6_ashrae_button.setEnabled(False)
+            self.p6_apply_fittings_button.setEnabled(False)
             self.p6_status.setText(f"P6 routing blocked: {exc}")
             return False
         self._p6_package = package
@@ -1267,6 +1402,8 @@ class CadIntegrationPage(QWidget):
         self._populate_p6_route_edit_controls()
         self.p6_export_button.setEnabled(True)
         self.p6_schedule_button.setEnabled(True)
+        self.p6_ashrae_button.setEnabled(bool(package.fitting_schedule))
+        self.p6_apply_fittings_button.setEnabled(False)
         segment_count = sum(len(item.routes) for item in result.networks)
         self.p6_status.setText(
             f"Generated {segment_count} duct segment route(s) across {len(result.networks)} "
@@ -1338,6 +1475,11 @@ class CadIntegrationPage(QWidget):
             return False
         self._p6_routing_result = updated
         self._p6_package = package
+        self._p6_p4_ready_network_ids.clear()
+        self.p6_ashrae_button.setEnabled(bool(package.fitting_schedule))
+        self.p6_apply_network_combo.clear()
+        self.p6_apply_network_combo.setEnabled(False)
+        self.p6_apply_fittings_button.setEnabled(False)
         self._populate_p6_route_edit_controls()
         self.p6_status.setText(
             f"Manual waypoint edit accepted for {selection[0]}/{selection[1]}. "

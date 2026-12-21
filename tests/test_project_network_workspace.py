@@ -494,10 +494,13 @@ def test_flat_p4_fitting_results_render_saved_ashrae_provenance(monkeypatch, qap
                         },
                         "fitting_results": [{
                             "fitting_id": "FIT-ASHRAE-01",
+                            "network_id": "SUP-1",
                             "segment_id": "S1",
                             "fitting_type": "ELBOW_90_RECTANGULAR",
                             "coefficient_id": "ASHRAE-CR3-1-Co",
                             "k": 0.42,
+                            "pressure_loss_pa": 8.5,
+                            "pressure_loss_inwg": 0.034,
                             "status": "COMPLETE",
                             "reference_velocity": "INLET",
                             "reference_velocity_fpm": 900.0,
@@ -513,6 +516,9 @@ def test_flat_p4_fitting_results_render_saved_ashrae_provenance(monkeypatch, qap
                             "calculation_inputs": {
                                 "fittings": [{
                                     "fitting_id": "FIT-ASHRAE-01",
+                                    "air_density_kg_m3": 1.204,
+                                    "air_density_unit": "kg/m3",
+                                    "geometry": {"inlet_width_in": 12.0, "inlet_height_in": 12.0, "radius_in": 18.0},
                                     "coefficient": {
                                         "coefficient_id": "ASHRAE-CR3-1-Co",
                                         "k": 0.42,
@@ -522,6 +528,7 @@ def test_flat_p4_fitting_results_render_saved_ashrae_provenance(monkeypatch, qap
                                         "source_document": "ASHRAE Duct Fitting Database",
                                         "coefficient_definition": "Co",
                                         "source_version": "v4.0.0",
+                                        "source_database_sha256": "b27461a5757f9a8ef72dbf6c69ccb6399fa7e7bddb6fdd810d77080c9ad3879d",
                                         "evaluation_unit_system": "IP",
                                         "evaluation_inputs": [["W", 12.0]],
                                         "evaluation_input_units": [["W", "in"]],
@@ -545,6 +552,10 @@ def test_flat_p4_fitting_results_render_saved_ashrae_provenance(monkeypatch, qap
         assert "Coefficient source: CATALOG_REFERENCE" in details
         assert "Coefficient definition: Co" in details
         assert "ASHRAE source version: v4.0.0" in details
+        assert "ASHRAE source database SHA-256: b27461a5757f9a8ef72dbf6c69ccb6399fa7e7bddb6fdd810d77080c9ad3879d" in details
+        assert "Local pressure loss: 8.5 Pa / 0.034 in.w.g." in details
+        assert "Measured fitting geometry:" in details
+        assert "Air density: 1.204 kg/m3" in details
         assert "Evaluation unit system: IP" in details
         assert "ASHRAE evaluation inputs: [['W', 12.0]]" in details
         assert "ASHRAE Duct Fitting Database" in details

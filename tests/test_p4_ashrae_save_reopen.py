@@ -1,6 +1,7 @@
 """End-to-end P4 persistence coverage for evaluated ASHRAE fitting inputs."""
 
 from dataclasses import replace
+from types import SimpleNamespace
 import copy
 
 import pytest
@@ -108,6 +109,62 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
     assert recalculated_input["coefficient"]["evaluation_output_units"] == [["Co", "(Co)"]]
     assert recalculated_snapshot["input_fingerprint"] == restored_snapshot["input_fingerprint"]
     assert recalculated_snapshot["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-ROUNDTRIP"
+
+
+def test_p4_recalculation_applies_routed_package_as_one_complete_fitting_set(tmp_path):
+    database_path = tmp_path / "ashrae_duct.sqlite"
+    make_database(database_path)
+    with AshraeFittingDatabase(database_path) as database:
+        evaluation = database.evaluate("TST-1", {"X": 5.0, "Y": 5.0})
+        fitting = fitting_input_from_evaluation(
+            evaluation,
+            fitting_id="FIT-ROUTED-PACKAGE",
+            segment_id="SUP-MAIN",
+            airflow_cfm=0.0,
+            air_density_kg_m3=1.204,
+            fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+            reference_velocity=ReferenceVelocity.INLET,
+            geometry=FittingGeometry(inlet_width_in=12.0, inlet_height_in=12.0),
+        )
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
+    fitting = replace(fitting, segment_id=segment_id)
+    first = recalculate_p4_network(
+        ctx, p4_state, network_id="SUP-1", fittings=(fitting,),
+    )
+    routed_package = SimpleNamespace(
+        fitting_inputs_for_network=lambda network_id: (fitting,),
+    )
+    applied = recalculate_p4_network(
+        ctx,
+        first.p4_state,
+        network_id="SUP-1",
+        fittings=(),
+        routed_cad_package=routed_package,
+    )
+    saved = applied.p4_state["networks"]["SUP-1"]["result_snapshot"]
+    saved_fittings = saved["provenance"]["calculation_inputs"]["fittings"]
+    assert len(saved_fittings) == 1
+    assert saved_fittings[0]["fitting_id"] == "FIT-ROUTED-PACKAGE"
+    assert saved["fitting_results"][0]["fitting_id"] == "FIT-ROUTED-PACKAGE"
+
+
+def test_p4_recalculation_rejects_unresolved_routed_package_without_mutating_state():
+    from integration.cad_p4_application import CadP4ApplicationError
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    original = copy.deepcopy(p4_state)
+
+    def unresolved(_network_id):
+        raise ValueError("N:S:TEE:1: INSUFFICIENT_DATA - main and branch paths are separate")
+
+    package = SimpleNamespace(fitting_inputs_for_network=unresolved)
+    with pytest.raises(CadP4ApplicationError, match="not fully resolved"):
+        recalculate_p4_network(
+            ctx, p4_state, network_id="SUP-1", fittings=(), routed_cad_package=package,
+        )
+    assert p4_state == original
 
 
 def test_p4_recalculation_rejects_density_mismatch_without_mutating_saved_state():

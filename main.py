@@ -2196,6 +2196,67 @@ class App(QMainWindow):
         return True
 
 
+    def _on_p6_fitting_package_apply_requested(self, network_id: str, package) -> bool:
+        """Apply a complete routed ASHRAE fitting set through canonical P4 recalculation."""
+        from integration.cad_p4_application import CadP4ApplicationError, recalculate_p4_network
+
+        try:
+            # Validate completeness before touching project state; this rejects partial
+            # schedules and unresolved tee/transition entries for the selected network.
+            fitting_inputs = package.fitting_inputs_for_network(str(network_id))
+            if not fitting_inputs:
+                raise ValueError("The selected network has no resolved routed fitting inputs.")
+            entry = (self._p4_state.get("networks") or {}).get(str(network_id), {})
+            snapshot = entry.get("result_snapshot") if isinstance(entry, dict) else None
+            provenance = snapshot.get("provenance") if isinstance(snapshot, dict) else None
+            calculation_inputs = provenance.get("calculation_inputs") if isinstance(provenance, dict) else None
+            saved_fittings = calculation_inputs.get("fittings", ()) if isinstance(calculation_inputs, dict) else ()
+            if saved_fittings:
+                answer = QMessageBox.question(
+                    self,
+                    "Replace Existing Fitting Inputs?",
+                    f"Network {network_id} already has {len(saved_fittings)} saved typed fitting input(s). "
+                    f"Applying the routed ASHRAE package will replace that complete set with "
+                    f"{len(fitting_inputs)} routed fitting input(s). Continue?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if answer != QMessageBox.Yes:
+                    message = "Routed fitting application cancelled; existing P4 fitting inputs were preserved."
+                    self.status.setText(message)
+                    self.cad_page.p6_status.setText(message)
+                    return False
+            ctx = self._equipment_context()
+            result = recalculate_p4_network(
+                ctx,
+                self._p4_state,
+                network_id=str(network_id),
+                fittings=(),
+                routed_cad_package=package,
+                cad_drawings=self._current_cad_drawing_contexts() or None,
+            )
+        except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+            message = f"P4 fitting application blocked for {network_id}: {exc}"
+            self.status.setText(message)
+            self.cad_page.set_p6_fitting_apply_status(False, message)
+            QMessageBox.warning(self, "ASHRAE Fitting Application Blocked", str(exc))
+            return False
+
+        self.project_relationships = result.relationships
+        self._unified_dependencies = ctx.unified_dependencies
+        self._p4_state = result.p4_state
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        message = (
+            f"Applied {len(fitting_inputs)} routed ASHRAE fitting input(s) and recalculated "
+            f"canonical P4 network {network_id}. Results remain provisional; review ESP, "
+            "critical path, coefficient applicability, and source provenance before release."
+        )
+        self.status.setText(message)
+        self.cad_page.set_p6_fitting_apply_status(True, message)
+        return True
+
     def _on_p4_return_mapping_requested(
         self,
         system_id: str,
@@ -2805,6 +2866,33 @@ class App(QMainWindow):
             "networks": tuple(unique_networks),
             "cad_drawings": cad_drawings,
         }
+
+    def _p6_fan_boundary_densities(self) -> dict[str, float]:
+        """Return saved P4 fan-boundary densities in canonical kg/m3 for P6 review."""
+        from duct_design.air_density import validate_air_density
+
+        densities = {}
+        for network_id, entry in (self._p4_state.get("networks") or {}).items():
+            if not isinstance(entry, dict):
+                continue
+            snapshot = entry.get("result_snapshot")
+            provenance = snapshot.get("provenance") if isinstance(snapshot, dict) else None
+            calculation_inputs = provenance.get("calculation_inputs") if isinstance(provenance, dict) else None
+            fan_boundary = calculation_inputs.get("fan_boundary") if isinstance(calculation_inputs, dict) else None
+            options = calculation_inputs.get("options") if isinstance(calculation_inputs, dict) else None
+            fittings = calculation_inputs.get("fittings") if isinstance(calculation_inputs, dict) else None
+            if (
+                not isinstance(fan_boundary, dict)
+                or not isinstance(options, dict)
+                or not isinstance(fittings, (list, tuple))
+            ):
+                continue
+            value = fan_boundary.get("air_density_kg_m3")
+            unit = fan_boundary.get("air_density_unit", "kg/m3")
+            if value is None:
+                continue
+            densities[str(network_id)] = validate_air_density(value, unit)
+        return densities
 
     def _build_p6_spatial_snapshot(self):
         """Build a fresh detached snapshot from the live canonical project state."""

@@ -63,17 +63,22 @@ class AshraeEvaluation:
     source_version: str
     input_units: Mapping[str, str | None] | None = None
     unit_system: str = "IP"
+    source_sha256: str | None = None
 
 
 def default_database_path() -> Path | None:
-    """Resolve explicit env override, source-tree data, then user data directory."""
-    candidates: list[Path] = []
+    """Resolve an explicit override strictly, then packaged and user data."""
     override = os.environ.get("HVAC_DX_ASHRAE_FITTING_DB")
     if override:
-        candidates.append(Path(override).expanduser())
+        # An explicit path is authoritative. Falling back to a different
+        # bundled database would silently ignore the operator's configuration.
+        return Path(override).expanduser().resolve()
+
+    package_data = Path(__file__).resolve().parent / "data" / "ashrae_duct.sqlite"
     root = Path(__file__).resolve().parents[3]
-    candidates.extend((
-        root / "data" / "ashrae_duct.sqlite",
+    candidates = (
+        package_data,
+        root / "data" / "ashrae_duct.sqlite",  # legacy source-tree install
         Path.home() / ".local" / "share" / "hvac-duct-dx" / "ashrae_duct.sqlite",
-    ))
-    return next((p.resolve() for p in candidates if p.is_file()), None)
+    )
+    return next((path.resolve() for path in candidates if path.is_file()), None)

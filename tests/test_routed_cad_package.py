@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import csv
+from types import SimpleNamespace
+
 import ezdxf
 import pytest
 
 from duct_design.routing.cad_package import (
     write_fitting_schedule_csv,
+    RoutedCadPackage,
     SUPPLY_OUTLINE_LAYER,
     build_routed_cad_package,
 )
@@ -61,7 +65,16 @@ def test_width_outlines_and_fitting_schedule_are_generated():
     assert len(outlines) == 3
     assert all(item.closed and len(item.points_m) >= 4 for item in outlines)
     assert sum(item.fitting_type == "ELBOW_90_RECTANGULAR" for item in package.fitting_schedule) == 2
-    assert sum(item.fitting_type == "RECTANGULAR_TEE" for item in package.fitting_schedule) == 1
+    tees = [item for item in package.fitting_schedule if item.fitting_type == "RECTANGULAR_TEE"]
+    assert len(tees) == 1
+    assert tees[0].connected_segment_ids == ("B1", "B2", "MAIN")
+    assert tees[0].inlet_width_in is None
+    assert tees[0].inlet_height_in is None
+    assert tees[0].outlet_width_in is None
+    assert tees[0].outlet_height_in is None
+    assert tees[0].status == (
+        "PRELIMINARY_REQUIRES_EXPLICIT_RUN_BRANCH_IDENTIFICATION_AND_LOSS_SELECTION"
+    )
     assert sum(item.fitting_type == "RECTANGULAR_TRANSITION" for item in package.fitting_schedule) == 0
 
 
@@ -286,3 +299,69 @@ def test_obstacle_conversion_rejects_multiple_unregistered_drawing_frames():
     )
     with pytest.raises(ValueError, match="exactly one aligned CAD drawing"):
         route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
+
+
+def test_fitting_schedule_csv_exposes_resolved_and_unresolved_engineering_status(tmp_path):
+    preliminary = build_routed_cad_package(_result(), (_network(),))
+    resolutions = tuple(
+        SimpleNamespace(
+            fitting_id=item.fitting_id,
+            status=(
+                "RESOLVED_PROVISIONAL"
+                if item.fitting_type == "ELBOW_90_RECTANGULAR"
+                else "INSUFFICIENT_DATA"
+            ),
+            message=(
+                "ASHRAE coefficient evaluated; provisional."
+                if item.fitting_type == "ELBOW_90_RECTANGULAR"
+                else "Tee needs separate main-path and branch-path losses."
+            ),
+            ashrae_key="CR3-1" if item.fitting_type == "ELBOW_90_RECTANGULAR" else None,
+            coefficient_k=0.5 if item.fitting_type == "ELBOW_90_RECTANGULAR" else None,
+            pressure_loss_pa=12.0 if item.fitting_type == "ELBOW_90_RECTANGULAR" else None,
+            pressure_loss_inwg=0.048 if item.fitting_type == "ELBOW_90_RECTANGULAR" else None,
+            applicability_status="PROVISIONAL" if item.fitting_type == "ELBOW_90_RECTANGULAR" else None,
+            fitting_input=(
+                SimpleNamespace(
+                    coefficient=SimpleNamespace(
+                        source_version="4.0.0",
+                        source_database_sha256="b27461a5757f9a8ef72dbf6c69ccb6399fa7e7bddb6fdd810d77080c9ad3879d",
+                        evaluation_inputs=(("Q", 1500.0), ("RR", 1.5)),
+                        evaluation_input_units=(("Q", "cfm"), ("RR", "(r/W)")),
+                        evaluation_outputs=(("Co", 0.5),),
+                        evaluation_output_units=(("Co", "(Co)"),),
+                    ),
+                    geometry=SimpleNamespace(radius_in=18.0, turning_vane_count=0),
+                    air_density_kg_m3=1.2,
+                    air_density_unit="kg/m3",
+                    reference_velocity=SimpleNamespace(value="INLET"),
+                    reference_velocity_fpm=1000.0,
+                )
+                if item.fitting_type == "ELBOW_90_RECTANGULAR" else None
+            ),
+        )
+        for item in preliminary.fitting_schedule
+    )
+    package = RoutedCadPackage(
+        geometry=preliminary.geometry,
+        fitting_schedule=preliminary.fitting_schedule,
+        fitting_resolutions=resolutions,
+    )
+    destination = write_fitting_schedule_csv(package, tmp_path / "resolved.csv")
+    with destination.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+
+    elbow = next(row for row in rows if row["fitting_type"] == "ELBOW_90_RECTANGULAR")
+    tee = next(row for row in rows if row["fitting_type"] == "RECTANGULAR_TEE")
+    assert elbow["resolution_status"] == "RESOLVED_PROVISIONAL"
+    assert elbow["ashrae_key"] == "CR3-1"
+    assert float(elbow["coefficient_k"]) == pytest.approx(0.5)
+    assert elbow["source_version"] == "4.0.0"
+    assert elbow["source_database_sha256"] == "b27461a5757f9a8ef72dbf6c69ccb6399fa7e7bddb6fdd810d77080c9ad3879d"
+    assert "RR" in elbow["evaluation_inputs"]
+    assert "radius_in=18.0" in elbow["fitting_geometry"]
+    assert elbow["air_density_kg_m3"] == "1.2"
+    assert elbow["reference_velocity"] == "INLET"
+    assert tee["resolution_status"] == "INSUFFICIENT_DATA"
+    assert "main-path and branch-path" in tee["resolution_message"]
+    assert tee["coefficient_k"] == ""

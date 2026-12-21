@@ -481,6 +481,10 @@ class ProjectNetworkWorkspace(QWidget):
                 detail = (
                     f"Fitting: {fitting_id}\nType: {fitting.get('fitting_type')}\n"
                     f"Coefficient ID: {coefficient_id}\n"
+                    f"Network/segment: {fitting.get('network_id')} / {fitting.get('segment_id')}\n"
+                    f"Local pressure loss: {fitting.get('pressure_loss_pa')} Pa / {fitting.get('pressure_loss_inwg')} in.w.g.\n"
+                    f"Measured fitting geometry: {saved_input.get('geometry') or 'Unavailable'}\n"
+                    f"Air density: {saved_input.get('air_density_kg_m3')} {saved_input.get('air_density_unit') or 'kg/m3'}\n"
                     f"K used: {fitting.get('k')}\n"
                     f"Saved coefficient K: {coefficient.get('k', 'Unavailable')}\n"
                     f"Calculation status: {fitting.get('status')}\n"
@@ -500,6 +504,7 @@ class ProjectNetworkWorkspace(QWidget):
                     f"Source document/page: {source_document} / {source_page}\n"
                     f"Coefficient definition: {coefficient.get('coefficient_definition') or 'Not recorded'}\n"
                     f"ASHRAE source version: {coefficient.get('source_version') or 'Unavailable'}\n"
+                    f"ASHRAE source database SHA-256: {coefficient.get('source_database_sha256') or 'Unavailable'}\n"
                     f"Evaluation unit system: {coefficient.get('evaluation_unit_system') or 'Unavailable'}\n"
                     f"ASHRAE evaluation inputs: {coefficient.get('evaluation_inputs') or 'Unavailable'}\n"
                     f"ASHRAE input units: {coefficient.get('evaluation_input_units') or 'Unavailable'}\n"
