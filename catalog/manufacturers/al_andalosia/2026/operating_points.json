@@ -3558,7 +3558,7 @@
         "Throw (ft)": "6-8",
         "NC": "<20"
       },
-      "notes": "Throw terminal velocity is explicitly stated as 50 FPM in the source-page note.",
+      "notes": "SOURCE-LEVEL CONTINUITY DISCREPANCY: printed airflow is 225 CFM while An×Vn = 0.785×300 = 235.5 CFM. Preserve the printed 225 CFM; do not replace it with the calculated value.",
       "throw_min": 6,
       "throw_max": 8,
       "throw_unit": "ft",
@@ -4098,7 +4098,7 @@
         "Throw (ft)": "6-8",
         "NC": "<20"
       },
-      "notes": "Throw terminal velocity is explicitly stated as 50 FPM in the source-page note.",
+      "notes": "SOURCE TYPOGRAPHY: printed total pressure is '.034' without a leading zero. Raw string preserved; parsed numeric value is 0.034 in.w.g.",
       "throw_min": 6,
       "throw_max": 8,
       "throw_unit": "ft",
@@ -5394,7 +5394,7 @@
         "Throw (ft)": "14-12",
         "NC": "41"
       },
-      "notes": "Source prints throw label 14-12; preserved verbatim and excluded from numeric throw range pending supplier correction.",
+      "notes": "SOURCE THROW ANOMALY: printed Throw is '14-12'. Preserve verbatim; do not infer or reverse to 14-21.",
       "throw_definition_status": "source_anomaly_manual_review",
       "product_family": "Round Ceiling Diffuser",
       "diffuser_type": "Round Ceiling Diffuser",
