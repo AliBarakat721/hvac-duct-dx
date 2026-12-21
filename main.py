@@ -9201,7 +9201,7 @@ class App(QMainWindow):
             "Legacy throw proxy (ft)",
             "ACH",
             "ΔT (°F)",
-            "Legacy proxy/L screen (not ADPI)",
+            "Air-distribution screening (not ADPI)",
             "Status",
         ]
         self.diff_summary_table.setColumnCount(len(headers))
