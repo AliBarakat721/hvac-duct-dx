@@ -486,6 +486,7 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
                         (path, total, external)
                     )
         paired_circuits = []
+        paired_external_circuits = []
         for room_id, sides in by_room.items():
             if not sides[FanSystemType.SUPPLY] or not sides[FanSystemType.RETURN]:
                 missing_side = (
@@ -497,11 +498,37 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
                     f"Room {room_id} has no {missing_side.value} path; COMPLETE requires both sides for every represented room.",
                 ))
             if sides[FanSystemType.SUPPLY] and sides[FanSystemType.RETURN]:
-                supply_path = min(sides[FanSystemType.SUPPLY], key=lambda item: (-item[1], item[0].path_id))
-                return_path = min(sides[FanSystemType.RETURN], key=lambda item: (-item[1], item[0].path_id))
+                # Total pressure and external static have different governing
+                # criteria. Select the critical parallel path independently
+                # on each side for each pressure basis, then pair only paths
+                # belonging to this same canonical room.
+                supply_path = min(
+                    sides[FanSystemType.SUPPLY],
+                    key=lambda item: (-item[1], item[0].path_id),
+                )
+                return_path = min(
+                    sides[FanSystemType.RETURN],
+                    key=lambda item: (-item[1], item[0].path_id),
+                )
                 circuit_total = math.fsum((supply_path[1], return_path[1]))
-                circuit_external = math.fsum((supply_path[2], return_path[2]))
-                paired_circuits.append((room_id, supply_path, return_path, circuit_total, circuit_external))
+                paired_circuits.append(
+                    (room_id, supply_path, return_path, circuit_total)
+                )
+
+                supply_external_path = min(
+                    sides[FanSystemType.SUPPLY],
+                    key=lambda item: (-item[2], item[0].path_id),
+                )
+                return_external_path = min(
+                    sides[FanSystemType.RETURN],
+                    key=lambda item: (-item[2], item[0].path_id),
+                )
+                circuit_external = math.fsum(
+                    (supply_external_path[2], return_external_path[2])
+                )
+                paired_external_circuits.append(
+                    (room_id, supply_external_path, return_external_path, circuit_external)
+                )
         if not paired_circuits:
             diagnostics.append(_component_diagnostic(
                 "no_complete_room_circuit",
@@ -509,11 +536,12 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
             ))
         else:
             governing = min(paired_circuits, key=lambda item: (-item[3], item[0]))
-            _, supply_critical, return_critical, component_total, _ = governing
+            _, supply_critical, return_critical, component_total = governing
             supply_total, return_total = supply_critical[1], return_critical[1]
-            # External static can have a different governing room, but it must
-            # still be a valid paired room circuit (never cross-pair sides).
-            external_total = max(item[4] for item in paired_circuits)
+            # External static may be governed by different parallel branches
+            # and a different room than total pressure, but both sides must
+            # still form a valid same-room circuit.
+            external_total = max(item[3] for item in paired_external_circuits)
     else:
         side = system_type
         side_paths = path_totals[side]
