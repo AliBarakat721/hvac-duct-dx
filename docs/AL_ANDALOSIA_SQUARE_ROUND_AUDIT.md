@@ -28,7 +28,7 @@ No Square operating-point values were changed in this update. These are confirme
 
 The 90-point supply table is from `02  ROUND CEILLING DIFFUSER.pdf`, SHA-256 `fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4`, PDF page 8 / printed page 6. The PDF was extracted from the user's 2026 archive and the page image was visually inspected.
 
-Four cells in the previous repository transcription did not match the printed page and are corrected now:
+Four numeric/source-label cells and one raw-format field in the previous repository transcription did not match the printed page and are corrected now:
 
 | Size | Vn | Field | Previous repository value | Printed source / corrected value |
 |---|---:|---|---:|---:|
@@ -36,8 +36,9 @@ Four cells in the previous repository transcription did not match the printed pa
 | 14 in | 1200 FPM | Throw | 19-26 | 19-27 |
 | 18 in | 1200 FPM | NC | 52 | 51 |
 | 24 in | 1000 FPM | Airflow | 3150 | 3130 CFM |
+| 14 in | 300 FPM | Raw Pt typography | 0.034 | .034 (numeric value remains 0.034) |
 
-These are corrected transcription errors against the same source PDF, not a second RCD revision. No duplicate 90-point family is added.
+These are corrected transcription errors against the same source PDF, not a second RCD revision. The Pt numeric value is unchanged; only the source-faithful raw string is restored. No duplicate 90-point family is added.
 
 ### Remaining Round source anomalies
 
