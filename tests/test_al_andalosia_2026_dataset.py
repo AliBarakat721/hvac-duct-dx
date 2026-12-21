@@ -555,3 +555,54 @@ def test_throw_points_reject_non_finite_and_boolean_physics_values():
             "terminal_velocity_value must be a finite positive number" in issue
             for issue in issues
         )
+
+
+
+def test_boolean_values_are_rejected_from_all_numeric_source_fields():
+    from catalog.al_andalosia_2026 import validate_dataset
+
+    numeric_fields = (
+        "airflow_value", "neck_velocity_value", "pressure_value",
+        "velocity_pressure_value", "throw_min", "throw_max",
+        "an_value", "ak_value", "neck_area_an_value",
+        "area_factor_ak_value", "effective_area_value",
+        "throw_terminal_velocity_value",
+    )
+    for field in numeric_fields:
+        dataset = _dataset()
+        point = dataset["operating_points"][0]
+        point[field] = True
+        issues = validate_dataset(dataset, _manifest())
+        assert any(f"{field} must" in issue for issue in issues), (field, issues)
+
+
+def test_boolean_values_are_rejected_for_schema_and_source_page_counts():
+    from catalog.al_andalosia_2026 import validate_dataset
+
+    dataset = _dataset()
+    dataset["schema_version"] = True
+    assert any("schema_version must be 1" in issue
+               for issue in validate_dataset(dataset, _manifest()))
+
+    dataset = _dataset()
+    manifest = _manifest()
+    manifest["source_documents"][0]["page_count"] = True
+    assert any("page_count must be a positive integer" in issue
+               for issue in validate_dataset(dataset, manifest))
+
+    dataset = _dataset()
+    dataset["operating_points"][0]["source"]["pdf_page"] = True
+    assert any("pdf_page is outside source document" in issue
+               for issue in validate_dataset(dataset, _manifest()))
+
+
+def test_boolean_sound_values_are_not_accepted_as_numeric_sound_power():
+    from catalog.al_andalosia_2026 import validate_dataset
+
+    dataset = _dataset()
+    point = dataset["operating_points"][0]
+    point["sound_value"] = True
+    point["sound_metric"] = "sound_power_dBA"
+    point["sound_basis"] = "sound_power"
+    assert any("sound_value must be numeric" in issue
+               for issue in validate_dataset(dataset, _manifest()))
