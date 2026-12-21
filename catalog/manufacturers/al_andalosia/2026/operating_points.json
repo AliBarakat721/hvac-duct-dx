@@ -4094,11 +4094,11 @@
         "Neck Velocity (FPM)": "300",
         "Velocity Pressure (in.wg)": "0.007",
         "Airflow (CFM)": "320",
-        "Total pressure drop (in.wg)": "0.034",
+        "Total pressure drop (in.wg)": ".034",
         "Throw (ft)": "6-8",
         "NC": "<20"
       },
-      "notes": "SOURCE TYPOGRAPHY: printed total pressure is '.034' without a leading zero. Raw string preserved; parsed numeric value is 0.034 in.w.g.",
+      "notes": "SOURCE TYPOGRAPHY: printed total pressure is '.034' without a leading zero. Raw string preserved as '.034'; parsed numeric value remains 0.034 in.w.g.",
       "throw_min": 6,
       "throw_max": 8,
       "throw_unit": "ft",
