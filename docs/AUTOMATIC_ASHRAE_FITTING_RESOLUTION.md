@@ -50,51 +50,55 @@ output, reference-velocity convention, and explicit input/geometry bindings.
   incomplete tables, non-dimensionless outputs, and negative K are rejected.
   No extrapolation or fallback coefficient is permitted.
 
-## Example rule
+## Reviewed production rule
 
-A reviewed rule may be registered for a rectangular smooth-radius 90-degree
-elbow only after the project confirms that the construction matches the exact
-ASHRAE record. This example explicitly supplies radius ratio and radius; these
-are not universal defaults:
+The packaged UI currently exposes one narrowly reviewed rule:
 
-```python
-from duct_design.fitting.ashrae_database.auto_resolver import (
-    FittingResolutionRule, resolve_fitting_schedule,
-)
-from duct_design.fitting.models import FittingType, ReferenceVelocity
+- Topology: `ELBOW_90_RECTANGULAR`
+- ASHRAE source: `CR3-1`, database v4.0.0, pinned SHA-256
+- Source construction: `Without Vanes`; the resolver verifies the actual source description
+- Coefficient output: `Co`
+- Inputs: `W`, `H`, `RR`, `Theta`, and `Q`
+- Reference velocity: `INLET`
+- Physical radius: entered separately for each fitting from the actual fitting/construction detail
+- Radius ratio: calculated as `radius_in / inlet_width_in`; it is not a hard-coded generic value
+- Turning-vane count: fixed to zero by this exact no-vane source mapping
 
-rules = {
-    "ELBOW_90_RECTANGULAR": FittingResolutionRule(
-        fitting_type="ELBOW_90_RECTANGULAR",
-        ashrae_key="CR3-1",
-        coefficient_variable="Co",
-        engine_fitting_type=FittingType.ELBOW_90_RECTANGULAR,
-        reference_velocity=ReferenceVelocity.INLET,
-        input_bindings={
-            "W": "inlet_width_in",
-            "H": "inlet_height_in",
-            "RR": 1.5,  # only when confirmed by the project fitting specification
-            "Theta": 90.0,
-            "Q": "airflow_cfm",
-        },
-        geometry_bindings={
-            "inlet_width_in": "inlet_width_in",
-            "inlet_height_in": "inlet_height_in",
-            "angle_deg": 90.0,
-            "radius_in": 18.0,  # must agree with actual selected fitting geometry
-        },
-        geometry_literals={
-            "turning_vane_count": 0,  # CR3-1 is the source's "Without Vanes" construction
-        },
-    )
-}
-```
+Use `reviewed_rectangular_90_elbow_rule(radius_in=...)` to construct the rule.
+Resolver rules may be keyed by a unique `fitting_id`, allowing different
+measured radii for elbows in the same network. Family-level keys remain
+available only for genuinely uniform reviewed configurations.
 
-The caller must verify that explicit radius and coefficient reference velocity
-match the physical fitting. A centerline bend alone cannot establish these.
-Use the resulting `RoutedCadPackage.fitting_inputs` tuple as the `fittings=`
-argument to `run_integrated_duct_network()` only after the package property
-confirms that the entire schedule is calculable.
+The packaged-database regression tests verify the CR3-1 source construction,
+input-variable set, coefficient output, and source checksum before exercising
+the rule against the actual database. If the database source changes, the
+source pin or record contract no longer matches and automatic resolution is
+blocked until the mapping is re-reviewed.
+
+## Application workflow
+
+From the CAD page:
+
+1. Generate routes from a current P4 snapshot and explicitly classified obstacle layers.
+2. Select **Review / resolve ASHRAE fittings**.
+3. Enter project air density and the measured centerline radius for each rectangular 90-degree elbow.
+4. Confirm that the radius was taken from the actual fitting detail, not inferred from a 2D route.
+5. Review the source key, resolver status, coefficient, pressure loss, and engineering explanation.
+6. Use the results to update the routed preview and CSV schedule.
+7. Select one P4 network and apply only when every fitting in that network has a resolved input.
+
+The preview distinguishes topology status from ASHRAE resolver status and
+shows the source key, K, local pressure loss, and resolution explanation.
+Unsupported tees, transitions, and other fitting families remain visible as
+unresolved. Any unresolved item blocks applying the fitting set for its
+network; no partial fitting set is sent to P4. A successful application
+recalculates the canonical P4 network through the application service and
+invalidates the derived route package so it must be regenerated from a fresh
+snapshot before further use.
+
+All resulting ASHRAE coefficients remain
+`CATALOG_REFERENCE/PROVISIONAL`. Successful calculation is not engineering
+approval, physical installation verification, or fabrication release.
 
 ## Schedule export and incomplete networks
 
