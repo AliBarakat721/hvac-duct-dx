@@ -18,7 +18,7 @@ from integration.cad_relationship_adapters import CadDrawingIdentity
 from integration.cad_room_synchronization import (
     CadRoomMapping, CadRoomSynchronization, synchronize_cad_rooms,
 )
-from duct_design.cad.models import CadImport
+from duct_design.cad.models import CadEntity, CadEntityKind, CadImport
 from integration.equipment_cart_integration import (
     ProjectEquipmentContext,
     confirm_equipment_selection,
@@ -378,7 +378,12 @@ def test_hap_cad_equipment_allocation_save_reopen_end_to_end(tmp_path):
     service.set_project_context("PROJ-E2E")
     cad_import = CadImport(
         path="office.dxf", version="AC1027", units="meters",
-        scale_to_target=1.0, target_units="meters", entities=(), layers=("ROOM",),
+        scale_to_target=1.0, target_units="meters",
+        entities=(
+            CadEntity("A", CadEntityKind.LWPOLYLINE, "ROOM", SQ_A, closed=True),
+            CadEntity("B", CadEntityKind.LWPOLYLINE, "ROOM", SQ_B, closed=True),
+        ),
+        layers=("ROOM",),
     )
     identity = CadDrawingIdentity(
         drawing_id="DWG-OFFICE", session_id="SESSION-1",
@@ -387,14 +392,16 @@ def test_hap_cad_equipment_allocation_save_reopen_end_to_end(tmp_path):
     cad_mappings = (
         CadRoomMapping(
             source_room_id="CAD-A", project_room_id="ROOM-A", name="Office A",
-            exterior_polygon_m=SQ_A, metadata={
+            exterior_polygon_m=SQ_A, source_entity_handles=("A",),
+            source_identifiers={"handle": "A"}, metadata={
                 "ceiling_height_status": "missing",
                 "missing_engineering_fields": ["ceiling_height_m"],
             },
         ),
         CadRoomMapping(
             source_room_id="CAD-B", project_room_id="ROOM-B", name="Office B",
-            exterior_polygon_m=SQ_B, metadata={
+            exterior_polygon_m=SQ_B, source_entity_handles=("B",),
+            source_identifiers={"handle": "B"}, metadata={
                 "ceiling_height_status": "missing",
                 "missing_engineering_fields": ["ceiling_height_m"],
             },
