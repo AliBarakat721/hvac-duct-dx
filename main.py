@@ -2196,6 +2196,47 @@ class App(QMainWindow):
         return True
 
 
+    def _on_p6_fitting_package_apply_requested(self, network_id: str, package) -> bool:
+        """Apply a complete routed ASHRAE fitting set through canonical P4 recalculation."""
+        from integration.cad_p4_application import CadP4ApplicationError, recalculate_p4_network
+
+        try:
+            # Validate completeness before touching project state; this rejects partial
+            # schedules and unresolved tee/transition entries for the selected network.
+            fitting_inputs = package.fitting_inputs_for_network(str(network_id))
+            if not fitting_inputs:
+                raise ValueError("The selected network has no resolved routed fitting inputs.")
+            ctx = self._equipment_context()
+            result = recalculate_p4_network(
+                ctx,
+                self._p4_state,
+                network_id=str(network_id),
+                fittings=(),
+                routed_cad_package=package,
+                cad_drawings=self._current_cad_drawing_contexts() or None,
+            )
+        except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+            message = f"P4 fitting application blocked for {network_id}: {exc}"
+            self.status.setText(message)
+            self.cad_page.set_p6_fitting_apply_status(False, message)
+            QMessageBox.warning(self, "ASHRAE Fitting Application Blocked", str(exc))
+            return False
+
+        self.project_relationships = result.relationships
+        self._unified_dependencies = ctx.unified_dependencies
+        self._p4_state = result.p4_state
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        message = (
+            f"Applied {len(fitting_inputs)} routed ASHRAE fitting input(s) and recalculated "
+            f"canonical P4 network {network_id}. Results remain provisional; review ESP, "
+            "critical path, coefficient applicability, and source provenance before release."
+        )
+        self.status.setText(message)
+        self.cad_page.set_p6_fitting_apply_status(True, message)
+        return True
+
     def _on_p4_return_mapping_requested(
         self,
         system_id: str,
