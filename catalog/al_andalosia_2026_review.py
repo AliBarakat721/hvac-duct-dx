@@ -28,13 +28,14 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             ),
             "model": point.get("model_id", ""),
             "variant": point.get("variant", ""),
-            "size": raw.get("SIZE", point.get("size_label", "")),
-            "an": raw.get("An", point.get("an_value", "")),
-            "ak": raw.get("AK", point.get("ak_value", "")),
-            "neck_velocity": raw.get("Vn", point.get("neck_velocity_value", "")),
-            "airflow": raw.get("CFM", point.get("airflow_value", "")),
-            "pressure": raw.get("Pt", point.get("pressure_value", "")),
-            "throw": raw.get("Th", point.get("throw_label", "")),
+            "size": raw.get("SIZE", raw.get("Neck Size", raw.get("Neck Size (in)", point.get("size_label", "")))),
+            "an": raw.get("An", raw.get("An (ft2)", raw.get("Neck Area (ft2)", point.get("an_value", "")))),
+            "ak": raw.get("AK", raw.get("Ak (ft2)", raw.get("Area Factor (ft2)", point.get("ak_value", "")))),
+            "neck_velocity": raw.get("Vn", raw.get("Neck Velocity (FPM)", point.get("neck_velocity_value", ""))),
+            "airflow": raw.get("CFM", raw.get("Airflow (CFM)", point.get("airflow_value", ""))),
+            "velocity_pressure": raw.get("Pv", raw.get("Velocity Pressure (in. w.g.)", raw.get("Velocity Pressure (in.wg)", point.get("velocity_pressure_value", "")))),
+            "pressure": raw.get("Pt", raw.get("Total Pressure (in. w.g.)", raw.get("Total pressure drop (in.wg)", point.get("pressure_value", "")))),
+            "throw": raw.get("Th", raw.get("Throw (FT)", raw.get("Throw (ft)", point.get("throw_label", "")))),
             "sound": raw.get("NC", point.get("sound_value", "")),
             "pdf": source.get("pdf_filename", ""),
             "pdf_page": source.get("pdf_page", ""),
@@ -43,6 +44,12 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             "row": source.get("row_id", ""),
             "verification_status": point.get("verification_status", ""),
             "notes": point.get("notes", ""),
+            "engineering_diagnostics": " | ".join(
+                f"{item.get('parameter_name')}: {item.get('printed_raw_value')} -> "
+                f"{item.get('expected_engineering_value')} [{item.get('confidence_level')}] — "
+                f"{item.get('notes')}"
+                for item in point.get("engineering_diagnostics", [])
+            ),
         })
     metadata = {
         "catalog_id": dataset.get("catalog_id", ""),
@@ -64,6 +71,11 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             if point.get("family") not in OWNER_REVIEWED_FAMILIES
         }),
         "source_pdf_count": len(manifest.get("source_documents", [])),
+        "source_definition_warnings": [
+            note for note in manifest.get("notes", [])
+            if "Round CCD Throw-basis source conflict" in note
+            or "Round CCD page-5 sound-level table" in note
+        ],
     }
     return rows, metadata
 
@@ -103,10 +115,16 @@ def create_review_dialog(parent=None):
     )
     summary.setWordWrap(True)
     layout.addWidget(summary)
+    if metadata["source_definition_warnings"]:
+        definition_warnings = QLabel(
+            "Source-definition warnings:\n" + "\n".join(metadata["source_definition_warnings"])
+        )
+        definition_warnings.setWordWrap(True)
+        layout.addWidget(definition_warnings)
 
     filters = QHBoxLayout()
     search = QLineEdit()
-    search.setPlaceholderText("Search model, size, raw value, PDF, table or source row…")
+    search.setPlaceholderText("Search model, size, raw value, PDF, table, review note or source row…")
     family = QComboBox()
     family.addItem("All families")
     for value in sorted({str(row["family"]) for row in rows if row["family"]}):
@@ -116,8 +134,7 @@ def create_review_dialog(parent=None):
     layout.addLayout(filters)
 
     headers = [
-        "Family", "Model", "Size", "An", "AK", "Vn", "CFM", "Pt", "Th (raw)",
-        "NC (raw)", "PDF page", "Printed page", "Table", "Source row", "Owner review", "Status",
+        "Family", "Model", "Size", "An (ft²)", "AK (ft²)", "Vn (FPM)", "CFM", "Pv (in.w.g.)", "Pt (in.w.g.)", "Th (raw)", "NC (raw)", "Source PDF", "PDF page", "Printed page", "Table", "Source row", "Owner review", "Status", "Review notes", "Engineering diagnostics (not selection values)",
     ]
     table = QTableWidget(0, len(headers), dialog)
     table.setHorizontalHeaderLabels(headers)
@@ -141,8 +158,8 @@ def create_review_dialog(parent=None):
         table.setSortingEnabled(False)
         table.setRowCount(len(filtered))
         columns = (
-            "family", "model", "size", "an", "ak", "neck_velocity", "airflow", "pressure",
-            "throw", "sound", "pdf_page", "printed_page", "table", "row", "owner_review_status", "verification_status",
+            "family", "model", "size", "an", "ak", "neck_velocity", "airflow", "velocity_pressure", "pressure",
+            "throw", "sound", "pdf", "pdf_page", "printed_page", "table", "row", "owner_review_status", "verification_status", "notes", "engineering_diagnostics",
         )
         for row_index, row in enumerate(filtered):
             for column_index, key in enumerate(columns):

@@ -117,7 +117,25 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
             "family": point.get("family"),
             "variant": point.get("variant"),
             "neck_size": point.get("size_label"),
+            "neck_velocity_fpm": (
+                _number(point.get("neck_velocity_value"))
+                if point.get("neck_velocity_unit") == "FPM"
+                else _number(point.get("neck_velocity_value")) * 196.8503937008
+                if point.get("neck_velocity_unit") == "m/s" and _number(point.get("neck_velocity_value")) is not None
+                else None
+            ),
+            "an_ft2": _number(point.get("an_value")) if point.get("an_unit") == "ft2" else None,
+            "ak_ft2": _number(point.get("ak_value")) if point.get("ak_unit") == "ft2" else None,
+            "velocity_pressure_inwg": (
+                _number(point.get("velocity_pressure_value"))
+                if point.get("velocity_pressure_unit") == "in.wg"
+                else _number(point.get("velocity_pressure_value")) * 0.0040146307866
+                if point.get("velocity_pressure_unit") == "Pa" and _number(point.get("velocity_pressure_value")) is not None
+                else None
+            ),
+            "pressure_basis": point.get("pressure_basis"),
             "airflow_cfm": airflow_cfm,
+            "airflow_basis": point.get("airflow_basis"),
             "total_pressure_inwg": pressure_inwg
                 if point.get("pressure_basis") in {"total_pressure", "pressure_loss"}
                 else None,
@@ -138,6 +156,7 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
             "source_printed_page": source.get("printed_page"),
             "source_table_id": source.get("table_id"),
             "source_row_id": source.get("row_id"),
+            "automatic_selection_approved": point.get("automatic_selection_approved") is True,
             "raw_values": dict(point.get("raw_values") or {}),
             "source_notes": point.get("notes"),
         })

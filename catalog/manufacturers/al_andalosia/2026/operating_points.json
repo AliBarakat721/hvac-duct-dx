@@ -1908,7 +1908,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 60,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.007,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.025,
@@ -1918,7 +1918,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -1943,7 +1943,12 @@
       "throw_max": 5,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-6",
@@ -1957,7 +1962,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 80,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.01,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.04,
@@ -1967,7 +1972,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -1992,7 +1997,12 @@
       "throw_max": 6,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-6",
@@ -2006,7 +2016,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 100,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.016,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.061,
@@ -2016,7 +2026,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2041,7 +2051,12 @@
       "throw_max": 6,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-6",
@@ -2055,7 +2070,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 120,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.023,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.082,
@@ -2065,7 +2080,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2090,7 +2105,12 @@
       "throw_max": 6,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-6",
@@ -2104,7 +2124,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 135,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.031,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.106,
@@ -2114,7 +2134,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2139,7 +2159,12 @@
       "throw_max": 6,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-6",
@@ -2153,7 +2178,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 155,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.041,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.132,
@@ -2163,7 +2188,7 @@
       "sound_value": "30",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2188,7 +2213,12 @@
       "throw_max": 6,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-6",
@@ -2202,7 +2232,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 195,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.064,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.201,
@@ -2212,7 +2242,7 @@
       "sound_value": "35",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2237,7 +2267,12 @@
       "throw_max": 7,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-6",
@@ -2251,7 +2286,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 235,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.091,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.282,
@@ -2261,7 +2296,7 @@
       "sound_value": "40",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2286,7 +2321,12 @@
       "throw_max": 7,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-6",
@@ -2300,7 +2340,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 275,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.123,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.38,
@@ -2310,7 +2350,7 @@
       "sound_value": "44",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2335,7 +2375,12 @@
       "throw_max": 8,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-6",
@@ -2349,7 +2394,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 315,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.161,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.48,
@@ -2359,7 +2404,7 @@
       "sound_value": "50",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2384,7 +2429,12 @@
       "throw_max": 10,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-8",
@@ -2398,7 +2448,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 105,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.007,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.021,
@@ -2408,7 +2458,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2433,7 +2483,12 @@
       "throw_max": 6,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-8",
@@ -2447,7 +2502,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 140,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.01,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.03,
@@ -2457,7 +2512,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2482,7 +2537,12 @@
       "throw_max": 6,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-8",
@@ -2496,7 +2556,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 175,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.016,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.052,
@@ -2506,7 +2566,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2531,7 +2591,12 @@
       "throw_max": 7,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-8",
@@ -2545,7 +2610,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 210,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.023,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.071,
@@ -2555,7 +2620,7 @@
       "sound_value": "25",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2580,7 +2645,12 @@
       "throw_max": 8,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-8",
@@ -2594,7 +2664,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 245,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.031,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.1,
@@ -2604,7 +2674,7 @@
       "sound_value": "30",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2629,7 +2699,12 @@
       "throw_max": 8,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-8",
@@ -2643,7 +2718,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 280,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.041,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.122,
@@ -2653,7 +2728,7 @@
       "sound_value": "34",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2678,7 +2753,12 @@
       "throw_max": 8,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-8",
@@ -2692,7 +2772,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 350,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.064,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.183,
@@ -2702,7 +2782,7 @@
       "sound_value": "38",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2727,7 +2807,12 @@
       "throw_max": 10,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-8",
@@ -2741,7 +2826,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 420,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.091,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.271,
@@ -2751,7 +2836,7 @@
       "sound_value": "43",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2776,7 +2861,12 @@
       "throw_max": 11,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-8",
@@ -2790,17 +2880,17 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 490,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.123,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.37,
       "pressure_unit": "in.wg",
       "pressure_basis": "pressure_loss",
       "throw_label": "8-13",
-      "sound_value": "48",
+      "sound_value": "47",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2818,14 +2908,19 @@
         "Airflow (CFM)": "490",
         "Total pressure drop (in.wg)": "0.37",
         "Throw (ft)": "8-13",
-        "NC": "48"
+        "NC": "47"
       },
-      "notes": "Throw terminal velocity is explicitly stated as 50 FPM in the source-page note.",
+      "notes": "Throw terminal velocity is explicitly stated as 50 FPM in the source-page note. Corrected prior repository transcription 48 to 47 after visual comparison with source PDF page 8 (printed page 6); original source value is 47.",
       "throw_min": 8,
       "throw_max": 13,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-8",
@@ -2839,7 +2934,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 560,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.161,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.48,
@@ -2849,7 +2944,7 @@
       "sound_value": "51",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2874,7 +2969,12 @@
       "throw_max": 14,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-10",
@@ -2888,7 +2988,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 165,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.007,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.04,
@@ -2898,7 +2998,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2923,7 +3023,12 @@
       "throw_max": 6,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-10",
@@ -2937,7 +3042,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 220,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.01,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.06,
@@ -2947,7 +3052,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -2972,7 +3077,12 @@
       "throw_max": 9,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-10",
@@ -2986,7 +3096,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 275,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.016,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.092,
@@ -2996,7 +3106,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3021,7 +3131,12 @@
       "throw_max": 10,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-10",
@@ -3035,7 +3150,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 325,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.023,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.122,
@@ -3045,7 +3160,7 @@
       "sound_value": "26",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3070,7 +3185,12 @@
       "throw_max": 10,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-10",
@@ -3084,7 +3204,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 380,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.031,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.181,
@@ -3094,7 +3214,7 @@
       "sound_value": "31",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3119,7 +3239,12 @@
       "throw_max": 11,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-10",
@@ -3133,7 +3258,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 435,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.041,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.242,
@@ -3143,7 +3268,7 @@
       "sound_value": "35",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3168,7 +3293,12 @@
       "throw_max": 13,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-10",
@@ -3182,7 +3312,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 545,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.064,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.361,
@@ -3192,7 +3322,7 @@
       "sound_value": "39",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3217,7 +3347,12 @@
       "throw_max": 14,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-10",
@@ -3231,7 +3366,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 655,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.091,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.5,
@@ -3241,7 +3376,7 @@
       "sound_value": "44",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3266,7 +3401,12 @@
       "throw_max": 16,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-10",
@@ -3280,7 +3420,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 765,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.123,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.71,
@@ -3290,7 +3430,7 @@
       "sound_value": "48",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3315,7 +3455,12 @@
       "throw_max": 18,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-10",
@@ -3329,7 +3474,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 870,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.161,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.95,
@@ -3339,7 +3484,7 @@
       "sound_value": "52",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3364,7 +3509,12 @@
       "throw_max": 22,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-12",
@@ -3378,7 +3528,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 225,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.007,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.026,
@@ -3388,7 +3538,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3408,12 +3558,40 @@
         "Throw (ft)": "6-8",
         "NC": "<20"
       },
-      "notes": "Throw terminal velocity is explicitly stated as 50 FPM in the source-page note.",
+      "notes": "SOURCE-LEVEL CONTINUITY DISCREPANCY: printed airflow is 225 CFM while An×Vn = 0.785×300 = 235.5 CFM. Preserve the printed 225 CFM; do not replace it with the calculated value.",
       "throw_min": 6,
       "throw_max": 8,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false,
+      "source_anomaly_flags": [
+        "airflow_area_velocity_continuity_discrepancy"
+      ],
+      "engineering_assessment": {
+        "status": "engineering_calculation_not_source_value",
+        "source_value_cfm": 225,
+        "expected_value_cfm": 235.6,
+        "formula": "Q = An * Vn = 0.7854 ft2 * 300 FPM",
+        "note": "Do not replace printed 225 CFM without manufacturer confirmation."
+      },
+      "engineering_diagnostics": [
+        {
+          "parameter_name": "Airflow",
+          "printed_raw_value": "225",
+          "expected_engineering_value": 235.6,
+          "derivation_method": "Continuity diagnostic using neck area and velocity",
+          "governing_formula": "Q = An * Vn = 0.7854 ft2 * 300 FPM",
+          "confidence_level": "HIGH (99%)",
+          "is_published_by_manufacturer": false,
+          "anomaly_classification": "PUBLISHER_PRINTING_TYPO",
+          "notes": "Calculated continuity value is unpublished and must not replace source airflow 225 CFM."
+        }
+      ]
     },
     {
       "model_id": "CCD-12",
@@ -3427,7 +3605,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 315,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.01,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.04,
@@ -3437,7 +3615,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3462,7 +3640,12 @@
       "throw_max": 10,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-12",
@@ -3476,7 +3659,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 395,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.016,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.072,
@@ -3486,7 +3669,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3511,7 +3694,12 @@
       "throw_max": 11,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-12",
@@ -3525,7 +3713,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 470,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.023,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.101,
@@ -3535,7 +3723,7 @@
       "sound_value": "28",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3560,7 +3748,12 @@
       "throw_max": 11,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-12",
@@ -3574,7 +3767,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 550,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.031,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.152,
@@ -3584,7 +3777,7 @@
       "sound_value": "33",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3609,7 +3802,12 @@
       "throw_max": 13,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-12",
@@ -3623,7 +3821,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 630,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.041,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.201,
@@ -3633,7 +3831,7 @@
       "sound_value": "37",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3658,7 +3856,12 @@
       "throw_max": 14,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-12",
@@ -3672,7 +3875,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 785,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.064,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.313,
@@ -3682,7 +3885,7 @@
       "sound_value": "41",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3707,7 +3910,12 @@
       "throw_max": 16,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-12",
@@ -3721,7 +3929,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 940,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.091,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.49,
@@ -3731,7 +3939,7 @@
       "sound_value": "46",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3756,7 +3964,12 @@
       "throw_max": 21,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-12",
@@ -3770,7 +3983,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1100,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.123,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.67,
@@ -3780,7 +3993,7 @@
       "sound_value": "50",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3805,7 +4018,12 @@
       "throw_max": 23,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-12",
@@ -3819,7 +4037,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1255,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.161,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.87,
@@ -3829,7 +4047,7 @@
       "sound_value": "53",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3854,7 +4072,12 @@
       "throw_max": 27,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-14",
@@ -3868,7 +4091,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 320,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.007,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.034,
@@ -3878,7 +4101,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3894,16 +4117,21 @@
         "Neck Velocity (FPM)": "300",
         "Velocity Pressure (in.wg)": "0.007",
         "Airflow (CFM)": "320",
-        "Total pressure drop (in.wg)": "0.034",
+        "Total pressure drop (in.wg)": ".034",
         "Throw (ft)": "6-8",
         "NC": "<20"
       },
-      "notes": "Throw terminal velocity is explicitly stated as 50 FPM in the source-page note.",
+      "notes": "SOURCE TYPOGRAPHY: printed total pressure is '.034' without a leading zero. Raw string preserved as '.034'; parsed numeric value remains 0.034 in.w.g.",
       "throw_min": 6,
       "throw_max": 8,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-14",
@@ -3917,7 +4145,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 430,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.01,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.05,
@@ -3927,7 +4155,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -3952,7 +4180,12 @@
       "throw_max": 13,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-14",
@@ -3966,7 +4199,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 535,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.016,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.08,
@@ -3976,7 +4209,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4001,7 +4234,12 @@
       "throw_max": 15,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-14",
@@ -4015,7 +4253,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 640,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.023,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.112,
@@ -4025,7 +4263,7 @@
       "sound_value": "29",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4050,7 +4288,12 @@
       "throw_max": 16,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-14",
@@ -4064,7 +4307,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 750,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.031,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.156,
@@ -4074,7 +4317,7 @@
       "sound_value": "34",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4099,7 +4342,12 @@
       "throw_max": 17,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-14",
@@ -4113,7 +4361,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 855,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.041,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.201,
@@ -4123,7 +4371,7 @@
       "sound_value": "38",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4148,7 +4396,12 @@
       "throw_max": 18,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-14",
@@ -4162,7 +4415,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1070,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.064,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.313,
@@ -4172,7 +4425,7 @@
       "sound_value": "42",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4197,7 +4450,12 @@
       "throw_max": 23,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-14",
@@ -4211,17 +4469,17 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1285,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.091,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.46,
       "pressure_unit": "in.wg",
       "pressure_basis": "pressure_loss",
-      "throw_label": "19-26",
+      "throw_label": "19-27",
       "sound_value": "47",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4238,15 +4496,20 @@
         "Velocity Pressure (in.wg)": "0.091",
         "Airflow (CFM)": "1285",
         "Total pressure drop (in.wg)": "0.46",
-        "Throw (ft)": "19-26",
+        "Throw (ft)": "19-27",
         "NC": "47"
       },
-      "notes": "Throw terminal velocity is explicitly stated as 50 FPM in the source-page note.",
+      "notes": "Throw terminal velocity is explicitly stated as 50 FPM in the source-page note. Corrected prior repository transcription 19-26 to 19-27 after visual comparison with source PDF page 8 (printed page 6); original source value is 19-27.",
       "throw_min": 19,
-      "throw_max": 26,
+      "throw_max": 27,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-14",
@@ -4260,7 +4523,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1500,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.123,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.6,
@@ -4270,7 +4533,7 @@
       "sound_value": "51",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4295,7 +4558,12 @@
       "throw_max": 27,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-14",
@@ -4309,7 +4577,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1710,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.161,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.8,
@@ -4319,7 +4587,7 @@
       "sound_value": "54",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4344,7 +4612,12 @@
       "throw_max": 31,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-16",
@@ -4358,7 +4631,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 420,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.007,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.043,
@@ -4368,7 +4641,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4393,7 +4666,12 @@
       "throw_max": 11,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-16",
@@ -4407,7 +4685,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 560,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.01,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.07,
@@ -4417,7 +4695,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4442,7 +4720,12 @@
       "throw_max": 14,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-16",
@@ -4456,7 +4739,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 700,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.016,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.106,
@@ -4466,7 +4749,7 @@
       "sound_value": "25",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4491,7 +4774,12 @@
       "throw_max": 15,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-16",
@@ -4505,7 +4793,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 840,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.023,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.14,
@@ -4515,7 +4803,7 @@
       "sound_value": "30",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4540,7 +4828,12 @@
       "throw_max": 17,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-16",
@@ -4554,7 +4847,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 980,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.031,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.202,
@@ -4564,7 +4857,7 @@
       "sound_value": "35",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4589,7 +4882,12 @@
       "throw_max": 18,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-16",
@@ -4603,7 +4901,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1120,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.041,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.262,
@@ -4613,7 +4911,7 @@
       "sound_value": "39",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4638,7 +4936,12 @@
       "throw_max": 23,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-16",
@@ -4652,7 +4955,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1400,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.064,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.413,
@@ -4662,7 +4965,7 @@
       "sound_value": "43",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4687,7 +4990,12 @@
       "throw_max": 25,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-16",
@@ -4701,7 +5009,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1680,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.091,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.593,
@@ -4711,7 +5019,7 @@
       "sound_value": "48",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4736,7 +5044,12 @@
       "throw_max": 27,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-16",
@@ -4750,7 +5063,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1960,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.123,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.8,
@@ -4760,7 +5073,7 @@
       "sound_value": "52",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4785,7 +5098,12 @@
       "throw_max": 31,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-16",
@@ -4799,7 +5117,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 2240,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.161,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.98,
@@ -4809,7 +5127,7 @@
       "sound_value": "56",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4834,7 +5152,12 @@
       "throw_max": 36,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-18",
@@ -4848,7 +5171,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 530,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.007,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.05,
@@ -4858,7 +5181,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4883,7 +5206,12 @@
       "throw_max": 13,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-18",
@@ -4897,7 +5225,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 710,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.01,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.082,
@@ -4907,7 +5235,7 @@
       "sound_value": "29",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4932,7 +5260,12 @@
       "throw_max": 14,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-18",
@@ -4946,7 +5279,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 885,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.016,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.113,
@@ -4956,7 +5289,7 @@
       "sound_value": "34",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -4981,7 +5314,12 @@
       "throw_max": 16,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-18",
@@ -4995,7 +5333,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1060,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.023,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.166,
@@ -5005,7 +5343,7 @@
       "sound_value": "38",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5030,7 +5368,12 @@
       "throw_max": 18,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-18",
@@ -5044,7 +5387,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1240,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.031,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.22,
@@ -5054,7 +5397,7 @@
       "sound_value": "41",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5074,8 +5417,36 @@
         "Throw (ft)": "14-12",
         "NC": "41"
       },
-      "notes": "Source prints throw label 14-12; preserved verbatim and excluded from numeric throw range pending supplier correction.",
-      "throw_definition_status": "source_anomaly_manual_review"
+      "notes": "SOURCE THROW ANOMALY: printed Throw is '14-12'. Preserve verbatim; do not infer or reverse to 14-21.",
+      "throw_definition_status": "source_anomaly_manual_review",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false,
+      "source_anomaly_flags": [
+        "inverted_throw_label"
+      ],
+      "engineering_assessment": {
+        "status": "suspected_digit_transposition_not_verified",
+        "source_value": "14-12",
+        "suspected_intended_value": "14-21",
+        "note": "Keep source string 14-12; suspected 14-21 is not a corrected catalog value."
+      },
+      "engineering_diagnostics": [
+        {
+          "parameter_name": "Throw",
+          "printed_raw_value": "14-12",
+          "expected_engineering_value": null,
+          "derivation_method": "Hypothesis from adjacent velocity trend; digit transposition suspected",
+          "governing_formula": "Trend comparison only; no governing physical equation establishes the correction",
+          "confidence_level": "MEDIUM (85%)",
+          "is_published_by_manufacturer": false,
+          "anomaly_classification": "POSSIBLE_SOURCE_LABEL_TYPO",
+          "notes": "14-21 is an unverified hypothesis, not a numeric throw range and not selectable.",
+          "expected_engineering_str": "14-21"
+        }
+      ]
     },
     {
       "model_id": "CCD-18",
@@ -5089,7 +5460,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1415,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.041,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.35,
@@ -5099,7 +5470,7 @@
       "sound_value": "44",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5124,7 +5495,12 @@
       "throw_max": 24,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-18",
@@ -5138,7 +5514,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1770,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.064,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.53,
@@ -5148,7 +5524,7 @@
       "sound_value": "48",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5173,7 +5549,12 @@
       "throw_max": 27,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-18",
@@ -5187,17 +5568,17 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 2125,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.091,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.71,
       "pressure_unit": "in.wg",
       "pressure_basis": "pressure_loss",
       "throw_label": "21-31",
-      "sound_value": "52",
+      "sound_value": "51",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5215,14 +5596,19 @@
         "Airflow (CFM)": "2125",
         "Total pressure drop (in.wg)": "0.71",
         "Throw (ft)": "21-31",
-        "NC": "52"
+        "NC": "51"
       },
-      "notes": "Throw terminal velocity is explicitly stated as 50 FPM in the source-page note.",
+      "notes": "Throw terminal velocity is explicitly stated as 50 FPM in the source-page note. Corrected prior repository transcription 52 to 51 after visual comparison with source PDF page 8 (printed page 6); original source value is 51.",
       "throw_min": 21,
       "throw_max": 31,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-18",
@@ -5236,7 +5622,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 2480,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.123,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.82,
@@ -5246,7 +5632,7 @@
       "sound_value": "53",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5271,7 +5657,12 @@
       "throw_max": 33,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-18",
@@ -5285,7 +5676,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 2830,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.161,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.95,
@@ -5295,7 +5686,7 @@
       "sound_value": "55",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5320,7 +5711,12 @@
       "throw_max": 38,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-20",
@@ -5334,7 +5730,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 660,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.007,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.04,
@@ -5344,7 +5740,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5369,7 +5765,12 @@
       "throw_max": 14,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-20",
@@ -5383,7 +5784,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 850,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.01,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.06,
@@ -5393,7 +5794,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5418,7 +5819,12 @@
       "throw_max": 16,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-20",
@@ -5432,7 +5838,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1100,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.016,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.092,
@@ -5442,7 +5848,7 @@
       "sound_value": "26",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5467,7 +5873,12 @@
       "throw_max": 20,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-20",
@@ -5481,7 +5892,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1300,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.023,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.131,
@@ -5491,7 +5902,7 @@
       "sound_value": "32",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5516,7 +5927,12 @@
       "throw_max": 21,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-20",
@@ -5530,7 +5946,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1530,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.031,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.182,
@@ -5540,7 +5956,7 @@
       "sound_value": "37",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5565,7 +5981,12 @@
       "throw_max": 25,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-20",
@@ -5579,7 +6000,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1750,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.041,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.251,
@@ -5589,7 +6010,7 @@
       "sound_value": "41",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5614,7 +6035,12 @@
       "throw_max": 28,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-20",
@@ -5628,7 +6054,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 2150,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.064,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.45,
@@ -5638,7 +6064,7 @@
       "sound_value": "45",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5663,7 +6089,12 @@
       "throw_max": 34,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-20",
@@ -5677,7 +6108,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 2650,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.091,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.64,
@@ -5687,7 +6118,7 @@
       "sound_value": "50",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5712,7 +6143,12 @@
       "throw_max": 40,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-20",
@@ -5726,7 +6162,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 3050,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.123,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.82,
@@ -5736,7 +6172,7 @@
       "sound_value": "54",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5761,7 +6197,12 @@
       "throw_max": 47,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-20",
@@ -5775,7 +6216,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 3500,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.161,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.93,
@@ -5785,7 +6226,7 @@
       "sound_value": "57",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5810,7 +6251,12 @@
       "throw_max": 50,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-24",
@@ -5824,7 +6270,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 940,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.007,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.045,
@@ -5834,7 +6280,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5859,7 +6305,12 @@
       "throw_max": 15,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-24",
@@ -5873,7 +6324,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1250,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.01,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.07,
@@ -5883,7 +6334,7 @@
       "sound_value": "<20",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5908,7 +6359,12 @@
       "throw_max": 20,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-24",
@@ -5922,7 +6378,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1570,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.016,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.105,
@@ -5932,7 +6388,7 @@
       "sound_value": "27",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -5957,7 +6413,12 @@
       "throw_max": 23,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-24",
@@ -5971,7 +6432,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 1850,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.023,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.135,
@@ -5981,7 +6442,7 @@
       "sound_value": "33",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -6006,7 +6467,12 @@
       "throw_max": 26,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-24",
@@ -6020,7 +6486,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 2200,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.031,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.195,
@@ -6030,7 +6496,7 @@
       "sound_value": "38",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -6055,7 +6521,12 @@
       "throw_max": 30,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-24",
@@ -6069,7 +6540,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 2500,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.041,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.265,
@@ -6079,7 +6550,7 @@
       "sound_value": "42",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -6104,7 +6575,12 @@
       "throw_max": 34,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-24",
@@ -6116,9 +6592,9 @@
       "ak_unit": "ft2",
       "neck_velocity_value": 1000,
       "neck_velocity_unit": "FPM",
-      "airflow_value": 3150,
+      "airflow_value": 3130,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.064,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.46,
@@ -6128,7 +6604,7 @@
       "sound_value": "46",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -6143,17 +6619,22 @@
         "Area Factor (ft2)": "1.23",
         "Neck Velocity (FPM)": "1000",
         "Velocity Pressure (in.wg)": "0.064",
-        "Airflow (CFM)": "3150",
+        "Airflow (CFM)": "3130",
         "Total pressure drop (in.wg)": "0.46",
         "Throw (ft)": "35-41",
         "NC": "46"
       },
-      "notes": "Throw terminal velocity is explicitly stated as 50 FPM in the source-page note.",
+      "notes": "Throw terminal velocity is explicitly stated as 50 FPM in the source-page note. Corrected prior repository transcription 3150 to 3130 after visual comparison with source PDF page 8 (printed page 6); original source value is 3130.",
       "throw_min": 35,
       "throw_max": 41,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-24",
@@ -6167,7 +6648,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 3850,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.091,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.69,
@@ -6177,7 +6658,7 @@
       "sound_value": "51",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -6202,7 +6683,12 @@
       "throw_max": 50,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-24",
@@ -6216,7 +6702,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 4320,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.123,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.79,
@@ -6226,7 +6712,7 @@
       "sound_value": "55",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -6251,7 +6737,12 @@
       "throw_max": 52,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "CCD-24",
@@ -6265,7 +6756,7 @@
       "neck_velocity_unit": "FPM",
       "airflow_value": 4950,
       "airflow_unit": "CFM",
-      "airflow_basis": "per_diffuser_total",
+      "airflow_basis": "printed_per_diffuser_total; neck_velocity_reference=An",
       "velocity_pressure_value": 0.161,
       "velocity_pressure_unit": "in.wg",
       "pressure_value": 0.96,
@@ -6275,7 +6766,7 @@
       "sound_value": "58",
       "sound_metric": "NC",
       "sound_basis": "manufacturer_catalog_NC_label",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
         "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
@@ -6300,7 +6791,12 @@
       "throw_max": 58,
       "throw_unit": "ft",
       "throw_terminal_velocity_value": 50,
-      "throw_terminal_velocity_unit": "FPM"
+      "throw_terminal_velocity_unit": "FPM",
+      "product_family": "Round Ceiling Diffuser",
+      "diffuser_type": "Round Ceiling Diffuser",
+      "units": "Imperial",
+      "automatic_selection_approved": false,
+      "family_engine_approved": false
     },
     {
       "model_id": "AND-GI-SCD3",
@@ -10436,7 +10932,21 @@
         "Pressure Loss (Pa)": "5.6",
         "Sound Power Level (dB(A))": "37"
       },
-      "notes": "The printed sound-power sequence for this size is non-monotonic (21, 29, 37, 28, 33); values are retained verbatim and require supplier confirmation."
+      "notes": "The printed sound-power sequence for this size is non-monotonic (21, 29, 37, 28, 33); values are retained verbatim and require supplier confirmation.",
+      "engineering_diagnostics": [
+        {
+          "parameter_name": "Sound Power",
+          "printed_raw_value": "37",
+          "expected_engineering_value": 29,
+          "derivation_method": "Hypothesis based on proposed row transposition with adjacent 310 m3/h point",
+          "governing_formula": "No physical equation; proposed swap only",
+          "confidence_level": "MEDIUM (75%)",
+          "is_published_by_manufacturer": false,
+          "anomaly_classification": "POSSIBLE_ROW_TRANSPOSITION",
+          "notes": "Proposed 29 dB(A) at 260 and 33 dB(A) at 310 is unverified. Keep source 37 and 28 in operating-point records."
+        }
+      ],
+      "automatic_selection_approved": false
     },
     {
       "model_id": "AND-GI-SCD3",
@@ -10483,7 +10993,21 @@
         "Pressure Loss (Pa)": "7.3",
         "Sound Power Level (dB(A))": "28"
       },
-      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC.",
+      "engineering_diagnostics": [
+        {
+          "parameter_name": "Sound Power",
+          "printed_raw_value": "28",
+          "expected_engineering_value": 33,
+          "derivation_method": "Hypothesis based on proposed row transposition with adjacent 260 m3/h point",
+          "governing_formula": "No physical equation; proposed swap only",
+          "confidence_level": "MEDIUM (75%)",
+          "is_published_by_manufacturer": false,
+          "anomaly_classification": "POSSIBLE_ROW_TRANSPOSITION",
+          "notes": "Proposed 33 dB(A) at 310 is unverified. Keep source 28 in operating-point records."
+        }
+      ],
+      "automatic_selection_approved": false
     },
     {
       "model_id": "AND-GI-SCD3",
@@ -12638,14 +13162,14 @@
       "airflow_value": 168,
       "airflow_unit": "CFM",
       "airflow_basis": "per_diffuser_total",
-      "pressure_value": -1.06,
+      "pressure_value": -0.06,
       "pressure_unit": "in.wg",
       "pressure_basis": "static_pressure",
       "pressure_sign_convention": "negative_gauge_magnitude",
       "sound_value": "<15",
       "sound_metric": "NC",
       "sound_basis": "10dB_room_attenuation",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
         "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
@@ -12659,10 +13183,20 @@
         "An (ft2)": "0.563",
         "Vn (FPM)": "300",
         "CFM": "168",
-        "Ps (in.wg)": "1.06",
+        "Ps (in.wg)": "0.060",
         "NC": "<15"
       },
-      "notes": "Source prints Ps as 1.060 in.w.g at this point, unlike the neighbouring pressure sequence; retained verbatim as a source anomaly pending manufacturer confirmation."
+      "notes": "Source anomaly confirmed by user's detailed review: Ps=0.060 in.w.g.; stored as negative gauge pressure -0.060 in.w.g. Preserve raw source string.",
+      "automatic_selection_approved": false,
+      "source_anomaly_flags": [
+        "return_static_pressure_source_value_reconciled"
+      ],
+      "engineering_assessment": {
+        "status": "source_transcription_confirmed_user_review",
+        "source_value": "0.060",
+        "normalized_gauge_value_inwg": -0.06,
+        "note": "Negative gauge sign is a semantic normalization; raw printed magnitude remains unchanged."
+      }
     },
     {
       "model_id": "AND-GI-SCD1-SCD2",
@@ -12676,14 +13210,14 @@
       "airflow_value": 224,
       "airflow_unit": "CFM",
       "airflow_basis": "per_diffuser_total",
-      "pressure_value": -0.1,
+      "pressure_value": -0.103,
       "pressure_unit": "in.wg",
       "pressure_basis": "static_pressure",
       "pressure_sign_convention": "negative_gauge_magnitude",
       "sound_value": "22",
       "sound_metric": "NC",
       "sound_basis": "10dB_room_attenuation",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
         "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
@@ -12697,10 +13231,11 @@
         "An (ft2)": "0.563",
         "Vn (FPM)": "400",
         "CFM": "224",
-        "Ps (in.wg)": "0.1",
+        "Ps (in.wg)": "0.103",
         "NC": "22"
       },
-      "notes": "Return table defines Ps as negative static pressure; NC basis is 10 dB room attenuation."
+      "notes": "Source value confirmed by user's detailed review: Ps=0.103 in.w.g.; stored as negative gauge pressure -0.103 in.w.g. Preserve raw source string.",
+      "automatic_selection_approved": false
     },
     {
       "model_id": "AND-GI-SCD1-SCD2",
@@ -25333,7 +25868,17 @@
         "Th": "8-14-26",
         "NC": "<15"
       },
-      "notes": "Printed AK value is the literal character 'b'; preserved in raw_values.AK for this entire size row. No numeric AK value inferred; manual supplier confirmation required."
+      "notes": "Printed AK value is the literal character 'b'; preserved in raw_values.AK for this entire size row. No numeric AK value inferred; manual supplier confirmation required.",
+      "source_anomaly_flags": [
+        "non_numeric_AK_source_character"
+      ],
+      "engineering_assessment": {
+        "status": "engineering_estimate_not_source_value",
+        "source_value": "b",
+        "estimated_ak_ft2": 0.95,
+        "basis": "approximate AK/An ratio from adjacent sizes (~0.36); not a normalized catalog value and not usable in selection"
+      },
+      "automatic_selection_approved": false
     },
     {
       "model_id": "AND-GI-SCD1-SCD2",
@@ -25419,7 +25964,21 @@
         "Th": "14-12-35",
         "NC": "<15"
       },
-      "notes": "Printed AK value is the literal character 'b'; preserved in raw_values.AK for this entire size row. No numeric AK value inferred; manual supplier confirmation required."
+      "notes": "Printed AK value is the literal character 'b'; preserved in raw_values.AK for this entire size row. No numeric AK value inferred; manual supplier confirmation required.",
+      "engineering_diagnostics": [
+        {
+          "parameter_name": "AK",
+          "printed_raw_value": "b",
+          "expected_engineering_value": 0.95,
+          "derivation_method": "Approximate ratio from adjacent sizes",
+          "governing_formula": "AK_est = An * (AK/An)_adjacent ~= 2.625 * 0.362",
+          "confidence_level": "MEDIUM (80%)",
+          "is_published_by_manufacturer": false,
+          "anomaly_classification": "NON_NUMERIC_SOURCE_CELL",
+          "notes": "0.95 ft2 is synthetic only; raw AK is literal 'b'; do not use as effective area."
+        }
+      ],
+      "automatic_selection_approved": false
     },
     {
       "model_id": "AND-GI-SCD1-SCD2",
@@ -26365,7 +26924,31 @@
         "Th": "32-41-59",
         "NC": "47"
       },
-      "notes": "Printed total-pressure anomaly 0.036 preserved verbatim; supplier confirmation required."
+      "notes": "Printed total-pressure anomaly 0.036 preserved verbatim; supplier confirmation required.",
+      "source_anomaly_flags": [
+        "severe_total_pressure_inversion"
+      ],
+      "engineering_assessment": {
+        "status": "engineering_inference_not_source_value",
+        "source_value": "0.036",
+        "expected_value_inwg": 0.137,
+        "formula": "Pt_expected = Pt_500 * (Vn_600 / Vn_500)^2",
+        "basis": "quadratic velocity-pressure trend; not manufacturer-confirmed; never substitute for source value"
+      },
+      "automatic_selection_approved": false,
+      "engineering_diagnostics": [
+        {
+          "parameter_name": "Pt",
+          "printed_raw_value": "0.036",
+          "expected_engineering_value": 0.137,
+          "derivation_method": "Quadratic extrapolation from 500 FPM baseline",
+          "governing_formula": "Pt_600 = Pt_500 * (600/500)^2",
+          "confidence_level": "HIGH (95%)",
+          "is_published_by_manufacturer": false,
+          "anomaly_classification": "PUBLISHER_PRINTING_TYPO",
+          "notes": "Diagnostic estimate only; source value remains 0.036 in.w.g.; not for selection or pressure calculations."
+        }
+      ]
     },
     {
       "model_id": "AND-GI-SCD1-SCD2",
@@ -27139,7 +27722,31 @@
         "Th": "37-47-67",
         "NC": "50"
       },
-      "notes": "Printed total-pressure anomaly 0.038 preserved verbatim; supplier confirmation required."
+      "notes": "Printed total-pressure anomaly 0.038 preserved verbatim; supplier confirmation required.",
+      "source_anomaly_flags": [
+        "severe_total_pressure_inversion"
+      ],
+      "engineering_assessment": {
+        "status": "engineering_inference_not_source_value",
+        "source_value": "0.038",
+        "expected_value_inwg": 0.138,
+        "formula": "Pt_expected = Pt_500 * (Vn_600 / Vn_500)^2",
+        "basis": "quadratic velocity-pressure trend; not manufacturer-confirmed; never substitute for source value"
+      },
+      "automatic_selection_approved": false,
+      "engineering_diagnostics": [
+        {
+          "parameter_name": "Pt",
+          "printed_raw_value": "0.038",
+          "expected_engineering_value": 0.138,
+          "derivation_method": "Quadratic extrapolation from 500 FPM baseline",
+          "governing_formula": "Pt_600 = Pt_500 * (600/500)^2",
+          "confidence_level": "HIGH (95%)",
+          "is_published_by_manufacturer": false,
+          "anomaly_classification": "PUBLISHER_PRINTING_TYPO",
+          "notes": "Diagnostic estimate only; source value remains 0.038 in.w.g.; not for selection or pressure calculations."
+        }
+      ]
     },
     {
       "model_id": "AND-GI-SCD1-SCD2",
@@ -27302,7 +27909,7 @@
       "models": [
         "CCD"
       ],
-      "status": "partially_transcribed",
+      "status": "transcribed_pending_review",
       "source_pdf": "02  ROUND CEILLING DIFFUSER.pdf",
       "transcription_coverage": {
         "pdf_page": 8,

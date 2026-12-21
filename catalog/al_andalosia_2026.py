@@ -99,6 +99,66 @@ def validate_dataset(
             if not point.get(required):
                 errors.append(f"{prefix}.{required} is required")
 
+        diagnostics = point.get("engineering_diagnostics", [])
+        if not isinstance(diagnostics, list):
+            errors.append(f"{prefix}.engineering_diagnostics must be a list")
+            diagnostics = []
+        for diagnostic_index, diagnostic in enumerate(diagnostics, start=1):
+            diagnostic_prefix = f"{prefix}.engineering_diagnostics[{diagnostic_index}]"
+            if not isinstance(diagnostic, Mapping):
+                errors.append(f"{diagnostic_prefix} must be an object")
+                continue
+            for required in ("parameter_name", "printed_raw_value", "derivation_method", "confidence_level", "anomaly_classification", "notes"):
+                if not isinstance(diagnostic.get(required), str) or not diagnostic[required].strip():
+                    errors.append(f"{diagnostic_prefix}.{required} is required")
+            if diagnostic.get("is_published_by_manufacturer") is not False:
+                errors.append(f"{diagnostic_prefix}.is_published_by_manufacturer must be false")
+            expected = diagnostic.get("expected_engineering_value")
+            if expected is not None and (
+                isinstance(expected, bool)
+                or not isinstance(expected, (int, float))
+                or not math.isfinite(expected)
+            ):
+                errors.append(
+                    f"{diagnostic_prefix}.expected_engineering_value must be finite numeric or null"
+                )
+            expected_text = diagnostic.get("expected_engineering_str")
+            if expected_text is not None and (
+                not isinstance(expected_text, str) or not expected_text.strip()
+            ):
+                errors.append(
+                    f"{diagnostic_prefix}.expected_engineering_str must be a non-empty string or null"
+                )
+
+            # Engineering diagnostics have a strict scalar-vs-range contract.
+            # Throw/range hypotheses are text only; scalar physics parameters
+            # (pressure, airflow, area, sound) use the numeric field only.
+            parameter = str(diagnostic.get("parameter_name", "")).strip().lower()
+            is_text_range = "throw" in parameter or "range" in parameter
+            if expected is not None and expected_text is not None:
+                errors.append(
+                    f"{diagnostic_prefix}: expected_engineering_value and "
+                    "expected_engineering_str are mutually exclusive"
+                )
+            if is_text_range:
+                if expected is not None:
+                    errors.append(
+                        f"{diagnostic_prefix}: Throw/range hypotheses must keep "
+                        "expected_engineering_value null"
+                    )
+                if expected_text is None:
+                    errors.append(
+                        f"{diagnostic_prefix}: Throw/range hypotheses require "
+                        "expected_engineering_str"
+                    )
+            elif expected_text is not None:
+                errors.append(
+                    f"{diagnostic_prefix}: scalar engineering diagnostics must "
+                    "use expected_engineering_value, not expected_engineering_str"
+                )
+            if point.get("automatic_selection_approved") is True:
+                errors.append(f"{diagnostic_prefix}: records with engineering diagnostics cannot be automatically approved")
+
         source = point.get("source")
         if not isinstance(source, Mapping):
             errors.append(f"{prefix}.source must be an object")
@@ -258,6 +318,8 @@ def selection_eligible_points(dataset: Mapping[str, Any]) -> list[Mapping[str, A
     for point in dataset.get("operating_points", []):
         if (
             point.get("verification_status") == "supplier_verified"
+            and point.get("automatic_selection_approved") is True
+            and not point.get("engineering_diagnostics")
             and point.get("family_engine_approved") is True
             and point.get("airflow_value") is not None
             and point.get("pressure_value") is not None

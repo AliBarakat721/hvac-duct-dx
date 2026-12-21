@@ -33,3 +33,37 @@ def test_review_rows_preserve_source_anomalies_without_silent_correction():
     assert any(row["throw"] == "31-38--54" for row in rows)
     assert any(row["throw"] == "14-12-35" for row in rows)
     assert any(row["ak"] == "b" for row in rows)
+
+
+
+def test_round_ccd_rows_match_source_corrections_and_remain_pending():
+    rows, metadata = load_review_rows()
+    round_rows = [row for row in rows if row["family"] == "round_ccd_supply"]
+    assert len(round_rows) == 90
+    assert all(row["owner_review_status"] == "PENDING_OWNER_REVIEW" for row in round_rows)
+    assert metadata["automatic_selection_approved"] is False
+    assert len(metadata["source_definition_warnings"]) == 2
+    assert any("700 -600" in note and "1600-1100" in note for note in metadata["source_definition_warnings"])
+    assert any("200 FPM" in note and "50 FPM" in note for note in metadata["source_definition_warnings"])
+    assert any(row["size"] == "8 in" and row["neck_velocity"] == "1400"
+               and row["sound"] == "47" for row in round_rows)
+    assert any(row["size"] == "14 in" and row["neck_velocity"] == "1200"
+               and row["throw"] == "19-27" for row in round_rows)
+    assert any(row["size"] == "18 in" and row["neck_velocity"] == "1200"
+               and row["sound"] == "51" for row in round_rows)
+    assert any(row["size"] == "24 in" and row["neck_velocity"] == "1000"
+               and row["airflow"] == "3130" for row in round_rows)
+    assert any(row["velocity_pressure"] == "0.007" for row in round_rows)
+    assert all(row["pdf"] == "02  ROUND CEILLING DIFFUSER.pdf" for row in round_rows)
+    flagged = next(row for row in round_rows if row["size"] == "12 in" and row["neck_velocity"] == "300")
+    assert "235.5" in flagged["notes"]
+
+
+def test_engineering_diagnostics_are_visible_but_separate_from_source_values():
+    rows, metadata = load_review_rows()
+    row = next(row for row in rows if row["family"] == "square_scd1_scd2_supply"
+               and row["size"] == "21 x 21" and row["neck_velocity"] == "600")
+    assert row["pressure"] == "0.036"
+    assert "0.137" in row["engineering_diagnostics"]
+    assert "HIGH (95%)" in row["engineering_diagnostics"]
+    assert metadata["automatic_selection_approved"] is False

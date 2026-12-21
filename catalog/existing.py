@@ -217,7 +217,7 @@ def bootstrap_registry(
                 "source_data_review_pending_families": ["round_ccd_supply"],
                 "review_scope": (
                     "repository owner reviewed square diffuser source values; "
-                    "round_ccd_supply is outside this review scope"
+                    "round_ccd_supply remains outside the square source-review scope"
                 ),
                 "engineering_selection_approved": False,
                 "source_dataset_path": (
@@ -229,7 +229,7 @@ def bootstrap_registry(
                 "source_pdf_count": len(manifest["source_documents"]),
                 "source_operating_point_count": len(dataset["operating_points"]),
                 "automatic_selection_approved": False,
-                "transcription_status": "partial_owner_review_by_family",
+                "transcription_status": "partial_owner_review_with_round_pending_review",
                 "structural_validation_errors": validation_issues,
             },
         )
