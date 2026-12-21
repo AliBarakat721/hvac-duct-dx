@@ -119,3 +119,50 @@ def test_missing_values_are_not_coerced_to_zero():
     point.pop("airflow_value")
     assert validate_dataset(dataset, _manifest()) == []
     assert "airflow_value" not in point
+
+
+def test_al_andalosia_adapter_preserves_2026_family_fields_as_extensions():
+    from catalog.adapters.al_andalosia import AlAndalosiaAdapter
+    from catalog.adapters.base import AdapterContext
+
+    adapter = AlAndalosiaAdapter()
+    row = {
+        "model": "AND-GI-SCD3",
+        "category": "diffuser",
+        "family": "square_scd3",
+        "variant": "one_way",
+        "neck_area_an": 0.25,
+        "area_factor_ak": 0.146,
+        "pressure_value": 18.0,
+        "pressure_unit": "Pa",
+        "pressure_basis": "pressure_loss",
+        "throw_min": 2.1,
+        "throw_max": 4.8,
+        "throw_unit": "m",
+        "throw_terminal_velocity": 0.25,
+        "throw_terminal_velocity_unit": "m/s",
+        "sound_value": 34.0,
+        "sound_metric": "sound_power_dBA",
+        "sound_basis": "sound_power",
+        "source_pdf_sha256": "a" * 64,
+        "pdf_page": 17,
+        "printed_page": 15,
+        "table_id": "SCD3_ONE_WAY",
+        "source_row_id": "300x300_450m3h",
+    }
+    mapping = adapter.default_mapping(row.keys())
+    context = AdapterContext(
+        catalog_id="al_andalosia_air_outlets_2026",
+        catalog_name="Al-Andalosia 2026",
+        catalog_version="2026-12-21",
+        source_document="01  SQUARE CEILLING DIFFUSER .pdf",
+    )
+    record = adapter.build_record(row, mapping, context, row_number=2)
+
+    assert record.extensions["al_andalosia:neck_area_an"] == 0.25
+    assert record.extensions["al_andalosia:area_factor_ak"] == 0.146
+    assert record.extensions["al_andalosia:pressure_basis"] == "pressure_loss"
+    assert record.extensions["al_andalosia:sound_metric"] == "sound_power_dBA"
+    assert record.extensions["al_andalosia:throw_terminal_velocity"] == 0.25
+    assert record.values["source_page"] == 15
+    assert adapter.validate(record) == []
