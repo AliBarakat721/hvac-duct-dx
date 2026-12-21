@@ -79,18 +79,95 @@ def test_ceiling_limits_are_source_traced_and_match_the_calculator_table():
     assert rows[-1].max_supply_delta_t_f == 30
 
 
-def test_18_in_square_ak_printed_mismatch_is_exposed_as_a_warning():
+def test_3scd_side_a_cfm_is_transcribed_and_side_b_remains_unavailable():
+    rows = operating_points()
+    side_a = next(
+        item for item in rows
+        if item.model_id == "3SCD-12" and item.throw_direction == "a"
+        and item.neck_velocity_fpm == 400
+    )
+    side_b = next(
+        item for item in rows
+        if item.model_id == "3SCD-12" and item.throw_direction == "b"
+        and item.neck_velocity_fpm == 400
+    )
+    assert side_a.directional_flow_cfm_each == 150
+    assert side_b.directional_flow_cfm_each is None
+    issues = validate_operating_points((side_b,))
+    assert any(
+        issue.field == "directional_flow_cfm_each"
+        and issue.severity == "WARNING"
+        and "side-B" in issue.message
+        for issue in issues
+    )
+
+
+def test_15_in_4scd_500_fpm_side_flow_ocr_conflict_is_disclosed():
+    row = next(
+        item for item in operating_points()
+        if item.model_id == "4SCD-15"
+        and item.throw_direction == "each-of-4-sides"
+        and item.neck_velocity_fpm == 500
+    )
+    assert row.airflow_cfm == 780
+    assert row.directional_flow_cfm_each == 195
+    assert "text extraction reads 159 CFM per side" in row.notes
+    assert "not visually confirmed" in row.notes
+
+
+def test_18_in_square_ak_anomaly_is_withheld_from_numeric_records():
     row = next(
         item for item in operating_points()
         if item.model_id == "4SCD-18" and item.throw_direction == "each-of-4-sides"
     )
-    assert row.catalog_ak_raw_ft2 == 0.13
-    assert row.calculator_ak_ft2 == 1.13
-    assert any(
-        issue.field == "AK" and issue.severity == "WARNING"
+    assert row.catalog_ak_raw_ft2 is None
+    assert row.calculator_ak_ft2 is None
+    assert not any(
+        issue.field == "AK"
         for issue in validate_operating_points((row,))
     )
 
+
+def test_unambiguous_4scd_ak_transcriptions_are_separate_from_legacy_metadata():
+    expected = {6: 0.13, 9: 0.28, 12: 0.50, 15: 0.79, 21: 1.54, 24: 2.00}
+    records = operating_points()
+    for size, ak in expected.items():
+        row = next(
+            item for item in records
+            if item.model_id == f"4SCD-{size}"
+            and item.throw_direction == "each-of-4-sides"
+        )
+        assert row.catalog_ak_raw_ft2 == ak
+        assert row.calculator_ak_ft2 is None
+
+
+
+def test_3scd_table_has_cfm_fpm_and_side_a_flow_but_no_numeric_nc():
+    rows = operating_points()
+    side_a = next(item for item in rows if item.model_id == "3SCD-6" and item.throw_direction == "a")
+    side_b = next(item for item in rows if item.model_id == "3SCD-6" and item.throw_direction == "b")
+    assert side_a.airflow_basis == "catalog_table_reported"
+    assert side_a.airflow_cfm == 50
+    assert side_a.neck_velocity_fpm == 200
+    assert side_a.directional_flow_cfm_each == 19
+    assert side_b.directional_flow_cfm_each is None
+    assert "side-B per-side CFM is not published" in side_b.notes
+    assert side_a.nc_numeric is None
+    assert "no numeric NC" in side_a.nc_label
+    assert "dB(A) source is not mapped" in side_a.acoustic_basis
+    model = get_catalog("Square 3-way")[0]
+    result = performance(model, model.cfm[2])
+    assert result.nc is None
+    assert "no numeric NC" in result.nc_label
+
+
+def test_3scd_18_inch_ak_anomaly_is_withheld():
+    row = next(
+        item for item in operating_points()
+        if item.model_id == "3SCD-18" and item.throw_direction == "a"
+    )
+    assert row.catalog_ak_raw_ft2 is None
+    assert "AK=0.13 ft²" in row.notes
 
 
 def test_return_ccd_does_not_invent_cfm_without_verified_effective_area():

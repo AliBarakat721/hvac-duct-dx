@@ -97,12 +97,12 @@ def set_diffuser_rationale(label, rationale):
 
 
 def format_t50_screening(adpi_ok, ratio_min, ratio_max, lower, upper):
-    """Format the geometric T50/L estimate without claiming verified ADPI."""
+    """Format the legacy T50-proxy/L screen; terminal velocity is unverified."""
     status = "Within screening band" if adpi_ok else "Outside screening band"
     return (
-        f"<b>T50/L Screening Estimate:</b> {status} "
-        f"(T50/L {ratio_min:.2f}–{ratio_max:.2f}, screening band "
-        f"{lower}–{upper}; ADPI not verified)"
+        f"<b>Legacy T50-proxy/L Screening:</b> {status} "
+        f"(proxy/L {ratio_min:.2f}–{ratio_max:.2f}, screening band "
+        f"{lower}–{upper}; terminal-velocity basis unverified; ADPI not verified)"
     )
 
 
@@ -112,6 +112,12 @@ def format_fallback_status(selection):
     size = escape(str(selection.get("size") or "Unknown size"))
     qty = int(selection.get("qty") or 0)
     failure_kind = selection.get("fallback_failure_kind")
+    nc_display = selection.get("nc_label")
+    if not nc_display:
+        nc_display = (
+            f"NC {float(selection.get('nc')):.0f}"
+            if selection.get("nc") is not None else "Not published"
+        )
     if selection.get("fallback_accepted"):
         headline = "Fallback Accepted — Review Required"
     elif selection.get("compliant_alternatives"):
@@ -129,8 +135,8 @@ def format_fallback_status(selection):
         f"<b>CFM / diffuser:</b> {float(selection.get('cfm_each') or 0):,.0f} &nbsp;|&nbsp; "
         f"<b>Neck velocity:</b> {float(selection.get('v_fpm') or 0):,.0f} FPM &nbsp;|&nbsp; "
         f"<b>Pressure drop:</b> {float(selection.get('dp_inwg') or 0):.4f} in.wg &nbsp;|&nbsp; "
-        f"<b>Estimated NC:</b> {float(selection.get('nc') or 0):.0f} &nbsp;|&nbsp; "
-        f"<b>T50:</b> {float(selection.get('t50_ft') or 0):.1f} ft",
+        f"<b>Acoustic result:</b> {escape(str(nc_display))} &nbsp;|&nbsp; "
+        f"<b>Legacy T50 proxy:</b> {float(selection.get('t50_ft') or 0):.1f} ft",
     ]
     criteria = selection.get("fallback_criteria") or {}
     failed = []
@@ -140,15 +146,17 @@ def format_fallback_status(selection):
     else:
         failed.append("Neck velocity outside catalog validity range")
     if criteria.get("t50_l_ok"):
-        passed.append("T50/L screening band met")
+        passed.append("Legacy throw-proxy/L screening band met (basis unverified)")
     else:
-        failed.append("T50/L Screening out of range")
+        failed.append("Legacy throw-proxy/L screening out of range")
     if criteria.get("table4_ok"):
         passed.append("Table 4 CFM limit met")
     else:
         failed.append("Table 4 airflow limit not met")
     if criteria.get("nc_ok"):
-        passed.append("NC meets configured limit")
+        passed.append("Numeric NC meets configured limit")
+    elif selection.get("nc") is None:
+        failed.append("Numeric NC unavailable; acoustic compliance is not verified")
     else:
         failed.append("NC exceeds configured limit")
     if criteria.get("pressure_ok"):
@@ -170,8 +178,8 @@ def format_fallback_status(selection):
     else:
         ratio_text = "—"
     status.extend((
-        f"<b>T50/L Screening:</b> {ratio_text} "
-        f"(band {band_text}; ADPI not verified)",
+        f"<b>Legacy proxy/L Screening:</b> {ratio_text} "
+        f"(band {band_text}; terminal-velocity basis unverified; ADPI not verified)",
         f"<b>Failure Reason:</b> {escape(reason)}",
         f"<b>Passed Criteria:</b> {escape(passed_text)}",
     ))
@@ -223,7 +231,7 @@ def diffuser_summary_values(name, selection):
     is_p4 = selection.get("calculation_source") == "P4"
     screening = (
         "Not screened by P4" if is_p4 else
-        "Within band" if selection.get("adpi_pass") else "Review")
+        "Legacy proxy within band" if selection.get("adpi_pass") else "Review legacy proxy")
     ratio_min = selection.get("adpi_val_min")
     ratio_max = selection.get("adpi_val")
     if ratio_min is not None and ratio_max is not None:
@@ -234,7 +242,7 @@ def diffuser_summary_values(name, selection):
         "P4 catalogue only - layout review required" if is_p4 else
         "Fallback Accepted - Review Required" if selection.get("fallback_accepted")
         else "Fallback - Review Required" if not success
-        else "Valid")
+        else "Preliminary — catalog data not manufacturer-confirmed")
     return [
         name,
         selection.get("model", "—"),
@@ -244,7 +252,7 @@ def diffuser_summary_values(name, selection):
         f"{selection.get('cfm_each', 0):,.0f}",
         f"{selection.get('v_fpm', 0):,.0f}",
         f"{selection.get('dp_inwg', 0):.4f}",
-        f"{selection.get('nc', 0):.0f}",
+        (f"{selection.get('nc'):.0f}" if isinstance(selection.get('nc'), (int, float)) else (selection.get("nc_label") or "Not published")),
         f"{selection.get('t50_ft', 0):.1f}",
         f"{selection.get('ach', 0):.1f}",
         f"{delta_t:.1f}" if delta_t is not None else "Unverified",
@@ -2437,6 +2445,14 @@ def _build_diffuser_page(app):
         "Diffuser Selection",
         "Choose the air diffuser for every system \u2014 size, throw, layout and noise")
 
+    app.diffuser_catalog_notice = QLabel(
+        "CATALOG EVIDENCE WARNING — Al-Andalosia tables are transcribed from third-party copies; the current controlled revision and original Intertek reports are not verified. The 4SCD 18×18 table prints AK=0.13 ft², an anomalous value withheld from numeric selection. AK=0.977/1.13 ft² belongs to 16-inch 4CCD round-neck rows; 18×18/21×21 are fit dimensions, not 4SCD sizes. The 4SCD 21×21 table prints AK=1.54 ft². The 3SCD table reports CFM/FPM and side-A flow but no side-B flow or numeric NC; a separate SCD3 dB(A) source is not mapped to it. Throw terminal-velocity basis remains incomplete. CCD return automatic selection is disabled because its CFM/AK basis is not verified. Legacy T50/L is a proxy only; terminal-velocity definitions conflict across copies. All results are preliminary pending manufacturer confirmation."
+    )
+    app.diffuser_catalog_notice.setObjectName("diffuserCatalogProvenanceNotice")
+    app.diffuser_catalog_notice.setWordWrap(True)
+    app.diffuser_catalog_notice.setStyleSheet("QLabel#diffuserCatalogProvenanceNotice {background: rgba(245,158,11,0.12); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45); border-radius: 6px; padding: 8px;}")
+    v.addWidget(app.diffuser_catalog_notice)
+
     # System selector strip
     top = QHBoxLayout()
     app.diff_sys_combo = QComboBox()
@@ -2557,7 +2573,7 @@ def _build_diffuser_page(app):
     app.diff_compare_btn = _btn(
         "Compare Candidates", "secondary",
         app._compare_diffuser_candidates,
-        "Compare airflow, neck velocity, pressure, NC, T50/L and Table 4 screening.")
+        "Compare airflow, neck velocity, pressure, acoustic result, legacy throw-proxy/L and Table 4 screening.")
     al.addWidget(app.diff_compare_btn)
     lv.addWidget(grp_app)
 
@@ -2722,7 +2738,7 @@ def _build_diffuser_page(app):
         f"border-radius:6px;padding:8px 10px;color:{C_TEXT};")
     rv.addWidget(app.diff_rationale_lbl)
 
-    rv.addWidget(_label("FLOOR-PLAN LAYOUT (T50 coverage shown)", "section"))
+    rv.addWidget(_label("FLOOR-PLAN LAYOUT (legacy throw-proxy coverage shown)", "section"))
     app.diff_canvas = DiffuserCanvas()
     rv.addWidget(app.diff_canvas, 1)
 

@@ -153,7 +153,8 @@ def solve(name, cfm, room, application, type_key, delta_t=None,
 
 def print_options(opts):
     print("\nTop catalog options (✔ = no catalog warnings; primary layout is geometry-aware):")
-    print(f"{'':2s}{'Qty×Model':14s}{'CFM/ea':>7s}{'FPM':>6s}{'ΔP':>7s}{'NC':>5s}{'T50':>6s}{'T50/L':>11s}")
+    print("Note: T50* is a legacy throw proxy; terminal-velocity basis is unverified.")
+    print(f"{'':2s}{'Qty×Model':14s}{'CFM/ea':>7s}{'FPM':>6s}{'ΔP':>7s}{'Acoustics':>10s}{'T50*':>6s}{'Proxy/L':>11s}")
     for o in opts:
         mark = "✔" if not o.warnings else "✖"
         print(f"{mark:2s}{str(o.qty)+'×'+o.model:14s}{o.cfm_per_unit:7.0f}{o.neck_velocity_fpm:6.0f}"
@@ -214,7 +215,8 @@ def main():
         if not src.is_file():
             print(f"❌ CSV not found: {src}", file=sys.stderr); return 2
         print("⚠ batch mode assumes SQUARE rooms from the area column – check long rooms manually.")
-        print(f"\n{'System':8s}{'Qty×Model':14s}{'CFM/ea':>7s}{'FPM':>6s}{'ΔP':>7s}{'NC':>5s}{'T50':>6s}  Status")
+        print("Note: T50* is a legacy throw proxy; terminal-velocity basis is unverified.")
+        print(f"\n{'System':8s}{'Qty×Model':14s}{'CFM/ea':>7s}{'FPM':>6s}{'ΔP':>7s}{'Acoustics':>10s}{'T50*':>6s}  Status")
         rows = []
         with src.open(encoding="utf-8-sig") as f:
             for row_number, r in enumerate(csv.DictReader(f), start=2):
@@ -293,7 +295,7 @@ def main():
         out = a.output or "diffusers_result.csv"
         with Path(out).open("w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
-            w.writerow(["System", "Model", "Qty", "CFM_each", "V_fpm", "DP_inwg", "NC", "T50_ft", "Grid", "Warnings",
+            w.writerow(["System", "Model", "Qty", "CFM_each", "V_fpm", "DP_inwg", "Acoustic_result", "Legacy_T50_proxy_ft", "Grid", "Warnings",
                         "Return_Model", "Return_Qty", "Return_CFM_each", "Return_V_fpm", "Return_DP_inwg", "Return_NC",
                         "Estimated_VCD_DP_inwg", "Branch_DP_inwg",
                         "Access_Door_Size", "RVCD_Class", "RVCD_Diameter_in",

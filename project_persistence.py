@@ -385,6 +385,18 @@ def _validate_system_references(
                 f"selections[{index}].system_id {selection_system!r} is not declared in systems.")
 
 
+def _reject_non_finite_numbers(value: Any, path: str = "document") -> None:
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ProjectFileError(f"{path} must be finite.")
+    elif isinstance(value, Mapping):
+        for key, item in value.items():
+            _reject_non_finite_numbers(item, f"{path}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            _reject_non_finite_numbers(item, f"{path}[{index}]")
+
+
 def validate_project_document(document: Any) -> dict:
     """Validate required project structure and return a detached copy.
 
@@ -393,6 +405,7 @@ def validate_project_document(document: Any) -> dict:
     by the application.
     """
     document = _require_object(document, "Project document")
+    _reject_non_finite_numbers(document.get("engineering_data", {}), "engineering_data")
     if document.get("format") != PROJECT_FORMAT:
         raise ProjectFileError(
             f"Unsupported project format {document.get('format')!r}.")

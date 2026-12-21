@@ -47,17 +47,17 @@ traceable test basis; a catalog label alone is not sufficient.
     points = [p for p in operating_points() if p.model_id.upper() == normalized]
     if points:
         point = points[0]
-        if point.family == "4SCD" and point.catalog_ak_raw_ft2 is not None:
+        if point.family in {"3SCD", "4SCD"} and point.catalog_ak_raw_ft2 is not None:
             return CatalogAreaEvidence(
-                point.model_id, "4SCD", "catalog_ak",
+                point.model_id, point.family, "catalog_ak",
                 _ft2_to_m2(point.catalog_ak_raw_ft2), point.printed_page,
                 "catalog_ak_raw_ft2", point.verification_status, False, None,
-                f"Raw printed AK={point.catalog_ak_raw_ft2:g} ft² retained. AK definition and equivalence to Ao are unverified; 18-inch anomaly is preserved.",
+                f"Raw AK={point.catalog_ak_raw_ft2:g} ft² is printed in the {point.family} table and retained as catalog evidence. AK definition and equivalence to Ao are unverified.",
             )
         return CatalogAreaEvidence(
             point.model_id, point.family, "not_available", None,
             point.printed_page, "none", point.verification_status, False, None,
-            "No defensible effective outlet area is exposed. 3SCD does not borrow 4SCD AK or geometric dimensions.",
+            f"No numeric AK is exposed for this {point.family} size; no area is borrowed from another diffuser family or inferred from geometry.",
         )
     raise KeyError(f"catalog model not found: {model_id!r}")
 
