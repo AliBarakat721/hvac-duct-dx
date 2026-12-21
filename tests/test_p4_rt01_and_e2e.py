@@ -566,6 +566,14 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
 
         assert w2.save_project(str(project_path)) is True
         after_report_document = load_project(project_path)
+        after_rooms = after_report_document["engineering_data"]["unified_room_registry"].get("rooms", [])
+        after_report_statuses = [
+            room.get("relationship", {}).get("unified_dependencies", {}).get("report", {}).get("status")
+            for room in after_rooms
+        ]
+        assert "STALE" in after_report_statuses, (
+            "A network recalculation must invalidate the previously generated report dependency."
+        )
         before_relationships = before_report_document["engineering_data"]["project_relationships"].get("relationships", [])
         after_relationships = after_report_document["engineering_data"]["project_relationships"].get("relationships", [])
         before_relationship_signature = sorted(json.dumps(item, sort_keys=True) for item in before_relationships)
@@ -594,6 +602,11 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
                     row[0] == "Other Engineering Data"
                     and row[1] == "project_relationships"
                     and row[2].startswith("relationships[")
+                )
+                and not (
+                    row[0] == "Other Engineering Data"
+                    and row[1] == "unified_room_registry"
+                    and ".unified_dependencies.report." in row[2]
                 )
             ]
         assert before_report_headers == after_report_headers
