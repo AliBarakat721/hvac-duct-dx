@@ -62,6 +62,9 @@ def _segment_dimensions(
 ) -> tuple[float | None, float | None]:
     if override is not None:
         return override
+    if str(getattr(segment, "duct_shape", "RECTANGULAR")).upper() == "ROUND":
+        diameter = getattr(segment, "diameter_in", None)
+        return diameter, diameter
     return getattr(segment, "width_in", None), getattr(segment, "height_in", None)
 
 
@@ -89,7 +92,7 @@ def _validate_route_against_p4(
         if source.start_node_id not in nodes or source.end_node_id not in nodes:
             raise ValueError(f"P4 segment {source.segment_id!r} references an unknown node.")
         dimensions = (dimension_overrides or {}).get(
-            source.segment_id, (source.width_in, source.height_in)
+            source.segment_id, _segment_dimensions(source)
         )
         if (
             not isinstance(dimensions, (tuple, list)) or len(dimensions) != 2
