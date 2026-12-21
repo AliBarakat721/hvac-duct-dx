@@ -146,15 +146,17 @@ def format_fallback_status(selection):
     else:
         failed.append("Neck velocity outside catalog validity range")
     if criteria.get("t50_l_ok"):
-        passed.append("T50/L screening band met")
+        passed.append("Legacy throw-proxy/L screening band met (basis unverified)")
     else:
-        failed.append("T50/L Screening out of range")
+        failed.append("Legacy throw-proxy/L screening out of range")
     if criteria.get("table4_ok"):
         passed.append("Table 4 CFM limit met")
     else:
         failed.append("Table 4 airflow limit not met")
     if criteria.get("nc_ok"):
-        passed.append("NC meets configured limit")
+        passed.append("Numeric NC meets configured limit")
+    elif selection.get("nc") is None:
+        failed.append("Numeric NC unavailable; acoustic compliance is not verified")
     else:
         failed.append("NC exceeds configured limit")
     if criteria.get("pressure_ok"):
@@ -176,8 +178,8 @@ def format_fallback_status(selection):
     else:
         ratio_text = "—"
     status.extend((
-        f"<b>T50/L Screening:</b> {ratio_text} "
-        f"(band {band_text}; ADPI not verified)",
+        f"<b>Legacy proxy/L Screening:</b> {ratio_text} "
+        f"(band {band_text}; terminal-velocity basis unverified; ADPI not verified)",
         f"<b>Failure Reason:</b> {escape(reason)}",
         f"<b>Passed Criteria:</b> {escape(passed_text)}",
     ))
@@ -229,7 +231,7 @@ def diffuser_summary_values(name, selection):
     is_p4 = selection.get("calculation_source") == "P4"
     screening = (
         "Not screened by P4" if is_p4 else
-        "Within band" if selection.get("adpi_pass") else "Review")
+        "Legacy proxy within band" if selection.get("adpi_pass") else "Review legacy proxy")
     ratio_min = selection.get("adpi_val_min")
     ratio_max = selection.get("adpi_val")
     if ratio_min is not None and ratio_max is not None:
@@ -250,7 +252,7 @@ def diffuser_summary_values(name, selection):
         f"{selection.get('cfm_each', 0):,.0f}",
         f"{selection.get('v_fpm', 0):,.0f}",
         f"{selection.get('dp_inwg', 0):.4f}",
-        (f"{selection.get('nc'):.0f}" if isinstance(selection.get('nc'), (int, float)) else selection.get("nc_label", "Not published")),
+        (f"{selection.get('nc'):.0f}" if isinstance(selection.get('nc'), (int, float)) else (selection.get("nc_label") or "Not published")),
         f"{selection.get('t50_ft', 0):.1f}",
         f"{selection.get('ach', 0):.1f}",
         f"{delta_t:.1f}" if delta_t is not None else "Unverified",
