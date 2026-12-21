@@ -2866,7 +2866,7 @@ def build_project_cad_export_snapshot(
                 width_in=_optional_finite_float(segment.get("width_in"), "segment.width_in"),
                 height_in=_optional_finite_float(segment.get("height_in"), "segment.height_in"),
                 fitting_k=_finite_float(segment.get("fitting_k", 0.0), "segment.fitting_k"),
-                duct_shape=_require_text(segment.get("duct_shape", "RECTANGULAR"), "segment.duct_shape"),
+                duct_shape=_require_text(segment.get("duct_shape") or "RECTANGULAR", "segment.duct_shape"),
                 diameter_in=_optional_finite_float(segment.get("diameter_in"), "segment.diameter_in"),
                 cad_ref=segment_ref,
                 geometry_availability=(
