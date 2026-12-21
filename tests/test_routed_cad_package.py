@@ -321,7 +321,24 @@ def test_fitting_schedule_csv_exposes_resolved_and_unresolved_engineering_status
             pressure_loss_pa=12.0 if item.fitting_type == "ELBOW_90_RECTANGULAR" else None,
             pressure_loss_inwg=0.048 if item.fitting_type == "ELBOW_90_RECTANGULAR" else None,
             applicability_status="PROVISIONAL" if item.fitting_type == "ELBOW_90_RECTANGULAR" else None,
-            fitting_input=object() if item.fitting_type == "ELBOW_90_RECTANGULAR" else None,
+            fitting_input=(
+                SimpleNamespace(
+                    coefficient=SimpleNamespace(
+                        source_version="4.0.0",
+                        source_database_sha256="b27461a5757f9a8ef72dbf6c69ccb6399fa7e7bddb6fdd810d77080c9ad3879d",
+                        evaluation_inputs=(("Q", 1500.0), ("RR", 1.5)),
+                        evaluation_input_units=(("Q", "cfm"), ("RR", "(r/W)")),
+                        evaluation_outputs=(("Co", 0.5),),
+                        evaluation_output_units=(("Co", "(Co)"),),
+                    ),
+                    geometry=SimpleNamespace(radius_in=18.0, turning_vane_count=0),
+                    air_density_kg_m3=1.2,
+                    air_density_unit="kg/m3",
+                    reference_velocity=SimpleNamespace(value="INLET"),
+                    reference_velocity_fpm=1000.0,
+                )
+                if item.fitting_type == "ELBOW_90_RECTANGULAR" else None
+            ),
         )
         for item in preliminary.fitting_schedule
     )
@@ -339,6 +356,12 @@ def test_fitting_schedule_csv_exposes_resolved_and_unresolved_engineering_status
     assert elbow["resolution_status"] == "RESOLVED_PROVISIONAL"
     assert elbow["ashrae_key"] == "CR3-1"
     assert float(elbow["coefficient_k"]) == pytest.approx(0.5)
+    assert elbow["source_version"] == "4.0.0"
+    assert elbow["source_database_sha256"] == "b27461a5757f9a8ef72dbf6c69ccb6399fa7e7bddb6fdd810d77080c9ad3879d"
+    assert "RR" in elbow["evaluation_inputs"]
+    assert "radius_in=18.0" in elbow["fitting_geometry"]
+    assert elbow["air_density_kg_m3"] == "1.2"
+    assert elbow["reference_velocity"] == "INLET"
     assert tee["resolution_status"] == "INSUFFICIENT_DATA"
     assert "main-path and branch-path" in tee["resolution_message"]
     assert tee["coefficient_k"] == ""
