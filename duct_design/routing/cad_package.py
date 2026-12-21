@@ -46,6 +46,9 @@ class FittingScheduleEntry:
     status: str = "PRELIMINARY_REQUIRES_ENGINEERING_SELECTION"
     inlet_shape: str = "RECTANGULAR"
     outlet_shape: str = "RECTANGULAR"
+    inlet_segment_id: str | None = None
+    outlet_segment_id: str | None = None
+    branch_segment_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -381,6 +384,8 @@ def build_routed_cad_package(
                     outlet_height_in=height_in,
                     inlet_shape=source_segment.duct_shape,
                     outlet_shape=source_segment.duct_shape,
+                    inlet_segment_id=route.segment_id,
+                    outlet_segment_id=route.segment_id,
                 ))
 
         # Derive junction fittings only from the explicit P4 graph.
@@ -464,6 +469,8 @@ def build_routed_cad_package(
                         status=status,
                         inlet_shape=inlet_shape,
                         outlet_shape=outlet_shape,
+                        inlet_segment_id=inlet_id if flow_direction_known else None,
+                        outlet_segment_id=outlet_id if flow_direction_known else None,
                     ))
                 elif turn_kind == "ELBOW_90":
                     shape = inlet_shape
@@ -482,6 +489,8 @@ def build_routed_cad_package(
                         status="PRELIMINARY_REQUIRES_RADIUS_AND_LOSS_SELECTION",
                         inlet_shape=shape,
                         outlet_shape=shape,
+                        inlet_segment_id=inlet_id,
+                        outlet_segment_id=outlet_id,
                     ))
                 elif turn_kind == "UNSUPPORTED":
                     schedule.append(FittingScheduleEntry(
@@ -497,8 +506,10 @@ def build_routed_cad_package(
                         outlet_width_in=outlet_size[0],
                         outlet_height_in=outlet_size[1],
                         status="UNSUPPORTED_TWO_PORT_TURN_REQUIRES_MANUAL_REVIEW",
-                        inlet_shape=source_segments[inlet_id].duct_shape,
-                        outlet_shape=source_segments[outlet_id].duct_shape,
+                        inlet_shape=inlet_shape,
+                        outlet_shape=outlet_shape,
+                        inlet_segment_id=inlet_id if flow_direction_known else None,
+                        outlet_segment_id=outlet_id if flow_direction_known else None,
                     ))
             elif len(unique) >= 3:
                 # Topology and airflow magnitude do not prove physical run/branch ports.
@@ -587,7 +598,8 @@ def write_fitting_schedule_csv(
         raise ValueError("ASHRAE fitting-resolution identities do not match the fitting schedule.")
     fields = (
         "fitting_id", "network_id", "fitting_type", "node_id", "segment_id",
-        "connected_segment_ids", "location_x_m", "location_y_m",
+        "connected_segment_ids", "inlet_segment_id", "outlet_segment_id",
+        "branch_segment_id", "location_x_m", "location_y_m",
         "inlet_width_in", "inlet_height_in", "outlet_width_in",
         "outlet_height_in", "inlet_shape", "outlet_shape", "status", "resolution_status", "resolution_message",
         "ashrae_key", "coefficient_k", "pressure_loss_pa", "pressure_loss_inwg",
@@ -613,6 +625,9 @@ def write_fitting_schedule_csv(
                 "node_id": item.node_id or "",
                 "segment_id": item.segment_id or "",
                 "connected_segment_ids": ";".join(item.connected_segment_ids),
+                "inlet_segment_id": item.inlet_segment_id or "",
+                "outlet_segment_id": item.outlet_segment_id or "",
+                "branch_segment_id": item.branch_segment_id or "",
                 "location_x_m": item.location_m[0],
                 "location_y_m": item.location_m[1],
                 "inlet_width_in": item.inlet_width_in,
