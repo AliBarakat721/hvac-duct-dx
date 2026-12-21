@@ -1203,7 +1203,8 @@ class CadIntegrationPage(QWidget):
         self.p6_status.setText(
             f"ASHRAE review completed: {resolved}/{len(self._p6_package.fitting_schedule)} "
             "fitting(s) have provisional loss results. Unsupported or incomplete fittings "
-            "remain visible and block P4 application for their network."
+            "remain visible and block P4 application for their network. P4 application also "
+            "requires saved calculation options and Fan Boundary data for that network."
         )
         return True
 
