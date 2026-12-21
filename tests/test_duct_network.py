@@ -1016,3 +1016,38 @@ def test_critical_path_terminal_loss_overflow_fails_closed():
         item.total_loss_inwg is None or math.isfinite(item.total_loss_inwg)
         for item in analysis.terminal_paths
     )
+
+
+def test_explicit_return_critical_path_follows_grille_to_fan_direction():
+    from duct_design.network.pressure_analysis import (
+        PressureAnalysisStatus,
+        analyze_critical_path,
+    )
+
+    network = DuctNetwork(
+        network_id="RETURN-PRESSURE",
+        network_type=NetworkType.RETURN,
+        nodes=(
+            DuctNode("GRILLE", NodeType.TERMINAL),
+            DuctNode("FAN", NodeType.END),
+        ),
+        segments=(
+            DuctNetworkSegment("RET-1", "GRILLE", "FAN", 30, fitting_k=0.5),
+        ),
+        terminals=(
+            DuctTerminal("RG-1", "GRILLE", 500, pressure_loss_inwg=0.03),
+        ),
+        source_node_id="FAN",
+        sink_node_id="FAN",
+    )
+    result = calculate_duct_network(network, _options())
+    analysis = analyze_critical_path(network, result)
+
+    assert result.validation.is_valid
+    assert analysis.status is PressureAnalysisStatus.COMPLETE
+    assert analysis.pressure_budget_complete
+    assert analysis.critical_terminal_id == "RG-1"
+    assert analysis.critical_path_segment_ids == ("RET-1",)
+    assert analysis.critical_path_pressure_loss_inwg == pytest.approx(
+        result.segments[0].sizing_result.total_modeled_loss_inwg + 0.03
+    )
