@@ -52,6 +52,10 @@ Return CCD pressure remains a signed negative static-pressure value plus a separ
 - Colour-band interpretations are not numeric NC test results.
 - LwA, octave-band values and room attenuation must not be invented or interchanged.
 
+### Directional airflow transcription
+
+The 4SCD 15×15 row at 500 FPM has an additional transcription uncertainty: the available text extraction reads 159 CFM per side, while the printed total of 780 CFM divided by four sides implies 195 CFM. The normalized value 195 is retained only as a reconciliation candidate and is explicitly marked as not visually confirmed. It must not be described as a confirmed manufacturer side-flow value.
+
 ### Throw definitions
 
 Available catalogue copies conflict on terminal-velocity descriptions (including 75/35 fpm and 50/100 fpm wording). Preserve published throw ranges only; do not label them T50/T100/T150 or use them as validated terminal-velocity coverage inputs until the exact controlled table and definition are reconciled.
