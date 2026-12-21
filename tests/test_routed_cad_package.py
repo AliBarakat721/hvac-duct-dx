@@ -259,6 +259,43 @@ def test_two_port_dimension_change_generates_transition_schedule():
 
 
 
+
+def test_two_port_right_angle_junction_adds_a_preliminary_elbow_schedule_entry():
+    network = DuctNetworkExportSnapshot(
+        network_id="SUP-ELBOW-NODE",
+        network_type="SUPPLY",
+        source_node_id="A",
+        nodes=(
+            DuctNodeSnapshot("A", "SOURCE"),
+            DuctNodeSnapshot("B", "JUNCTION"),
+            DuctNodeSnapshot("C", "TERMINAL"),
+        ),
+        segments=(
+            DuctSegmentSnapshot("IN", "A", "B", 5.0, 600.0, 12.0, 8.0),
+            DuctSegmentSnapshot("OUT", "B", "C", 5.0, 600.0, 12.0, 8.0),
+        ),
+    )
+    routing = ProjectRoutingResult((
+        RoutedNetwork("SUP-ELBOW-NODE", "SUPPLY", (
+            RoutedSegment("IN", ((0.0, 0.0), (2.0, 0.0)), 2.0, 0, 0.3048),
+            RoutedSegment("OUT", ((2.0, 0.0), (2.0, 2.0)), 2.0, 0, 0.3048),
+        ), ()),
+    ))
+
+    package = build_routed_cad_package(routing, (network,))
+    elbows = [
+        item for item in package.fitting_schedule
+        if item.fitting_type == "ELBOW_90_RECTANGULAR"
+    ]
+
+    assert len(elbows) == 1
+    assert elbows[0].node_id == "B"
+    assert elbows[0].connected_segment_ids == ("IN", "OUT")
+    assert elbows[0].status == "PRELIMINARY_REQUIRES_RADIUS_AND_LOSS_SELECTION"
+    assert elbows[0].inlet_width_in == pytest.approx(12.0)
+    assert elbows[0].inlet_height_in == pytest.approx(8.0)
+
+
 def test_obstacle_conversion_refuses_empty_approved_layer_set():
     snapshot = ProjectCadExportSnapshot(
         metadata={
