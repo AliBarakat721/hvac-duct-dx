@@ -581,6 +581,19 @@ def test_routed_schedule_typed_fitting_is_added_to_p4_segment_loss_exactly_once(
     with pytest.raises(ValueError, match="requires segment 'IN'"):
         wrong_package.fitting_inputs_for_network("SUP-TYPED-FITTING")
 
+    wrong_geometry = dataclass_replace(
+        fitting_input,
+        geometry=dataclass_replace(fitting_input.geometry, inlet_width_in=10.0),
+    )
+    geometry_resolution = dataclass_replace(resolution, fitting_input=wrong_geometry)
+    geometry_package = RoutedCadPackage(
+        geometry=preliminary.geometry,
+        fitting_schedule=preliminary.fitting_schedule,
+        fitting_resolutions=(geometry_resolution,),
+    )
+    with pytest.raises(ValueError, match="inlet width does not match"):
+        geometry_package.fitting_inputs_for_network("SUP-TYPED-FITTING")
+
     network = DuctNetwork(
         "SUP-TYPED-FITTING",
         NetworkType.SUPPLY,
