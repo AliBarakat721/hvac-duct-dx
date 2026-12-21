@@ -263,6 +263,8 @@ def test_fallback_status_does_not_label_db_a_as_estimated_nc():
     assert "Acoustic result:" in html
     assert "Not published (dB(A), not NC)" in html
     assert "Estimated NC" not in html
+    assert "Numeric NC unavailable" in html
+    assert "Legacy proxy/L Screening" in html
 
 
 def test_throw_screening_ui_labels_legacy_proxy_basis():
