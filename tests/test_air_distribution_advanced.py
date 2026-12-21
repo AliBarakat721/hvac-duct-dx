@@ -24,10 +24,19 @@ def test_4scd_21_ak_is_catalog_evidence_not_ashrae_ao():
     assert evidence.ashrae_ao_m2 is None
 
 
-def test_3scd_does_not_borrow_4scd_ak():
+def test_3scd_uses_its_own_catalog_ak_not_ashrae_ao():
     evidence = catalog_area_evidence("3SCD-12")
-    assert evidence.catalog_reported_area_m2 is None
+    assert evidence.area_kind == "catalog_ak"
+    assert evidence.catalog_reported_area_m2 == pytest.approx(0.50 * 0.09290304)
+    assert evidence.family == "3SCD"
+    assert not evidence.compatible_with_ashrae_ao
+    assert evidence.ashrae_ao_m2 is None
+
+
+def test_3scd_18_inch_ak_remains_unavailable_due_to_table_anomaly():
+    evidence = catalog_area_evidence("3SCD-18")
     assert evidence.area_kind == "not_available"
+    assert evidence.catalog_reported_area_m2 is None
 
 def test_ao_resolution_requires_traceable_explicit_equivalence():
     evidence = catalog_area_evidence("CCD-12")
