@@ -61,11 +61,17 @@ def _return_network(*, missing_terminal_pressure: bool = False) -> DuctNetwork:
             DuctTerminal(
                 "GRILLE-A", "RG-A", 400,
                 room_id="ROOM-A", pressure_loss_inwg=0.08,
+                pressure_loss_data_source="MANUFACTURER",
+                pressure_loss_source_reference="Return grille catalog page 8",
+                pressure_loss_source_revision="rev-1",
             ),
             DuctTerminal(
                 "GRILLE-B", "RG-B", 600,
                 room_id="ROOM-B",
                 pressure_loss_inwg=None if missing_terminal_pressure else 0.12,
+                pressure_loss_data_source=None if missing_terminal_pressure else "MANUFACTURER",
+                pressure_loss_source_reference=None if missing_terminal_pressure else "Return grille catalog page 8",
+                pressure_loss_source_revision=None if missing_terminal_pressure else "rev-1",
             ),
         ),
         # Return airflow direction is physically grille -> fan.
