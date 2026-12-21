@@ -738,7 +738,10 @@ def recalculate_p4_system(
             "BLOCKED" if fan_status == "INCOMPLETE" else "CURRENT"
         )
         fan_budget_block_reason = (
-            "; ".join(item.message for item in fan_result.diagnostics)
+            (
+                "; ".join(item.message for item in fan_result.diagnostics)
+                or "Required fan pressure evidence is incomplete"
+            )
             if fan_status == "INCOMPLETE" else None
         )
         next_state = return_result.p4_state
