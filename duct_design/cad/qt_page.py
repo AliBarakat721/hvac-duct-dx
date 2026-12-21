@@ -1434,7 +1434,10 @@ class CadIntegrationPage(QWidget):
         elif workflow.pressure_budget_complete:
             pressure_note = "Pressure budget calculated, but fan available ESP is insufficient."
         else:
-            pressure_note = "Pressure budget remains incomplete pending verified fitting/terminal/fan evidence."
+            pressure_note = (
+                "P6 cannot accept pressure from aggregate K; resolve typed per-fitting "
+                "ReferenceVelocity/geometry, terminal losses, and fan boundary through P4 calculation."
+            )
         self.p6_status.setText(
             f"Generated {segment_count} duct segment route(s) across {len(result.networks)} "
             f"network(s), with {len(package.fitting_schedule)} preliminary fitting schedule "
