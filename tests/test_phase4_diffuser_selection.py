@@ -258,6 +258,11 @@ def test_default_registry_exposes_2026_source_for_review_but_not_selection():
     assert all(point["throw_max_ft"] is None for point in catalog.records)
     assert any(point["throw_label"] for point in catalog.records)
     assert any(point["source_pdf_page"] for point in catalog.records)
+    assert sum(point["source_data_user_reviewed"] for point in catalog.records) == 540
+    assert all(
+        not point["source_data_user_reviewed"]
+        for point in catalog.records if point["family"] == "round_ccd_supply"
+    )
 
     # Explicitly requesting the disabled catalog still cannot bypass its
     # disabled state or the per-point verification gate.
