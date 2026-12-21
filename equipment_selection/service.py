@@ -335,16 +335,30 @@ class EquipmentSelectionService:
             "max_sound_dba": requirement.max_sound_dba,
             "application": requirement.application,
         }
+        operating_point_evidence = evaluation.provenance.get(
+            "operating_point_evidence"
+        )
+        evidence_status = (
+            str(operating_point_evidence.get("status") or "")
+            if isinstance(operating_point_evidence, Mapping) else ""
+        )
         available_esp_provenance = {
             "status": (
-                "VERIFIED_CATALOG_OPERATING_POINT"
-                if evaluation.available_esp_inwg is not None
+                "INTERPOLATED_CATALOG_OPERATING_POINT"
+                if evidence_status == "INTERPOLATED"
+                else "VERIFIED_CATALOG_OPERATING_POINT"
+                if evidence_status == "CATALOG_EXACT"
+                and evaluation.available_esp_inwg is not None
                 and evaluation.catalog_airflow_cfm is not None
                 else "UNAVAILABLE"
             ),
-            "source": "selected catalog airflow operating point",
+            "source": "selected catalog airflow and cooling operating point",
             "value_inwg": evaluation.available_esp_inwg,
             "airflow_cfm": evaluation.catalog_airflow_cfm,
+            "operating_point_evidence": (
+                dict(operating_point_evidence)
+                if isinstance(operating_point_evidence, Mapping) else None
+            ),
             "catalog_id": evaluation.catalog_id,
             "catalog_version": evaluation.catalog_version,
             "catalog_sha256": str(
