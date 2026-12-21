@@ -86,9 +86,11 @@ def test_required_esp_needs_airflow_and_cooling_points_at_that_pressure():
 
     candidate = next(result for result in results if result.model_number == "38BB-55-E")
     assert not candidate.suitable
-    assert candidate.source["airflow_esp_inwg"] == 0.0
-    assert "airflow data only to 0.00 in.wg" in candidate.to_legacy_row()[15]
-    assert "cooling operating point below required ESP" in candidate.to_legacy_row()[15]
+    assert candidate.source["airflow_esp_inwg"] is None
+    assert candidate.source["cooling_esp_inwg"] is None
+    assert candidate.airflow == 0
+    assert "airflow operating point unavailable at required ESP" in candidate.to_legacy_row()[15]
+    assert "cooling operating point unavailable at required ESP" in candidate.to_legacy_row()[15]
 
 
 def test_generated_rooftop_performance_is_not_selectable():
