@@ -103,6 +103,8 @@ def test_kept_detection_rooms_are_candidates_without_second_table_selection(dial
         rooms=[room],
         table=SimpleNamespace(selectedIndexes=lambda: []),
         drawing=SimpleNamespace(polylines=[]),
+        close=lambda: None,
+        deleteLater=lambda: None,
     )
     dialog.adapter.viewer = viewer
     dialog.adapter.source_path = "/tmp/office.dxf"
@@ -137,6 +139,8 @@ def test_explicit_cad_table_selection_overrides_detection_kept_set(dialog, monke
             ),
         ),
         drawing=SimpleNamespace(polylines=[]),
+        close=lambda: None,
+        deleteLater=lambda: None,
     )
     dialog.adapter.viewer = viewer
     dialog.adapter.source_path = "/tmp/office.dxf"
@@ -168,6 +172,8 @@ def test_selected_cad_table_row_uses_stable_uid_after_sorting(dialog):
             item=lambda row, column: SimpleNamespace(data=lambda role: "room-b"),
         ),
         drawing=SimpleNamespace(polylines=[]),
+        close=lambda: None,
+        deleteLater=lambda: None,
     )
     dialog.adapter.viewer = viewer
     dialog.adapter.source_path = "/tmp/office.dxf"
