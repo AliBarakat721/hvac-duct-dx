@@ -89,7 +89,7 @@ class RoutedCadPackage:
         if unresolved:
             details = "; ".join(f"{item.fitting_id}: {item.status} - {item.message}" for item in unresolved)
             raise ValueError("Fitting schedule is not fully calculable: " + details)
-        from duct_design.fitting.models import FittingInput, ReferenceVelocity
+        from duct_design.fitting.models import FittingInput, FittingType, ReferenceVelocity
 
         resolved_inputs = []
         for entry, resolution in zip(entries, resolutions, strict=True):
@@ -137,6 +137,13 @@ class RoutedCadPackage:
                     if expected_diameter is None:
                         expected_diameter = getattr(entry, f"{side}_height_in")
                     actual_diameter = getattr(geometry, f"{side}_diameter_in")
+                    if (
+                        side == "outlet"
+                        and actual_diameter is None
+                        and fitting_input.fitting_type is FittingType.ELBOW_ROUND
+                        and entry.outlet_width_in == entry.inlet_width_in
+                    ):
+                        actual_diameter = geometry.inlet_diameter_in
                     if expected_diameter is not None and (
                         actual_diameter is None
                         or not isclose(
@@ -152,6 +159,14 @@ class RoutedCadPackage:
                     for dimension in ("width", "height"):
                         expected_value = getattr(entry, f"{side}_{dimension}_in")
                         actual_value = getattr(geometry, f"{side}_{dimension}_in")
+                        if (
+                            side == "outlet"
+                            and actual_value is None
+                            and fitting_input.fitting_type is FittingType.ELBOW_90_RECTANGULAR
+                            and getattr(entry, f"outlet_{dimension}_in")
+                            == getattr(entry, f"inlet_{dimension}_in")
+                        ):
+                            actual_value = getattr(geometry, f"inlet_{dimension}_in")
                         if expected_value is not None and (
                             actual_value is None
                             or not isclose(
