@@ -111,7 +111,7 @@ def create_review_dialog(parent=None):
     layout.addWidget(summary)
     if metadata["source_definition_warnings"]:
         definition_warnings = QLabel(
-            "Source-definition warnings:\\n" + "\\n".join(metadata["source_definition_warnings"])
+            "Source-definition warnings:\n" + "\n".join(metadata["source_definition_warnings"])
         )
         definition_warnings.setWordWrap(True)
         layout.addWidget(definition_warnings)
