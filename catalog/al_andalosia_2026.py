@@ -215,12 +215,26 @@ def validate_dataset(
                     continue
                 distance = throw_point.get("distance_value")
                 terminal_velocity = throw_point.get("terminal_velocity_value")
-                if not isinstance(distance, (int, float)) or distance <= 0:
-                    errors.append(f"{prefix}.throw_points[{throw_index}].distance_value must be positive")
+                if (
+                    isinstance(distance, bool)
+                    or not isinstance(distance, (int, float))
+                    or not math.isfinite(distance)
+                    or distance <= 0
+                ):
+                    errors.append(
+                        f"{prefix}.throw_points[{throw_index}].distance_value must be a finite positive number"
+                    )
                 if throw_point.get("distance_unit") not in {"m", "ft"}:
                     errors.append(f"{prefix}.throw_points[{throw_index}].distance_unit is invalid")
-                if not isinstance(terminal_velocity, (int, float)) or terminal_velocity <= 0:
-                    errors.append(f"{prefix}.throw_points[{throw_index}].terminal_velocity_value must be positive")
+                if (
+                    isinstance(terminal_velocity, bool)
+                    or not isinstance(terminal_velocity, (int, float))
+                    or not math.isfinite(terminal_velocity)
+                    or terminal_velocity <= 0
+                ):
+                    errors.append(
+                        f"{prefix}.throw_points[{throw_index}].terminal_velocity_value must be a finite positive number"
+                    )
                 if throw_point.get("terminal_velocity_unit") not in _VELOCITY_UNITS:
                     errors.append(f"{prefix}.throw_points[{throw_index}].terminal_velocity_unit is invalid")
 
