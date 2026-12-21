@@ -234,7 +234,12 @@ def diffuser_summary_values(name, selection):
         "P4 catalogue only - layout review required" if is_p4 else
         "Fallback Accepted - Review Required" if selection.get("fallback_accepted")
         else "Fallback - Review Required" if not success
-        else "Valid")
+        else (
+            "Preliminary — vendor data not confirmed"
+            if selection.get("verification_status") != "verified"
+            or not selection.get("adpi_verified")
+            else "Valid"
+        ))
     return [
         name,
         selection.get("model", "—"),
@@ -244,7 +249,8 @@ def diffuser_summary_values(name, selection):
         f"{selection.get('cfm_each', 0):,.0f}",
         f"{selection.get('v_fpm', 0):,.0f}",
         f"{selection.get('dp_inwg', 0):.4f}",
-        f"{selection.get('nc', 0):.0f}",
+        (f"{selection.get('nc'):.0f}" if isinstance(selection.get('nc'), (int, float))
+         else selection.get("nc_label", "Not published")),
         f"{selection.get('t50_ft', 0):.1f}",
         f"{selection.get('ach', 0):.1f}",
         f"{delta_t:.1f}" if delta_t is not None else "Unverified",
@@ -2432,6 +2438,26 @@ def _build_diffuser_page(app):
     page, v = _page(
         "Diffuser Selection",
         "Choose the air diffuser for every system \u2014 size, throw, layout and noise")
+
+    app.diffuser_catalog_notice = QLabel(
+        "CATALOG DATA NOTICE — Al-Andalosia SCD tables are available through "
+        "catalogue copies whose measurement provenance is unconfirmed. The "
+        "18×18 AK values 0.13 and 1.13 ft² are both unsupported; ~0.785 ft² is "
+        "only a cross-manufacturer comparison, not an Al-Andalosia rating. "
+        "SCD 3 acoustic data are dB(A), not NC, and its flow-unit basis is "
+        "unconfirmed. CCD return airflow has no published CFM curve/verified AK, "
+        "so automatic return selection is disabled. Treat results as preliminary "
+        "until original Intertek reports or manufacturer confirmation."
+    )
+    app.diffuser_catalog_notice.setObjectName("diffuserCatalogProvenanceNotice")
+    app.diffuser_catalog_notice.setWordWrap(True)
+    app.diffuser_catalog_notice.setStyleSheet(
+        "QLabel#diffuserCatalogProvenanceNotice {"
+        "background: rgba(245,158,11,0.12); color: #fbbf24; "
+        "border: 1px solid rgba(245,158,11,0.45); border-radius: 6px; "
+        "padding: 8px; font-weight: 600;}"
+    )
+    v.addWidget(app.diffuser_catalog_notice)
 
     # System selector strip
     top = QHBoxLayout()

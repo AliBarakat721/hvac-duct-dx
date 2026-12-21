@@ -2,10 +2,12 @@
 Circular supply/return performance is on printed pp.6-7, 4SCD on p.11,
 and 3SCD on p.14. The calculator arrays remain a legacy representation;
 see diffuser_catalog_records.py for source-traceable normalized records.
-Square diffusers: band 0=<=20, 1=<=30, 2=<=40, 3=>40 NC (catalog colour code, 8 dB room attenuation).
-The printed 18x18 square AK (0.13) differs from legacy metadata (1.13); both
-are retained for audit, and neither is used in diffuser calculations, which use
-geometric face area."""
+Square diffuser NC colour bands are transcribed from a catalogue copy; the
+room-attenuation note appears to specify 10 dB, but source provenance is not
+confirmed. The 18x18 AK column is transcribed only as integer parts ("2 0");
+0.13 and 1.13 ft² are both unsupported as manufacturer values. The legacy
+calculator comparison value is retained only for audit, not as a design AK.
+The SCD 3 acoustic column is dB(A), not NC, and its flow-unit basis is unresolved."""
 CEILING_TABLE = {8: (800, 20), 10: (2000, 26), 12: (3000, 30),
                  14: (5000, 30), 16: (6400, 30)}
 VEL8=[200, 300, 400, 500, 600, 700, 800, 900]

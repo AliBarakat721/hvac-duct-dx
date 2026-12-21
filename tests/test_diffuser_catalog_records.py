@@ -19,7 +19,9 @@ def test_supported_diffuser_data_normalizes_with_provenance_and_geometry():
     assert all(record.printed_page > 0 for record in records)
     assert all(record.verification_status for record in records)
     assert all(record.face_shape and record.neck_shape for record in records)
-    assert all(record.airflow_cfm > 0 and record.neck_velocity_fpm > 0 for record in records)
+    assert all(record.neck_velocity_fpm > 0 for record in records)
+    assert all(record.airflow_cfm > 0 for record in records if record.airflow_cfm is not None)
+    assert all(record.airflow_cfm is None for record in records if record.family == "CCD-return")
 
 
 def test_current_vendor_tables_have_ordered_operating_points_and_explicit_audit_warnings():
@@ -84,10 +86,11 @@ def test_18_in_square_ak_printed_mismatch_is_exposed_as_a_warning():
         item for item in operating_points()
         if item.model_id == "4SCD-18" and item.throw_direction == "each-of-4-sides"
     )
-    assert row.catalog_ak_raw_ft2 == 0.13
+    assert row.catalog_ak_raw_ft2 is None
     assert row.calculator_ak_ft2 == 1.13
     assert any(
         issue.field == "AK" and issue.severity == "WARNING"
+        and "not establish a verified decimal AK" in issue.message
         for issue in validate_operating_points((row,))
     )
 
@@ -178,7 +181,7 @@ def test_extracted_manufacturer_source_contains_transcribed_3scd_and_nc_rows():
     source = source.replace("–", "-")
     assert "CFM each side - a 42 63 84 105 126 147 168 189" in source
     assert "NC : Noise Criteria are based on sound power level" in source
-    assert "AK= 0.13" in source
+    assert "AK" in source
 
 
 def test_catalog_validator_rejects_non_finite_and_malformed_numeric_values():
