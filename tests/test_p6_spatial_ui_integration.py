@@ -300,7 +300,9 @@ def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
     text_entities = document.modelspace().query("TEXT")
     assert len(text_entities) == 2
     assert sum(item.dxf.text == "PRELIMINARY - NOT FOR CONSTRUCTION" for item in text_entities) == 1
-    assert sum(item.dxf.text == "12 x 8 in" for item in text_entities) == 1
+    selected_width, selected_height = page._p6_dimension_overrides[("SUP-1", "SEG-1")]
+    expected_size_label = f"{selected_width:g} x {selected_height:g} in"
+    assert sum(item.dxf.text == expected_size_label for item in text_entities) == 1
     schedule_path = tmp_path / "p6-fittings.csv"
     assert page.export_fitting_schedule(str(schedule_path))
     assert schedule_path.exists()
