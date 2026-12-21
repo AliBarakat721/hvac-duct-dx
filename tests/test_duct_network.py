@@ -9,6 +9,7 @@ from duct_design import (
     DuctDesignOptions,
     DuctNetwork,
     DuctNetworkSegment,
+    DuctShape,
     DuctNetworkValidationError,
     DuctNode,
     DuctTerminal,
@@ -795,3 +796,93 @@ def test_separate_supply_and_return_network_calculations_do_not_share_airflow():
     assert ret.calculated_airflow_cfm == pytest.approx(450)
     assert supply.network_type is NetworkType.SUPPLY
     assert ret.network_type is NetworkType.RETURN
+
+
+
+def test_round_network_segment_uses_downstream_terminal_airflow_and_circular_area():
+    network = DuctNetwork(
+        network_id="ROUND-NET",
+        network_type=NetworkType.SUPPLY,
+        nodes=(
+            DuctNode("SRC", NodeType.SOURCE),
+            DuctNode("T1_NODE", NodeType.TERMINAL),
+        ),
+        segments=(
+            DuctNetworkSegment(
+                "R1", "SRC", "T1_NODE", 30,
+                duct_shape=DuctShape.ROUND,
+            ),
+        ),
+        terminals=(DuctTerminal("T1", "T1_NODE", 1000),),
+        source_node_id="SRC",
+    )
+    options = DuctDesignOptions(
+        max_velocity_fpm=1500,
+        max_friction_inwg_100ft=10,
+        min_width_in=8,
+        max_width_in=48,
+        min_height_in=8,
+        max_height_in=24,
+        size_step_in=1,
+    )
+
+    result = calculate_duct_network(network, options)
+    segment = result.segments[0].sizing_result
+
+    assert result.validation.is_valid
+    assert result.segments[0].calculated_airflow_cfm == pytest.approx(1000)
+    assert segment.diameter_in == pytest.approx(12)
+    assert segment.area_sq_in == pytest.approx(math.pi * 12**2 / 4)
+    assert segment.velocity_fpm == pytest.approx(1000 * 144 / (math.pi * 12**2 / 4))
+    assert segment.straight_friction_loss_inwg >= 0
+    assert segment.fitting_loss_inwg == pytest.approx(0)
+
+
+def test_mixed_round_and_rectangular_network_segments_keep_flow_conservation():
+    source = _branch_network()
+    segments = (
+        DuctNetworkSegment(
+            "S1", "SRC", "J1", 30, duct_shape=DuctShape.ROUND, diameter_in=18
+        ),
+        DuctNetworkSegment("S2", "J1", "T1_NODE", 20),
+        DuctNetworkSegment(
+            "S3", "J1", "T2_NODE", 25, duct_shape=DuctShape.ROUND, diameter_in=16
+        ),
+    )
+    network = DuctNetwork(
+        source.network_id, source.network_type, source.nodes, segments,
+        source.terminals, source.source_node_id,
+    )
+
+    result = calculate_duct_network(network, _options())
+    rows = {item.segment_id: item for item in result.segments}
+
+    assert result.validation.is_valid
+    assert rows["S1"].calculated_airflow_cfm == pytest.approx(2500)
+    assert rows["S2"].calculated_airflow_cfm == pytest.approx(1000)
+    assert rows["S3"].calculated_airflow_cfm == pytest.approx(1500)
+    assert rows["S1"].sizing_result.diameter_in == pytest.approx(18)
+    assert rows["S2"].sizing_result.width_in == pytest.approx(8)
+    assert rows["S3"].sizing_result.diameter_in == pytest.approx(16)
+
+
+def test_round_network_rejects_conflicting_rectangular_dimensions():
+    network = DuctNetwork(
+        network_id="ROUND-CONFLICT",
+        network_type=NetworkType.SUPPLY,
+        nodes=(
+            DuctNode("SRC", NodeType.SOURCE),
+            DuctNode("T1_NODE", NodeType.TERMINAL),
+        ),
+        segments=(
+            DuctNetworkSegment(
+                "R1", "SRC", "T1_NODE", 30,
+                width_in=12, height_in=12, duct_shape=DuctShape.ROUND,
+            ),
+        ),
+        terminals=(DuctTerminal("T1", "T1_NODE", 1000),),
+        source_node_id="SRC",
+    )
+
+    with pytest.raises(DuctNetworkValidationError):
+        validate_network(network)
