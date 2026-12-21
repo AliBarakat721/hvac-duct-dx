@@ -29,6 +29,8 @@ def _options():
         "required_airflow_cfm": 420.0,
         "room_source": "CAD",
         "hap_source": "HAP-ROOM-1",
+        "hap_source_report": "office.RTF",
+        "hap_airflow_provenance": {"source": "hap_report", "raw_value": 0.198, "raw_unit": "m3/s"},
     }]
     return equipment, rooms
 
@@ -55,6 +57,8 @@ def test_allocation_dialog_adds_explicit_cfm_with_hap_requirement(qapp):
         assert record["confirmed_selection_id"] == "SEL-1"
         assert record["indoor_unit_id"] == "IDU-1"
         assert record["provenance"]["hap_source"] == "HAP-ROOM-1"
+        assert record["provenance"]["hap_source_report"] == "office.RTF"
+        assert record["provenance"]["hap_airflow"]["raw_value"] == pytest.approx(0.198)
     finally:
         dialog.close()
 
