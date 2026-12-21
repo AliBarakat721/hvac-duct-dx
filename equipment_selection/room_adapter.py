@@ -73,15 +73,29 @@ def _airflow_value(room: RoomEngineering, name: str) -> Any:
 
 def _convert(value: Any, factor: float) -> float | None:
     """Convert a present engineering value; ``None`` in, ``None`` out."""
-    if value is None or getattr(value, "value", None) is None:
+    if (
+        value is None
+        or getattr(value, "value", None) is None
+        or getattr(value, "state", "extracted") != "extracted"
+    ):
         return None
     return float(value.value) * factor
 
 
 def _value_provenance(value: Any, factor: float, target_unit: str) -> dict[str, Any]:
     """Describe one converted value, preserving raw and normalized units."""
-    if value is None or getattr(value, "value", None) is None:
+    if value is None:
         return {"present": False}
+    if getattr(value, "value", None) is None or getattr(value, "state", "extracted") != "extracted":
+        return {
+            "present": False,
+            "state": getattr(value, "state", "invalid"),
+            "raw_value": getattr(value, "raw_value", None),
+            "raw_unit": getattr(value, "raw_unit", None),
+            "source_section": getattr(value, "source_section", None),
+            "source_line": getattr(value, "source_line", None),
+            "source_report": getattr(value, "source_report", None),
+        }
     return {
         "present": True,
         "si_value": float(value.value),
@@ -120,6 +134,9 @@ def room_engineering_to_input(
         raise ValueError(
             "INVALID_NAME: provide an English room name before equipment calculations."
         )
+    if room.validation_status == "error":
+        details = "; ".join(room.validation_messages) or "Room source validation failed."
+        raise ValueError(f"INVALID_ROOM_ENGINEERING: {details}")
     total = _convert(_load_value(room, "total_cooling_w"), BTUH_PER_W)
     sensible = _convert(_load_value(room, "sensible_cooling_w"), BTUH_PER_W)
     heating = _convert(_load_value(room, "heating_w"), BTUH_PER_W)
