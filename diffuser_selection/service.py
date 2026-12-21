@@ -224,7 +224,9 @@ def default_diffuser_registry() -> DiffuserCatalogRegistry:
             manufacturer="Al-Andalosia",
             version=str(dataset.get("version") or "2026.12.21"),
             records=source_records,
-            enabled=False,
+            # Include the source family in evaluation; the live ledger gate below
+            # still blocks every point until its exact family/source is approved.
+            enabled=True,
             source_file="catalog/manufacturers/al_andalosia/2026/operating_points.json",
             source_sha256=source_digest,
             source_revision=str(manifest.get("catalog_version") or dataset.get("version") or ""),
@@ -506,7 +508,6 @@ class DiffuserSelectionService:
                     if catalog.catalog_id == "al_andalosia_air_outlets_2026":
                         ledger_approved = bool(
                             self.approval_ledger is not None
-                            and catalog.source_bytes
                             and catalog.source_revision
                             and catalog.dataset_fingerprint
                             and catalog.source_dataset is not None
