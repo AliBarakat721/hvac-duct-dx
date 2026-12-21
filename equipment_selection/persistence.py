@@ -322,6 +322,7 @@ class ConfirmedSelection:
                     (
                         self.available_esp_provenance.get("status")
                         == "VERIFIED_CATALOG_OPERATING_POINT"
+                        and "operating_point_evidence" not in self.available_esp_provenance
                         and self.available_esp_provenance.get("value_inwg")
                         == self.available_esp_inwg
                     )
