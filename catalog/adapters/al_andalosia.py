@@ -52,6 +52,10 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
         "pressure_unit": ("pressure unit",),
         "pressure_basis": ("pressure basis", "pressure type"),
         "pressure_sign_convention": ("pressure sign convention",),
+        "static_pressure_signed_inwg": ("static pressure signed inwg",),
+        "static_pressure_magnitude_inwg": ("static pressure magnitude inwg",),
+        "static_pressure_sign_convention": ("static pressure sign convention",),
+        "static_pressure_basis_verified": ("static pressure basis verified",),
         "throw_min": ("throw min", "minimum throw"),
         "throw_max": ("throw max", "maximum throw"),
         "throw_unit": ("throw unit",),
@@ -143,6 +147,8 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
             "neck_area_an", "area_factor_ak",
             "effective_area", "free_area_ratio", "pressure_value",
             "pressure_unit", "pressure_basis", "pressure_sign_convention",
+            "static_pressure_signed_inwg", "static_pressure_magnitude_inwg",
+            "static_pressure_sign_convention", "static_pressure_basis_verified",
             "throw_min", "throw_max", "throw_unit",
             "throw_terminal_velocity", "throw_terminal_velocity_value",
             "throw_terminal_velocity_unit",
@@ -224,7 +230,21 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
                 "status": point.verification_status,
                 "family": point.family,
                 "throw_direction": point.throw_direction,
-                "pressure_basis": "total_pressure",
+                "pressure_value": (
+                    point.static_pressure_signed_inwg
+                    if point.pressure_basis == "static"
+                    else point.total_pressure_inwg
+                ),
+                "pressure_unit": "in.wg",
+                "pressure_basis": (
+                    "static_pressure" if point.pressure_basis == "static"
+                    else "total_pressure"
+                ),
+                "pressure_sign_convention": point.static_pressure_sign_convention,
+                "static_pressure_signed_inwg": point.static_pressure_signed_inwg,
+                "static_pressure_magnitude_inwg": point.static_pressure_magnitude_inwg,
+                "static_pressure_sign_convention": point.static_pressure_sign_convention,
+                "static_pressure_basis_verified": point.static_pressure_basis_verified,
             })
         return rows
 
