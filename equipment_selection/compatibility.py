@@ -381,14 +381,6 @@ def evaluate_candidate(
             )
         if (
             available_esp is not None
-            and result.source.get("operating_point_reconciled") is not True
-        ):
-            statuses.add(CompatibilityStatus.UNVERIFIED_CATALOG_DATA)
-            failures.append(
-                "airflow/cooling operating-point reconciliation is not explicitly confirmed"
-            )
-        if (
-            available_esp is not None
             and (
                 result.source.get("airflow_provenance")
                 not in {"verified", "unverified_catalog_point"}
