@@ -207,6 +207,12 @@ def default_diffuser_registry() -> DiffuserCatalogRegistry:
         hashlib.sha256(source_bytes).hexdigest()
         if source_bytes is not None else None
     )
+    declared_digest = str(archive.get("sha256") or "").strip().lower()
+    if source_digest is not None and declared_digest and source_digest != declared_digest:
+        # A packaged archive that does not match its manifest is not an approval
+        # source. Keep the catalog disabled and expose no usable source bytes.
+        source_bytes = None
+        source_digest = None
     normalized_fingerprint = compute_dataset_fingerprint(dataset)
     return DiffuserCatalogRegistry((
         DiffuserCatalog(
