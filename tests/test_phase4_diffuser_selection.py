@@ -394,6 +394,11 @@ def test_interpolation_requires_explicit_approval_of_both_curve_endpoints(
         "throw_max_ft": 20, "nc_numeric": 25,
     }
     target = low if endpoint == "low" else high
+    # high starts as a copy of low. Remove omitted approval fields so this
+    # case tests absence instead of inheriting the lower endpoint's approval.
+    for field in ("automatic_selection_approved", "family_engine_approved"):
+        if field not in approval_fields:
+            target.pop(field, None)
     target.update(approval_fields)
     registry = DiffuserCatalogRegistry((DiffuserCatalog(
         catalog_id="bracket-approval", manufacturer="Vendor", version="1",
