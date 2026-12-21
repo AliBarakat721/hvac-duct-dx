@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import json
 import math
+from copy import deepcopy
 from dataclasses import asdict
 
 from PySide6.QtCore import Qt, Signal
