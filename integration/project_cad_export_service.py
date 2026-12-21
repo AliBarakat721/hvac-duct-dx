@@ -74,6 +74,7 @@ class ProjectCadExportService:
         verified_placements: Sequence[object] = (),
         cad_layer_categories: Mapping[str, Mapping[str, str]] | None = None,
         metadata: Mapping[str, object] | None = None,
+        source_diagnostics: Sequence[str] = (),
     ) -> ProjectCadExportWorkflowResult:
         return build_project_cad_export_workflow(
             request,
@@ -91,6 +92,7 @@ class ProjectCadExportService:
             verified_placements=verified_placements,
             cad_layer_categories=cad_layer_categories,
             metadata=metadata,
+            source_diagnostics=source_diagnostics,
         )
 
     def export(

@@ -9238,6 +9238,7 @@ class App(QMainWindow):
                 project_name=Path(self._project_path).stem if self._project_path else None,
                 cad_drawings=sources.cad_drawings,
                 verified_placements=sources.verified_placements,
+                source_diagnostics=sources.unavailable,
             )
             readiness = workflow.readiness
             unavailable = readiness.unavailable_objects

@@ -323,6 +323,7 @@ def build_project_cad_export_workflow(
     verified_placements: Sequence[object] = (),
     cad_layer_categories: Mapping[str, Mapping[str, str]] | None = None,
     metadata: Mapping[str, object] | None = None,
+    source_diagnostics: Sequence[str] = (),
 ) -> ProjectCadExportWorkflowResult:
     """Build, validate, and assess one immutable export snapshot."""
     if not isinstance(request, ProjectCadExportRequest):
@@ -345,6 +346,19 @@ def build_project_cad_export_workflow(
         metadata=metadata,
     )
     findings = validate_project_cad_export_snapshot(snapshot)
+    diagnostics = tuple(source_diagnostics)
+    if any(not isinstance(item, str) or not item.strip() for item in diagnostics):
+        raise ValueError("source_diagnostics must contain non-empty strings.")
+    findings += tuple(
+        ExportValidationFinding(
+            ExportValidationCode.UNSUPPORTED_EXPORT_METADATA,
+            ExportValidationSeverity.WARNING,
+            "source_evidence",
+            f"source-{index + 1}",
+            message.strip(),
+        )
+        for index, message in enumerate(sorted(set(diagnostics)))
+    )
     structural_errors = any(
         item.severity is ExportValidationSeverity.ERROR for item in findings
     )
