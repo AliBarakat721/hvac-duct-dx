@@ -454,7 +454,7 @@ class ProjectRoomService:
         })
         record["stale_reasons"] = list(dict.fromkeys(
             list(record.get("stale_reasons", [])) + [
-                f"CAD geometry changed to revision {updated.geometry_revision}."]))
+                f"CAD room geometry/height changed to revision {updated.geometry_revision}."]))
         designer = record.get("designer")
         if isinstance(designer, dict):
             designer["stale"] = True
@@ -470,6 +470,7 @@ class ProjectRoomService:
             "system_id": updated.system_id,
             "exterior_polygon_m": updated.exterior_polygon_m,
             "interior_holes_m": updated.interior_holes_m,
+            "ceiling_height_m": updated.ceiling_height_m,
         }
         graph = mark_current(
             graph_for_persistence(record.get("unified_dependencies")),
