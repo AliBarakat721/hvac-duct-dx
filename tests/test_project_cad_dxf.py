@@ -296,3 +296,23 @@ def test_dxf_writer_surfaces_xdata_limit_failures_without_partial_output(tmp_pat
 
     assert not target.exists()
     assert not tuple(tmp_path.glob(".*.tmp.dxf"))
+
+
+
+def test_dxf_writer_rejects_roundtrip_geometry_or_xdata_corruption(monkeypatch, tmp_path):
+    original_readfile = ezdxf.readfile
+
+    def corrupted_readfile(path):
+        document = original_readfile(path)
+        first = next(iter(document.modelspace()))
+        first.dxf.layer = "CORRUPTED_LAYER"
+        return document
+
+    monkeypatch.setattr(ezdxf, "readfile", corrupted_readfile)
+    target = tmp_path / "corrupted.dxf"
+
+    with pytest.raises(ProjectCadDxfWriteError, match="unexpected layer"):
+        write_project_cad_dxf(_geometry(), ProjectCadExportRequest(target))
+
+    assert not target.exists()
+    assert not tuple(tmp_path.glob(".*.tmp.dxf"))
