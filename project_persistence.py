@@ -1214,6 +1214,10 @@ def _validate_p4_state(
             raise ProjectFileError(
                 f"p4_state.system_fan_budgets[{system_id!r}] cannot claim certified/authoritative FESP."
             )
+        if dependency_status == "CURRENT" and fan_result.get("status") == "INCOMPLETE":
+            raise ProjectFileError(
+                f"Current system fan budget {system_id!r} cannot contain an INCOMPLETE fan result."
+            )
         if dependency_status == "CURRENT":
             for network_id, fp_key in (
                 (supply_id, "supply_input_fingerprint"),
