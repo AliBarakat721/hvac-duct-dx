@@ -189,6 +189,71 @@ def test_project_route_resize_workflow_fails_closed_when_dimensions_do_not_conve
     assert any("did not converge" in item for item in result.diagnostics)
 
 
+
+def test_project_route_resize_workflow_rejects_reroute_failure(monkeypatch):
+    from types import SimpleNamespace
+
+    from duct_design.routing.engineering import RoutedEngineeringAssessment
+    from duct_design.routing.project_adapter import (
+        NetworkRoutingDiagnostic, ProjectRoutingResult, RoutedNetwork,
+    )
+    from duct_design.routing.spatial_router import RoutedSegment
+    from duct_design.routing import workflow as workflow_module
+
+    snapshot = _snapshot()
+    complete = ProjectRoutingResult((
+        RoutedNetwork(
+            "SUP-1", "SUPPLY",
+            (RoutedSegment("SEG-1", ((0.0, 0.0), (10.0, 0.0)), 10.0, 0, 0.1),),
+            (), expected_source_segment_ids=("SEG-1",),
+        ),
+    ))
+    failed = ProjectRoutingResult((
+        RoutedNetwork(
+            "SUP-1", "SUPPLY", (),
+            (NetworkRoutingDiagnostic("ROUTE_NOT_FOUND", "No route after resize.", "SEG-1"),),
+            expected_source_segment_ids=("SEG-1",),
+        ),
+    ))
+    calls = []
+
+    def fake_route_project_snapshot(**_kwargs):
+        calls.append(True)
+        return complete if len(calls) == 1 else failed
+
+    monkeypatch.setattr(
+        workflow_module, "route_project_snapshot", fake_route_project_snapshot
+    )
+    network_result = SimpleNamespace(
+        validation=SimpleNamespace(is_valid=True),
+        segments=(
+            SimpleNamespace(
+                segment_id="SEG-1",
+                sizing_result=SimpleNamespace(width_in=10.0, height_in=8.0),
+            ),
+        ),
+    )
+    assessment = RoutedEngineeringAssessment(
+        network_result=network_result,
+        critical_path=None,
+        route_lengths_ft=(("SEG-1", 32.8),),
+        diagnostics=(),
+        duct_dimensions_reselected=True,
+    )
+    monkeypatch.setattr(
+        workflow_module, "assess_routed_network_engineering",
+        lambda **_kwargs: assessment,
+    )
+
+    result = workflow_module.route_and_size_project(snapshot=snapshot, max_iterations=3)
+
+    assert len(calls) == 2
+    assert result.iterations == 2
+    assert not result.is_complete
+    assert not result.routing.is_complete
+    assert any("Routing is incomplete" in item for item in result.diagnostics)
+
+
 def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
     app = QApplication.instance() or QApplication([])
     page = CadIntegrationPage()
