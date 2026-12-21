@@ -351,6 +351,7 @@ def _solve_supply_diffuser(item: dict[str, Any],
         "dp_inwg":    sel.pressure_drop_inwg,
         "pressure_ok": sel.pressure_ok,
         "nc":         sel.nc_estimated,
+        "nc_label":   sel.nc_label,
         "t50_ft":     sel.throw_t50_ft,
         "ach":        calc_ach(cfm, room),
         "adpi_ok":    ok,
@@ -554,8 +555,9 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
     h.paragraph_format.keep_with_next = True
     p = doc.add_paragraph(
         "Air distribution per ASHRAE Fundamentals Ch. 20 and the "
-        "Al-Andalosia Air Outlets Catalog. T50/L screening estimate only; "
-        "ADPI and occupied-zone comfort are not verified.")
+        "Al-Andalosia Air Outlets Catalog. Legacy T50-proxy/L screening only; "
+        "catalog terminal-velocity definitions are not verified. ADPI and "
+        "occupied-zone comfort are not verified.")
     for r in p.runs:
         r.italic = True
         r.font.size = Pt(9)
@@ -570,11 +572,11 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
 
     # ── Summary table ────────────────────────────────────────
     headers = ["System", "Status", "Model", "Size", "Qty", "CFM/ea", "V (fpm)",
-               "ΔP (in.wg)", "NC", "Return Qty", "Return Size",
+               "ΔP (in.wg)", "Acoustic result", "Return Qty", "Return Size",
                "Return CFM/ea", "Return V (fpm)", "Return ΔP (in.wg)",
                "Return NC", "VCD ΔP est (in.wg)", "Branch ΔP (in.wg)",
-               "T50 (ft)", "ACH",
-               "ACH Check", "T50/L Screen (ADPI not verified)"]
+               "Legacy throw proxy (ft)", "ACH",
+               "ACH Check", "Legacy proxy/L screen (ADPI not verified)"]
     t = doc.add_table(rows=1, cols=len(headers))
     t.style = "Light Grid Accent 1"
     for i, name in enumerate(headers):
@@ -601,7 +603,7 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
                 r["system"], r["status"], r["model"], r["size"], str(r["qty"]),
                 f"{r['cfm_each']:,.0f}", "—",
                 f"{r['dp_inwg']:.4f}" if r["dp_inwg"] is not None else "—",
-                f"{r['nc']:.0f}" if r["nc"] is not None else "—",
+                (f"NC {r['nc']:.0f}" if r["nc"] is not None else (r.get("nc_label") or "Unverified")),
                 str(return_data.get("quantity", "—")),
                 return_data.get("size", r.get("return_error", "—")),
                 f"{return_data['cfm_each']:,.0f}" if return_data else "—",
@@ -625,7 +627,7 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
             r["system"], r.get("status", "Valid"),
             r["model"], r["size"], str(r["qty"]),
             f"{r['cfm_each']:,.0f}", f"{r['v_fpm']:,.0f}",
-            f"{r['dp_inwg']:.4f}", f"{r['nc']:.0f}",
+            f"{r['dp_inwg']:.4f}", (f"NC {r['nc']:.0f}" if r.get("nc") is not None else (r.get("nc_label") or "Not published")),
             str(return_data.get("quantity", "—")),
             return_data.get("size", r.get("return_error", "—")),
             f"{return_data['cfm_each']:,.0f}" if return_data else "—",
@@ -766,14 +768,18 @@ def add_diffuser_summary(doc, cart_items, application: str = "office_priv"):
             f"return selection unavailable: {r.get('return_error', 'unknown')}, "
         )
         orientation_text = _orientation_summary(r.get("orientations"))
+        acoustic_display = (
+            f"NC {r['nc']:.0f}" if r.get("nc") is not None
+            else (r.get("nc_label") or "Not published")
+        )
         run = p.add_run(
             f"{r['system']}: {r['qty']} × {r['model']} ({r['size']}) — "
             f"{r['cfm_each']:,.0f} CFM each, {r['v_fpm']:,.0f} fpm, "
-            f"ΔP {r['dp_inwg']:.4f} in.wg, NC≈{r['nc']:.0f}, "
+            f"ΔP {r['dp_inwg']:.4f} in.wg, acoustic result {acoustic_display}, "
             + return_summary
             + f"Air pattern = {orientation_text}, "
-            + f"T50 = {r['t50_ft']:.1f} ft, ACH {r['ach']:.1f}, "
-            f"T50/L screening = {'within band' if r['adpi_ok'] else 'review'} "
+            + f"legacy throw proxy = {r['t50_ft']:.1f} ft, ACH {r['ach']:.1f}, "
+            f"legacy proxy/L screen = {'within band' if r['adpi_ok'] else 'review'} "
             "(ADPI not verified)"
             + (f", ΔT {r['delta_t_f']:.1f}°F"
                if r.get("delta_t_f") is not None
@@ -898,8 +904,8 @@ def add_diffuser_sheet_to_excel(wb, cart_items, application="office_priv"):
                "dP (in.wg)", "NC", "Return Qty", "Return Size",
                "Return CFM/ea", "Return V (fpm)", "Return dP (in.wg)",
                "Return NC", "VCD dP est (in.wg)", "Branch dP (in.wg)",
-               "T50 (ft)", "ACH",
-               "ACH Check", "T50/L Screen (ADPI not verified)"]
+               "Legacy throw proxy (ft)", "ACH",
+               "ACH Check", "Legacy proxy/L screen (ADPI not verified)"]
     from airflow_utils import airflow_summary_text
     ws.merge_cells(f"A3:{chr(64 + len(headers))}3")
     ws["A3"] = "Airflow basis: " + " | ".join(
@@ -1010,12 +1016,17 @@ def add_diffuser_sheet_to_excel(wb, cart_items, application="office_priv"):
             ).font = Font(italic=True, color="B45309")
             row += 2
             continue
+        acoustic_display = (
+            f"NC {r['nc']:.0f}" if r.get("nc") is not None
+            else (r.get("nc_label") or "Not published")
+        )
         ws.cell(row=row, column=1,
                 value=(f"{r['system']}: {r['qty']} x {r['model']} "
                        f"({r['size']}) - {r['cfm_each']:,.0f} CFM each, "
                        f"{r['v_fpm']:,.0f} fpm, "
                        f"dP {r['dp_inwg']:.4f} in.wg, "
-                       f"NC~{r['nc']:.0f}, T50 = {r['t50_ft']:.1f} ft")
+                       f"acoustic result {acoustic_display}, "
+                       f"legacy throw proxy = {r['t50_ft']:.1f} ft")
                 ).font = Font(bold=True)
         row += 1
         for col, h in enumerate(["#", "X (ft)", "Y (ft)"], start=1):
