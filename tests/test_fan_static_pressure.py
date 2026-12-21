@@ -150,6 +150,25 @@ def test_legacy_boolean_cannot_authorize_direct_fan_engine_call():
     assert any(item.code == "fan-boundary-inventory-missing" for item in result.diagnostics)
 
 
+def test_untyped_inventory_payload_is_rejected_without_crashing():
+    result = calculate_fan_pressure(FanPressureInput(
+        fan_id="FAN-UNTYPED",
+        system_type=FanSystemType.SUPPLY,
+        design_airflow_cfm=1000,
+        paths=(path("S", FanSystemType.SUPPLY, component("D", 0.5)),),
+        fan_inlet_reference="fan inlet plane",
+        fan_outlet_reference="fan outlet plane",
+        inlet_velocity_fpm=0.0,
+        outlet_velocity_fpm=0.0,
+        boundaries_defined=True,
+        known_components_complete=True,
+        boundary_inventory={"is_complete": True},
+    ))
+    assert result.status is FanCalculationStatus.INCOMPLETE
+    assert result.fan_total_pressure_inwg is None
+    assert any(item.code == "fan-boundary-inventory-invalid" for item in result.diagnostics)
+
+
 def test_missing_boundaries_produces_preliminary_budget_not_false_fesp():
     result = calculate_fan_pressure(fan_input(
         FanSystemType.SUPPLY,
