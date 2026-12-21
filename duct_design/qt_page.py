@@ -8,6 +8,7 @@ from dataclasses import asdict
 
 from PySide6.QtCore import Qt, Signal
 from hvac_icons import icons
+from equipment_selection.persistence import available_esp_evidence_is_valid
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
@@ -597,11 +598,10 @@ class DuctDesignTab(QWidget):
             "rated_airflow_cfm": rated_airflow,
             "available_esp_inwg": (
                 item.get("airflow_esp_inwg")
-                if isinstance(item.get("available_esp_provenance"), dict)
-                and item["available_esp_provenance"].get("status")
-                == "VERIFIED_CATALOG_OPERATING_POINT"
-                and item["available_esp_provenance"].get("value_inwg")
-                == item.get("airflow_esp_inwg")
+                if available_esp_evidence_is_valid(
+                    item.get("airflow_esp_inwg"),
+                    item.get("available_esp_provenance"),
+                )
                 else None
             ),
             "available_esp_provenance": item.get("available_esp_provenance"),
