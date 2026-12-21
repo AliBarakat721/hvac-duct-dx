@@ -2440,6 +2440,14 @@ def _diffuser_selection_matches_inputs(app, item):
     return selection_signatures_match(saved_signature, expected_signature)
 
 
+def _open_al_andalosia_2026_review(app):
+    """Open the read-only, provenance-preserving 2026 manufacturer data review."""
+    from catalog.al_andalosia_2026_review import create_review_dialog
+
+    dialog = create_review_dialog(app)
+    dialog.exec()
+
+
 def _build_diffuser_page(app):
     page, v = _page(
         "Diffuser Selection",
@@ -2453,16 +2461,22 @@ def _build_diffuser_page(app):
     app.diffuser_catalog_notice.setStyleSheet("QLabel#diffuserCatalogProvenanceNotice {background: rgba(245,158,11,0.12); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45); border-radius: 6px; padding: 8px;}")
     v.addWidget(app.diffuser_catalog_notice)
 
-    # The 2026 source bundle is staged for review but is deliberately not a
-    # live selector source. Keep this visible so users can distinguish the
-    # pending manufacturer dataset from the legacy operating points below.
+    # The 2026 source bundle is reviewable but never becomes selectable
+    # merely because a user opens this screen or reviews its transcription.
+    from catalog.al_andalosia_2026_review import load_review_rows
+    _, review_metadata = load_review_rows()
+    reviewed_count = review_metadata["source_data_user_reviewed_record_count"]
+    total_count = review_metadata["record_count"]
+    pending_families = ", ".join(
+        review_metadata["source_data_review_pending_families"]
+    ) or "none"
     app.diffuser_2026_status = QLabel(
-        "AL-ANDALOSIA 2026 DATASET — 423 source-transcribed operating points "
-        "are staged across SCD1/SCD2 supply and return, SCD3 variants, and "
-        "Round CCD. They are NOT connected to automatic selection: the original "
-        "archive checksum, remaining table transcription, supplier discrepancy "
-        "resolution, and family-specific engineering approval are still pending. "
-        "Current calculations continue to use the legacy catalog."
+        f"AL-ANDALOSIA 2026 DATASET — {total_count} source rows; "
+        f"{reviewed_count} owner source-reviewed; "
+        f"{total_count - reviewed_count} awaiting owner source review "
+        f"({pending_families}). Supplier verification and family-specific "
+        "engineering approval remain separate, mandatory gates. "
+        "Automatic selection remains DISABLED; legacy calculations are unchanged."
     )
     app.diffuser_2026_status.setObjectName("diffuser2026CatalogStatus")
     app.diffuser_2026_status.setWordWrap(True)
@@ -2472,7 +2486,16 @@ def _build_diffuser_page(app):
         "color: #bfdbfe; border: 1px solid rgba(59,130,246,0.35); "
         "border-radius: 6px; padding: 8px;}"
     )
-    v.addWidget(app.diffuser_2026_status)
+    review_actions = QHBoxLayout()
+    review_actions.addWidget(app.diffuser_2026_status, 1)
+    app.diffuser_2026_review_btn = _btn(
+        "Review 2026 Source Data", "secondary",
+        lambda: _open_al_andalosia_2026_review(app),
+        "Open the searchable, read-only source table with PDF/page/table/row provenance. "
+        "Reviewing source values does not approve them for automatic selection.",
+    )
+    review_actions.addWidget(app.diffuser_2026_review_btn)
+    v.addLayout(review_actions)
 
     # System selector strip
     top = QHBoxLayout()

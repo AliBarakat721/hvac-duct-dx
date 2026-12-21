@@ -212,6 +212,10 @@ def _operating_point_quality_issues(
         issues.append(
             f"verification_status={status or 'missing'!r} is not approved for automatic selection"
         )
+    if record.get("automatic_selection_approved") is not True:
+        issues.append("automatic_selection_approved is not explicitly true")
+    if record.get("family_engine_approved") is not True:
+        issues.append("family_engine_approved is not explicitly true")
     flow = _number(record.get("airflow_cfm"))
     if flow is None or flow <= 0:
         issues.append("catalog airflow is missing or invalid")
@@ -278,6 +282,31 @@ def _operating_point_at_flow(
                     if low_value is not None and high_value is not None else None
                 )
             point["airflow_cfm"] = target_cfm
+            # An interpolated point is only as trustworthy as both endpoints.
+            # Never inherit approval/verification from the lower endpoint alone.
+            point["automatic_selection_approved"] = (
+                low.get("automatic_selection_approved") is True
+                and high.get("automatic_selection_approved") is True
+            )
+            point["family_engine_approved"] = (
+                low.get("family_engine_approved") is True
+                and high.get("family_engine_approved") is True
+            )
+            point["verification_status"] = (
+                "verified"
+                if str(low.get("verification_status") or "").strip().casefold() == "verified"
+                and str(high.get("verification_status") or "").strip().casefold() == "verified"
+                else "unverified"
+            )
+            point["nc_basis_verified"] = (
+                low.get("nc_basis_verified") is True
+                and high.get("nc_basis_verified") is True
+            )
+            point["throw_basis_verified"] = (
+                low.get("throw_basis_verified") is True
+                and high.get("throw_basis_verified") is True
+            )
+            point["interpolation_approval_policy"] = "both_bracketing_operating_points_must_be_approved"
             # NC is not linearly interpolated: it is logarithmic/acoustic and
             # vendor ratings are reported as bands. Use the worse (higher)
             # verified endpoint as a conservative screening value.
@@ -410,11 +439,17 @@ class DiffuserSelectionService:
                         outside_curve = True
                         continue
                     record, catalog_capacity, low_flow, high_flow, source_points = operating_point
-                    quality_issues = tuple(
+                    # Validate both the resolved operating point and every
+                    # source point used to build it. For interpolation, the
+                    # resolved point carries the AND-combined approval flags;
+                    # checking it prevents a missing/incorrect bracket list from
+                    # accidentally inheriting approval from one endpoint.
+                    quality_records = (record, *source_points)
+                    quality_issues = tuple(dict.fromkeys(
                         issue
-                        for source_point in source_points
-                        for issue in _operating_point_quality_issues(source_point, request)
-                    )
+                        for quality_record in quality_records
+                        for issue in _operating_point_quality_issues(quality_record, request)
+                    ))
                     if quality_issues:
                         model = str(record.get("model_id") or "unknown model")
                         quality_rejections.add(
