@@ -719,15 +719,19 @@ def validate_multi_room_allocations(
         total_room_cfm = math.fsum(contributions.values())
         req_values = [rec.room_required_airflow_cfm for rec in recs if rec.room_required_airflow_cfm is not None]
         room_req = req_values[0] if req_values else None
-        if req_values and any(
+        required_conflict = bool(req_values) and any(
             not math.isclose(value, room_req, rel_tol=1e-9, abs_tol=1e-6)
             for value in req_values[1:]
-        ):
+        )
+        if required_conflict:
             add_diag(
                 "conflicting_room_required_airflow", None, room_id, req_values,
                 "Equipment allocation records disagree on the required airflow for this canonical room.",
                 "Use one validated HAP/room-engineering required airflow value for every equipment contribution to this room.",
             )
+            # Do not expose an arbitrary first-record value as the room's
+            # required airflow when the source records conflict.
+            room_req = None
         delta = (total_room_cfm - room_req) if room_req is not None else None
         room_summaries[room_id] = RoomAllocationSummary(
             project_room_id=room_id,
