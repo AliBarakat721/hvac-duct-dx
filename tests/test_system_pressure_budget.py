@@ -85,10 +85,8 @@ def test_complete_system_budget_combines_supply_and_return_critical_paths_once()
 
 
 def test_complete_system_budget_rejects_missing_return_network():
-    with pytest.raises(TypeError, match="CriticalPathAnalysisResult"):
-        _calculate(return_path=None, supply=_critical_path(
-            "SUP-NET", NetworkType.SUPPLY, 0.3, 0.1, 0.05
-        ), return_airflow_cfm=1000.0)
+    with pytest.raises(TypeError, match="return_path must be a CriticalPathAnalysisResult"):
+        _calculate(return_path="missing")
 
 
 def test_complete_system_budget_rejects_incomplete_return_pressure_evidence():
