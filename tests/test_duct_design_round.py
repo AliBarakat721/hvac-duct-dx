@@ -91,3 +91,31 @@ def test_round_options_reject_invalid_ranges():
             RoundDuctInput("R1", 500, 20),
             RoundDuctOptions(min_diameter_in=20, max_diameter_in=10),
         )
+
+
+def test_round_turbulent_case_matches_independent_darcy_reference_values():
+    result = evaluate_round_duct(
+        RoundDuctInput("REF-12", airflow_cfm=500, length_ft=100, fitting_k=2.0),
+        diameter_in=12,
+        options=RoundDuctOptions(),
+    )
+
+    # Independently evaluated from circular area, ideal-gas air density,
+    # Sutherland viscosity, Colebrook-White Darcy friction, and Darcy-Weisbach.
+    assert result.area_sq_in == pytest.approx(113.0973355, rel=1e-7)
+    assert result.velocity_fpm == pytest.approx(636.61978, rel=1e-5)
+    assert result.reynolds_number == pytest.approx(65451.47, rel=2e-4)
+    assert result.darcy_friction_factor == pytest.approx(0.02086125, rel=2e-4)
+    assert result.straight_friction_loss_inwg == pytest.approx(0.05273668, rel=2e-4)
+    assert result.fitting_loss_inwg == pytest.approx(0.05055946, rel=2e-4)
+    assert result.total_modeled_loss_inwg == pytest.approx(0.10329614, rel=2e-4)
+
+
+def test_round_transitional_reynolds_case_is_explicitly_flagged():
+    result = evaluate_round_duct(
+        RoundDuctInput("TRANSITIONAL", airflow_cfm=23, length_ft=50),
+        diameter_in=12,
+        options=RoundDuctOptions(),
+    )
+    assert 2300 < result.reynolds_number < 4000
+    assert any("Transitional Reynolds number" in warning for warning in result.warnings)
