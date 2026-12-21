@@ -26,7 +26,7 @@ The archive digest and normalized dataset fingerprint are intentionally separate
 
 For each `(catalog_id, family)`:
 
-1. Register the current source identity with `CatalogApprovalLedger.register_source_revision(..., source_bytes=...)`. The ledger hashes the exact non-empty source archive/document bytes and serializes the supplied normalized dataset to compute its fingerprint; callers cannot supply claimed hash strings.
+1. Register the current source identity with `CatalogApprovalLedger.register_source_revision(..., source_bytes=..., dataset=...)`. The ledger hashes the exact non-empty source archive/document bytes and serializes the supplied normalized dataset to compute its fingerprint; callers cannot supply claimed hash strings.
 2. Record written supplier confirmation with `record_supplier_verification(...)`. The record requires a supplier reference, confirmed supplier revision, performance test basis, definitions confirmed, and at least one evidence reference.
 3. Record the independent engineering decision with `approve_family(...)`. This is rejected unless supplier verification exists for the exact family and exact source identity.
 4. Query `is_approved_for_selection(...)` at the selection boundary. It returns true only when both stages match the currently registered source identity and the approval record is active.
@@ -47,7 +47,7 @@ The hash chain is tamper-evident within the database; it is not a substitute for
 
 The 2026 catalog remains disabled. This approval ledger does not change the packaged manifest, promote operating points, or claim that the supplier has verified any value. The current source archive revision remains unconfirmed by the manufacturer. No catalog family is automatically released by creating the ledger tables.
 
-The existing automatic-selection gate from PR #147 remains fail-closed: each operating point still needs explicit `automatic_selection_approved is True`, `family_engine_approved is True`, and verified status; interpolation requires both bracketing points to pass. The approval ledger provides the traceable evidence and family decision state that a later runtime/UI integration must consult before setting those selection flags.
+The existing operating-point quality checks from PR #147 remain in force, including verification status, required engineering data, and both-bracket approval for interpolation. The runtime now derives the 2026 catalog's verified/approved flags only after the live ledger confirms both approval stages for the exact source and family; static flags in the packaged JSON cannot authorize selection.
 
 ## Persistence and integration
 
