@@ -158,3 +158,28 @@ def test_round_flow_uses_catalog_cfm_conversion_when_available(monkeypatch):
     expected_area_m2 = math.pi * (12 * 0.0254) ** 2 / 4
     expected_velocity_fpm = (100 * 0.50 / 1000 / expected_area_m2) * 196.850394
     assert result.velocity_fpm == pytest.approx(expected_velocity_fpm)
+
+
+@pytest.mark.parametrize(
+    ("airflow_cfm", "min_diameter", "max_diameter", "max_velocity", "expected"),
+    [
+        (500, 6, 8, 2700, 6),
+        (1000, 6, 8, 3000, 8),
+    ],
+)
+def test_round_sizing_includes_configured_diameter_grid_endpoints(
+    airflow_cfm, min_diameter, max_diameter, max_velocity, expected
+):
+    options = RoundDuctOptions(
+        max_velocity_fpm=max_velocity,
+        max_friction_inwg_100ft=10.0,
+        min_diameter_in=min_diameter,
+        max_diameter_in=max_diameter,
+        diameter_step_in=1.0,
+    )
+
+    result = size_round_duct(
+        RoundDuctInput("GRID-BOUNDARY", airflow_cfm, 20), options
+    )
+
+    assert result.diameter_in == pytest.approx(expected)
