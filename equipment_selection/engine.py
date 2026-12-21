@@ -240,9 +240,36 @@ class EquipmentSelectionEngine:
                     )
             if aligned is None:
                 cap_row = None
-                flow_row = None
+                # Keep the independently published rows visible for diagnostics,
+                # but never combine their capacity/airflow as one operating point.
+                diagnostic_esp = float(request.required_esp or 0.0)
+                flow_row = self.repository.execute(f"""
+                    SELECT esp_inwg, airflow_cfm
+                    FROM {t_air}
+                    WHERE equipment_model_id=? AND fan_speed=?
+                    ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?)
+                    LIMIT 1
+                """, (mid, fan_to_use, diagnostic_esp - eps, diagnostic_esp)).fetchone()
+                cooling_diag_row = self.repository.execute(f"""
+                    SELECT esp_inwg
+                    FROM {t_cool}
+                    WHERE equipment_model_id=? AND fan_speed=?
+                      AND indoor_db_c=27 AND indoor_wb_c=19
+                      {anomaly_filter}
+                    ORDER BY (outdoor_db_c < ?), ABS(outdoor_db_c - ?),
+                             ABS(esp_inwg - ?)
+                    LIMIT 1
+                """, (
+                    mid, fan_to_use, request.outdoor_db_c - eps,
+                    request.outdoor_db_c, diagnostic_esp,
+                )).fetchone()
+                cooling_diag_esp = (
+                    float(cooling_diag_row[0])
+                    if cooling_diag_row and cooling_diag_row[0] is not None else None
+                )
             else:
                 cap_row, flow_row, operating_point_evidence = aligned
+                cooling_diag_esp = float(cap_row[2])
             anomaly_excluded = False
             if cap_row is None and has_anomaly_flag:
                 anomaly_excluded = self.repository.execute(f"""
@@ -268,9 +295,17 @@ class EquipmentSelectionEngine:
                 "catalog_prefix": prefix, "fan_speed_requested": request.fan_speed,
                 "fan_speed_resolved": fan_to_use, "airflow_cfm": airflow_point,
                 "airflow_esp_inwg": airflow_esp,
-                "cooling_esp_inwg": (
-                    float(cap_row[2])
-                    if cap_row is not None and cap_row[2] is not None else None
+                "cooling_esp_inwg": cooling_diag_esp,
+                "operating_point_aligned": bool(
+                    cap_row is not None and flow_row is not None
+                    and math.isclose(float(flow_row[0]), float(cap_row[2]),
+                                     rel_tol=0.0, abs_tol=1e-6)
+                ),
+                "cooling_capacity_interpolation": (
+                    operating_point_evidence.get("cooling")
+                    if operating_point_evidence
+                    and operating_point_evidence.get("cooling", {}).get("method") == "linear_bracketed"
+                    else None
                 ),
                 "requested_esp_inwg": request.required_esp,
                 "airflow_source": f"{label} airflow-point table" if flow_row else "airflow point unavailable",
@@ -328,11 +363,11 @@ class EquipmentSelectionEngine:
                         f"airflow data only to {airflow_esp:.2f} in.wg "
                         f"(required {request.required_esp:.2f})"
                     )
-                if cap_row is None:
+                if cooling_diag_esp is None:
                     reasons.append(
                         "cooling operating point unavailable at required ESP"
                     )
-                elif cap_row[2] is None or cap_row[2] < request.required_esp - eps:
+                elif cooling_diag_esp < request.required_esp - eps:
                     reasons.append(
                         "cooling operating point below required ESP"
                     )
@@ -394,7 +429,7 @@ class EquipmentSelectionEngine:
             row = (ok, score, model, klass, cap, sens_cap, flow, power, indoor,
                    outdoor_model, indoor_dims, outdoor_dims, sound, fan_to_use,
                    heat_cap, "; ".join(reasons), label, eer, metadata)
-            results.append(self._result(row, mid, model, request))
+            results.append(self._result(row, mid, model, request, operating_point_evidence))
         return results
 
     @staticmethod
