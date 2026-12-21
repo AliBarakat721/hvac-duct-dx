@@ -27,6 +27,7 @@ RETURN_DUCT_LAYER = "HVAC_DUCT_RETURN"
 SUPPLY_OUTLINE_LAYER = "HVAC_DUCT_SUPPLY_OUTLINE"
 RETURN_OUTLINE_LAYER = "HVAC_DUCT_RETURN_OUTLINE"
 P6_PRELIMINARY_NOTE_LAYER = "P6_PRELIMINARY_NOTE"
+P6_DUCT_SIZE_LAYER = "P6_DUCT_SIZE_LABEL"
 
 
 @dataclass(frozen=True)
@@ -409,6 +410,38 @@ def build_routed_cad_package(
             width_in, height_in = _segment_dimensions(
                 source_segment, network_dimension_overrides.get(route.segment_id)
             )
+            label_line = LineString(route.points_m)
+            label_midpoint = label_line.interpolate(0.5, normalized=True)
+            first_dx = route.points_m[1][0] - route.points_m[0][0]
+            first_dy = route.points_m[1][1] - route.points_m[0][1]
+            first_length = hypot(first_dx, first_dy)
+            if first_length <= 0:
+                raise ValueError(f"Cannot annotate zero-length route {route.segment_id!r}.")
+            label_offset_m = 0.12
+            label_point = (
+                float(label_midpoint.x - first_dy / first_length * label_offset_m),
+                float(label_midpoint.y + first_dx / first_length * label_offset_m),
+            )
+            if str(source_segment.duct_shape).upper() == "ROUND":
+                size_label = f"D={width_in:g} in"
+            else:
+                size_label = f"{width_in:g} x {height_in:g} in"
+            entities.append(GeneratedCadGeometry(
+                key=("duct_size_label", routed_network.network_id, route.segment_id),
+                geometry_kind="TEXT",
+                layer=P6_DUCT_SIZE_LAYER,
+                points_m=(label_point,),
+                sources=(
+                    GeometrySourceReference(
+                        "duct_segment", route.segment_id, "selected_duct_size_annotation"
+                    ),
+                    GeometrySourceReference(
+                        "duct_network", routed_network.network_id, "selected_duct_size_annotation"
+                    ),
+                ),
+                text=size_label,
+                text_height_m=0.08,
+            ))
             for bend_index, point in enumerate(route.points_m[1:-1], start=1):
                 schedule.append(FittingScheduleEntry(
                     fitting_id=f"{routed_network.network_id}:{route.segment_id}:ELBOW:{bend_index}",
