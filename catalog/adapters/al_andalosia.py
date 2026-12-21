@@ -82,6 +82,16 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
             score = min(1.0, score + 0.2)
         return score
 
+    def default_mapping(self, columns):
+        """Accept both printed headings and the adapter's snake_case field IDs."""
+        column_list = list(columns)
+        mapping = super().default_mapping(column_list)
+        available = {str(column).strip().lower(): str(column) for column in column_list}
+        for field in self.column_aliases:
+            if field.lower() in available:
+                mapping.setdefault(field, available[field.lower()])
+        return mapping
+
     def build_record(
         self,
         row: Mapping[str, Any],
