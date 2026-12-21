@@ -206,6 +206,8 @@ def synchronize_cad_rooms(
                 service.update_geometry(
                     request.system_id, mapping.project_room_id,
                     candidate.exterior_polygon_m, candidate.interior_holes_m,
+                    ceiling_height_m=mapping.ceiling_height_m,
+                    metadata=mapping.metadata,
                 )
             room = service.get(request.system_id, mapping.project_room_id)
             assert room is not None
