@@ -43,6 +43,7 @@ from .compatibility import (
 from .models import EquipmentSelectionResult
 from .persistence import (
     ConfirmedSelection,
+    available_esp_evidence_is_valid,
     SelectionRevalidation,
     SelectionStaleness,
     utc_now,
@@ -365,6 +366,13 @@ class EquipmentSelectionService:
                 evaluation.provenance.get("catalog_sha256", "")
             ),
         }
+        available_esp_value = (
+            evaluation.available_esp_inwg
+            if available_esp_evidence_is_valid(
+                evaluation.available_esp_inwg, available_esp_provenance
+            )
+            else None
+        )
         required_esp_source = dict(
             requirement.provenance.get("required_esp") or {}
         )
@@ -401,7 +409,7 @@ class EquipmentSelectionService:
             catalog_sensible_capacity_btuh=evaluation.catalog_sensible_capacity_btuh,
             catalog_airflow_cfm=evaluation.catalog_airflow_cfm,
             catalog_max_esp_inwg=evaluation.catalog_max_esp_inwg,
-            available_esp_inwg=evaluation.available_esp_inwg,
+            available_esp_inwg=available_esp_value,
             status=str(evaluation.status),
             warnings=tuple(evaluation.warnings),
             ranking_explanation=evaluation.ranking_explanation,
