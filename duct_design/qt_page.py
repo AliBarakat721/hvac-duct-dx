@@ -845,6 +845,10 @@ class DuctDesignTab(QWidget):
                 snapshot = raw_entry.get("result_snapshot")
                 if entry_system != system_id or not isinstance(snapshot, dict):
                     continue
+                if str(snapshot.get("system_id") or "").strip() != system_id:
+                    raise EngineeringWorkflowError(
+                        f"Network {network_id!r} has a mismatched saved system identity."
+                    )
                 network_type = str(snapshot.get("network_type") or "").upper()
                 if network_type not in matching:
                     continue
@@ -860,8 +864,21 @@ class DuctDesignTab(QWidget):
                     f"System {system_id!r} must have exactly one CURRENT SUPPLY and one CURRENT RETURN network."
                 )
 
-            def recalculate(entry: dict) -> tuple[EngineeringCalculationResult, dict]:
+            def recalculate(
+                network_id: str, entry: dict
+            ) -> tuple[EngineeringCalculationResult, dict]:
                 snapshot = entry["result_snapshot"]
+                network_payload = entry.get("network")
+                if (
+                    snapshot.get("network_id") != network_id
+                    or not isinstance(network_payload, dict)
+                    or network_payload.get("network_id") != network_id
+                    or snapshot.get("system_id") != system_id
+                    or snapshot.get("network_type") != network_payload.get("network_type")
+                ):
+                    raise EngineeringWorkflowError(
+                        f"Network {network_id!r} has inconsistent saved network/system identity."
+                    )
                 provenance = snapshot.get("provenance")
                 if not isinstance(provenance, dict):
                     raise EngineeringWorkflowError("P4 network snapshot has no calculation provenance.")
@@ -875,6 +892,16 @@ class DuctDesignTab(QWidget):
                 if not all(isinstance(value, dict) for value in (fan_boundary, options, network)):
                     raise EngineeringWorkflowError(
                         "P4 network snapshot is missing network, options, or Fan Boundary inputs."
+                    )
+                required_boundary_fields = {
+                    "fan_id", "inlet_reference", "outlet_reference",
+                    "inlet_velocity_fpm", "outlet_velocity_fpm",
+                    "boundaries_defined", "known_components_complete",
+                    "air_density_kg_m3", "air_density_unit",
+                }
+                if not required_boundary_fields.issubset(fan_boundary):
+                    raise EngineeringWorkflowError(
+                        "Saved Fan Boundary definition is incomplete; defaults will not be inferred."
                     )
                 if not isinstance(fittings, list):
                     raise EngineeringWorkflowError("P4 fitting input snapshot must be a list.")
@@ -907,8 +934,8 @@ class DuctDesignTab(QWidget):
 
             supply_id, supply_entry = matching["SUPPLY"][0]
             return_id, return_entry = matching["RETURN"][0]
-            supply_result, supply_boundary = recalculate(supply_entry)
-            return_result, return_boundary = recalculate(return_entry)
+            supply_result, supply_boundary = recalculate(supply_id, supply_entry)
+            return_result, return_boundary = recalculate(return_id, return_entry)
             if supply_boundary != return_boundary:
                 raise EngineeringWorkflowError(
                     "SUPPLY and RETURN do not share the same saved Fan Boundary definition."
