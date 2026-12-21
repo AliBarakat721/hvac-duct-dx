@@ -54,7 +54,7 @@ def validate_dataset(
 ) -> list[str]:
     """Return deterministic validation errors; never infer absent values."""
     errors: list[str] = []
-    if dataset.get("schema_version") != 1:
+    if type(dataset.get("schema_version")) is not int or dataset.get("schema_version") != 1:
         errors.append("schema_version must be 1")
     if dataset.get("manufacturer") != "Al-Andalosia":
         errors.append("manufacturer must be exactly 'Al-Andalosia'")
@@ -81,7 +81,7 @@ def validate_dataset(
         source_index[filename] = document
         if not isinstance(digest, str) or not _SHA256.fullmatch(digest):
             errors.append(f"{filename}: invalid SHA-256")
-        if not isinstance(pages, int) or pages <= 0:
+        if isinstance(pages, bool) or not isinstance(pages, int) or pages <= 0:
             errors.append(f"{filename}: page_count must be a positive integer")
 
     points = dataset.get("operating_points")
@@ -111,7 +111,7 @@ def validate_dataset(
             if source.get("pdf_sha256") != document.get("sha256"):
                 errors.append(f"{prefix}: source PDF SHA-256 mismatch")
             page = source.get("pdf_page")
-            if not isinstance(page, int) or not 1 <= page <= document.get("page_count", 0):
+            if isinstance(page, bool) or not isinstance(page, int) or not 1 <= page <= document.get("page_count", 0):
                 errors.append(f"{prefix}: pdf_page is outside source document")
         if not source.get("table_id") or not source.get("row_id"):
             errors.append(f"{prefix}: table_id and row_id are required")
@@ -125,7 +125,7 @@ def validate_dataset(
                       "velocity_pressure_value", "throw_min", "throw_max"):
             value = point.get(field)
             if value is not None and (
-                not isinstance(value, (int, float)) or not math.isfinite(value)
+                isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
             ):
                 errors.append(f"{prefix}.{field} must be a finite number or null")
 
@@ -171,8 +171,14 @@ def validate_dataset(
                 errors.append(f"{prefix}: invalid throw range")
             if not point.get("throw_unit"):
                 errors.append(f"{prefix}.throw_unit is required for throw values")
-            if not point.get("throw_terminal_velocity_value"):
-                errors.append(f"{prefix}.throw_terminal_velocity_value is required")
+            terminal_velocity = point.get("throw_terminal_velocity_value")
+            if (
+                isinstance(terminal_velocity, bool)
+                or not isinstance(terminal_velocity, (int, float))
+                or not math.isfinite(terminal_velocity)
+                or terminal_velocity <= 0
+            ):
+                errors.append(f"{prefix}.throw_terminal_velocity_value must be a finite positive number")
             if point.get("throw_terminal_velocity_unit") not in _VELOCITY_UNITS:
                 errors.append(f"{prefix}.throw_terminal_velocity_unit is invalid")
 
@@ -184,7 +190,7 @@ def validate_dataset(
             if not isinstance(sound, str):
                 errors.append(f"{prefix}: NC must remain a label/string, not a dB(A) number")
         elif sound is not None and not (
-            isinstance(sound, (int, float)) and math.isfinite(sound)
+            not isinstance(sound, bool) and isinstance(sound, (int, float)) and math.isfinite(sound)
             or isinstance(sound, str) and re.fullmatch(r"<\s*\d+(?:\.\d+)?", sound)
         ):
             errors.append(f"{prefix}.sound_value must be numeric or a printed upper-bound label")
@@ -200,7 +206,7 @@ def validate_dataset(
         ):
             value = point.get(field)
             if value is not None and (
-                not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0
+                isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0
             ):
                 errors.append(f"{prefix}.{field} must be positive when present")
         if point.get("throw_label") is not None and not isinstance(point.get("throw_label"), str):
