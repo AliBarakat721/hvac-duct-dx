@@ -602,6 +602,16 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         lines=tuple(sorted(lines, key=lambda item: item.component_id)),
         diagnostics=tuple(sorted(diagnostics, key=lambda item: (item.code, item.path_id or "", item.component_id or "", item.message))),
         assumptions=assumptions,
+        supply_design_airflow_cfm=(
+            fan_input.supply_design_airflow_cfm
+            if system_type is FanSystemType.COMPLETE
+            else fan_input.design_airflow_cfm if system_type is FanSystemType.SUPPLY else None
+        ),
+        return_design_airflow_cfm=(
+            fan_input.return_design_airflow_cfm
+            if system_type is FanSystemType.COMPLETE
+            else fan_input.design_airflow_cfm if system_type is FanSystemType.RETURN else None
+        ),
     )
 
 
