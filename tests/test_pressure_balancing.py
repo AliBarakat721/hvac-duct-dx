@@ -41,7 +41,7 @@ def branch_network(*, reverse=False, network_type=NetworkType.SUPPLY):
         DuctNetworkSegment("LOW", "J", "T1N", 40, width_in=12, height_in=12, fitting_k=0.1),
         DuctNetworkSegment("HIGH", "J", "T2N", 10, width_in=8, height_in=8, fitting_k=3.0),
     )
-    terminals = (DuctTerminal("T1", "T1N", 400), DuctTerminal("T2", "T2N", 400))
+    terminals = (DuctTerminal("T1", "T1N", 400, pressure_loss_inwg=0.0), DuctTerminal("T2", "T2N", 400, pressure_loss_inwg=0.0))
     if reverse:
         nodes, segments, terminals = (
             tuple(reversed(nodes)),
