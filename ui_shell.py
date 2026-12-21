@@ -243,14 +243,19 @@ def diffuser_summary_values(name, selection):
                     t50_values.append(float(value))
             if t50_values:
                 throw_text = (
-                    f"T50 {min(t50_values):.1f}–{max(t50_values):.1f} ft"
-                    if len(t50_values) > 1 else f"T50 {t50_values[0]:.1f} ft"
+                    f"T50 at 50 fpm: {min(t50_values):.1f}–{max(t50_values):.1f} ft"
+                    if len(t50_values) > 1
+                    else f"T50 at 50 fpm: {t50_values[0]:.1f} ft"
                 )
             else:
                 throw_text = "Zone 3 screened"
+            ao_bases = sorted({
+                str(item.get("ao_basis") or "unverified") for item in screened
+            })
+            ao_text = ao_bases[0] if len(ao_bases) == 1 else "mixed/unverified"
             screening_label = (
                 f"ASHRAE Zone 3 · {len(screened)}/{len(screenings)} rooms · {throw_text} "
-                "(generic; not ADPI)"
+                f"· Ao={ao_text} (generic; not ADPI)"
             )
         elif screened:
             other_statuses = sorted({
