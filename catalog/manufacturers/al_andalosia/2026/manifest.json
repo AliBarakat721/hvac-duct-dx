@@ -22,7 +22,8 @@
     "The 90-point Round Ceiling Diffuser supply table is transcribed from the exact archive member '02  ROUND CEILLING DIFFUSER.pdf' (SHA-256 fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4), PDF page 8 / printed page 6. The source PDF bytes were extracted from the user-provided archive and the page image was visually inspected.",
     "Four existing repository values in the 90-point round_ccd_supply table were corrected to match the printed source page: 8-inch/1400-FPM NC 48→47; 14-inch/1200-FPM Throw 19-26→19-27; 18-inch/1200-FPM NC 52→51; 24-inch/1000-FPM airflow 3150→3130 CFM. The previous repository values are documented in the audit; no new duplicate family was created.",
     "The user-reported alternate filename round_diffuser.pdf and SHA-256 3cb402a1b9c7cf8405ef7d78809117865c3bb83b0f5de79ebefc425da7311749 are retained as an alias fingerprint, but that digest was not independently matched to the archive bytes. All operating-point provenance points to the verified archive member and its SHA-256.",
-    "The printed 12-inch/300-FPM airflow remains 225 CFM although An×Vn=235.5 CFM. The printed value is preserved and flagged as a source-level continuity discrepancy; it is not replaced by a calculated value."
+    "The printed 12-inch/300-FPM airflow remains 225 CFM although An×Vn=235.5 CFM. The printed value is preserved and flagged as a source-level continuity discrepancy; it is not replaced by a calculated value.",
+    "The 14-inch / 300-FPM Round CCD point's raw pressure typography was also corrected from the prior normalized string '0.034' to the exact printed '.034'; the numeric engineering value remains 0.034 in.w.g."
   ],
   "source_documents": [
     {
