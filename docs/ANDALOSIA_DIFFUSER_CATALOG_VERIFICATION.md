@@ -20,7 +20,7 @@ No record is marked `manufacturer_confirmed`. The reproductions do not establish
 
 The previous repository metadata placed `AK=1.13 ft²` on `4SCD-18`. That value is not supported for this model and has been removed from the operational source.
 
-The apparent `0.977 ft²` and `1.13 ft²` alternatives come from a different table family: `4CCD` round-neck diffusers. That table has a round diffuser diameter and a separate **fits on square neck** column. One copy shows a 16-inch round-neck 4CCD with `AK=0.977 ft²` fitting an 18×18 square neck; another catalogue reproduction shows a 16-inch 4CCD with `AK=1.13 ft²` fitting a 21×21 square neck. These are not square 4SCD models and cannot be transferred to `4SCD-18` or `4SCD-21`.
+The `0.977 ft²` and `1.13 ft²` values appear in the same 4CCD round-neck table on printed pp.24–25. Both rows describe a 16-inch round-neck diffuser; the adjacent **fits on square neck** values are 18×18 and 21×21 respectively. Those dimensions describe the square mounting/neck fit, not square 4SCD diffuser models. Neither AK value can be transferred to `4SCD-18` or `4SCD-21`.
 
 The 4SCD table itself prints `AK=0.13 ft²` for 18×18. This is anomalous against the surrounding size progression and the printed airflow/velocity columns. The printed value is retained in this report as an observed transcription, but the numeric operational field is `null` until the controlled manufacturer source or test report resolves it. The 21×21 4SCD table prints `AK=1.54 ft²`; the `1.13` value from the other table is not a 4SCD alternative.
 
