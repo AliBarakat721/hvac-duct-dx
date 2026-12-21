@@ -6,8 +6,9 @@ Al-Andalosia PDF bundle dated 2026-12-21.
 ## Files
 
 - `manifest.json`: inventory of all 34 PDFs, byte sizes, page counts and SHA-256.
-- `operating_points.json`: normalized operating-point dataset. It is intentionally
-  empty until individual rows are transcribed and source-checked.
+- `operating_points.json`: normalized operating-point dataset. It currently contains
+  45 SCD1/SCD2 supply points and 90 Round CCD supply points, transcribed from
+  their cited PDF pages. Other tables remain pending.
 - `../../../al_andalosia_2026.py`: dataset validation and strict selection gate.
 
 ## Import policy
