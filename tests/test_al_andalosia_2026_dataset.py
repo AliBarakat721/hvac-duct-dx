@@ -198,7 +198,7 @@ def test_2026_adapter_path_is_separate_from_legacy_catalog_rows():
     )
 
     new_records = adapter.canonical_2026_records(context)
-    assert len(new_records) == 135
+    assert len(new_records) == 175
     assert len(adapter.catalog_rows()) == 348  # legacy source remains available
     assert new_records[0].extensions["al_andalosia:size_label"] == "6 x 6"
     assert new_records[0].extensions["al_andalosia:throw_label"] == "3-4-8"
@@ -293,3 +293,37 @@ def test_round_ccd_page_6_transcription_and_legacy_differences_are_explicit():
     assert anomalous["throw_label"] == "14-12"
     assert "throw_min" not in anomalous
     assert anomalous["throw_definition_status"] == "source_anomaly_manual_review"
+
+
+def test_scd3_one_way_uses_two_explicit_throw_terminal_velocities_and_sound_power():
+    from catalog.al_andalosia_2026 import load_packaged_catalog, validate_dataset
+
+    dataset, manifest = load_packaged_catalog()
+    points = [
+        point for point in dataset["operating_points"]
+        if point["family"] == "square_scd3" and point["variant"] == "one_way"
+    ]
+    assert len(points) == 40
+    assert validate_dataset(dataset, manifest) == []
+    first = points[0]
+    assert first["airflow_unit"] == "m3/h"
+    assert first["pressure_unit"] == "Pa"
+    assert first["pressure_basis"] == "pressure_loss"
+    assert first["throw_points"] == [
+        {
+            "terminal_velocity_value": 0.25,
+            "terminal_velocity_unit": "m/s",
+            "distance_value": 1.62,
+            "distance_unit": "m",
+        },
+        {
+            "terminal_velocity_value": 0.10,
+            "terminal_velocity_unit": "m/s",
+            "distance_value": 4.50,
+            "distance_unit": "m",
+        },
+    ]
+    assert first["sound_metric"] == "sound_power_dBA"
+    assert first["sound_basis"] == "sound_power"
+    assert first["sound_value"] == "<20"
+    assert "nc_level" not in first
