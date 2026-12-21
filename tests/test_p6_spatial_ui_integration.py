@@ -123,6 +123,17 @@ def _snapshot(*, round_duct=False):
 
 
 
+
+def test_project_route_resize_workflow_accepts_matching_seed_on_first_pass():
+    from duct_design.routing.workflow import route_and_size_project
+
+    result = route_and_size_project(snapshot=_snapshot(round_duct=True))
+
+    assert result.is_complete
+    assert result.iterations == 1
+    assert result.assessments[0][1].route_clearance_revalidated
+
+
 def test_project_route_resize_workflow_converges_and_keeps_pressure_gate_separate():
     from duct_design.routing.obstacles import route_obstacles_from_snapshot
     from duct_design.routing.workflow import route_and_size_project
