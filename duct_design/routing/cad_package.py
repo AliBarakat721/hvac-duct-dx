@@ -348,10 +348,12 @@ def build_routed_cad_package(
 ) -> RoutedCadPackage:
     """Build traceable centerlines, width envelopes, and a topology fitting schedule.
 
-    Width outlines are Shapely swept envelopes of each routed centerline.
-    Junction overlap is retained as a schematic representation. The fitting
-    schedule identifies elbows, tees, and size transitions, but does not
-    invent fitting lengths, radii, turning vanes, dampers, or loss coefficients.
+    Width outlines and duct-plus-clearance envelopes are Shapely swept envelopes
+    of each routed centerline. Approved obstacle outlines and holes are included
+    for visual clearance review. Junction overlap is retained as a schematic
+    representation. The fitting schedule identifies elbows, tees, and size
+    transitions, but does not invent fitting lengths, radii, turning vanes,
+    dampers, or loss coefficients. All generated geometry is plan-view only.
     When an ASHRAE database, reviewed rules, and air density are supplied, each
     schedule entry is resolved. The returned package refuses to expose a partial
     fitting-input list through its fitting_inputs property.
