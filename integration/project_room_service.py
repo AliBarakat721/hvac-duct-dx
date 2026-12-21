@@ -452,9 +452,14 @@ class ProjectRoomService:
             "stale_reasons": [], "engineering_revision": 0,
             "designer_revision": 0, "mapping_revision": 0,
         })
+        change_kind = (
+            "geometry/height"
+            if updated.geometry_revision != room.geometry_revision
+            else "source metadata"
+        )
         record["stale_reasons"] = list(dict.fromkeys(
             list(record.get("stale_reasons", [])) + [
-                f"CAD room geometry/height changed to revision {updated.geometry_revision}."]))
+                f"CAD room {change_kind} changed at revision {updated.geometry_revision}."]))
         designer = record.get("designer")
         if isinstance(designer, dict):
             designer["stale"] = True
