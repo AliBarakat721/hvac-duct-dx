@@ -96,6 +96,8 @@ class DuctDesignTab(QWidget):
         self.sizing_workspace_layout.setContentsMargins(4, 8, 4, 4)
         self.sizing_workspace_layout.setSpacing(12)
         self.project_network_workspace = ProjectNetworkWorkspace()
+        self.complete_fan_status = self.project_network_workspace.complete_fan_status
+        self.complete_fan_output = self.project_network_workspace.complete_fan_output
         self.project_network_workspace.return_airflow_edit_requested.connect(
             self.return_airflow_edit_requested
         )
