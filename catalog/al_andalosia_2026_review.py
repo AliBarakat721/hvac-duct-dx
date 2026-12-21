@@ -107,7 +107,7 @@ def create_review_dialog(parent=None):
 
     filters = QHBoxLayout()
     search = QLineEdit()
-    search.setPlaceholderText("Search model, size, raw value, PDF, table or source row…")
+    search.setPlaceholderText("Search model, size, raw value, PDF, table, review note or source row…")
     family = QComboBox()
     family.addItem("All families")
     for value in sorted({str(row["family"]) for row in rows if row["family"]}):
@@ -117,7 +117,7 @@ def create_review_dialog(parent=None):
     layout.addLayout(filters)
 
     headers = [
-        "Family", "Model", "Size", "An (ft²)", "AK (ft²)", "Vn (FPM)", "CFM", "Pv (in.w.g.)", "Pt (in.w.g.)", "Th (raw)", "NC (raw)", "PDF page", "Printed page", "Table", "Source row", "Owner review", "Status",
+        "Family", "Model", "Size", "An (ft²)", "AK (ft²)", "Vn (FPM)", "CFM", "Pv (in.w.g.)", "Pt (in.w.g.)", "Th (raw)", "NC (raw)", "Source PDF", "PDF page", "Printed page", "Table", "Source row", "Owner review", "Status", "Review notes",
     ]
     table = QTableWidget(0, len(headers), dialog)
     table.setHorizontalHeaderLabels(headers)
@@ -142,7 +142,7 @@ def create_review_dialog(parent=None):
         table.setRowCount(len(filtered))
         columns = (
             "family", "model", "size", "an", "ak", "neck_velocity", "airflow", "velocity_pressure", "pressure",
-            "throw", "sound", "pdf_page", "printed_page", "table", "row", "owner_review_status", "verification_status",
+            "throw", "sound", "pdf", "pdf_page", "printed_page", "table", "row", "owner_review_status", "verification_status", "notes",
         )
         for row_index, row in enumerate(filtered):
             for column_index, key in enumerate(columns):
