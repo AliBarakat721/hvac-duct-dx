@@ -18,7 +18,10 @@
     "Each transcribed point must preserve PDF filename, SHA-256, PDF page, printed page, table ID, row ID, source units and raw source text.",
     "Keep An, AK and Aeff separate; keep NC, LwA and sound power dB(A) separate; keep static, total and pressure-loss values separate.",
     "Legacy diffuser tables remain untouched for regression comparison.",
-    "PDF pages 10–14 (printed pages 8–12): 207 additional SCD1/SCD2 supply operating points added from the user-provided multi-pass audited transcription. Every new row remains transcribed_pending_review; automatic selection remains disabled. The page transcription was supplied in chat; no independent PDF byte re-hash was performed in this change."
+    "PDF pages 10–14 (printed pages 8–12): 207 additional SCD1/SCD2 supply operating points added from the user-provided multi-pass audited transcription. Every new row remains transcribed_pending_review; automatic selection remains disabled. The page transcription was supplied in chat; no independent PDF byte re-hash was performed in this change.",
+    "A separate RCD transcription of 90 supply operating points was supplied by the repository owner on 2026-12-21. Its declared source is round_diffuser.pdf (SHA-256 3cb402a1b9c7cf8405ef7d78809117865c3bb83b0f5de79ebefc425da7311749); those bytes were not independently available for re-hashing. It is recorded in transcription_sources separately from the bundled 02 ROUND CEILLING DIFFUSER.pdf, whose archive hash remains unchanged.",
+    "The new RCD records preserve all printed values, including NC '<20', Throw '14-12', and Pt '.034'. A source/physics check flags the 12-inch, 300-FPM row: An×Vn=235.5 CFM while printed airflow is 225 CFM; no source value is silently changed.",
+    "The new RCD data is a separate transcription revision and does not overwrite the existing 90 round_ccd_supply records. Four differences against that prior table are documented in the engineering audit."
   ],
   "source_documents": [
     {
@@ -360,6 +363,15 @@
       "text_layer_pages": 1,
       "text_layer_chars": 33,
       "transcription_status": "pending_row_level_review"
+    }
+  ],
+  "transcription_sources": [
+    {
+      "filename": "round_diffuser.pdf",
+      "sha256": "3cb402a1b9c7cf8405ef7d78809117865c3bb83b0f5de79ebefc425da7311749",
+      "page_count": 11,
+      "provenance": "sha256 and filename supplied with the user's transcription; PDF bytes were not available in this repository session for independent re-hashing",
+      "byte_hash_independently_verified": false
     }
   ]
 }
