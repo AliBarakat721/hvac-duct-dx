@@ -256,4 +256,11 @@ def test_ledger_uses_same_database_connection_without_changing_row_factory():
         "catalog_approval_audit",
     }.issubset(tables)
     assert ledger.verify_audit_chain()
+    source = _source()
+    ledger.register_source_revision(**source)
+    assert connection.in_transaction
+    connection.rollback()
+    assert connection.execute(
+        "SELECT COUNT(*) FROM application_state"
+    ).fetchone()[0] == 0
     connection.close()
