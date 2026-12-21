@@ -19,6 +19,11 @@ from duct_design import (
     NodeType,
     PressureComponentType,
     PressureContribution,
+    PressureSegmentResult,
+    PressureTerminalPath,
+    CriticalPathAnalysisResult,
+    PressureAnalysisStatus,
+    pressure_paths_from_terminal_analysis,
     PressureDataSource,
     PressureUnit,
     analyze_critical_path,
@@ -109,6 +114,75 @@ def test_complete_supply_return_circuit_sums_paths_but_not_unrelated_paths():
     assert result.component_pressure_loss_inwg == pytest.approx(1.1)
     assert result.fan_total_pressure_inwg == pytest.approx(1.1)
 
+
+
+
+def test_all_terminal_path_adapter_preserves_shared_segments_flow_and_zero_terminal_loss():
+    shared = PressureSegmentResult(
+        segment_id="SHARED", airflow_cfm=1000,
+        straight_loss_inwg=0.05, fitting_loss_inwg=0.0, total_loss_inwg=0.05,
+    )
+    branch_a = PressureSegmentResult(
+        segment_id="BRANCH-A", airflow_cfm=500,
+        straight_loss_inwg=0.20, fitting_loss_inwg=0.0, total_loss_inwg=0.20,
+    )
+    branch_b = PressureSegmentResult(
+        segment_id="BRANCH-B", airflow_cfm=500,
+        straight_loss_inwg=0.30, fitting_loss_inwg=0.0, total_loss_inwg=0.30,
+    )
+    analysis = CriticalPathAnalysisResult(
+        network_id="N-SUP", network_type=NetworkType.SUPPLY,
+        pressure_unit="in.w.g.", critical_terminal_id="TA",
+        critical_path_segment_ids=("SHARED", "BRANCH-A"),
+        critical_path_pressure_loss_inwg=0.25,
+        critical_path_segments=(shared, branch_a),
+        terminal_paths=(
+            PressureTerminalPath(
+                "TA", "NODE-A", ("SHARED", "BRANCH-A"), (shared, branch_a),
+                0.25, 0.0, 0.25, 0.0, 0.0,
+            ),
+            PressureTerminalPath(
+                "TB", "NODE-B", ("SHARED", "BRANCH-B"), (shared, branch_b),
+                0.35, 0.0, 0.35, 0.0, 0.0,
+            ),
+        ),
+        diagnostics=(), status=PressureAnalysisStatus.COMPLETE,
+        pressure_budget_complete=True,
+    )
+    paths = pressure_paths_from_terminal_analysis(
+        analysis,
+        canonical_room_by_terminal={"TA": "ROOM-A", "TB": "ROOM-B"},
+        system_id="SYS", fan_id="FAN-1",
+    )
+    assert len(paths) == 2
+    assert {item.project_room_id for item in paths} == {"ROOM-A", "ROOM-B"}
+    assert all(item.system_id == "SYS" and item.fan_id == "FAN-1" for item in paths)
+    assert [item.design_airflow_cfm for item in paths] == [500, 500]
+    assert all(item.pressure_budget_complete for item in paths)
+    assert all(any(
+        contribution.component_type is PressureComponentType.TERMINAL
+        and contribution.pressure_loss == 0.0
+        for contribution in item.contributions
+    ) for item in paths)
+    assert all(any(
+        contribution.segment_id == "SHARED"
+        for contribution in item.contributions
+    ) for item in paths)
+
+
+def test_all_terminal_path_adapter_does_not_infer_missing_room_mapping():
+    segment = PressureSegmentResult("S", 500, 0.2, 0.0, 0.2)
+    analysis = CriticalPathAnalysisResult(
+        "N", NetworkType.SUPPLY, "in.w.g.", "T", ("S",), 0.2,
+        (segment,),
+        (PressureTerminalPath("T", "NODE", ("S",), (segment,), 0.2, 0.0, 0.2, 0.0),),
+        (), PressureAnalysisStatus.COMPLETE, True,
+    )
+    paths = pressure_paths_from_terminal_analysis(
+        analysis, canonical_room_by_terminal={}, system_id="SYS", fan_id="FAN-1",
+    )
+    assert paths[0].project_room_id is None
+    assert paths[0].pressure_budget_complete is True
 
 
 def test_complete_selects_governing_same_room_pair_not_unrelated_side_maxima():
