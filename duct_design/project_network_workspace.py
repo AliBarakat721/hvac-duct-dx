@@ -38,6 +38,7 @@ class ProjectNetworkWorkspace(QWidget):
     relationship_removal_requested = Signal(str)
     return_mapping_requested = Signal(str, str, str, str)
     fitting_inputs_edit_requested = Signal(str, object)
+    airflow_allocation_edit_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -86,6 +87,10 @@ class ProjectNetworkWorkspace(QWidget):
         self.edit_return_button.setEnabled(False)
         self.edit_return_button.clicked.connect(self._edit_selected_return_airflow)
         actions.addWidget(self.edit_return_button)
+        self.edit_allocations_button = QPushButton("Manage Room Airflow Allocations")
+        self.edit_allocations_button.setObjectName("manageRoomAirflowAllocationsButton")
+        self.edit_allocations_button.clicked.connect(self.airflow_allocation_edit_requested.emit)
+        actions.addWidget(self.edit_allocations_button)
         actions.addStretch()
         root.addLayout(actions)
 
