@@ -44,6 +44,12 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             "row": source.get("row_id", ""),
             "verification_status": point.get("verification_status", ""),
             "notes": point.get("notes", ""),
+            "engineering_diagnostics": " | ".join(
+                f"{item.get('parameter_name')}: {item.get('printed_raw_value')} -> "
+                f"{item.get('expected_engineering_value')} [{item.get('confidence_level')}] — "
+                f"{item.get('notes')}"
+                for item in point.get("engineering_diagnostics", [])
+            ),
         })
     metadata = {
         "catalog_id": dataset.get("catalog_id", ""),
@@ -128,7 +134,7 @@ def create_review_dialog(parent=None):
     layout.addLayout(filters)
 
     headers = [
-        "Family", "Model", "Size", "An (ft²)", "AK (ft²)", "Vn (FPM)", "CFM", "Pv (in.w.g.)", "Pt (in.w.g.)", "Th (raw)", "NC (raw)", "Source PDF", "PDF page", "Printed page", "Table", "Source row", "Owner review", "Status", "Review notes",
+        "Family", "Model", "Size", "An (ft²)", "AK (ft²)", "Vn (FPM)", "CFM", "Pv (in.w.g.)", "Pt (in.w.g.)", "Th (raw)", "NC (raw)", "Source PDF", "PDF page", "Printed page", "Table", "Source row", "Owner review", "Status", "Review notes", "Engineering diagnostics (not selection values)",
     ]
     table = QTableWidget(0, len(headers), dialog)
     table.setHorizontalHeaderLabels(headers)
@@ -153,7 +159,7 @@ def create_review_dialog(parent=None):
         table.setRowCount(len(filtered))
         columns = (
             "family", "model", "size", "an", "ak", "neck_velocity", "airflow", "velocity_pressure", "pressure",
-            "throw", "sound", "pdf", "pdf_page", "printed_page", "table", "row", "owner_review_status", "verification_status", "notes",
+            "throw", "sound", "pdf", "pdf_page", "printed_page", "table", "row", "owner_review_status", "verification_status", "notes", "engineering_diagnostics",
         )
         for row_index, row in enumerate(filtered):
             for column_index, key in enumerate(columns):
