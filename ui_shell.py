@@ -129,7 +129,7 @@ def format_fallback_status(selection):
         f"<b>CFM / diffuser:</b> {float(selection.get('cfm_each') or 0):,.0f} &nbsp;|&nbsp; "
         f"<b>Neck velocity:</b> {float(selection.get('v_fpm') or 0):,.0f} FPM &nbsp;|&nbsp; "
         f"<b>Pressure drop:</b> {float(selection.get('dp_inwg') or 0):.4f} in.wg &nbsp;|&nbsp; "
-        f"<b>Estimated NC:</b> {float(selection.get('nc') or 0):.0f} &nbsp;|&nbsp; "
+        f"<b>Estimated NC:</b> {escape(str(selection.get('nc_label') or (f\"NC {float(selection.get('nc')):.0f}\" if selection.get('nc') is not None else 'Not published')))} &nbsp;|&nbsp; "
         f"<b>T50:</b> {float(selection.get('t50_ft') or 0):.1f} ft",
     ]
     criteria = selection.get("fallback_criteria") or {}
