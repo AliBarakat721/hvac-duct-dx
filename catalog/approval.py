@@ -76,8 +76,14 @@ class CatalogApprovalLedger:
 
     def __init__(self, connection: sqlite3.Connection):
         self.connection = connection
-        self.connection.row_factory = sqlite3.Row
         self.ensure_schema()
+
+    def _execute(self, sql: str, parameters: tuple[Any, ...] = ()) -> sqlite3.Cursor:
+        """Use named rows without changing the caller's connection row factory."""
+        cursor = self.connection.cursor()
+        cursor.row_factory = sqlite3.Row
+        cursor.execute(sql, parameters)
+        return cursor
 
     def ensure_schema(self) -> None:
         self.connection.executescript(
@@ -146,7 +152,7 @@ class CatalogApprovalLedger:
         actor: str, source_revision: str | None, source_sha256: str | None,
         fingerprint: str | None, detail: Mapping[str, Any],
     ) -> None:
-        previous = self.connection.execute(
+        previous = self._execute(
             f"SELECT event_hash FROM {_AUDIT_TABLE} ORDER BY event_id DESC LIMIT 1"
         ).fetchone()
         previous_hash = previous["event_hash"] if previous else "0" * 64
@@ -163,7 +169,7 @@ class CatalogApprovalLedger:
             allow_nan=False,
         ).encode("utf-8")
         event_hash = hashlib.sha256(canonical).hexdigest()
-        self.connection.execute(
+        self._execute(
             f"""INSERT INTO {_AUDIT_TABLE} (
                 catalog_id, family, event_type, actor, recorded_at,
                 source_revision, source_sha256, dataset_fingerprint,
@@ -191,7 +197,7 @@ class CatalogApprovalLedger:
         source_sha256 = source_bytes_sha256(source_bytes)
         fingerprint = _digest(fingerprint, "dataset_fingerprint")
         actor = _required_text(actor, "actor")
-        current = self.connection.execute(
+        current = self._execute(
             f"SELECT * FROM {_SOURCE_TABLE} WHERE catalog_id=?", (catalog_id,)
         ).fetchone()
         identity = (source_revision, source_sha256, fingerprint)
@@ -201,7 +207,7 @@ class CatalogApprovalLedger:
         ) != identity
         now = utc_now()
         with self.connection:
-            self.connection.execute(
+            self._execute(
                 f"""INSERT INTO {_SOURCE_TABLE} (
                     catalog_id, source_revision, source_sha256,
                     dataset_fingerprint, updated_at
@@ -214,12 +220,12 @@ class CatalogApprovalLedger:
                 (catalog_id, source_revision, source_sha256, fingerprint, now),
             )
             if changed:
-                stale = self.connection.execute(
+                stale = self._execute(
                     f"""SELECT approval_id, family FROM {_APPROVAL_TABLE}
                     WHERE catalog_id=? AND status!='invalidated'
                     AND (supplier_verified=1 OR family_engine_approved=1)""", (catalog_id,)
                 ).fetchall()
-                self.connection.execute(
+                self._execute(
                     f"""UPDATE {_APPROVAL_TABLE}
                     SET status='invalidated', invalidated_at=?, invalidation_reason=?,
                         family_engine_approved=0, updated_at=?
@@ -253,7 +259,7 @@ class CatalogApprovalLedger:
         source_bytes: bytes, fingerprint: str,
     ) -> None:
         source_sha256 = source_bytes_sha256(source_bytes)
-        current = self.connection.execute(
+        current = self._execute(
             f"SELECT * FROM {_SOURCE_TABLE} WHERE catalog_id=?", (catalog_id,)
         ).fetchone()
         if current is None or (
@@ -289,7 +295,7 @@ class CatalogApprovalLedger:
         )
         now = utc_now()
         with self.connection:
-            existing = self.connection.execute(
+            existing = self._execute(
                 f"""SELECT approval_id FROM {_APPROVAL_TABLE}
                 WHERE catalog_id=? AND family=? AND source_revision=?
                 AND source_sha256=? AND dataset_fingerprint=?""",
@@ -297,7 +303,7 @@ class CatalogApprovalLedger:
             ).fetchone()
             if existing:
                 approval_id = existing["approval_id"]
-                self.connection.execute(
+                self._execute(
                     f"""UPDATE {_APPROVAL_TABLE} SET
                     status='pending', supplier_verified=1, supplier_name=?,
                     supplier_reference=?, supplier_revision=?, supplier_test_basis=?,
@@ -314,7 +320,7 @@ class CatalogApprovalLedger:
                     ),
                 )
             else:
-                cursor = self.connection.execute(
+                cursor = self._execute(
                     f"""INSERT INTO {_APPROVAL_TABLE} (
                     catalog_id, family, source_revision, source_sha256,
                     dataset_fingerprint, status, supplier_verified, supplier_name,
@@ -361,7 +367,7 @@ class CatalogApprovalLedger:
             catalog_id=catalog_id, source_revision=source_revision,
             source_bytes=source_bytes, fingerprint=fingerprint,
         )
-        row = self.connection.execute(
+        row = self._execute(
             f"""SELECT * FROM {_APPROVAL_TABLE}
             WHERE catalog_id=? AND family=? AND source_revision=?
             AND source_sha256=? AND dataset_fingerprint=? AND supplier_verified=1""",
@@ -379,7 +385,7 @@ class CatalogApprovalLedger:
             )
         now = utc_now()
         with self.connection:
-            self.connection.execute(
+            self._execute(
                 f"""UPDATE {_APPROVAL_TABLE} SET
                 status='active', family_engine_approved=1, approver=?,
                 approval_rationale=?, approval_evidence_json=?, approved_at=?,
@@ -413,7 +419,7 @@ class CatalogApprovalLedger:
             )
         except CatalogApprovalError:
             return False
-        row = self.connection.execute(
+        row = self._execute(
             f"""SELECT 1 FROM {_APPROVAL_TABLE}
             WHERE catalog_id=? AND family=? AND source_revision=?
             AND source_sha256=? AND dataset_fingerprint=?
@@ -427,11 +433,11 @@ class CatalogApprovalLedger:
     def audit_events(self, *, catalog_id: str | None = None) -> list[dict[str, Any]]:
         """Return audit events in append order for display/export."""
         if catalog_id is None:
-            rows = self.connection.execute(
+            rows = self._execute(
                 f"SELECT * FROM {_AUDIT_TABLE} ORDER BY event_id"
             ).fetchall()
         else:
-            rows = self.connection.execute(
+            rows = self._execute(
                 f"SELECT * FROM {_AUDIT_TABLE} WHERE catalog_id=? ORDER BY event_id",
                 (catalog_id,),
             ).fetchall()
@@ -443,7 +449,7 @@ class CatalogApprovalLedger:
     def verify_audit_chain(self) -> bool:
         """Verify event hashes and previous-event links across the complete ledger."""
         previous = "0" * 64
-        rows = self.connection.execute(
+        rows = self._execute(
             f"SELECT * FROM {_AUDIT_TABLE} ORDER BY event_id"
         ).fetchall()
         for row in rows:
