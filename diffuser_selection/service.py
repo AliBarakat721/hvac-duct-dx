@@ -229,6 +229,7 @@ def _catalog_pressure_basis(record: Mapping[str, Any]) -> str | None:
 def _operating_point_quality_issues(
     record: Mapping[str, Any], request: DiffuserSelectionRequest,
     *, pressure_basis: str | None = None,
+    require_pressure: bool = True,
 ) -> tuple[str, ...]:
     """Return fail-closed quality blockers for an automatically used point."""
     issues: list[str] = []
@@ -244,14 +245,15 @@ def _operating_point_quality_issues(
     flow = _number(record.get("airflow_cfm"))
     if flow is None or flow <= 0:
         issues.append("catalog airflow is missing or invalid")
-    from .pressure_policy import pressure_value_for_basis
-    resolved_pressure_basis = pressure_basis or _catalog_pressure_basis(record)
-    if resolved_pressure_basis is None:
-        issues.append("catalog pressure basis is missing or unsupported")
-    elif pressure_value_for_basis(record, resolved_pressure_basis) is None:
-        issues.append(
-            f"catalog {resolved_pressure_basis} pressure is missing, invalid, or unverified"
-        )
+    if require_pressure:
+        from .pressure_policy import pressure_value_for_basis
+        resolved_pressure_basis = pressure_basis or _catalog_pressure_basis(record)
+        if resolved_pressure_basis is None:
+            issues.append("catalog pressure basis is missing or unsupported")
+        elif pressure_value_for_basis(record, resolved_pressure_basis) is None:
+            issues.append(
+                f"catalog {resolved_pressure_basis} pressure is missing, invalid, or unverified"
+            )
     if request.max_nc is not None:
         nc = _number(record.get("nc_numeric"))
         if nc is None:
@@ -499,6 +501,9 @@ class DiffuserSelectionService:
                                 request.pressure_basis
                                 if pressure_mode != PressureLimitMode.UNSPECIFIED.value
                                 else _catalog_pressure_basis(quality_record)
+                            ),
+                            require_pressure=(
+                                pressure_mode != PressureLimitMode.PREFERENCE.value
                             ),
                         )
                     ))
