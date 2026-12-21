@@ -28,6 +28,12 @@ from .spatial_router import (
 _INCH_TO_M = 0.0254
 
 
+def _segment_envelope_width_in(segment: object) -> float | None:
+    if str(getattr(segment, "duct_shape", "RECTANGULAR")).upper() == "ROUND":
+        return getattr(segment, "diameter_in", None)
+    return getattr(segment, "width_in", None)
+
+
 @dataclass(frozen=True)
 class NetworkRoutingDiagnostic:
     code: str
@@ -101,6 +107,21 @@ def route_export_networks(
         network_blocked = bool(diagnostics)
 
         node_map = {node.node_id: node for node in network.nodes}
+        if len(node_map) != len(network.nodes):
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "DUPLICATE_NODE_ID",
+                "P4 network contains duplicate node identities; routing is blocked.",
+                network.network_id,
+            ))
+            network_blocked = True
+        segment_ids = [item.segment_id for item in network.segments]
+        if len(set(segment_ids)) != len(segment_ids):
+            diagnostics.append(NetworkRoutingDiagnostic(
+                "DUPLICATE_SEGMENT_ID",
+                "P4 network contains duplicate segment identities; routing is blocked.",
+                network.network_id,
+            ))
+            network_blocked = True
         route_nodes: dict[str, RouteNode] = {}
         for node in network.nodes:
             placement = node.placement
@@ -137,7 +158,7 @@ def route_export_networks(
                     segment.segment_id,
                 ))
                 continue
-            width_in = segment.width_in
+            width_in = _segment_envelope_width_in(segment)
             if (
                 width_in is None
                 or not isfinite(width_in)

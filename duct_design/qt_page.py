@@ -143,7 +143,12 @@ class DuctDesignTab(QWidget):
         network_help = QLabel(
             "This workspace currently calculates a manually authored network. The Selection Cart "
             "action below creates a review-only preview; it is not the authoritative multi-branch "
-            "project network. The JSON editor and template are manual inputs, not saved P4 network data."
+            "project network. The JSON editor and template are manual inputs, not saved P4 network data. "
+            "Per segment, use duct_shape='ROUND' with diameter_in, or "
+            "duct_shape='RECTANGULAR' with width_in and height_in; omitted dimensions "
+            "are automatically sized from calculated downstream airflow. For P6 CAD routing, "
+            "a round segment also needs an initial diameter_in as a conservative route seed; "
+            "the iterative workflow then reselects its final diameter and reroutes."
         )
         network_help.setWordWrap(True)
         network_layout.addWidget(network_help)

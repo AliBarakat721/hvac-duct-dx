@@ -83,6 +83,8 @@ class GeneratedCadGeometry:
     source_to_m_scale: float | None = None
     geometry_signature: str | None = None
     rotation_deg: float | None = None
+    text: str | None = None
+    text_height_m: float | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -91,20 +93,32 @@ class GeneratedCadGeometry:
             or any(not isinstance(value, str) or not value for value in self.key)
         ):
             raise ValueError("key must be a three-part non-empty string tuple.")
-        if self.geometry_kind not in {"POINT", "LINE", "LWPOLYLINE"}:
-            raise ValueError("geometry_kind must be POINT, LINE, or LWPOLYLINE.")
+        if self.geometry_kind not in {"POINT", "LINE", "LWPOLYLINE", "TEXT"}:
+            raise ValueError("geometry_kind must be POINT, LINE, LWPOLYLINE, or TEXT.")
         if not isinstance(self.layer, str) or not self.layer.strip():
             raise ValueError("layer must be non-empty text.")
         points = tuple(tuple(point) for point in self.points_m)
-        minimum = 1 if self.geometry_kind == "POINT" else 2
+        minimum = 1 if self.geometry_kind in {"POINT", "TEXT"} else 2
         if len(points) < minimum:
             raise ValueError("Generated geometry has too few vertices.")
         if self.geometry_kind == "LINE" and len(points) != 2:
             raise ValueError("LINE geometry requires exactly two vertices.")
-        if self.geometry_kind == "POINT" and len(points) != 1:
-            raise ValueError("POINT geometry requires exactly one vertex.")
-        if self.rotation_deg is not None and self.geometry_kind != "POINT":
-            raise ValueError("Rotation metadata is supported only for point entities.")
+        if self.geometry_kind in {"POINT", "TEXT"} and len(points) != 1:
+            raise ValueError(f"{self.geometry_kind} geometry requires exactly one vertex.")
+        if self.rotation_deg is not None and self.geometry_kind not in {"POINT", "TEXT"}:
+            raise ValueError("Rotation metadata is supported only for point and text entities.")
+        if self.geometry_kind == "TEXT":
+            if not isinstance(self.text, str) or not self.text.strip():
+                raise ValueError("TEXT geometry requires non-empty text.")
+            if (
+                isinstance(self.text_height_m, bool)
+                or not isinstance(self.text_height_m, (int, float))
+                or not math.isfinite(self.text_height_m)
+                or self.text_height_m <= 0
+            ):
+                raise ValueError("TEXT geometry requires a positive finite text_height_m.")
+        elif self.text is not None or self.text_height_m is not None:
+            raise ValueError("text and text_height_m are supported only for TEXT geometry.")
         if self.rotation_deg is not None and not math.isfinite(float(self.rotation_deg)):
             raise ValueError("Rotation metadata must be finite.")
         if self.geometry_kind != "LWPOLYLINE" and self.bulges:

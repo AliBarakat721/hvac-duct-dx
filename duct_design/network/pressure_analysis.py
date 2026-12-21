@@ -257,7 +257,10 @@ def analyze_critical_path(
             straight = fitting = total = None
         terminal_loss = terminal.pressure_loss_inwg
         if terminal_loss is None:
+            # A duct-only path is not a complete terminal-to-terminal pressure
+            # requirement. Do not publish it as the critical path total.
             pressure_budget_complete = False
+            total = None
         elif not _finite_nonnegative(terminal_loss):
             diagnostics.append(_diagnostic(
                 "invalid_terminal_pressure_loss",
@@ -266,8 +269,19 @@ def analyze_critical_path(
             ))
             pressure_budget_complete = False
             terminal_loss = None
+            total = None
         if total is not None and terminal_loss is not None:
-            total += float(terminal_loss)
+            combined_total = _sum_losses((total, float(terminal_loss)))
+            if combined_total is None:
+                diagnostics.append(_diagnostic(
+                    "path_pressure_overflow",
+                    f"Accumulated pressure loss including terminal {terminal_id} is not finite.",
+                    terminal_id,
+                ))
+                pressure_budget_complete = False
+                total = None
+            else:
+                total = combined_total
         terminal_paths.append(PressureTerminalPath(
             terminal_id=terminal_id,
             node_id=terminal.node_id,

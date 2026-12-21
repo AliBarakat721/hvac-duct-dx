@@ -43,7 +43,7 @@ def supply_network(flow_a=1000, flow_b=1500, *, legacy_k=0.0):
         (DuctNetworkSegment("MAIN", "SRC", "J", 30, fitting_k=legacy_k),
          DuctNetworkSegment("A-BR", "J", "A", 20),
          DuctNetworkSegment("B-BR", "J", "B", 40)),
-        (DuctTerminal("TA", "A", flow_a), DuctTerminal("TB", "B", flow_b)),
+        (DuctTerminal("TA", "A", flow_a, pressure_loss_inwg=0.0), DuctTerminal("TB", "B", flow_b, pressure_loss_inwg=0.0)),
         "SRC", source_airflow_cfm=flow_a + flow_b,
     )
 
@@ -96,6 +96,12 @@ def return_network_json():
 
 def test_qt_network_button_runs_controller_engine_and_renders_branch_results(qt_app):
     page = DuctDesignTab()
+    # This test expects a complete pressure path, so explicitly model a zero
+    # terminal pressure drop rather than relying on an absent value.
+    payload = json.loads(page.engineering_input.toPlainText())
+    for terminal in payload["network"]["terminals"]:
+        terminal["pressure_loss_inwg"] = 0.0
+    page.engineering_input.setPlainText(json.dumps(payload))
     QTest.mouseClick(page.calculate_network_button, Qt.MouseButton.LeftButton)
     qt_app.processEvents()
     result = page._engineering_result
@@ -429,7 +435,7 @@ def test_qt_button_propagates_fitting_loss_once_to_network_and_report(qt_app):
         "FIT-UI", NetworkType.SUPPLY,
         (DuctNode("SRC", NodeType.SOURCE), DuctNode("TERM", NodeType.TERMINAL)),
         (DuctNetworkSegment("S1", "SRC", "TERM", 30),),
-        (DuctTerminal("T1", "TERM", 500),), "SRC", source_airflow_cfm=500,
+        (DuctTerminal("T1", "TERM", 500, pressure_loss_inwg=0.0),), "SRC", source_airflow_cfm=500,
     )
     fitting = {
         "fitting_id": "ELBOW-1", "segment_id": "S1",

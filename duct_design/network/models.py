@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from ..engine import DuctSizingResult
+from ..round import RoundDuctResult
 
 
 class NodeType(StrEnum):
@@ -21,6 +22,13 @@ class NetworkType(StrEnum):
 
     SUPPLY = "SUPPLY"
     RETURN = "RETURN"
+
+
+class DuctShape(StrEnum):
+    """Physical cross-section used by a duct network segment."""
+
+    RECTANGULAR = "RECTANGULAR"
+    ROUND = "ROUND"
 
 
 class DiagnosticSeverity(StrEnum):
@@ -74,6 +82,8 @@ class DuctNetworkSegment:
     width_in: float | None = None
     height_in: float | None = None
     fitting_k: float = 0.0
+    duct_shape: DuctShape = DuctShape.RECTANGULAR
+    diameter_in: float | None = None
 
 
 @dataclass(frozen=True)
@@ -140,7 +150,7 @@ class DuctNetworkSegmentResult:
     end_node_id: str
     calculated_airflow_cfm: float
     specified_airflow_cfm: float | None
-    sizing_result: DuctSizingResult | None
+    sizing_result: DuctSizingResult | RoundDuctResult | None
     airflow_source: AirflowSource
     validation_status: ValidationStatus
     diagnostics: tuple[NetworkDiagnostic, ...] = ()

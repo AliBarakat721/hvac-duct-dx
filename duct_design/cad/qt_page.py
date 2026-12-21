@@ -38,7 +38,8 @@ from integration.project_cad_export import ProjectCadExportRequest, ProjectCadEx
 from integration.project_cad_dxf import write_project_cad_dxf
 from duct_design.routing import (
     RoutingOptions, apply_manual_route_edit, build_routed_cad_package,
-    route_obstacles_from_snapshot, route_project_snapshot, write_fitting_schedule_csv,
+    assess_routed_network_engineering, route_and_size_project,
+    route_obstacles_from_snapshot, write_fitting_schedule_csv,
 )
 from duct_design.routing.cad_package import RoutedCadPackage
 from duct_design.routing.qt_preview import RoutedDuctPreviewWidget
@@ -419,7 +420,9 @@ class CadIntegrationPage(QWidget):
         self._p6_fan_boundary_density_provider = None
         self._p6_p4_ready_network_ids: set[str] = set()
         self._p6_package: RoutedCadPackage | None = None
+        self._p6_dimension_overrides = {}
         self._p6_routing_result = None
+        self._p6_dimension_overrides = {}
         self._p6_obstacles = ()
         self._p6_options = RoutingOptions()
 
@@ -1339,6 +1342,7 @@ class CadIntegrationPage(QWidget):
         """Generate routes only from explicit snapshot placements and approved obstacles."""
         self._p6_package = None
         self._p6_routing_result = None
+        self._p6_dimension_overrides = {}
         self.p6_preview.clear_package()
         self.p6_segment_selector.clear()
         self.p6_segment_selector.setEnabled(False)
@@ -1347,10 +1351,6 @@ class CadIntegrationPage(QWidget):
         self.p6_apply_edit_button.setEnabled(False)
         self.p6_export_button.setEnabled(False)
         self.p6_schedule_button.setEnabled(False)
-        self.p6_ashrae_button.setEnabled(False)
-        self.p6_apply_network_combo.clear()
-        self.p6_apply_network_combo.setEnabled(False)
-        self.p6_apply_fittings_button.setEnabled(False)
         try:
             if self._p6_snapshot_provider is not None:
                 self.set_spatial_routing_snapshot(self._p6_snapshot_provider())
@@ -1374,21 +1374,40 @@ class CadIntegrationPage(QWidget):
         try:
             obstacles = route_obstacles_from_snapshot(snapshot, obstacle_layers=layers)
             self._p6_options = RoutingOptions()
-            result = route_project_snapshot(
-                snapshot=snapshot, obstacles=obstacles, options=self._p6_options,
+            workflow = route_and_size_project(
+                snapshot=snapshot,
+                obstacles=obstacles,
+                routing_options=self._p6_options,
+                design_options=DuctDesignOptions(),
+                fitting_loss_selections=snapshot.metadata.get("fitting_loss_selections"),
             )
-            if not result.is_complete:
+            result = workflow.routing
+            if not workflow.is_complete:
                 details = [
                     f"{network.network_id}: "
                     + "; ".join(item.message for item in network.diagnostics)
                     for network in result.networks
                 ]
-                raise ValueError("Routing is incomplete: " + " | ".join(details))
-            package = build_routed_cad_package(result, snapshot.networks)
+                raise ValueError(
+                    "Route/size/clearance workflow is incomplete: "
+                    + " | ".join(details + list(workflow.diagnostics))
+                )
+            dimension_overrides = {
+                (network_id, segment_id): (width_in, height_in)
+                for network_id, assessment in workflow.assessments
+                for segment_id, width_in, height_in in assessment.selected_dimensions_in
+            }
+            package = build_routed_cad_package(
+                result, snapshot.networks,
+                segment_dimension_overrides_in=dimension_overrides,
+                obstacles=self._p6_obstacles,
+                clearance_m=self._p6_options.clearance_m,
+            )
             self.p6_preview.set_package(package)
         except Exception as exc:
             self._p6_package = None
             self._p6_routing_result = None
+            self._p6_dimension_overrides = {}
             self.p6_preview.clear_package()
             self.p6_export_button.setEnabled(False)
             self.p6_schedule_button.setEnabled(False)
@@ -1398,18 +1417,35 @@ class CadIntegrationPage(QWidget):
             return False
         self._p6_package = package
         self._p6_routing_result = result
+        self._p6_dimension_overrides = dimension_overrides
         self._p6_obstacles = obstacles
         self._populate_p6_route_edit_controls()
         self.p6_export_button.setEnabled(True)
         self.p6_schedule_button.setEnabled(True)
         self.p6_ashrae_button.setEnabled(bool(package.fitting_schedule))
         self.p6_apply_fittings_button.setEnabled(False)
+        self._p6_p4_ready_network_ids.clear()
+        self._populate_p6_apply_networks()
         segment_count = sum(len(item.routes) for item in result.networks)
+        pressure_accepted = (
+            workflow.pressure_budget_complete
+            and all(assessment.fan_static_adequate for _, assessment in workflow.assessments)
+        )
+        if pressure_accepted:
+            pressure_note = "Pressure budget complete and fan static margin is non-negative."
+        elif workflow.pressure_budget_complete:
+            pressure_note = "Pressure budget calculated, but fan available ESP is insufficient."
+        else:
+            pressure_note = (
+                "P6 cannot accept pressure from aggregate K; resolve typed per-fitting "
+                "ReferenceVelocity/geometry, terminal losses, and fan boundary through P4 calculation."
+            )
         self.p6_status.setText(
             f"Generated {segment_count} duct segment route(s) across {len(result.networks)} "
             f"network(s), with {len(package.fitting_schedule)} preliminary fitting schedule "
-            "entry/entries. Width outlines are plan-view only; pressure budget, fitting "
-            "coefficients, vertical routing, and 3D coordination remain incomplete."
+            "entry/entries. Duct sections were reselected and routed widths were clearance-checked. "
+            "Width outlines are plan-view only; verified fitting geometry, vertical routing, and 3D "
+            f"coordination remain incomplete. {pressure_note}"
         )
         return True
 
@@ -1468,22 +1504,80 @@ class CadIntegrationPage(QWidget):
                 segment_id=selection[1],
                 points_m=points,
             )
-            package = build_routed_cad_package(updated, self._p6_snapshot.networks)
+            dimension_overrides = dict(self._p6_dimension_overrides)
+            updated_by_id = {item.network_id: item for item in updated.networks}
+            fitting_evidence = self._p6_snapshot.metadata.get("fitting_loss_selections")
+            for network in self._p6_snapshot.networks:
+                assessment = assess_routed_network_engineering(
+                    snapshot=self._p6_snapshot,
+                    network=network,
+                    routed=updated_by_id[network.network_id],
+                    options=DuctDesignOptions(),
+                    fitting_loss_selections=(
+                        fitting_evidence.get(network.network_id)
+                        if fitting_evidence is not None else None
+                    ),
+                )
+                if (
+                    assessment.network_result is None
+                    or not assessment.is_valid
+                    or not assessment.duct_dimensions_reselected
+                ):
+                    raise ValueError(
+                        f"Manual edit invalidated engineering sizing for {network.network_id!r}."
+                    )
+                selected = {
+                    segment_id: (width_in, height_in)
+                    for segment_id, width_in, height_in in assessment.selected_dimensions_in
+                }
+                routes = {route.segment_id: route for route in updated_by_id[network.network_id].routes}
+                for segment_id, dimensions in selected.items():
+                    route = routes[segment_id]
+                    if not math.isclose(
+                        route.required_width_m, dimensions[0] * 0.0254,
+                        rel_tol=1e-9, abs_tol=1e-9,
+                    ):
+                        raise ValueError(
+                            f"Manual waypoint edit changes {segment_id!r} route length enough "
+                            "to require a new duct size; regenerate the route-size workflow."
+                        )
+                    dimension_overrides[(network.network_id, segment_id)] = dimensions
+            package = build_routed_cad_package(
+                updated, self._p6_snapshot.networks,
+                segment_dimension_overrides_in=dimension_overrides,
+                obstacles=self._p6_obstacles,
+                clearance_m=self._p6_options.clearance_m,
+            )
+            if fitting_evidence:
+                old_fittings = tuple(
+                    (item.fitting_type, item.node_id, item.segment_id, item.connected_segment_ids)
+                    for item in self._p6_package.fitting_schedule
+                )
+                new_fittings = tuple(
+                    (item.fitting_type, item.node_id, item.segment_id, item.connected_segment_ids)
+                    for item in package.fitting_schedule
+                )
+                if old_fittings != new_fittings:
+                    raise ValueError(
+                        "Manual edit changed the fitting inventory; refresh per-segment fitting K "
+                        "evidence before accepting the edited route."
+                    )
             self.p6_preview.set_package(package)
         except (TypeError, ValueError, KeyError, RuntimeError) as exc:
             self.p6_status.setText(f"Manual route edit rejected: {exc}")
             return False
         self._p6_routing_result = updated
+        self._p6_dimension_overrides = dimension_overrides
         self._p6_package = package
         self._p6_p4_ready_network_ids.clear()
-        self.p6_ashrae_button.setEnabled(bool(package.fitting_schedule))
-        self.p6_apply_network_combo.clear()
-        self.p6_apply_network_combo.setEnabled(False)
         self.p6_apply_fittings_button.setEnabled(False)
+        self.p6_ashrae_button.setEnabled(bool(package.fitting_schedule))
+        self._populate_p6_apply_networks()
         self._populate_p6_route_edit_controls()
         self.p6_status.setText(
             f"Manual waypoint edit accepted for {selection[0]}/{selection[1]}. "
-            "Anchors, obstacles, and duct-width clearances were preserved."
+            "Route-dependent sizing and duct-width clearances were revalidated. "
+            "Regenerate the project assessment before relying on any pressure-budget or fan-static result."
         )
         return True
 

@@ -302,7 +302,28 @@ def resolve_fitting_schedule(
                 ashrae_key=rule.ashrae_key,
             ))
             continue
-        segment_id = rule.flow_segment_id or item.segment_id
+        reference_basis = ReferenceVelocity(rule.reference_velocity)
+        if item.segment_id:
+            expected_reference_segment = item.segment_id
+        elif reference_basis in (ReferenceVelocity.INLET, ReferenceVelocity.STRAIGHT_THROUGH):
+            expected_reference_segment = getattr(item, "inlet_segment_id", None)
+        elif reference_basis is ReferenceVelocity.OUTLET:
+            expected_reference_segment = getattr(item, "outlet_segment_id", None)
+        elif reference_basis is ReferenceVelocity.BRANCH:
+            expected_reference_segment = getattr(item, "branch_segment_id", None)
+        else:
+            expected_reference_segment = None
+        segment_id = rule.flow_segment_id or expected_reference_segment
+        if expected_reference_segment and rule.flow_segment_id and (
+            rule.flow_segment_id != expected_reference_segment
+        ):
+            results.append(AutomaticFittingResolution(
+                fitting_id, "INSUFFICIENT_DATA",
+                f"Resolver flow segment {rule.flow_segment_id!r} conflicts with the "
+                f"scheduled {reference_basis.value} segment {expected_reference_segment!r}.",
+                ashrae_key=rule.ashrae_key,
+            ))
+            continue
         if item.segment_id and segment_id != item.segment_id:
             results.append(AutomaticFittingResolution(
                 fitting_id, "INSUFFICIENT_DATA",
@@ -313,7 +334,8 @@ def resolve_fitting_schedule(
         if not item.segment_id and segment_id not in tuple(item.connected_segment_ids):
             results.append(AutomaticFittingResolution(
                 fitting_id, "INSUFFICIENT_DATA",
-                "Junction reference-flow segment must be one of its connected segments.",
+                "Junction reference-flow segment must be explicitly identified by the "
+                "scheduled reference-velocity basis or a reviewed resolver rule.",
                 ashrae_key=rule.ashrae_key,
             ))
             continue

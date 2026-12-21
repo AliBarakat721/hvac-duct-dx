@@ -11,6 +11,7 @@ from .models import (
     DuctNetwork,
     NetworkDiagnostic,
     NetworkType,
+    DuctShape,
     NetworkValidationResult,
     NodeType,
 )
@@ -100,6 +101,20 @@ def _validate_supply_network(network: DuctNetwork) -> NetworkValidationResult:
             error("invalid_segment_airflow", f"Segment {segment.segment_id} airflow must be finite and non-negative.", segment.segment_id)
         if not _finite_nonnegative(segment.fitting_k):
             error("invalid_fitting_k", f"Segment {segment.segment_id} fitting K must be finite and non-negative.", segment.segment_id)
+        try:
+            shape = DuctShape(segment.duct_shape)
+        except (TypeError, ValueError):
+            shape = None
+            error("invalid_duct_shape", f"Segment {segment.segment_id} has unsupported duct shape {segment.duct_shape!r}.", segment.segment_id)
+        if shape is DuctShape.ROUND:
+            if segment.width_in is not None or segment.height_in is not None:
+                error("conflicting_duct_dimensions", f"Round segment {segment.segment_id} cannot define rectangular width/height.", segment.segment_id)
+            if segment.diameter_in is not None and (
+                not _finite_number(segment.diameter_in) or segment.diameter_in <= 0
+            ):
+                error("invalid_segment_diameter", f"Round segment {segment.segment_id} diameter must be finite and positive.", segment.segment_id)
+        elif shape is DuctShape.RECTANGULAR and segment.diameter_in is not None:
+            error("conflicting_duct_dimensions", f"Rectangular segment {segment.segment_id} cannot define a round diameter.", segment.segment_id)
         if (segment.width_in is None) != (segment.height_in is None):
             error("incomplete_dimensions", f"Segment {segment.segment_id} must specify both width and height, or neither.", segment.segment_id)
         for field_name, value in (("width", segment.width_in), ("height", segment.height_in)):

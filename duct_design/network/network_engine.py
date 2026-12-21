@@ -17,6 +17,10 @@ from ..engine import (
     validate_design_options,
     validate_design_inputs,
 )
+from ..round import (
+    RoundDuctInput, RoundDuctOptions, RoundDuctResult,
+    evaluate_round_duct, size_round_duct,
+)
 from .flow_solver import _solve_topology
 from .models import (
     AirflowSource,
@@ -25,6 +29,7 @@ from .models import (
     DuctNetwork,
     DuctNetworkResult,
     DuctNetworkSegmentResult,
+    DuctShape,
     DuctTerminalResult,
     NetworkDiagnostic,
     NetworkType,
@@ -116,18 +121,51 @@ def _size_segment(
     width_in: float | None,
     height_in: float | None,
     options: DuctDesignOptions,
-) -> DuctSizingResult:
+    duct_shape: DuctShape = DuctShape.RECTANGULAR,
+    diameter_in: float | None = None,
+) -> DuctSizingResult | RoundDuctResult:
     existing_input = DuctSegmentInput(
         tag=segment_id,
         airflow_cfm=airflow_cfm,
         length_ft=length_ft,
         fitting_k=fitting_k,
     )
-    if width_in is not None and height_in is not None:
-        validated_input = validate_design_inputs((existing_input,), options)[0]
-        result = evaluate_rectangular_duct(validated_input, width_in, height_in, options)
+    if DuctShape(duct_shape) is DuctShape.ROUND:
+        if width_in is not None or height_in is not None:
+            raise DuctNetworkCalculationError(
+                f"Round segment {segment_id} cannot also define rectangular width/height."
+            )
+        round_options = RoundDuctOptions(
+            max_velocity_fpm=options.max_velocity_fpm,
+            max_friction_inwg_100ft=options.max_friction_inwg_100ft,
+            min_diameter_in=4.0,
+            max_diameter_in=48.0,
+            diameter_step_in=options.size_step_in,
+            air_temperature_c=options.air_temperature_c,
+            absolute_pressure_kpa=options.absolute_pressure_kpa,
+            roughness_mm=options.roughness_mm,
+            roughness_material=options.roughness_material,
+            roughness_condition=options.roughness_condition,
+        )
+        round_input = RoundDuctInput(
+            tag=segment_id, airflow_cfm=airflow_cfm,
+            length_ft=length_ft, fitting_k=fitting_k,
+        )
+        result = (
+            evaluate_round_duct(round_input, diameter_in, round_options)
+            if diameter_in is not None
+            else size_round_duct(round_input, round_options)
+        )
     else:
-        result = run_design((existing_input,), options)[0]
+        if diameter_in is not None:
+            raise DuctNetworkCalculationError(
+                f"Rectangular segment {segment_id} cannot define a round diameter."
+            )
+        if width_in is not None and height_in is not None:
+            validated_input = validate_design_inputs((existing_input,), options)[0]
+            result = evaluate_rectangular_duct(validated_input, width_in, height_in, options)
+        else:
+            result = run_design((existing_input,), options)[0]
     for field_name in result.__dataclass_fields__:
         value = getattr(result, field_name)
         if isinstance(value, (int, float)):
@@ -219,9 +257,34 @@ def calculate_duct_network(
                     segment_id,
                 ))
 
-        sizing_result: DuctSizingResult | None = None
+        sizing_result: DuctSizingResult | RoundDuctResult | None = None
         dimensions_valid = True
-        if segment.width_in is not None and segment.height_in is not None:
+        try:
+            duct_shape = DuctShape(segment.duct_shape)
+        except (TypeError, ValueError):
+            duct_shape = DuctShape.RECTANGULAR
+            dimensions_valid = False
+            local_diagnostics.append(NetworkDiagnostic(
+                DiagnosticSeverity.ERROR, "unsupported_duct_shape",
+                f"Segment {segment_id} has an unsupported duct shape.", segment_id,
+            ))
+        if duct_shape is DuctShape.ROUND and (
+            segment.width_in is not None or segment.height_in is not None
+        ):
+            dimensions_valid = False
+            local_diagnostics.append(NetworkDiagnostic(
+                DiagnosticSeverity.ERROR, "conflicting_duct_dimensions",
+                f"Round segment {segment_id} must not define rectangular width/height.",
+                segment_id,
+            ))
+        if duct_shape is DuctShape.RECTANGULAR and segment.diameter_in is not None:
+            dimensions_valid = False
+            local_diagnostics.append(NetworkDiagnostic(
+                DiagnosticSeverity.ERROR, "conflicting_duct_dimensions",
+                f"Rectangular segment {segment_id} must not define a round diameter.",
+                segment_id,
+            ))
+        if duct_shape is DuctShape.RECTANGULAR and segment.width_in is not None and segment.height_in is not None:
             aspect_ratio = max(segment.width_in, segment.height_in) / min(
                 segment.width_in, segment.height_in
             )
@@ -260,6 +323,8 @@ def calculate_duct_network(
                     segment.width_in,
                     segment.height_in,
                     options,
+                    duct_shape,
+                    segment.diameter_in,
                 )
             except (DuctDesignCalculationError, ArithmeticError) as exc:
                 local_diagnostics.append(NetworkDiagnostic(
@@ -278,7 +343,14 @@ def calculate_duct_network(
             ))
 
         if sizing_result:
-            if segment.width_in is not None and segment.height_in is not None:
+            if duct_shape is DuctShape.ROUND and segment.diameter_in is not None:
+                if not 4.0 <= segment.diameter_in <= 48.0 or not _is_on_size_grid(segment.diameter_in, options.size_step_in):
+                    local_diagnostics.append(NetworkDiagnostic(
+                        DiagnosticSeverity.ERROR, "specified_size_off_grid",
+                        f"Specified round diameter for segment {segment_id} must be 4–48 in and align with the {options.size_step_in:g} in size increment.",
+                        segment_id,
+                    ))
+            if duct_shape is DuctShape.RECTANGULAR and segment.width_in is not None and segment.height_in is not None:
                 off_grid = tuple(
                     dimension
                     for dimension in (segment.width_in, segment.height_in)
@@ -292,25 +364,23 @@ def calculate_duct_network(
                         f"with the {options.size_step_in:g} in size increment.",
                         segment_id,
                     ))
-                if sizing_result.velocity_fpm > options.max_velocity_fpm:
-                    local_diagnostics.append(NetworkDiagnostic(
-                        DiagnosticSeverity.ERROR,
-                        "specified_size_exceeds_criteria",
-                        f"Specified dimensions for segment {segment_id} do not meet "
-                        f"the sizing criteria: velocity {sizing_result.velocity_fpm:g} "
-                        f"fpm exceeds {options.max_velocity_fpm:g} fpm.",
-                        segment_id,
-                    ))
-                if sizing_result.friction_rate_inwg_100ft > options.max_friction_inwg_100ft:
-                    local_diagnostics.append(NetworkDiagnostic(
-                        DiagnosticSeverity.ERROR,
-                        "specified_size_exceeds_criteria",
-                        f"Specified dimensions for segment {segment_id} do not meet "
-                        f"the sizing criteria: friction rate "
-                        f"{sizing_result.friction_rate_inwg_100ft:g} in.w.g./100 ft "
-                        f"exceeds {options.max_friction_inwg_100ft:g} in.w.g./100 ft.",
-                        segment_id,
-                    ))
+            if sizing_result.velocity_fpm > options.max_velocity_fpm:
+                local_diagnostics.append(NetworkDiagnostic(
+                    DiagnosticSeverity.ERROR,
+                    "specified_size_exceeds_criteria",
+                    f"Specified size for segment {segment_id} does not meet the velocity limit: "
+                    f"{sizing_result.velocity_fpm:g} fpm exceeds {options.max_velocity_fpm:g} fpm.",
+                    segment_id,
+                ))
+            if sizing_result.friction_rate_inwg_100ft > options.max_friction_inwg_100ft:
+                local_diagnostics.append(NetworkDiagnostic(
+                    DiagnosticSeverity.ERROR,
+                    "specified_size_exceeds_criteria",
+                    f"Specified size for segment {segment_id} does not meet the friction limit: "
+                    f"{sizing_result.friction_rate_inwg_100ft:g} in.w.g./100 ft exceeds "
+                    f"{options.max_friction_inwg_100ft:g} in.w.g./100 ft.",
+                    segment_id,
+                ))
             for warning in sizing_result.warnings:
                 local_diagnostics.append(NetworkDiagnostic(
                     DiagnosticSeverity.WARNING,

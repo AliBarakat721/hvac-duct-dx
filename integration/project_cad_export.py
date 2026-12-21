@@ -842,6 +842,8 @@ class TerminalPlacementSnapshot:
     input_fingerprint: str | None = None
     result_fingerprint: str | None = None
     metadata: Mapping[str, FrozenValue] = field(default_factory=lambda: MappingProxyType({}))
+    pressure_loss_inwg: float | None = None
+    pressure_loss_provenance: Mapping[str, FrozenValue] = field(default_factory=lambda: MappingProxyType({}))
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -905,6 +907,14 @@ class TerminalPlacementSnapshot:
             _require_text(self.dependency_status, "dependency_status"),
         )
         object.__setattr__(self, "metadata", _freeze_mapping(self.metadata, "terminal.metadata"))
+        pressure_loss = _optional_finite_float(self.pressure_loss_inwg, "pressure_loss_inwg")
+        if pressure_loss is not None and pressure_loss < 0:
+            raise ValueError("pressure_loss_inwg must be non-negative.")
+        object.__setattr__(self, "pressure_loss_inwg", pressure_loss)
+        object.__setattr__(
+            self, "pressure_loss_provenance",
+            _freeze_mapping(self.pressure_loss_provenance, "terminal.pressure_loss_provenance"),
+        )
 
 
 @dataclass(frozen=True)
@@ -1014,6 +1024,8 @@ class DuctSegmentSnapshot:
     fitting_k: float = 0.0
     cad_ref: CadSpatialGeometryRef | None = None
     geometry_availability: DataAvailability = DataAvailability.CAD_GEOMETRY_UNAVAILABLE
+    duct_shape: str = "RECTANGULAR"
+    diameter_in: float | None = None
 
     def __post_init__(self) -> None:
         for req_name in ("segment_id", "start_node_id", "end_node_id"):
@@ -1023,6 +1035,18 @@ class DuctSegmentSnapshot:
         object.__setattr__(self, "width_in", _optional_finite_float(self.width_in, "width_in"))
         object.__setattr__(self, "height_in", _optional_finite_float(self.height_in, "height_in"))
         object.__setattr__(self, "fitting_k", _finite_float(self.fitting_k, "fitting_k"))
+        shape = _require_text(self.duct_shape, "duct_shape").upper()
+        if shape not in {"RECTANGULAR", "ROUND"}:
+            raise ValueError("duct_shape must be RECTANGULAR or ROUND.")
+        object.__setattr__(self, "duct_shape", shape)
+        object.__setattr__(self, "diameter_in", _optional_finite_float(self.diameter_in, "diameter_in"))
+        if shape == "ROUND":
+            if self.width_in is not None or self.height_in is not None:
+                raise ValueError("ROUND duct snapshots cannot define rectangular width/height.")
+            if self.diameter_in is not None and self.diameter_in <= 0:
+                raise ValueError("Round duct diameter must be positive.")
+        elif self.diameter_in is not None:
+            raise ValueError("RECTANGULAR duct snapshots cannot define a round diameter.")
         geometry_availability = _coerce_enum(
             self.geometry_availability, DataAvailability, "geometry_availability"
         )
@@ -2353,10 +2377,17 @@ def build_project_cad_export_snapshot(
             catalog_airflow_cfm=selection.catalog_airflow_cfm,
             available_esp_inwg=(
                 selection.available_esp_inwg
-                if getattr(selection, "available_esp_provenance", {}).get("status")
-                == "VERIFIED_CATALOG_OPERATING_POINT"
-                and getattr(selection, "available_esp_provenance", {}).get("value_inwg")
-                == getattr(selection, "available_esp_inwg", None)
+                if (
+                    getattr(selection, "available_esp_provenance", {}).get("status")
+                    == "VERIFIED_CATALOG_OPERATING_POINT"
+                    and getattr(selection, "available_esp_provenance", {}).get("value_inwg")
+                    == getattr(selection, "available_esp_inwg", None)
+                    and all(
+                        isinstance(getattr(selection, "available_esp_provenance", {}).get(key), str)
+                        and bool(getattr(selection, "available_esp_provenance", {}).get(key, "").strip())
+                        for key in ("source", "catalog_id", "catalog_version", "catalog_sha256")
+                    )
+                )
                 else None
             ),
             available_esp_provenance=dict(
@@ -2835,6 +2866,8 @@ def build_project_cad_export_snapshot(
                 width_in=_optional_finite_float(segment.get("width_in"), "segment.width_in"),
                 height_in=_optional_finite_float(segment.get("height_in"), "segment.height_in"),
                 fitting_k=_finite_float(segment.get("fitting_k", 0.0), "segment.fitting_k"),
+                duct_shape=_require_text(segment.get("duct_shape") or "RECTANGULAR", "segment.duct_shape"),
+                diameter_in=_optional_finite_float(segment.get("diameter_in"), "segment.diameter_in"),
                 cad_ref=segment_ref,
                 geometry_availability=(
                     DataAvailability.AVAILABLE
@@ -3014,6 +3047,16 @@ def build_project_cad_export_snapshot(
             ))
             continue
         metadata_value = dict(terminal["metadata"])
+        pressure_loss_inwg = terminal.get("pressure_loss_inwg")
+        pressure_loss_provenance = terminal.get("pressure_loss_provenance")
+        for source_key in ("network_terminal", "return_terminal"):
+            source_terminal = metadata_value.get(source_key)
+            if not isinstance(source_terminal, Mapping):
+                continue
+            if pressure_loss_inwg is None:
+                pressure_loss_inwg = source_terminal.get("pressure_loss_inwg")
+            if not pressure_loss_provenance:
+                pressure_loss_provenance = source_terminal.get("pressure_loss_provenance")
         if room_id not in room_ids:
             unsupported.append(ExportUnsupportedEntry(
                 entity_type="air_terminal",
@@ -3045,6 +3088,8 @@ def build_project_cad_export_snapshot(
             input_fingerprint=terminal.get("input_fingerprint"),
             result_fingerprint=terminal.get("result_fingerprint"),
             metadata=metadata_value,
+            pressure_loss_inwg=pressure_loss_inwg,
+            pressure_loss_provenance=pressure_loss_provenance or {},
         ))
 
     layer_categories = cad_layer_categories or {}

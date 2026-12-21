@@ -212,7 +212,7 @@ def verify_equipment_esp(
     critical = critical_path.critical_path_pressure_loss_inwg
     if tolerance_inwg < 0 or not math.isfinite(tolerance_inwg):
         raise ValueError("tolerance_inwg must be finite and non-negative")
-    if critical_path.status is not PressureAnalysisStatus.COMPLETE or critical is None:
+    if critical_path.status is not PressureAnalysisStatus.COMPLETE:
         return EspVerification(EspVerificationStatus.UNVERIFIED, available, None, None,
                                ("critical path pressure is unavailable",))
     if not critical_path.pressure_budget_complete:
@@ -220,6 +220,9 @@ def verify_equipment_esp(
             EspVerificationStatus.UNVERIFIED, available, critical, None,
             ("terminal pressure budget is incomplete; diffuser/terminal pressure loss is unavailable",),
         )
+    if critical is None:
+        return EspVerification(EspVerificationStatus.UNVERIFIED, available, None, None,
+                               ("critical path pressure is unavailable",))
     if (
         available is None
         or available < 0

@@ -1,8 +1,8 @@
 """Explicit CAD-layer to routing-obstacle conversion.
 
 Only closed, straight-edged polylines on caller-approved obstacle layers are
-accepted. The converter never guesses that an arbitrary CAD entity is a wall,
-beam, fire zone, or service obstruction.
+accepted. Drawing coordinates are transformed into one explicitly registered
+project frame; the converter never infers drawing alignment or obstacle meaning.
 """
 from __future__ import annotations
 
@@ -16,17 +16,42 @@ from duct_design.routing.spatial_router import RouteObstacle
 from integration.project_cad_export import ProjectCadExportSnapshot
 
 
+Affine2D = tuple[float, float, float, float, float, float]
+
+
+def _validated_transform(value: object, drawing_id: str) -> Affine2D:
+    if not isinstance(value, (tuple, list)) or len(value) != 6:
+        raise ValueError(
+            f"Drawing {drawing_id!r} needs an explicit six-value affine registration "
+            "(a, b, c, d, tx, ty)."
+        )
+    if any(
+        isinstance(item, bool) or not isinstance(item, (int, float)) or not isfinite(item)
+        for item in value
+    ):
+        raise ValueError(f"Drawing {drawing_id!r} registration values must be finite numbers.")
+    a, b, c, d, tx, ty = (float(item) for item in value)
+    if abs(a * d - b * c) <= 1e-12:
+        raise ValueError(f"Drawing {drawing_id!r} registration transform is singular.")
+    return a, b, c, d, tx, ty
+
+
 def route_obstacles_from_snapshot(
     snapshot: ProjectCadExportSnapshot,
     *,
     obstacle_layers: Iterable[str],
+    drawing_transforms: Mapping[str, Affine2D] | None = None,
 ) -> tuple[RouteObstacle, ...]:
-    """Convert explicitly classified closed CAD polylines into metre obstacles.
+    """Convert approved CAD polylines into obstacles in a common metre frame.
 
-    CAD source geometry is already expressed in the import's target units; it is
-    scaled using the verified target_to_m_scale captured in the project snapshot.
-    Bulged polylines are rejected because arc tessellation would otherwise
-    introduce an undocumented clearance approximation.
+    Each source drawing is first converted to metres using its verified scale,
+    then transformed by the affine mapping:
+    x' = a*x + c*y + tx; y' = b*x + d*y + ty.
+
+    A single drawing without a supplied transform uses identity. Multiple
+    drawings require one explicit transform per drawing. No alignment is
+    inferred from filenames, extents, or matching geometry. Bulged polylines
+    remain rejected rather than being silently tessellated.
     """
     if not isinstance(snapshot, ProjectCadExportSnapshot):
         raise TypeError("snapshot must be a ProjectCadExportSnapshot.")
@@ -34,13 +59,33 @@ def route_obstacles_from_snapshot(
     if not layers or any(not isinstance(item, str) or not item.strip() for item in layers):
         raise ValueError("At least one non-empty, explicitly approved obstacle layer is required.")
     drawings = snapshot.metadata.get("cad_source_entities", {})
-    if not isinstance(drawings, Mapping):
+    if not isinstance(drawings, Mapping) or not drawings:
         raise ValueError("Snapshot does not contain structured CAD source entities.")
-    if len(drawings) != 1:
-        raise ValueError(
-            "Obstacle extraction requires exactly one aligned CAD drawing; "
-            "multi-drawing coordinate registration is not supported."
-        )
+
+    drawing_ids = {str(item) for item in drawings}
+    if drawing_transforms is None:
+        drawing_transforms = snapshot.metadata.get("cad_drawing_transforms")
+    if drawing_transforms is None:
+        if len(drawings) != 1:
+            raise ValueError(
+                "Multiple CAD drawings require explicit registration transforms into one project frame."
+            )
+        transforms = {next(iter(drawing_ids)): (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)}
+    else:
+        if not isinstance(drawing_transforms, Mapping):
+            raise TypeError("drawing_transforms must be a mapping of drawing IDs to affine transforms.")
+        supplied_ids = set(drawing_transforms)
+        if supplied_ids != drawing_ids:
+            missing = sorted(drawing_ids - supplied_ids)
+            unknown = sorted(supplied_ids - drawing_ids)
+            raise ValueError(
+                f"Drawing registration coverage mismatch; missing={missing}, unknown={unknown}."
+            )
+        transforms = {
+            drawing_id: _validated_transform(drawing_transforms[drawing_id], drawing_id)
+            for drawing_id in drawing_ids
+        }
+
     obstacles: list[RouteObstacle] = []
     seen: set[str] = set()
     for drawing_id, drawing in sorted(drawings.items()):
@@ -54,7 +99,10 @@ def route_obstacles_from_snapshot(
             raise ValueError(
                 f"CAD drawing {drawing_id!r} has no verified positive target-to-metre scale."
             )
+        a, b, c, d, tx, ty = transforms[str(drawing_id)]
         entities = drawing.get("entities", ())
+        if not isinstance(entities, (tuple, list)):
+            raise ValueError(f"CAD drawing {drawing_id!r} entities must be a sequence.")
         for entity in entities:
             if not isinstance(entity, Mapping) or entity.get("layer") not in layers:
                 continue
@@ -67,22 +115,42 @@ def route_obstacles_from_snapshot(
                 raise ValueError(
                     f"Obstacle {entity_id!r} must be a closed LWPOLYLINE/POLYLINE."
                 )
-            if any(abs(float(value)) > 1e-12 for value in entity.get("bulges", ())):
+            bulges = entity.get("bulges", ())
+            if not isinstance(bulges, (tuple, list)) or any(
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not isfinite(value)
+                or abs(value) > 1e-12
+                for value in bulges
+            ):
                 raise ValueError(
-                    f"Obstacle {entity_id!r} contains bulges; curved obstacle conversion is unsupported."
+                    f"Obstacle {entity_id!r} contains invalid or curved bulges; "
+                    "curved obstacle conversion is unsupported."
                 )
             raw = entity.get("geometry", ())
-            if len(raw) < 4:
+            if not isinstance(raw, (tuple, list)) or len(raw) < 4:
                 raise ValueError(f"Obstacle {entity_id!r} needs at least four ring vertices.")
-            ring = tuple(
-                (float(point[0]) * scale, float(point[1]) * scale)
-                for point in raw
-            )
+            ring_points: list[tuple[float, float]] = []
+            for point in raw:
+                if (
+                    not isinstance(point, (tuple, list))
+                    or len(point) < 2
+                    or any(
+                        isinstance(value, bool)
+                        or not isinstance(value, (int, float))
+                        or not isfinite(value)
+                        for value in point[:2]
+                    )
+                ):
+                    raise ValueError(f"Obstacle {entity_id!r} contains invalid coordinates.")
+                x, y = float(point[0]) * scale, float(point[1]) * scale
+                ring_points.append((a * x + c * y + tx, b * x + d * y + ty))
+            ring = tuple(ring_points)
             if not all(isfinite(value) for point in ring for value in point):
-                raise ValueError(f"Obstacle {entity_id!r} contains non-finite coordinates.")
+                raise ValueError(f"Obstacle {entity_id!r} registration produced non-finite coordinates.")
             polygon = Polygon(ring)
             if polygon.is_empty or not polygon.is_valid or polygon.area <= 0:
-                raise ValueError(f"Obstacle {entity_id!r} is not a valid polygon.")
+                raise ValueError(f"Obstacle {entity_id!r} is not a valid polygon after registration.")
             obstacles.append(RouteObstacle(entity_id, ring))
     if not obstacles:
         raise ValueError(
@@ -91,4 +159,4 @@ def route_obstacles_from_snapshot(
     return tuple(obstacles)
 
 
-__all__ = ["route_obstacles_from_snapshot"]
+__all__ = ["Affine2D", "route_obstacles_from_snapshot"]

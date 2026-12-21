@@ -157,6 +157,43 @@ def test_resolver_supports_distinct_reviewed_rules_per_fitting_identity():
     assert dict(results[1].input_values)["RR"] == pytest.approx(2.0)
 
 
+
+def test_junction_elbow_resolves_reference_velocity_from_scheduled_inlet_segment():
+    item = _schedule(segment_id=None)
+    item.inlet_segment_id = "S"
+    item.outlet_segment_id = "S2"
+    result = resolve_fitting_schedule(
+        (item,), (_network(),), _FakeDatabase(),
+        {"N:S:ELBOW:1": reviewed_rectangular_90_elbow_rule(radius_in=18.0)},
+        air_density_kg_m3=1.2,
+    )[0]
+
+    assert result.status == "RESOLVED_PROVISIONAL"
+    assert result.fitting_input is not None
+    assert result.fitting_input.segment_id == "S"
+    assert result.fitting_input.coefficient.reference_velocity is ReferenceVelocity.INLET
+    assert result.fitting_input.airflow_cfm == pytest.approx(1500.0)
+
+
+def test_junction_resolver_cannot_override_scheduled_inlet_reference_segment():
+    item = _schedule(segment_id=None)
+    item.inlet_segment_id = "S"
+    item.outlet_segment_id = "S2"
+    rule = reviewed_rectangular_90_elbow_rule(radius_in=18.0)
+    rule = FittingResolutionRule(**{
+        **rule.__dict__,
+        "flow_segment_id": "S2",
+    })
+    result = resolve_fitting_schedule(
+        (item,), (_network(),), _FakeDatabase(),
+        {"N:S:ELBOW:1": rule}, air_density_kg_m3=1.2,
+    )[0]
+
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "conflicts with the scheduled INLET segment 'S'" in result.message
+    assert result.fitting_input is None
+
+
 def test_resolver_uses_distinct_air_density_per_p4_network_and_blocks_missing_density():
     first = _schedule()
     second = _schedule()
@@ -652,9 +689,39 @@ def _package_schedule_entry(fitting_id: str, network_id: str = "N"):
     )
 
 
+def _typed_package_fitting_input(fitting_id: str):
+    from duct_design.fitting.models import (
+        CoefficientSource, CoefficientValidity, FittingCoefficient,
+        FittingGeometry, FittingInput, FittingType, ReferenceVelocity,
+    )
+
+    coefficient = FittingCoefficient(
+        coefficient_id=f"{fitting_id}:K",
+        fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        k=0.5,
+        reference_velocity=ReferenceVelocity.INLET,
+        source=CoefficientSource.USER_SUPPLIED,
+        source_reference="unit-test typed fitting",
+        validity=CoefficientValidity.PROVISIONAL,
+    )
+    return FittingInput(
+        fitting_id=fitting_id,
+        segment_id="S",
+        fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        airflow_cfm=500.0,
+        air_density_kg_m3=1.2,
+        coefficient=coefficient,
+        geometry=FittingGeometry(
+            inlet_width_in=12.0, inlet_height_in=12.0,
+            outlet_width_in=12.0, outlet_height_in=12.0,
+            angle_deg=90.0, radius_in=18.0,
+        ),
+    )
+
+
 def test_routed_package_exposes_only_complete_network_fitting_sets():
-    fitting_n = object()
-    fitting_m = object()
+    fitting_n = _typed_package_fitting_input("N:F1")
+    fitting_m = _typed_package_fitting_input("M:F1")
     package = RoutedCadPackage(
         geometry=SimpleNamespace(entities=(object(),)),
         fitting_schedule=(

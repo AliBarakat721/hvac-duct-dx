@@ -9,6 +9,7 @@ from duct_design import (
     DuctDesignOptions,
     DuctNetwork,
     DuctNetworkSegment,
+    DuctShape,
     DuctNetworkValidationError,
     DuctNode,
     DuctTerminal,
@@ -795,3 +796,301 @@ def test_separate_supply_and_return_network_calculations_do_not_share_airflow():
     assert ret.calculated_airflow_cfm == pytest.approx(450)
     assert supply.network_type is NetworkType.SUPPLY
     assert ret.network_type is NetworkType.RETURN
+
+
+
+def test_round_network_segment_uses_downstream_terminal_airflow_and_circular_area():
+    network = DuctNetwork(
+        network_id="ROUND-NET",
+        network_type=NetworkType.SUPPLY,
+        nodes=(
+            DuctNode("SRC", NodeType.SOURCE),
+            DuctNode("T1_NODE", NodeType.TERMINAL),
+        ),
+        segments=(
+            DuctNetworkSegment(
+                "R1", "SRC", "T1_NODE", 30,
+                duct_shape=DuctShape.ROUND,
+            ),
+        ),
+        terminals=(DuctTerminal("T1", "T1_NODE", 1000),),
+        source_node_id="SRC",
+    )
+    options = DuctDesignOptions(
+        max_velocity_fpm=1500,
+        max_friction_inwg_100ft=10,
+        min_width_in=8,
+        max_width_in=48,
+        min_height_in=8,
+        max_height_in=24,
+        size_step_in=1,
+    )
+
+    result = calculate_duct_network(network, options)
+    segment = result.segments[0].sizing_result
+
+    assert result.validation.is_valid
+    assert result.segments[0].calculated_airflow_cfm == pytest.approx(1000)
+    assert segment.diameter_in == pytest.approx(12)
+    assert segment.area_sq_in == pytest.approx(math.pi * 12**2 / 4)
+    # The shared catalog conversion is 0.47195 L/s per CFM (2 dp).
+    expected_velocity_fpm = (
+        1000 * 0.47195 / 1000
+        / (math.pi * (12 * 0.0254) ** 2 / 4)
+        * 196.850394
+    )
+    assert segment.velocity_fpm == pytest.approx(expected_velocity_fpm, rel=1e-9)
+    assert segment.straight_friction_loss_inwg >= 0
+    assert segment.fitting_loss_inwg == pytest.approx(0)
+
+
+
+def test_mixed_round_rectangular_critical_path_sums_each_shape_pressure_loss():
+    from duct_design.network.pressure_analysis import analyze_critical_path
+
+    source = _branch_network()
+    segments = (
+        DuctNetworkSegment(
+            "S1", "SRC", "J1", 30, duct_shape=DuctShape.ROUND, diameter_in=18
+        ),
+        DuctNetworkSegment("S2", "J1", "T1_NODE", 20),
+        DuctNetworkSegment(
+            "S3", "J1", "T2_NODE", 25, duct_shape=DuctShape.ROUND, diameter_in=16
+        ),
+    )
+    network = DuctNetwork(
+        source.network_id, source.network_type, source.nodes, segments,
+        (
+            DuctTerminal("T1", "T1_NODE", 1000, pressure_loss_inwg=0.05),
+            DuctTerminal("T2", "T2_NODE", 1500, pressure_loss_inwg=0.08),
+        ),
+        source.source_node_id,
+    )
+
+    result = calculate_duct_network(network, _options())
+    analysis = analyze_critical_path(network, result)
+
+    assert result.validation.is_valid
+    assert analysis.pressure_budget_complete
+    assert analysis.critical_terminal_id in {"T1", "T2"}
+    paths = {item.terminal_id: item for item in analysis.terminal_paths}
+    for terminal_id, terminal_loss in (("T1", 0.05), ("T2", 0.08)):
+        path = paths[terminal_id]
+        segment_total = sum(
+            item.straight_loss_inwg + item.fitting_loss_inwg
+            for item in path.segment_losses
+        )
+        assert path.terminal_pressure_loss_inwg == pytest.approx(terminal_loss)
+        assert path.total_loss_inwg == pytest.approx(segment_total + terminal_loss)
+    assert analysis.critical_path_pressure_loss_inwg == pytest.approx(
+        max(item.total_loss_inwg for item in paths.values())
+    )
+
+
+def test_mixed_round_and_rectangular_network_segments_keep_flow_conservation():
+    source = _branch_network()
+    segments = (
+        DuctNetworkSegment(
+            "S1", "SRC", "J1", 30, duct_shape=DuctShape.ROUND, diameter_in=18
+        ),
+        DuctNetworkSegment("S2", "J1", "T1_NODE", 20),
+        DuctNetworkSegment(
+            "S3", "J1", "T2_NODE", 25, duct_shape=DuctShape.ROUND, diameter_in=16
+        ),
+    )
+    network = DuctNetwork(
+        source.network_id, source.network_type, source.nodes, segments,
+        source.terminals, source.source_node_id,
+    )
+
+    result = calculate_duct_network(network, _options())
+    rows = {item.segment_id: item for item in result.segments}
+
+    assert result.validation.is_valid
+    assert rows["S1"].calculated_airflow_cfm == pytest.approx(2500)
+    assert rows["S2"].calculated_airflow_cfm == pytest.approx(1000)
+    assert rows["S3"].calculated_airflow_cfm == pytest.approx(1500)
+    assert rows["S1"].sizing_result.diameter_in == pytest.approx(18)
+    assert rows["S2"].sizing_result.width_in == pytest.approx(8)
+    assert rows["S3"].sizing_result.diameter_in == pytest.approx(16)
+
+
+def test_round_network_rejects_conflicting_rectangular_dimensions():
+    network = DuctNetwork(
+        network_id="ROUND-CONFLICT",
+        network_type=NetworkType.SUPPLY,
+        nodes=(
+            DuctNode("SRC", NodeType.SOURCE),
+            DuctNode("T1_NODE", NodeType.TERMINAL),
+        ),
+        segments=(
+            DuctNetworkSegment(
+                "R1", "SRC", "T1_NODE", 30,
+                width_in=12, height_in=12, duct_shape=DuctShape.ROUND,
+            ),
+        ),
+        terminals=(DuctTerminal("T1", "T1_NODE", 1000),),
+        source_node_id="SRC",
+    )
+
+    validation = validate_network(network)
+    assert not validation.is_valid
+    assert any(
+        item.code == "conflicting_duct_dimensions"
+        for item in validation.diagnostics
+    )
+
+
+
+def test_explicit_round_diameter_is_checked_against_velocity_and_friction_limits():
+    network = DuctNetwork(
+        network_id="ROUND-FAIL",
+        network_type=NetworkType.SUPPLY,
+        nodes=(
+            DuctNode("SRC", NodeType.SOURCE),
+            DuctNode("T1_NODE", NodeType.TERMINAL),
+        ),
+        segments=(
+            DuctNetworkSegment(
+                "R1", "SRC", "T1_NODE", 30,
+                duct_shape=DuctShape.ROUND, diameter_in=4,
+            ),
+        ),
+        terminals=(DuctTerminal("T1", "T1_NODE", 1000),),
+        source_node_id="SRC",
+    )
+    options = DuctDesignOptions(
+        max_velocity_fpm=500,
+        max_friction_inwg_100ft=0.08,
+        min_width_in=8,
+        max_width_in=48,
+        min_height_in=8,
+        max_height_in=24,
+        size_step_in=1,
+    )
+
+    result = calculate_duct_network(network, options)
+
+    assert not result.validation.is_valid
+    assert any(
+        item.code == "specified_size_exceeds_criteria"
+        and "velocity limit" in item.message
+        for item in result.validation.diagnostics
+    )
+
+
+def test_network_public_exports_are_unique_and_include_duct_shape():
+    import duct_design.network as network_api
+
+    assert len(network_api.__all__) == len(set(network_api.__all__))
+    assert "DuctShape" in network_api.__all__
+    assert network_api.DuctShape.ROUND.value == "ROUND"
+
+
+def test_critical_path_includes_terminal_loss_and_marks_complete_budget():
+    from dataclasses import replace
+
+    from duct_design.network.pressure_analysis import (
+        PressureAnalysisStatus,
+        analyze_critical_path,
+    )
+
+    network = replace(
+        _simple_network(),
+        terminals=(DuctTerminal("T1", "T1_NODE", 1000, pressure_loss_inwg=0.05),),
+    )
+    result = calculate_duct_network(network, _options())
+    analysis = analyze_critical_path(network, result)
+
+    assert analysis.status is PressureAnalysisStatus.COMPLETE
+    assert analysis.pressure_budget_complete
+    assert analysis.critical_terminal_id == "T1"
+    assert analysis.critical_path_pressure_loss_inwg == pytest.approx(
+        result.segments[0].sizing_result.total_modeled_loss_inwg + 0.05
+    )
+
+
+def test_critical_path_missing_terminal_loss_is_explicitly_incomplete():
+    from duct_design.network.pressure_analysis import (
+        PressureAnalysisStatus,
+        analyze_critical_path,
+    )
+
+    network = _simple_network()
+    result = calculate_duct_network(network, _options())
+    analysis = analyze_critical_path(network, result)
+
+    assert analysis.status is PressureAnalysisStatus.COMPLETE
+    assert not analysis.pressure_budget_complete
+    assert analysis.critical_path_pressure_loss_inwg is None
+    assert analysis.terminal_paths[0].terminal_pressure_loss_inwg is None
+
+
+def test_critical_path_terminal_loss_overflow_fails_closed():
+    from dataclasses import replace
+
+    from duct_design.network.pressure_analysis import (
+        PressureAnalysisStatus,
+        analyze_critical_path,
+    )
+
+    network = replace(
+        _simple_network(airflow=1000.0),
+        terminals=(DuctTerminal("T1", "T1_NODE", 1000, pressure_loss_inwg=1e308),),
+    )
+    result = calculate_duct_network(network, _options())
+    segment_result = result.segments[0]
+    sizing = segment_result.sizing_result
+    overflow_sizing = replace(
+        sizing,
+        straight_friction_loss_inwg=1e308,
+        fitting_loss_inwg=0.0,
+        total_modeled_loss_inwg=1e308,
+    )
+    overflow_segment = replace(segment_result, sizing_result=overflow_sizing)
+    overflow_result = replace(result, segments=(overflow_segment,))
+    analysis = analyze_critical_path(network, overflow_result)
+
+    assert analysis.status is PressureAnalysisStatus.INVALID
+    assert not analysis.pressure_budget_complete
+    assert analysis.critical_path_pressure_loss_inwg is None
+    assert any(item.code == "path_pressure_overflow" for item in analysis.diagnostics)
+    assert all(
+        item.total_loss_inwg is None or math.isfinite(item.total_loss_inwg)
+        for item in analysis.terminal_paths
+    )
+
+
+def test_explicit_return_critical_path_follows_grille_to_fan_direction():
+    from duct_design.network.pressure_analysis import (
+        PressureAnalysisStatus,
+        analyze_critical_path,
+    )
+
+    network = DuctNetwork(
+        network_id="RETURN-PRESSURE",
+        network_type=NetworkType.RETURN,
+        nodes=(
+            DuctNode("GRILLE", NodeType.TERMINAL),
+            DuctNode("FAN", NodeType.END),
+        ),
+        segments=(
+            DuctNetworkSegment("RET-1", "GRILLE", "FAN", 30, fitting_k=0.5),
+        ),
+        terminals=(
+            DuctTerminal("RG-1", "GRILLE", 500, pressure_loss_inwg=0.03),
+        ),
+        source_node_id="FAN",
+        sink_node_id="FAN",
+    )
+    result = calculate_duct_network(network, _options())
+    analysis = analyze_critical_path(network, result)
+
+    assert result.validation.is_valid
+    assert analysis.status is PressureAnalysisStatus.COMPLETE
+    assert analysis.pressure_budget_complete
+    assert analysis.critical_terminal_id == "RG-1"
+    assert analysis.critical_path_segment_ids == ("RET-1",)
+    assert analysis.critical_path_pressure_loss_inwg == pytest.approx(
+        result.segments[0].sizing_result.total_modeled_loss_inwg + 0.03
+    )

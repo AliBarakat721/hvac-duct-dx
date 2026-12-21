@@ -48,12 +48,14 @@ def test_qt_preview_renders_generated_geometry_and_fitting_schedule():
     package = _package()
     widget = RoutedDuctPreviewWidget()
     widget.set_package(package)
-    assert len(widget.scene.items()) == len(package.geometry.entities)
+    assert len(widget.scene.items()) == sum(
+        entity.geometry_kind != "TEXT" for entity in package.geometry.entities
+    )
     assert widget.schedule.rowCount() == len(package.fitting_schedule)
-    assert widget.schedule.columnCount() == 11
+    assert widget.schedule.columnCount() == 14
     if package.fitting_schedule:
-        assert widget.schedule.item(0, 6).text() == "NOT_RUN"
-        assert "has not been run" in widget.schedule.item(0, 10).text().lower()
+        assert widget.schedule.item(0, 9).text() == "NOT_RUN"
+        assert "has not been run" in widget.schedule.item(0, 13).text().lower()
     assert "read-only plan preview" in widget.status.text().lower()
     widget.close()
     app.processEvents()

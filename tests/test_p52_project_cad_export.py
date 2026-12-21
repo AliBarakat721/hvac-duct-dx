@@ -1018,6 +1018,54 @@ def test_snapshot_builder_preserves_multiple_canonical_rooms_holes_and_is_determ
     assert service.to_dict() == before
 
 
+def test_snapshot_builder_promotes_p4_terminal_pressure_loss_evidence():
+    service = _builder_room_service()
+    room_id = service.list_rooms("SYS-1")[0].project_room_id
+    registry = _builder_registry(
+        _builder_relationship(
+            RelationshipType.ROOM_TERMINAL,
+            room_id=room_id,
+            system_id="SYS-1",
+            terminal_id="T-1",
+            air_terminal_id="DIFF-1",
+            air_terminal_kind=AirTerminalKind.DIFFUSER,
+        ),
+        _builder_relationship(
+            RelationshipType.TERMINAL_NETWORK,
+            system_id="SYS-1",
+            terminal_id="T-1",
+            network_id="SUP-1",
+            node_id="SUP-1-N1",
+        ),
+    )
+    network = _builder_network("SUP-1", "SUPPLY", room_id, "T-1")
+    network["terminals"][0].update({
+        "pressure_loss_inwg": 0.05,
+        "pressure_loss_provenance": {
+            "source": "manufacturer_submittal",
+            "reference": "DIFF-1",
+        },
+    })
+    snapshot = build_project_cad_export_snapshot(
+        project_room_service=service,
+        project_relationships=registry,
+        p4_state={
+            "networks": {
+                "SUP-1": {
+                    "system_id": "SYS-1",
+                    "network": network,
+                },
+            },
+        },
+    )
+    terminal = snapshot.terminals[0]
+    assert terminal.pressure_loss_inwg == 0.05
+    assert terminal.pressure_loss_provenance == {
+        "source": "manufacturer_submittal",
+        "reference": "DIFF-1",
+    }
+
+
 def test_snapshot_builder_reports_project_identity_conflicts_without_selecting_one():
     service = _builder_room_service(project_key="project-a")
     registry = _builder_registry(project_key="project-b")

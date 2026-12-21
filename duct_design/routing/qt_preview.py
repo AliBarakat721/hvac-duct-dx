@@ -15,6 +15,9 @@ from PySide6.QtWidgets import (
 )
 
 from duct_design.routing.cad_package import (
+    P6_CLEARANCE_ENVELOPE_LAYER,
+    P6_CLEARANCE_HOLE_LAYER,
+    P6_CLEARANCE_OBSTACLE_LAYER,
     RETURN_OUTLINE_LAYER,
     SUPPLY_OUTLINE_LAYER,
     RoutedCadPackage,
@@ -38,9 +41,10 @@ class RoutedDuctPreviewWidget(QWidget):
         self.view.setMinimumHeight(280)
         self.status = QLabel("No routed duct package loaded.")
         self.status.setWordWrap(True)
-        self.schedule = QTableWidget(0, 11, self)
+        self.schedule = QTableWidget(0, 14, self)
         self.schedule.setHorizontalHeaderLabels((
-            "Fitting ID", "Type", "Node", "Segments", "Location (m)",
+            "Fitting ID", "Type", "Node", "Connected segments",
+            "Inlet segment", "Outlet segment", "Branch segment", "Location (m)",
             "Topology status", "Resolver status", "ASHRAE key", "K",
             "ΔP (Pa)", "Engineering explanation",
         ))
@@ -69,6 +73,8 @@ class RoutedDuctPreviewWidget(QWidget):
         self._package = package
         self.scene.clear()
         for entity in package.geometry.entities:
+            if entity.geometry_kind == "TEXT":
+                continue
             path = QPainterPath()
             first_x, first_y = entity.points_m[0]
             path.moveTo(first_x, -first_y)
@@ -76,7 +82,16 @@ class RoutedDuctPreviewWidget(QWidget):
                 path.lineTo(x, -y)
             if entity.closed:
                 path.closeSubpath()
-            if entity.layer == SUPPLY_OUTLINE_LAYER:
+            if entity.layer == P6_CLEARANCE_OBSTACLE_LAYER:
+                pen = QPen(QColor("#c0392b"), 0.02, Qt.PenStyle.DashLine)
+                brush = QBrush(QColor(192, 57, 43, 28))
+            elif entity.layer == P6_CLEARANCE_HOLE_LAYER:
+                pen = QPen(QColor("#c0392b"), 0.015, Qt.PenStyle.DotLine)
+                brush = QBrush(Qt.BrushStyle.NoBrush)
+            elif entity.layer == P6_CLEARANCE_ENVELOPE_LAYER:
+                pen = QPen(QColor("#d39e00"), 0.015, Qt.PenStyle.DashLine)
+                brush = QBrush(Qt.BrushStyle.NoBrush)
+            elif entity.layer == SUPPLY_OUTLINE_LAYER:
                 pen = QPen(QColor("#238b57"), 0.015)
                 brush = QBrush(QColor(35, 139, 87, 45))
             elif entity.layer == RETURN_OUTLINE_LAYER:
@@ -98,6 +113,9 @@ class RoutedDuctPreviewWidget(QWidget):
                 fitting.fitting_type,
                 fitting.node_id or "—",
                 ", ".join(fitting.connected_segment_ids),
+                fitting.inlet_segment_id or "—",
+                fitting.outlet_segment_id or "—",
+                fitting.branch_segment_id or "—",
                 f"({fitting.location_m[0]:.3f}, {fitting.location_m[1]:.3f})",
                 fitting.status,
                 resolution.status if resolution else "NOT_RUN",
@@ -108,7 +126,7 @@ class RoutedDuctPreviewWidget(QWidget):
             )
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(str(value))
-                if column == 10:
+                if column == 13:
                     cell.setToolTip(str(value))
                 self.schedule.setItem(row, column, cell)
         self.schedule.resizeRowsToContents()
@@ -118,7 +136,9 @@ class RoutedDuctPreviewWidget(QWidget):
             self.view.fitInView(self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
         resolved = sum(item.fitting_input is not None for item in package.fitting_resolutions)
         self.status.setText(
-            f"Read-only plan preview: {len(package.geometry.entities)} CAD entities; "
+            f"PRELIMINARY - NOT FOR CONSTRUCTION. Read-only plan preview with "
+            f"duct width/clearance envelopes and registered obstacles: "
+            f"{len(package.geometry.entities)} CAD entities; "
             f"{len(package.fitting_schedule)} fitting schedule entries; "
             f"{resolved}/{len(package.fitting_schedule)} fitting loss result(s) resolved. "
             "ASHRAE coefficients remain provisional; this view is not fabrication approval."
