@@ -8,6 +8,7 @@ from typing import Any, Mapping
 
 class DiffuserSelectionStatus(StrEnum):
     SELECTED = "selected"
+    PRELIMINARY = "preliminary"
     NO_CANDIDATE = "no_candidate"
     INVALID_REQUEST = "invalid_request"
     AIRFLOW_MISMATCH = "airflow_mismatch"

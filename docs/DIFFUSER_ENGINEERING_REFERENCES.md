@@ -50,7 +50,7 @@ of copyrighted handbook or manufacturer tables.
    distance and band/rounding information. A colour-coded NC band is not a
    numeric sound-power value.
 
-## Pressure policy implemented in Phase 4
+## Shared pressure policy implemented in Legacy and Phase 4
 
 - hard_limit: an explicit project/engineer limit is mandatory. A candidate
   passes only when a verified pressure value exists in the requested basis
@@ -63,27 +63,50 @@ of copyrighted handbook or manufacturer tables.
 - Basis is explicit: total and static are not interchangeable. Static
   pressure is usable only when the record carries a static value and explicit
   verified-basis flag. No conversion is guessed.
-- There is no universal ASHRAE diffuser pressure cap. The old default
-  0.20 in.w.g. is retained only as a legacy compatibility input until the
-  legacy UI/API can be migrated; it is not documented as an ASHRAE limit.
+- There is no universal ASHRAE diffuser pressure cap. The undocumented
+  0.20 in.w.g. default has been removed from Legacy supply and return selector
+  APIs. New UI projects default to `unspecified`; the pressure target is
+  enabled only for hard-limit or preference mode. Existing project files
+  without a mode default to `hard_limit` to preserve their previously saved
+  explicit 0.20 in.w.g. setting.
+- The shared resolver is used by Legacy and Phase 4. Legacy retains a
+  non-compliant candidate for diagnosis in non-strict mode, but sets
+  `pressure_ok=False` and the engineering-compliance gate fails; Phase 4
+  removes hard-limit failures from the selectable candidate set. Both engines
+  therefore agree on the pressure pass/fail decision even though their
+  diagnostic candidate lists differ.
+- The Legacy return-CCD selector uses the same pressure policy and printed-CFM
+  interpolation. The UI persists the pressure mode per project and includes
+  it in the cached-selection fingerprint.
+- A printed circular NC `<20` is treated as a conservative 20.0 upper bound
+  (with an explicit provenance flag) in both engines; it is not represented as
+  a measured NC of exactly 20.
 
 ## Project data status and limits
 
 The current Al-Andalosia normalized records label the catalog pressure field
-as total pressure and retain printed page references and verification status.
-Those points are transcribed and still require manufacturer confirmation.
-The application must not elevate them to verified manufacturer data merely
-because they are parsed into Python records.
+as total pressure, carry printed page references, source PDF SHA-256, and
+explicit NC/throw verification flags. They remain transcribed rather than
+supplier-verified. The Legacy and Phase 4 engines now interpolate against the
+same manufacturer-printed CFM axis; NC uses the worse adjacent catalog
+endpoint. The original geometric-area-derived square airflow remains available
+as an audit field, not as the operating-curve x-axis.
 
 The Phase 4 selection service continues to fail closed on unverified operating
 points. This is intentional. Test fixtures with verified fields exercise the
 selection policy but are not production catalog data.
 
-The Legacy calculator still exposes its historical 0.20 in.w.g. default and
-its non-strict warning/ranking behavior for compatibility. It is not yet
-migrated to the new explicit request contract; do not assume Legacy and Phase 4
-have identical pressure decision semantics until that adapter migration and
-cross-engine characterization tests are completed.
+Legacy and Phase 4 now share the explicit pressure request contract and
+cross-engine pressure decision tests. Legacy uses the shared resolver in
+supply and return selection, and project UI/cache state carries the selected
+mode. Legacy can still retain a hard-limit failure as a diagnostic fallback in
+non-strict mode, but it cannot report that candidate as pressure-compliant.
+The catalog's printed throw definitions conflict between pp.3 and 10 and
+do not establish a verified T50 (50 FPM) basis. Legacy's T50/L result is therefore
+a provisional screening proxy only; a 0.25 m/s-to-fpm unit conversion does not
+verify the supplier's test velocity. Engineering compliance remains false until
+the throw basis, complete operating-point data, NC basis, and actual ADPI evidence
+are verified. 3SCD directional evidence is additionally incomplete.
 
 ## Sources consulted online
 
@@ -91,6 +114,15 @@ cross-engine characterization tests are completed.
 - Price Industries Air Distribution Engineering Guide (above): https://priceindustries.com/wp-content/uploads/Assets/literature/engineering-design-guides/air-distribution-engineering-guide.pdf
 - Titus Diffusers Catalog 2025 (above): https://www.titus-hvac.com/file/13193/Diffusers_Catalog_2025.pdf
 - ASHRAE Standards titles/purposes/scopes: https://www.ashrae.org/technical-resources/standards-and-guidelines/titles-purposes-and-scopes
+
+## Manufacturer source identity
+
+The Al-Andalosia diffuser source used by the normalized catalog is identified
+by SHA-256 `c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09`.
+The PDF binary is not committed to the repository pending redistribution-rights
+confirmation; `extracted/catalog_diffuser.txt` and the source hash remain in
+repo for traceability. No static-pressure measurements are present in this
+source table.
 
 ## Remaining engineering approval
 
@@ -100,3 +132,21 @@ manufacturer performance table, pressure basis, acoustic basis, throw terminal
 velocity, effective/free/neck area definition, and applicable test standard.
 A qualified HVAC engineer must approve the applicability to the actual room,
 supply-air temperature, ceiling, obstructions, outlet arrangement and system.
+
+
+## Throw equation and NC interpretation
+
+For supported ceiling outlets, the application uses the ASHRAE Fundamentals Chapter 20 Zone 3 centerline-velocity correlation:
+
+\[
+V_x = K_{c3}\,\frac{Q}{X\sqrt{A_o}}
+\qquad\Longleftrightarrow\qquad
+X = K_{c3}\,\frac{Q}{V_x\sqrt{A_o}}
+\]
+
+where (Q) is airflow per diffuser, (A_o) is the documented outlet/neck area basis, (X) is throw to the selected terminal centerline velocity, and (V_x) is that target velocity. The application evaluates 50, 100, and 150 fpm screening throws. It does not substitute manufacturer AK for neck area and does not label this Zone 3 estimate as ADPI or a manufacturer-certified throw.
+
+Printed `NC <20` remains an upper bound (numeric 20.0 with an explicit flag), not an exact measured NC value. The UI, project data, and reports preserve the bound notation and mark compliance preliminary when the requested limit cannot be established.
+
+
+ASHRAE's Zone 3 discussion also cautions that the 50 fpm terminal point can fall in Zone 4. When the calculated point is in Zone 4, the cited accepted practice is to reduce the calculated throw by 30%. HVAC Duct DX now surfaces this warning for 50 fpm screening results; it does **not** apply the reduction automatically because the Zone 3/Zone 4 boundary is not inferred from the current room model. The engineer must verify applicability before using the throw for layout.

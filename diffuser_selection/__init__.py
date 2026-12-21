@@ -10,6 +10,7 @@ from .pressure_policy import (
     PressureBasis,
     PressureLimitMode,
     assess_pressure,
+    resolve_pressure_limit_mode,
 )
 from .service import (
     DiffuserCatalogRegistry,
@@ -23,6 +24,7 @@ __all__ = [
     "PressureBasis",
     "PressureLimitMode",
     "assess_pressure",
+    "resolve_pressure_limit_mode",
     "DiffuserCatalogRegistry",
     "DiffuserSelectionRequest",
     "DiffuserSelectionResult",

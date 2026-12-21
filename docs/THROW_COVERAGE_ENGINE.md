@@ -111,7 +111,19 @@ not modeled. Room origins and grid dimensions are validated.
 - Cone spread and 3D voxel coverage: geometric approximations.
 - Vector momentum: ideal-mixing screening approximation, not CFD.
 
-No manufacturer catalog data or legacy selection calculation is modified.
+The generic Zone 3 screen remains separate from manufacturer throw curves and
+does not approve a product. The Legacy selection path has since been aligned
+with Phase 4 on the manufacturer-printed CFM axis and conservative NC bracket
+interpolation. Both engines use the same explicit total/static pressure policy.
+Legacy T50/L still consumes the catalog's min/max throw endpoints only as a
+provisional screening approximation: the source's published endpoints are not
+validated as T50/T100 ratings, so `throw_basis_verified` remains false and the
+Legacy engineering-compliance gate cannot approve the result. Phase 4's generic
+Zone 3 estimate remains an informational ASHRAE reference, not a replacement
+for the manufacturer curve. The 3SCD table still lacks side-b airflow and its
+second throw-range direction label is ambiguous; it remains unsupported by
+automatic three-way coverage approval.
+
 Do not enable automatic ADPI or comfort decisions from geometric coverage.
 
 

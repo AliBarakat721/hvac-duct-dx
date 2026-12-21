@@ -631,13 +631,15 @@ class DiffuserLayoutWorker(QThread):
             ranked = rank_options(
                 s["cfm"], application=s["app_key"], catalog=catalog,
                 max_nc=s["max_nc"], max_dp_inwg=s["max_dp"], room=room,
-                sensible_load_btuh=s["sensible_load_btuh"], top=24)
+                sensible_load_btuh=s["sensible_load_btuh"],
+                pressure_limit_mode=s.get("pressure_limit_mode"), top=24)
             if self.isInterruptionRequested():
                 return
             layout = select_layout_for_geometry(
                 geometry, s["cfm"], application=s["app_key"], catalog=catalog,
                 max_nc=s["max_nc"], max_dp_inwg=s["max_dp"],
                 sensible_load_btuh=s["sensible_load_btuh"],
+                pressure_limit_mode=s.get("pressure_limit_mode"),
                 selected_option_index=s["selected_option_index"],
                 selected_option_key=s.get("selected_option_key"),
                 cancel_check=self.isInterruptionRequested)
@@ -671,7 +673,8 @@ class DiffuserLayoutWorker(QThread):
                 quantity_options = rank_options(
                     s["cfm"], application=s["app_key"], catalog=[quantity_model],
                     max_nc=s["max_nc"], max_dp_inwg=s["max_dp"], room=room,
-                    sensible_load_btuh=s["sensible_load_btuh"], top=24)
+                    sensible_load_btuh=s["sensible_load_btuh"],
+                    pressure_limit_mode=s.get("pressure_limit_mode"), top=24)
                 if self.isInterruptionRequested():
                     return
                 quantity_option_keys = [
@@ -825,8 +828,12 @@ class DiffuserCandidateComparisonDialog(QDialog):
             if nc_limit is None:
                 nc_limit = rationale.get("room_nc_limit")
             nc_ok = (
-                nc_limit is None
-                or candidate.nc_estimated <= float(nc_limit) + 1e-9)
+                not candidate.nc_is_upper_bound
+                and (
+                    nc_limit is None
+                    or candidate.nc_estimated <= float(nc_limit) + 1e-9
+                )
+            )
             table4_warnings = [
                 warning for warning in warnings
                 if "Table 4" in warning or warning.startswith("Supply ΔT ")
@@ -851,7 +858,8 @@ class DiffuserCandidateComparisonDialog(QDialog):
                 f"{candidate.cfm_per_unit:,.0f}",
                 f"{candidate.neck_velocity_fpm:,.0f}",
                 f"{candidate.pressure_drop_inwg:.3f} ({'Pass' if candidate.pressure_ok else 'Review'})",
-                f"{candidate.nc_estimated:.0f} ({'Pass' if nc_ok else 'Review'})",
+                f"{candidate.nc_label or format(candidate.nc_estimated, '.0f')} "
+                f"({'Pass' if nc_ok else 'Review'})",
                 (f"{candidate.adpi_ratio_min:.2f}–{candidate.adpi_ratio:.2f} "
                  f"({'Pass' if candidate.adpi_ok else 'Review'}; band {band[0]}–{band[1]})"),
                 table4_status,
@@ -1156,6 +1164,7 @@ class App(QMainWindow):
             "diffuser_type": self.diff_type_combo.currentText(),
             "diffuser_max_nc": float(self.diff_max_nc.value()),
             "diffuser_max_dp_inwg": float(self.diff_max_dp.value()),
+            "diffuser_pressure_mode": str(self.diff_pressure_mode.currentData()),
             "energy_hours_per_year": int(self.hours_per_year.value()),
             "energy_tariff": self.tariff.text(),
             "energy_currency": self.currency_sym.text(),
@@ -3512,6 +3521,11 @@ class App(QMainWindow):
             if widget.findText(settings[key]) < 0:
                 raise ProjectFileError(
                     f"Unsupported project setting {key}: {settings[key]!r}.")
+        pressure_mode = settings.get("diffuser_pressure_mode")
+        if pressure_mode is not None and pressure_mode not in {
+                "unspecified", "hard_limit", "preference"}:
+            raise ProjectFileError(
+                f"Unsupported project setting diffuser_pressure_mode: {pressure_mode!r}.")
         for key, widget in (
                 ("diffuser_max_nc", self.diff_max_nc),
                 ("diffuser_max_dp_inwg", self.diff_max_dp),
@@ -3550,6 +3564,17 @@ class App(QMainWindow):
                     widget.setValue(settings[key])
             finally:
                 widget.blockSignals(False)
+        mode = settings.get("diffuser_pressure_mode") or "hard_limit"
+        self.diff_pressure_mode.blockSignals(True)
+        try:
+            index = self.diff_pressure_mode.findData(mode)
+            if index < 0:
+                raise ProjectFileError(
+                    f"Unsupported diffuser pressure mode: {mode!r}.")
+            self.diff_pressure_mode.setCurrentIndex(index)
+            self.diff_max_dp.setEnabled(mode != "unspecified")
+        finally:
+            self.diff_pressure_mode.blockSignals(False)
 
     def _validate_project_selection_inputs(self, inputs):
         for key, widget in (
@@ -6502,6 +6527,7 @@ class App(QMainWindow):
             self.diff_height,
             self.diff_max_nc,
             self.diff_max_dp,
+            self.diff_pressure_mode,
             self.diff_return_cfm,
             self.diff_vcd_width_mm,
             self.diff_vcd_height_mm,
@@ -6547,6 +6573,17 @@ class App(QMainWindow):
             self.diff_max_nc.setValue(float(ds.get("max_nc") or 0.0))
             self.diff_max_dp.setValue(float(
                 ds.get("max_dp") if ds.get("max_dp") is not None else 0.20))
+            saved_pressure_mode = ds.get("pressure_limit_mode")
+            if saved_pressure_mode is None:
+                saved_pressure_mode = (
+                    "hard_limit" if ds.get("max_dp") is not None
+                    else "unspecified"
+                )
+            pressure_mode_index = self.diff_pressure_mode.findData(saved_pressure_mode)
+            self.diff_pressure_mode.setCurrentIndex(
+                pressure_mode_index if pressure_mode_index >= 0
+                else self.diff_pressure_mode.findData("hard_limit"))
+            self.diff_max_dp.setEnabled(saved_pressure_mode != "unspecified")
         finally:
             for widget, was_blocked in previous_signal_states:
                 widget.blockSignals(was_blocked)
@@ -6858,7 +6895,24 @@ class App(QMainWindow):
                 raise ValueError(
                     f"No P4 diffuser family maps to {self.diff_type_combo.currentText()!r}.")
             max_nc_value = float(self.diff_max_nc.value())
-            max_nc = max_nc_value if max_nc_value > 0 else None
+            from diffuser_calculator import APPLICATION_NC
+            app_map = {
+                "Office (Private)": "office_priv", "Office (Open Plan)": "office_open",
+                "Conference / Meeting": "conference", "Classroom": "classroom",
+                "Hospital / Clinic": "hospital", "Residential": "residential",
+                "Retail / Showroom": "retail", "Industrial": "industrial",
+                "Server Room": "server_room",
+            }
+            app_key = app_map.get(self.diff_app_combo.currentText(), "office_priv")
+            max_nc = (
+                max_nc_value if max_nc_value > 0
+                else APPLICATION_NC.get(app_key, 35)
+            )
+            pressure_mode = self.diff_pressure_mode.currentData()
+            pressure_limit = (
+                None if pressure_mode == "unspecified"
+                else float(self.diff_max_dp.value())
+            )
             from integration.p4_dependency_coordinator import invalidate_for_diffuser_change
 
             for allocation in target_allocations:
@@ -6887,7 +6941,9 @@ class App(QMainWindow):
                         allocation.room_required_airflow_cfm),
                     family=family,
                     max_nc=max_nc,
-                    max_pressure_drop_inwg=float(self.diff_max_dp.value()),
+                    max_pressure_drop_inwg=pressure_limit,
+                    pressure_basis="total",
+                    pressure_limit_mode=pressure_mode,
                 ))
         except (KeyError, TypeError, ValueError, IndexError, RuntimeError) as exc:
             self._show_p4_diffuser_error(sys_name, str(exc))
@@ -6898,6 +6954,12 @@ class App(QMainWindow):
         for result in results:
             record_p4_diffuser_result(self._p4_state, result)
         self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
+        is_preliminary = any(
+            result.dependency_status == "PRELIMINARY"
+            or str(getattr(result.diffuser_result.status, "value", result.diffuser_result.status))
+            == "preliminary"
+            for result in results
+        )
         total_quantity = sum(result.diffuser_result.quantity for result in results)
         total_allocated = sum(result.allocated_room_airflow_cfm for result in results)
         models = {result.diffuser_result.model_id for result in results}
@@ -6917,7 +6979,8 @@ class App(QMainWindow):
                 f"{room_result.allocated_room_airflow_cfm:,.0f} allocated CFM "
                 f"({selected.airflow_per_diffuser_cfm:,.0f} CFM each); "
                 f"catalog ΔP {selected.pressure_drop_inwg if selected.pressure_drop_inwg is not None else '—'} "
-                f"in.wg; NC {selected.nc_numeric if selected.nc_numeric is not None else '—'}"
+                f"in.wg; NC "
+                f"{('<' + format(selected.nc_numeric, '.0f')) if selected.candidate.get('nc_numeric_is_upper_bound') and selected.nc_numeric is not None else (selected.nc_numeric if selected.nc_numeric is not None else '—')}"
             )
             screening = selected.candidate.get("air_distribution_screening", {})
             if screening.get("status") == "screened":
@@ -6962,9 +7025,10 @@ class App(QMainWindow):
         item = self.cart[sys_name]
         item["diffuser_selection"] = {
             "success": True,
-            "status": "p4_catalog_selected",
+            "status": "p4_preliminary" if is_preliminary else "p4_catalog_selected",
             "calculation_source": "P4",
-            "engineering_compliant": None,
+            "engineering_compliant": False if is_preliminary else None,
+            "approval_status": "NOT_APPROVED" if is_preliminary else "PENDING_ENGINEERING_REVIEW",
             "model": model_summary,
             "size": size_summary or "—",
             "qty": total_quantity,
@@ -6974,7 +7038,10 @@ class App(QMainWindow):
             "nc": next(iter(nc_values)) if len(nc_values) == 1 else None,
             "t50_ft": 0.0,
             "positions": [],
-            "warnings": [
+            "warnings": ([
+                "PRELIMINARY - NOT APPROVED: catalog evidence is incomplete or unverified. "
+                "This candidate is for comparison only and is not a confirmed diffuser selection."
+            ] if is_preliminary else []) + [
                 "P4 includes generic ASHRAE Zone 3 throw screening only; actual jet trajectory, "
                 "spatial placement, and ADPI still require separate validation."
             ] + [warning for result in results
@@ -6990,13 +7057,15 @@ class App(QMainWindow):
             "room_h_ft": float(self.diff_height.value()),
             "type_label": self.diff_type_combo.currentText(),
             "max_nc": max_nc,
-            "max_dp": float(self.diff_max_dp.value()),
+            "max_dp": pressure_limit,
+            "pressure_limit_mode": pressure_mode,
         }
         self.diff_model_name.setText(
-            f"P4 catalog selection: {total_quantity} diffuser(s) across "
-            f"{len(results)} room(s)")
+            f"P4 {'preliminary comparison' if is_preliminary else 'catalog selection'}: "
+            f"{total_quantity} diffuser(s) across {len(results)} room(s)")
         self.diff_metrics_lbl.setText(
-            "<b>P4 allocation-based diffuser selection</b><br>"
+            ("<b>P4 PRELIMINARY comparison - NOT APPROVED</b><br>" if is_preliminary
+             else "<b>P4 allocation-based diffuser selection</b><br>")
             + "<br>".join(room_lines)
             + "<br><b>ASHRAE throw values are screening estimates only; actual jet trajectory, spatial layout and ADPI are not calculated.</b>")
         self._populate_diffuser_candidate_choices([], 0)
@@ -7008,11 +7077,16 @@ class App(QMainWindow):
         self._set_diffuser_canvas_data(
             max(float(self.diff_width.value()), 1.0),
             max(float(self.diff_length.value()), 1.0), [], 0.0,
-            "P4 catalog selection")
+            "P4 preliminary comparison" if is_preliminary else "P4 catalog selection")
         self._mark_project_dirty()
         self._render_diffusers_summary_table()
         self.status.setText(
-            f"P4 diffuser selection saved for {sys_name}; spatial layout review remains required.")
+            (
+                f"P4 preliminary candidates displayed for {sys_name}; no selection was approved "
+                "and downstream duct design remains blocked until verification."
+            ) if is_preliminary else
+            f"P4 diffuser selection saved for {sys_name}; spatial layout review remains required."
+        )
         return True, results
 
     def _show_p4_diffuser_error(self, sys_name, message):
@@ -7112,6 +7186,11 @@ class App(QMainWindow):
         selected_index = int(previous.get("selected_option_index", 0) or 0)
         selected_key = previous.get("selected_option_key")
         max_nc_value = self.diff_max_nc.value()
+        pressure_mode = self.diff_pressure_mode.currentData()
+        max_dp = (
+            None if pressure_mode == "unspecified"
+            else float(self.diff_max_dp.value())
+        )
         snapshot = {
             "vertices": tuple(tuple(point) for point in geometry.vertices),
             "height_m": geometry.height_m,
@@ -7120,7 +7199,8 @@ class App(QMainWindow):
             "app_key": app_key,
             "type_label": self.diff_type_combo.currentText(),
             "max_nc": max_nc_value if max_nc_value > 0 else None,
-            "max_dp": self.diff_max_dp.value(),
+            "max_dp": max_dp,
+            "pressure_limit_mode": pressure_mode,
             "selected_option_index": selected_index,
             "selected_option_key": selected_key,
         }
@@ -7131,7 +7211,7 @@ class App(QMainWindow):
              "height_m": geometry.height_m},
             snapshot["type_label"], snapshot["app_key"],
             snapshot["max_nc"], snapshot["max_dp"], selected_index,
-            selected_key)
+            selected_key, pressure_mode)
         self._cancel_diffuser_worker()
         previous = getattr(self, "_diffuser_worker", None)
         if previous is not None and previous.isRunning():
@@ -7264,7 +7344,11 @@ class App(QMainWindow):
         catalog = get_catalog(type_label)
         max_nc_val = self.diff_max_nc.value()
         max_nc = max_nc_val if max_nc_val > 0 else None
-        max_dp = self.diff_max_dp.value()
+        pressure_mode = self.diff_pressure_mode.currentData()
+        max_dp = (
+            None if pressure_mode == "unspecified"
+            else float(self.diff_max_dp.value())
+        )
         return_cfm = self.diff_return_cfm.value()
         item["return_cfm"] = return_cfm
 
@@ -7301,6 +7385,7 @@ class App(QMainWindow):
             return_selection = select_return_diffusers(
                 return_cfm, application=app_key, max_nc=max_nc,
                 max_dp=max_dp, ceiling_height_ft=h_ft,
+                pressure_limit_mode=pressure_mode,
                 floor_area_ft2=(
                     m2_to_ft2(geometry.area_m2) if geometry.is_valid
                     else None))
@@ -7320,6 +7405,12 @@ class App(QMainWindow):
                 "dp_inwg": return_selection.pressure_drop_inwg,
                 "nc": return_selection.nc,
                 "nc_label": return_selection.nc_label,
+                "pressure_basis": return_selection.pressure_basis,
+                "pressure_policy_basis": return_selection.pressure_assessment.basis.value,
+                "pressure_limit_mode": return_selection.pressure_assessment.mode.value,
+                "pressure_limit_inwg": return_selection.pressure_assessment.limit_inwg,
+                "pressure_comparable": return_selection.pressure_assessment.comparable,
+                "pressure_compliant": return_selection.pressure_assessment.compliant,
                 "cfm": return_cfm,
                 "warnings": list(return_selection.warnings),
             }
@@ -7359,7 +7450,8 @@ class App(QMainWindow):
                     cfm, application=app_key, catalog=catalog,
                     max_nc=max_nc, max_dp_inwg=max_dp,
                     room=room_layout_from_geometry(geometry),
-                    sensible_load_btuh=sensible_load_btuh, top=8))
+                    sensible_load_btuh=sensible_load_btuh,
+                    pressure_limit_mode=pressure_mode, top=8))
             if precomputed is not None:
                 self._diffuser_quantity_option_keys = set(
                     precomputed.get("quantity_option_keys", []))
@@ -7510,6 +7602,7 @@ class App(QMainWindow):
                     key: previous_selection[key]
                     for key in (
                         "app_key", "type_label", "max_nc", "max_dp",
+                        "pressure_limit_mode",
                         "room_w_ft", "room_l_ft", "room_h_ft",
                     )
                     if key in previous_selection
@@ -7536,7 +7629,7 @@ class App(QMainWindow):
         input_signature = selection_input_signature(
             cfm, sensible_load_btuh, geometry_signature, type_label,
             app_key, max_nc, max_dp, selected_option_index,
-            selected_option_key)
+            selected_option_key, pressure_mode)
         self.diff_apply_fallback_btn.setEnabled(False)
         cached_layout = None
         saved_diffusers = (cad_room.get("diffusers", []) or []
@@ -7566,7 +7659,8 @@ class App(QMainWindow):
                 room=room_layout_from_geometry(geometry),
                 application=app_key, catalog=evaluation_catalog,
                 max_nc=max_nc,
-                max_dp_inwg=max_dp, sensible_load_btuh=sensible_load_btuh)
+                max_dp_inwg=max_dp, sensible_load_btuh=sensible_load_btuh,
+                pressure_limit_mode=pressure_mode)
             configured_nc = (
                 max_nc if max_nc is not None and max_nc > 0
                 else APPLICATION_NC.get(app_key, 35))
@@ -7608,6 +7702,7 @@ class App(QMainWindow):
                 geometry, cfm, application=app_key, catalog=catalog,
                 max_nc=max_nc, max_dp_inwg=max_dp,
                 sensible_load_btuh=sensible_load_btuh,
+                pressure_limit_mode=pressure_mode,
                 selected_option_index=selected_option_index,
                 selected_option_key=selected_option_key)
             failure_kind = layout.failure_kind
@@ -7700,6 +7795,7 @@ class App(QMainWindow):
                 "selected_option_index": selected_option_index,
                 "selected_option_key": selected_option_key,
                 "max_nc": max_nc_val, "max_dp": max_dp,
+                "pressure_limit_mode": pressure_mode,
                 "is_cad": cad_room is not None,
                 "fallback_available": fallback,
                 "fallback_accepted": False,
@@ -7816,6 +7912,7 @@ class App(QMainWindow):
             "qty": layout.placed_quantity, "cfm_each": sel.cfm_per_unit,
             "v_fpm": sel.neck_velocity_fpm,
             "dp_inwg": sel.pressure_drop_inwg, "nc": sel.nc_estimated,
+             "nc_label": sel.nc_label, "nc_is_upper_bound": sel.nc_is_upper_bound,
             "pressure_ok": sel.pressure_ok,
             "t50_ft": sel.throw_t50_ft, "t100_ft": sel.throw_t100_ft,
             "spacing_max_ft": sel.spacing_max_ft, "ach": room_ach,
@@ -7834,6 +7931,7 @@ class App(QMainWindow):
             "room_w_ft": w_ft, "room_l_ft": l_ft, "room_h_ft": h_ft,
             "app_key": app_key, "type_label": type_label,
             "max_nc": max_nc_val, "max_dp": max_dp,
+            "pressure_limit_mode": pressure_mode,
             "warnings": list(layout.warnings), "errors": [],
             "geometry_signature": geometry_signature,
             "wall_clearance_ok": layout.wall_clearance_ok,
@@ -7873,7 +7971,7 @@ class App(QMainWindow):
             f"<b>CFM / unit:</b> {sel.cfm_per_unit:,.0f} CFM &nbsp;|&nbsp; "
             f"<b>Neck Velocity:</b> {sel.neck_velocity_fpm:,.0f} FPM &nbsp;|&nbsp; "
             f"<b>ΔP:</b> {sel.pressure_drop_inwg:.4f} in.wg &nbsp;|&nbsp; "
-            f"<b>Sound:</b> NC {sel.nc_estimated:.0f} dB<br>"
+            f"<b>Sound:</b> NC {sel.nc_label or format(sel.nc_estimated, '.0f')}<br>"
             f"<b>Throw (T100-T50):</b> {sel.throw_t100_ft:.1f} – "
             f"{sel.throw_t50_ft:.1f} ft &nbsp;|&nbsp; "
             f"<b>ACH:</b> {room_ach:.1f} &nbsp;|&nbsp; "
@@ -8055,7 +8153,10 @@ class App(QMainWindow):
                 type_label=selection.get("type_label", ""),
                 application=selection.get("app_key", "office_priv"),
                 max_nc=(float(selection.get("max_nc") or 0) or None),
-                max_dp_inwg=float(selection.get("max_dp", 0.20) or 0.20))
+                max_dp_inwg=(
+                    float(selection["max_dp"]) if selection.get("max_dp") is not None
+                    else None),
+                pressure_limit_mode=selection.get("pressure_limit_mode"))
             if not selection_signatures_match(
                     selection.get("input_signature"), expected_signature):
                 reason = "Fallback inputs are stale; recalculate before accepting."
@@ -8527,8 +8628,17 @@ class App(QMainWindow):
         app_key = selection.get("app_key", "office_priv")
         type_label = selection.get("type_label", "Circular")
         max_nc = selection.get("max_nc") or None
+        pressure_mode = selection.get("pressure_limit_mode")
+        if pressure_mode is None:
+            pressure_mode = (
+                "hard_limit" if selection.get("max_dp") is not None
+                else "unspecified"
+            )
         max_dp_value = selection.get("max_dp", 0.20)
-        max_dp = float(0.20 if max_dp_value is None else max_dp_value)
+        max_dp = (
+            None if pressure_mode == "unspecified"
+            else float(0.20 if max_dp_value is None else max_dp_value)
+        )
         sensible_load = float(item.get("sensible_btu", 0) or 0)
         sensible_load_btuh = sensible_load if sensible_load > 0 else None
 
@@ -8556,7 +8666,8 @@ class App(QMainWindow):
             options = rank_options(
                 cfm, application=app_key, catalog=get_catalog(type_label),
                 max_nc=max_nc, max_dp_inwg=max_dp, room=room_layout,
-                sensible_load_btuh=sensible_load_btuh, top=24)
+                sensible_load_btuh=sensible_load_btuh,
+                pressure_limit_mode=pressure_mode, top=24)
             if not options:
                 return None
             if selected_option_key:
@@ -8582,6 +8693,7 @@ class App(QMainWindow):
             return select_return_diffusers(
                 return_cfm, application=app_key, max_nc=max_nc,
                 max_dp=max_dp, ceiling_height_ft=room_layout.room_h_ft,
+                pressure_limit_mode=pressure_mode,
                 floor_area_ft2=room_layout.floor_area_ft2)
 
         dlg = RoomDesignerDialog(
@@ -8685,6 +8797,7 @@ class App(QMainWindow):
                 and not geometry_changed
                 and not item["cad_room_data"]["layout_stale"]
                 and not item["cad_room_data"]["layout_validation_errors"]
+                and res.get("return_layout_status") in {"VALIDATED", "NOT_REQUIRED"}
             )
             previous_indoor = {
                 row.get("indoor_unit_id"): row
@@ -8821,7 +8934,19 @@ class App(QMainWindow):
                 "placement_status": return_status["status"],
                 "placed_quantity": return_status["placed_quantity"],
                 "placement_warning": return_status["warning"],
+                "layout_status": res.get("return_layout_status", "UNRESOLVED"),
+                "layout_notices": list(res.get("return_notices", [])),
+                "layout_errors": list(res.get("return_validation_errors", [])),
             })
+            return_notice_text = "; ".join(
+                str(message) for message in res.get("return_notices", [])
+                if str(message).strip()
+            )
+            if return_notice_text:
+                existing_warning = str(expected_return.get("placement_warning") or "")
+                expected_return["placement_warning"] = "; ".join(
+                    value for value in (existing_warning, return_notice_text) if value
+                )
             item["return_diffuser_selection"] = expected_return
             layout_validation_errors = list(
                 res.get("layout_validation_errors", []))
@@ -9071,7 +9196,8 @@ class App(QMainWindow):
                     f"{ds.get('cfm_each', 0):,.0f}" if is_valid else "---",
                     f"{ds.get('v_fpm', 0):,.0f}" if is_valid else "---",
                     f"{ds.get('dp_inwg', 0):.4f}" if is_valid else "---",
-                    f"NC {ds.get('nc', 0):.0f}" if is_valid else "---",
+                    f"NC {ds.get('nc_label') or format(ds.get('nc', 0), '.0f')}"
+                     if is_valid else "---",
                     f"{ds.get('t50_ft', 0):.1f}" if is_valid else "---",
                     f"{ds.get('ach', 0):.1f}" if is_valid else "---",
                     ("Within screening band" if ds.get("adpi_ok") else

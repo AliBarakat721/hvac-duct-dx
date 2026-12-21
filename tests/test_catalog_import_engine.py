@@ -15,7 +15,7 @@ from catalog.import_engine import (
     load_canonical_catalog,
 )
 from catalog.registry import CatalogRegistry, SqliteRegistryStore
-from catalog.storage import count_records, read_records
+from catalog.storage import count_records, ensure_tables, read_records, write_records
 
 CSV_HEADER = (
     "Model,Category,Nominal Class kBTU,Rated Cooling BTUH,Sensible Capacity BTUH,"
@@ -303,6 +303,42 @@ def test_older_catalog_tables_are_upgraded_additively(engine, source, tmp_path):
         row[1]
         for row in engine.connection.execute('PRAGMA table_info("aurora_equipment_model")')
     }
-    assert {"category", "manufacturer"} <= columns
+    assert {"category", "manufacturer", "extensions_json"} <= columns
     # Existing rows are preserved; only the new columns are NULL until rewritten.
     assert count_records(engine.connection, "aurora_") == 2
+
+
+
+def test_al_andalosia_namespaced_audit_extensions_round_trip_sqlite(tmp_path):
+    from catalog.adapters import AlAndalosiaAdapter
+    from catalog.adapters.base import AdapterContext
+
+    connection = sqlite3.connect(tmp_path / "andalosia.sqlite")
+    adapter = AlAndalosiaAdapter()
+    row = next(
+        item for item in adapter.catalog_rows()
+        if item["model"] == "4SCD-15" and item["neck_velocity_fpm"] == 500
+    )
+    mapping = adapter.default_mapping(row.keys())
+    context = AdapterContext(
+        catalog_id="al_andalosia",
+        catalog_name="Al-Andalosia Diffuser Catalog",
+        catalog_version="1",
+        source_document="diffuser.pdf",
+        default_manufacturer="Al-Andalosia",
+        default_category="diffuser",
+    )
+    record = adapter.build_record(row, mapping, context, row_number=1)
+
+    ensure_tables(connection, "andalosia_")
+    write_records(connection, "andalosia_", [record])
+    restored = read_records(connection, "andalosia_", catalog_id="al_andalosia")
+
+    assert len(restored) == 1
+    assert restored[0].extensions["al_andalosia:directional_flow_cfm_each"] == 159
+    assert restored[0].extensions["al_andalosia:directional_flow_cfm_each_expected"] == 195
+    assert restored[0].extensions["al_andalosia:directional_flow_balance_ok"] is False
+    assert (
+        restored[0].extensions["al_andalosia:catalog_ak_raw_ft2"]
+        == row["catalog_ak_raw_ft2"]
+    )

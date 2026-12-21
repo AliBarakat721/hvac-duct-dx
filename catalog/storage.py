@@ -76,6 +76,7 @@ EQUIPMENT_COLUMNS = (
     ("source_page", "INTEGER"),
     ("verification_status", "TEXT"),
     ("provenance_json", "TEXT"),
+    ("extensions_json", "TEXT"),
 )
 
 COOLING_COLUMNS = (
@@ -257,7 +258,7 @@ def supports_canonical_writes(connection: sqlite3.Connection, prefix: str) -> bo
     if not table_exists(connection, name):
         return False
     columns = {row[1] for row in connection.execute(f'PRAGMA table_info("{name}")')}
-    return {"equipment_id", "provenance_json"} <= columns
+    return {"equipment_id", "provenance_json", "extensions_json"} <= columns
 
 
 def clear_catalog_rows(connection: sqlite3.Connection, prefix: str) -> int:
@@ -332,6 +333,10 @@ def write_records(
         row["provenance_json"] = (
             json.dumps(record.provenance.as_dict(), sort_keys=True)
             if record.provenance else None
+        )
+        row["extensions_json"] = (
+            json.dumps(dict(record.extensions), sort_keys=True)
+            if record.extensions else None
         )
         # Dimensions: keep the printed string and, when parseable, the numeric
         # width/height/depth are available through read_records().
@@ -499,6 +504,11 @@ def read_records(
         values["source_document"] = provenance.source_document if provenance else None
         values["source_page"] = row.get("source_page")
         values["verification_status"] = row.get("verification_status")
+        extensions = {}
+        if row.get("extensions_json"):
+            payload = json.loads(row["extensions_json"])
+            if isinstance(payload, dict):
+                extensions = payload
         dims = parse_dimensions_mm(row.get("indoor_dimensions_mm"))
         if dims:
             values["width_mm"], values["height_mm"], values["depth_mm"] = dims
@@ -510,6 +520,6 @@ def read_records(
             except (TypeError, ValueError):
                 pass
         records.append(CanonicalEquipment(
-            values=values, extensions={}, provenance=provenance, original=original,
+            values=values, extensions=extensions, provenance=provenance, original=original,
         ))
     return records

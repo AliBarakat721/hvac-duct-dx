@@ -49,6 +49,21 @@ def test_room_dxf_contains_walls_openings_and_symbol_inserts(tmp_path):
         "SCD4_600", "SCD3_600_180", "RETURN4_305"}
     assert all(len(list(doc.blocks.get(name))) > 0 for name in {
         "SCD4_600", "SCD3_600_180", "RETURN4_305"})
+    status_labels = list(msp.query('TEXT[layer=="ROOM_STATUS"]'))
+    assert len(status_labels) == 1
+    assert status_labels[0].plain_text() == "PRELIMINARY - NOT FOR CONSTRUCTION"
+
+
+def test_room_dxf_always_marks_export_as_preliminary_until_approval_workflow_exists(tmp_path):
+    room = _room_dict()
+    room["engineering_status"] = "APPROVED"
+    room["return_layout_status"] = "VALIDATED"
+
+    doc = ezdxf.readfile(export_room_dxf(tmp_path / "preliminary.dxf", room))
+    labels = list(doc.modelspace().query('TEXT[layer=="ROOM_STATUS"]'))
+
+    assert len(labels) == 1
+    assert labels[0].plain_text() == "PRELIMINARY - NOT FOR CONSTRUCTION"
 
 
 def test_room_dxf_accepts_room_object_and_reuses_size_specific_blocks(tmp_path):
@@ -162,6 +177,10 @@ def test_export_dxf_report_rebuilds_known_blocks_in_target_units(
         1.7 * metres_to_units, abs=0.001)
     assert sum(d.code == "symbol_block_recreated" for d in result.diagnostics) == 3
     assert not any(d.code == "block_reference_only" for d in result.diagnostics)
+    assert any(
+        item.plain_text().startswith("PRELIMINARY - NOT FOR CONSTRUCTION")
+        for item in doc.modelspace().query('TEXT[layer=="ROOM_STATUS"]')
+    )
 
 
 def test_known_symbol_name_catalog_is_constrained():

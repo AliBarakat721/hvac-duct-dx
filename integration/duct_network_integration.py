@@ -23,6 +23,7 @@ from airflow_utils import (
 from diffuser_selection import (
     DiffuserSelectionResult,
     DiffuserSelectionService,
+    DiffuserSelectionStatus,
 )
 from diffuser_selection.service import request_from_equipment
 from duct_design.engine import DuctDesignOptions
@@ -283,7 +284,9 @@ def run_room_diffuser_selection(
     family: str | None = None,
     quantity: int = 1,
     max_nc: float | None = None,
-    max_pressure_drop_inwg: float | None = 0.5,
+    max_pressure_drop_inwg: float | None = None,
+    pressure_basis: str = "total",
+    pressure_limit_mode: str | None = None,
     required_throw_ft: float | None = None,
     neck_size: str | None = None,
     allow_additional_diffusers: bool = True,
@@ -382,6 +385,8 @@ def run_room_diffuser_selection(
         quantity=effective_qty,
         max_nc=max_nc,
         max_pressure_drop_inwg=max_pressure_drop_inwg,
+        pressure_basis=pressure_basis,
+        pressure_limit_mode=pressure_limit_mode,
         required_throw_ft=required_throw_ft,
         neck_size=neck_size,
         allow_additional_diffusers=allow_additional_diffusers,
@@ -429,7 +434,8 @@ def run_room_diffuser_selection(
                 "air_distribution_screening": screening,
             }),
         )
-    if not result.selected:
+    is_preliminary = result.status is DiffuserSelectionStatus.PRELIMINARY
+    if not result.selected and not is_preliminary:
         raise DuctNetworkIntegrationError(
             f"Diffuser selection failed for room {room_id!r}: "
             + "; ".join(result.rejection_reasons)
@@ -473,11 +479,18 @@ def run_room_diffuser_selection(
             result_value=result.as_dict(),
             upstream=upstream,
         )
+        dependency_reason = (
+            f"Preliminary diffuser candidate for room {room_id} is not approved; "
+            "the diffuser dependency remains stale."
+            if is_preliminary else
+            f"Diffuser selection updated for room {room_id}."
+        )
         ctx.project_room_service.invalidate_dependencies(
             room_id,
             source="diffuser",
             source_revision=next_rev,
-            reason=f"Diffuser selection updated for room {room_id}.",
+            reason=dependency_reason,
+            source_status="STALE" if is_preliminary else None,
         )
 
     proj_graph = graph_for_persistence(ctx.unified_dependencies)
@@ -489,12 +502,21 @@ def run_room_diffuser_selection(
         input_value={"room_id": room_id, "allocated_cfm": allocated_cfm},
         result_value=result.as_dict(),
     )
+    dependency_reason = (
+        f"Preliminary diffuser candidate for room {room_id} is not approved; "
+        "the diffuser dependency remains stale."
+        if is_preliminary else
+        f"Diffuser selection updated for room {room_id}."
+    )
     proj_graph = invalidate_downstream(
         proj_graph,
         "diffuser",
         source_revision=proj_rev,
-        reason=f"Diffuser selection updated for room {room_id}.",
+        reason=dependency_reason,
     )
+    if is_preliminary:
+        proj_graph["diffuser"]["status"] = "STALE"
+        proj_graph["diffuser"]["reason"] = dependency_reason
     ctx.unified_dependencies.clear()
     ctx.unified_dependencies.update(proj_graph)
 
@@ -517,8 +539,8 @@ def run_room_diffuser_selection(
         diffuser_result=result,
         input_fingerprint=in_fp,
         result_fingerprint=out_fp,
-        dependency_status="CURRENT",
-        stale_reason=None,
+        dependency_status="PRELIMINARY" if is_preliminary else "CURRENT",
+        stale_reason=dependency_reason if is_preliminary else None,
     )
 
 

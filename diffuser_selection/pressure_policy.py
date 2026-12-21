@@ -44,6 +44,24 @@ class PressureAssessment:
         return math.inf
 
 
+def resolve_pressure_limit_mode(
+    mode: PressureLimitMode | str | None,
+    limit_inwg: float | None,
+) -> PressureLimitMode:
+    """Resolve the backwards-compatible mode/limit pair consistently.
+
+    An explicitly supplied legacy limit remains a hard limit. Omitting both
+    mode and limit means no pressure constraint is invented.
+    """
+    if mode is None:
+        return (
+            PressureLimitMode.HARD_LIMIT
+            if limit_inwg is not None
+            else PressureLimitMode.UNSPECIFIED
+        )
+    return PressureLimitMode(mode)
+
+
 def pressure_value_for_basis(
     record: Mapping[str, Any], basis: PressureBasis | str,
 ) -> float | None:
@@ -78,7 +96,7 @@ def assess_pressure(
     values only as a soft tie-break. UNSPECIFIED applies no pressure constraint.
     """
     resolved_basis = PressureBasis(basis)
-    resolved_mode = PressureLimitMode(mode)
+    resolved_mode = resolve_pressure_limit_mode(mode, limit_inwg)
     if limit_inwg is not None:
         if isinstance(limit_inwg, bool):
             raise ValueError("pressure limit must be finite and non-negative")
@@ -139,5 +157,5 @@ def assess_pressure(
 
 __all__ = [
     "PressureAssessment", "PressureBasis", "PressureLimitMode",
-    "assess_pressure", "pressure_value_for_basis",
+    "assess_pressure", "pressure_value_for_basis", "resolve_pressure_limit_mode",
 ]

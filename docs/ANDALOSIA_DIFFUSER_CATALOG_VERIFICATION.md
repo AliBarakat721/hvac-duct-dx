@@ -13,21 +13,25 @@
 
 The third-party copies are transcription references only. No record is marked `manufacturer_confirmed`.
 
+The latest Library copy `diffuser(1).pdf` (modified 2026-11-15) was SHA-256 checked against the earlier `diffuser.pdf` copy. Both are byte-identical:
+`c480f40b21f2ee589adf47dd92a50c1212ec4214b8de3e284df6e978d9f41d09`.
+The hash pins the reviewed bytes; it does not establish a controlled manufacturer revision.
+
 ## Corrections implemented
 
 ### Return CCD airflow provenance
 
 The p.7 return table has no printed CFM column or verified effective-area/AK field. The previous normalized records incorrectly borrowed supply CCD CFM values by array index. This mixed two different performance curves and was removed.
 
-The return record now leaves `airflow_cfm` and `calculator_airflow_cfm` unset and tags the basis `not_published_no_verified_ak`. The catalogue's gross neck/face area field is not assumed to be the effective area (AK); using it with velocity would invent an airflow value. Legacy calculator arrays and outputs are unchanged.
+The return record now leaves `airflow_cfm` and `calculator_airflow_cfm` unset and tags the basis `not_published_no_verified_ak`. The catalogue's gross neck/face area field is not assumed to be the effective area (AK); using it with velocity would invent an airflow value. Automatic return sizing is blocked until a controlled source supplies a verified CFM curve or effective area.
 
 ### Finite-value validation
 
-The catalog validator now flags NaN and infinity in airflow, velocity, pressure, throw, NC and AK values. The flow-balance helper also rejects non-finite inputs and negative/non-finite tolerances.
+The catalog validator flags NaN and infinity in airflow, velocity, pressure, throw, NC and AK values. Missing airflow is accepted only when the record explicitly declares the unsupported basis.
 
 ### NC "<20" sentinel
 
-Legacy arrays retain 19 as a compatibility sentinel for the printed "<20" label. It is not an exact measured NC 19. The normalized representation remains `nc_label="<20"` and `nc_numeric=None`; the legacy behavior is not silently changed.
+Legacy arrays retain 19 as a compatibility sentinel for the printed "<20" label. It is not an exact measured NC 19. The normalized representation preserves the printed label and must not promote the sentinel to a measured numeric NC.
 
 ## Unresolved discrepancies retained, not guessed
 
@@ -35,22 +39,22 @@ Legacy arrays retain 19 as a compatibility sentinel for the printed "<20" label.
 |---|---|---|
 | 18×18 AK | Printed copy appears 0.13 ft²; legacy metadata is 1.13 ft² | Preserve both; flag. 1.13 is geometrically plausible but requires supplier confirmation. |
 | Square CFM | Some printed totals differ from legacy area×velocity values | Preserve both; no silent rewrite. |
-| 4SCD side flow | Rounded per-side values may differ from printed total | Preserve both; 5 CFM is an audit tolerance only. |
-| Throw definitions | Printed pp.3 and 10 conflict on terminal velocity descriptions | Do not assert T100/T50 mapping. |
-| Acoustics | Numeric circular NC, square colour bands, and p.8 LwA/LwNC are different representations | Keep separate; do not infer room NC. |
-| 3SCD directional flow | Directional flow basis is incomplete | Keep status incomplete; do not invent side CFM. |
+| 4SCD side flow | Printed p.11, 15×15 at 500 FPM: total 780 CFM; per-side 159 CFM; 4 × 159 = 636 CFM, a 144 CFM discrepancy. Equal-split arithmetic gives 195 CFM/side, but this is not a vendor correction. | Preserve raw 159 and separately record calculated 195; flag the operating point and block Phase 4 automatic selection until supplier confirmation. The 5 CFM tolerance applies only to ordinary rounding. |
+| Throw definitions | Printed pp.3 and 10 conflict on terminal-velocity definitions; performance tables do not label the throw terminal velocity | Retain as unresolved. Do not certify the current T50 mapping. |
 
-## Required supplier evidence
+A conversion of 0.25 m/s to approximately 49.2 fpm is only a unit conversion. It does not prove that a supplier's printed throw values were measured at 50 fpm; no T50 equivalence is inferred.
+| 3SCD direction | Side-a flow is transcribed; side-b flow and unambiguous second throw direction are absent | Do not approve full three-way directional distribution. |
+| Square acoustic basis | Colour-coded NC bands are shown, but no reproducible numeric room-attenuation correction is stated for these bands | Keep as qualitative/unverified; do not convert to sound power or numeric room NC. |
+| Return airflow | p.7 has no printed CFM or verified AK | Keep airflow unset; automatic return sizing is disabled. |
 
-Request the latest controlled Square and Circular PDFs, original Intertek reports and sample/model mapping, written confirmation of 18×18 AK, throw endpoint velocity definitions by family, acoustic attenuation basis by family, and the return CCD airflow/area-factor definition.
+## Required supplier confirmation
 
-## Tests added
+Request a controlled current PDF and written confirmation of model-specific CFM, AK/effective area definition, static/total pressure basis, directional flow, throw terminal velocity, acoustic assumptions, and the 18×18 AK discrepancy.
 
-- Return CCD no longer borrows supply CFM.
-- Missing CFM is explicit because the required effective-area/AK basis is not verified.
-- NaN and infinity are rejected by catalog validation.
-- Flow-balance checks reject non-finite values and invalid tolerances.
 
-## Engineering boundary
+## Application and database integration
 
-This change corrects a data-integrity defect and strengthens audit validation. It does not certify product performance, establish the current manufacturer revision, validate field throw/NC, or replace engineering review. The normalized records remain an audit layer; Legacy calculation behavior is preserved.
+- `diffuser_catalog_records.py` retains the printed manufacturer values and stores derived comparison values separately.
+- `catalog/adapters/al_andalosia.py` maps standard fields into the canonical catalog schema and stores manufacturer-specific audit fields under namespaced `al_andalosia:*` extensions.
+- `catalog/storage.py` persists those extensions in SQLite `extensions_json`; the column is added through the existing additive migration path and survives read/write round trips.
+- Phase 4 rejects an operating point when the 4SCD printed per-side airflow does not reconcile with the printed total. The raw value remains available for audit; the arithmetic comparison is not substituted into the manufacturer data.

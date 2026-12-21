@@ -1,5 +1,6 @@
 """Regression tests for the G02 diffuser-selection review findings."""
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -26,6 +27,18 @@ from ui_shell import (
     format_fallback_status,
 )
 
+# Synthetic, explicitly verified NC/throw fixture for layout-algorithm tests.
+# Production Al-Andalosia square NC bands and throw endpoints remain unverified.
+TEST_VERIFIED_4SCD = [
+    replace(model, nc=tuple(25.0 for _ in model.v),
+            t50=tuple(7.0 if model.neck_dia_inch == 12 else 6.0
+                      for _ in model.v),
+            t50_back=tuple(7.0 if model.neck_dia_inch == 12 else 6.0
+                           for _ in model.v),
+            nc_basis_verified=True, throw_basis_verified=True)
+    for model in ANDALOSIA_SUPPLY_4SCD
+]
+
 FT = 1 / 3.28084
 CFM = 444.0
 SENSIBLE = 9000.0
@@ -40,7 +53,7 @@ def geometry():
 
 def _ranked(geometry, top=24):
     return rank_options(
-        CFM, application="retail", catalog=ANDALOSIA_SUPPLY_4SCD,
+        CFM, application="retail", catalog=TEST_VERIFIED_4SCD,
         max_dp_inwg=0.20, room=room_layout_from_geometry(geometry),
         sensible_load_btuh=SENSIBLE, top=top)
 
@@ -185,7 +198,14 @@ def test_orientation_records_are_available_to_page_and_report(geometry):
 
 def test_is_fully_compliant_requires_every_criterion(geometry):
     ranked = _ranked(geometry)
-    good = next(o for o in ranked if o.adpi_ok and not o.warnings)
+    good = next(o for o in ranked if o.adpi_ok)
+    # Simulate a separately vendor-verified throw curve for this predicate test.
+    good.throw_basis_verified = True
+    good.throw_data_complete = True
+    good.nc_basis_verified = True
+    good.adpi_verified = True
+    good.verification_status = "verified"
+    good.warnings.clear()
     assert is_fully_compliant(good, configured_nc=good.nc_estimated)
     assert not is_fully_compliant(good, configured_nc=good.nc_estimated - 1)
     good.pressure_ok, saved = False, good.pressure_ok
@@ -198,6 +218,20 @@ def test_is_fully_compliant_requires_every_criterion(geometry):
     good.warnings.clear()
     good.adpi_ok = False
     assert not is_fully_compliant(good, good.nc_estimated)
+
+
+def test_t50_l_screening_without_actual_adpi_verification_is_not_compliant(geometry):
+    ranked = _ranked(geometry)
+    candidate = next(option for option in ranked if option.adpi_ok)
+    candidate.throw_basis_verified = True
+    candidate.throw_data_complete = True
+    candidate.nc_basis_verified = True
+    candidate.adpi_verified = False
+    candidate.verification_status = "verified"
+    candidate.warnings.clear()
+
+    assert not is_fully_compliant(candidate, configured_nc=candidate.nc_estimated)
+    assert candidate.rationale["adpi_verified"] is False
 
 
 def test_saved_layout_catalog_matches_selected_candidate_only_when_count_equal(
@@ -230,3 +264,14 @@ def test_assignment_state_is_separate_from_compliance():
     assert diffuser_progress_text([fallback]) == (
         "1/1 assigned · 0 compliant · 1 need review")
     assert diffuser_progress_text([None, compliant]).startswith("1/2 assigned")
+
+
+
+def test_ashrae_t025_conversion_is_not_treated_as_catalog_t50():
+    from catalog_data import DIFFUSER_RULES
+
+    note = DIFFUSER_RULES["R-TL-BAND"]["terminal_velocity_note"].casefold()
+
+    assert "unit conversion only" in note
+    assert "does not verify" in note
+    assert "no t50 equivalence" in note
