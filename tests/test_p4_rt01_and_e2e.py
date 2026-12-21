@@ -57,6 +57,7 @@ from integration.p4_dependency_coordinator import (
 from integration.project_relationships import (
     AirTerminalKind,
     ProjectRelationshipRegistry,
+    RelationshipType,
 )
 from integration.project_room_service import ProjectRoomService, RoomCandidate
 from project_components import OutdoorUnitPlacement
