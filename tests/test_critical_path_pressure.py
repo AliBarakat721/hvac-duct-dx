@@ -387,6 +387,28 @@ def test_public_api_exports_analysis_function():
     assert "analyze_critical_path" in duct_design.__all__
 
 
+def test_explicit_zero_terminal_loss_without_provenance_is_not_complete():
+    network, sized = calculate()
+    zero_terminal = replace(
+        network.terminals[0],
+        pressure_loss_inwg=0.0,
+        pressure_loss_data_source=None,
+        pressure_loss_source_reference=None,
+        pressure_loss_source_revision=None,
+    )
+    network = replace(
+        network,
+        terminals=(zero_terminal, *network.terminals[1:]),
+    )
+
+    result = analyze_critical_path(network, sized)
+
+    assert not result.pressure_budget_complete
+    path = next(item for item in result.terminal_paths if item.terminal_id == zero_terminal.terminal_id)
+    assert path.terminal_pressure_loss_inwg == 0.0
+    assert path.total_loss_inwg is not None
+
+
 def test_terminal_pressure_accumulation_overflow_fails_closed():
     network = DuctNetwork(
         "OVERFLOW", NetworkType.SUPPLY,
