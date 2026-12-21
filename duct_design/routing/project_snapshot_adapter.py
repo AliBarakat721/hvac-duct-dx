@@ -742,13 +742,13 @@ def route_project_snapshot(
                 for segment in network.segments
                 if root_id in {segment.start_node_id, segment.end_node_id}
                 and width_overrides.get(
-                    (network.network_id, segment.segment_id), segment.width_in
+                    (network.network_id, segment.segment_id), _snapshot_segment_envelope_width_in(segment)
                 ) is not None
                 and isfinite(width_overrides.get(
-                    (network.network_id, segment.segment_id), segment.width_in
+                    (network.network_id, segment.segment_id), _snapshot_segment_envelope_width_in(segment)
                 ))
                 and width_overrides.get(
-                    (network.network_id, segment.segment_id), segment.width_in
+                    (network.network_id, segment.segment_id), _snapshot_segment_envelope_width_in(segment)
                 ) > 0
             ]
             if len(indoor_ids) == 1 and root_widths:
@@ -803,7 +803,7 @@ def route_project_snapshot(
                         node_id,
                     ))
             effective_width_in = width_overrides.get(
-                (network.network_id, segment.segment_id), segment.width_in
+                (network.network_id, segment.segment_id), _snapshot_segment_envelope_width_in(segment)
             )
             if (
                 effective_width_in is None or isinstance(effective_width_in, bool)
@@ -827,7 +827,7 @@ def route_project_snapshot(
                     segment.start_node_id,
                     segment.end_node_id,
                     width_overrides.get(
-                        (network.network_id, segment.segment_id), segment.width_in
+                        (network.network_id, segment.segment_id), _snapshot_segment_envelope_width_in(segment)
                     ) * 0.0254,
                 )
                 for segment in network.segments
