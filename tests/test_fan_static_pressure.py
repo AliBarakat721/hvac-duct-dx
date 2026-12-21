@@ -223,6 +223,114 @@ def test_orchestrator_exposes_complete_supply_return_system_workflow():
     assert result.component_pressure_loss_inwg == pytest.approx(0.8)
 
 
+
+def test_orchestrator_resolves_canonical_room_from_project_relationship_registry():
+    from integration.project_relationships import (
+        AirTerminalKind, ProjectRelationship, ProjectRelationshipRegistry,
+        RelationshipSource, RelationshipStatus, RelationshipType,
+    )
+
+    def make_analysis(network_id, side, terminal_id, node_id, segment_id):
+        segment = PressureSegmentResult(segment_id, 1000, 0.2, 0.0, 0.2)
+        terminal = PressureTerminalPath(
+            terminal_id, node_id, (segment_id,), (segment,), 0.2, 0.0, 0.2, 0.1,
+        )
+        return CriticalPathAnalysisResult(
+            network_id, side, "in.w.g.", terminal_id, (segment_id,),
+            0.3, (segment,), (terminal,), (), PressureAnalysisStatus.COMPLETE, True,
+        )
+
+    relationships = []
+    for terminal_id, network_id, node_id, air_terminal_id, kind in (
+        ("SUP-T", "SUP-NET", "SUP-NODE", "DIFFUSER-1", AirTerminalKind.DIFFUSER),
+        ("RET-T", "RET-NET", "RET-NODE", "GRILLE-1", AirTerminalKind.RETURN_GRILLE),
+    ):
+        relationships.extend((
+            ProjectRelationship.create(
+                RelationshipType.ROOM_TERMINAL,
+                source=RelationshipSource.AUTOMATIC,
+                room_id="PROJECT-ROOM-1", system_id="SYS-1",
+                terminal_id=terminal_id, air_terminal_id=air_terminal_id,
+                air_terminal_kind=kind,
+            ),
+            ProjectRelationship.create(
+                RelationshipType.TERMINAL_NETWORK,
+                source=RelationshipSource.AUTOMATIC,
+                terminal_id=terminal_id, network_id=network_id, node_id=node_id,
+                system_id="SYS-1",
+            ),
+        ))
+        if not any(
+            rel.relationship_type is RelationshipType.ROOM_NETWORK
+            and rel.network_id == network_id for rel in relationships
+        ):
+            relationships.append(ProjectRelationship.create(
+                RelationshipType.ROOM_NETWORK,
+                source=RelationshipSource.AUTOMATIC,
+                room_id="PROJECT-ROOM-1", network_id=network_id, system_id="SYS-1",
+            ))
+    registry = ProjectRelationshipRegistry(relationships)
+    result = EngineeringOrchestrator().calculate_complete_fan_pressure_from_project_registry(
+        make_analysis("SUP-NET", NetworkType.SUPPLY, "SUP-T", "SUP-NODE", "SUP-SEG"),
+        make_analysis("RET-NET", NetworkType.RETURN, "RET-T", "RET-NODE", "RET-SEG"),
+        project_relationships=registry,
+        system_id="SYS-1",
+        supply_design_airflow_cfm=1000,
+        return_design_airflow_cfm=1000,
+        fan_boundary=FanBoundaryInput(
+            fan_id="FAN-1", inlet_reference="inlet", outlet_reference="outlet",
+            inlet_velocity_fpm=0, outlet_velocity_fpm=0,
+            boundaries_defined=True, known_components_complete=True,
+        ),
+    )
+    assert result.status is FanCalculationStatus.COMPLETE_MODELLED
+    assert result.component_pressure_loss_inwg == pytest.approx(0.6)
+
+
+def test_orchestrator_rejects_stale_project_terminal_relationship():
+    from integration.project_relationships import (
+        AirTerminalKind, ProjectRelationship, ProjectRelationshipRegistry,
+        RelationshipSource, RelationshipStatus, RelationshipType,
+    )
+
+    stale = ProjectRelationship.create(
+        RelationshipType.ROOM_TERMINAL,
+        source=RelationshipSource.AUTOMATIC,
+        status=RelationshipStatus.STALE,
+        stale_reasons=("room mapping changed",),
+        room_id="ROOM-1", system_id="SYS-1", terminal_id="SUP-T",
+        air_terminal_id="DIFFUSER-1", air_terminal_kind=AirTerminalKind.DIFFUSER,
+    )
+    terminal_network = ProjectRelationship.create(
+        RelationshipType.TERMINAL_NETWORK,
+        source=RelationshipSource.AUTOMATIC,
+        terminal_id="SUP-T", network_id="SUP-NET", node_id="SUP-NODE",
+        system_id="SYS-1",
+    )
+    room_network = ProjectRelationship.create(
+        RelationshipType.ROOM_NETWORK,
+        source=RelationshipSource.AUTOMATIC,
+        room_id="ROOM-1", network_id="SUP-NET", system_id="SYS-1",
+    )
+    segment = PressureSegmentResult("SUP-SEG", 1000, 0.2, 0.0, 0.2)
+    analysis = CriticalPathAnalysisResult(
+        "SUP-NET", NetworkType.SUPPLY, "in.w.g.", "SUP-T", ("SUP-SEG",),
+        0.3, (segment,),
+        (PressureTerminalPath("SUP-T", "SUP-NODE", ("SUP-SEG",), (segment,),
+                              0.2, 0.0, 0.2, 0.1),),
+        (), PressureAnalysisStatus.COMPLETE, True,
+    )
+    with pytest.raises(ValueError, match="ROOM_TERMINAL"):
+        EngineeringOrchestrator().calculate_complete_fan_pressure_from_project_registry(
+            analysis, analysis,
+            project_relationships=ProjectRelationshipRegistry(
+                (stale, terminal_network, room_network)
+            ),
+            system_id="SYS-1", supply_design_airflow_cfm=1000,
+            return_design_airflow_cfm=1000,
+        )
+
+
 def test_complete_selects_governing_same_room_pair_not_unrelated_side_maxima():
     # Room A: 1.00 + 0.10 = 1.10 in.w.g.
     # Room B: 0.20 + 0.90 = 1.10 in.w.g.
