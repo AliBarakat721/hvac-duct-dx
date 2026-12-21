@@ -133,14 +133,8 @@ def pressure_path_from_critical_path(
             terminal_airflow_cfm = terminal_segment.airflow_cfm
         try:
             terminal_source = PressureDataSource(terminal_path.terminal_pressure_data_source)
-        except (TypeError, ValueError) as exc:
-            raise FanPressureCalculationError(
-                f"Terminal {analysis.critical_terminal_id!r} pressure loss has no valid explicit data source."
-            ) from exc
-        if not isinstance(terminal_path.terminal_pressure_source_reference, str) or not terminal_path.terminal_pressure_source_reference.strip():
-            raise FanPressureCalculationError(
-                f"Terminal {analysis.critical_terminal_id!r} pressure loss has no source reference."
-            )
+        except (TypeError, ValueError):
+            terminal_source = PressureDataSource.UNKNOWN
         contributions.append(PressureContribution(
             component_id=f"{analysis.critical_terminal_id}:terminal",
             component_type=PressureComponentType.TERMINAL,
@@ -352,6 +346,18 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
             if component.reference_velocity_fpm is not None and not _finite_nonnegative(component.reference_velocity_fpm):
                 diagnostics.append(_component_diagnostic("invalid_reference_velocity", f"Component {component.component_id} reference velocity is invalid.", component.component_id, path.path_id))
                 continue
+            if component_type is PressureComponentType.TERMINAL and (
+                source is PressureDataSource.UNKNOWN
+                or not isinstance(component.source_reference, str)
+                or not component.source_reference.strip()
+                or (source is PressureDataSource.MANUFACTURER and not component.source_revision)
+            ):
+                diagnostics.append(_component_diagnostic(
+                    "missing_terminal_pressure_provenance",
+                    f"Terminal {component.component_id} pressure loss lacks valid source/reference/revision evidence.",
+                    component.component_id,
+                    path.path_id,
+                ))
             path_total += loss_inwg
             if boundary is BoundaryClassification.EXTERNAL:
                 path_external_total += loss_inwg
