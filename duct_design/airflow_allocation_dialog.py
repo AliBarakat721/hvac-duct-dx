@@ -128,10 +128,11 @@ class AirflowAllocationDialog(QDialog):
         self.required_label = QLabel("Not available")
         self.required_label.setWordWrap(True)
         self.airflow_spin = QDoubleSpinBox()
-        self.airflow_spin.setRange(0.1, 1_000_000.0)
+        self.airflow_spin.setRange(0.0, 1_000_000.0)
         self.airflow_spin.setDecimals(2)
         self.airflow_spin.setSuffix(" CFM")
-        self.airflow_spin.setValue(1.0)
+        self.airflow_spin.setSpecialValueText("Not entered")
+        self.airflow_spin.setValue(0.0)
         form.addRow("Confirmed equipment", self.equipment_combo)
         form.addRow("Approved canonical room", self.room_combo)
         form.addRow("HAP required airflow", self.required_label)
@@ -190,9 +191,9 @@ class AirflowAllocationDialog(QDialog):
                 "Not available from the confirmed HAP room record; no value inferred."
             )
         else:
-            self.required_label.setText(f"{float(required):,.2f} CFM (HAP source)")
-            if self._editing_pair is None:
-                self.airflow_spin.setValue(max(0.1, float(required)))
+            self.required_label.setText(
+                f"{float(required):,.2f} CFM (HAP source; reference only)"
+            )
 
     def _upsert_record(self) -> None:
         equipment_id = str(self.equipment_combo.currentData() or "")
@@ -203,6 +204,15 @@ class AirflowAllocationDialog(QDialog):
             QMessageBox.warning(
                 self, "Allocation unavailable",
                 "Select a confirmed equipment unit and an approved canonical room.",
+            )
+            return
+        allocated_airflow = float(self.airflow_spin.value())
+        if not math.isfinite(allocated_airflow) or allocated_airflow <= 0:
+            QMessageBox.warning(
+                self,
+                "Airflow required",
+                "Enter an explicit allocated airflow greater than 0 CFM. "
+                "The HAP requirement is reference data and is not copied automatically.",
             )
             return
         pair = (equipment_id, room_id)
@@ -216,7 +226,7 @@ class AirflowAllocationDialog(QDialog):
         record = {
             "equipment_id": equipment_id,
             "project_room_id": room_id,
-            "allocated_airflow": float(self.airflow_spin.value()),
+            "allocated_airflow": allocated_airflow,
             "airflow_unit": "CFM",
             "allocation_source": "user_explicit",
             "allocation_status": "valid",
@@ -261,7 +271,7 @@ class AirflowAllocationDialog(QDialog):
         room_index = self.room_combo.findData(record.get("project_room_id"))
         if room_index >= 0:
             self.room_combo.setCurrentIndex(room_index)
-        self.airflow_spin.setValue(float(record.get("allocated_airflow") or 1.0))
+        self.airflow_spin.setValue(float(record.get("allocated_airflow") or 0.0))
         self._editing_pair = (
             str(record.get("equipment_id")), str(record.get("project_room_id"))
         )
