@@ -215,6 +215,18 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
                 field="pressure_basis", severity=IssueSeverity.ERROR,
                 message=f"unsupported pressure basis {pressure_basis!r}",
             ))
+        pressure_value = record.extensions.get("al_andalosia:pressure_value")
+        pressure_sign = record.extensions.get("al_andalosia:pressure_sign_convention")
+        if (
+            pressure_basis == "static_pressure"
+            and isinstance(pressure_value, (int, float))
+            and pressure_value < 0
+            and pressure_sign != "negative_gauge_magnitude"
+        ):
+            issues.append(ValidationIssue(
+                field="pressure_sign_convention", severity=IssueSeverity.ERROR,
+                message="negative static pressure must preserve the negative_gauge_magnitude sign convention",
+            ))
         sound_metric = record.extensions.get("al_andalosia:sound_metric")
         if sound_metric and sound_metric not in {
             "NC", "LwA", "sound_power_dBA", "sound_pressure_dBA", "octave_band"
