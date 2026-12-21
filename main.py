@@ -1084,6 +1084,9 @@ class App(QMainWindow):
         self.duct_design_page.fitting_inputs_edit_requested.connect(
             self._on_p4_fitting_inputs_edit_requested
         )
+        self.duct_design_page.airflow_allocation_edit_requested.connect(
+            self._on_p4_airflow_allocation_edit_requested
+        )
         self.esp.textChanged.connect(self._on_esp_input_changed)
         self.esp_source.textChanged.connect(self._on_esp_source_changed)
         self._refresh_relationship_diagnostics()
@@ -1925,6 +1928,155 @@ class App(QMainWindow):
             f"v{evaluation.catalog_version}")
         self.p3_detail.setText("<br>".join(parts))
         self.p3_confirm_btn.setEnabled(evaluation.is_acceptable)
+
+    def _on_p4_airflow_allocation_edit_requested(self):
+        """Edit explicit confirmed-equipment to approved-room airflow allocations."""
+        from duct_design.airflow_allocation_dialog import AirflowAllocationDialog
+        from integration.airflow_allocation import (
+            AirflowAllocationRecord,
+            apply_room_airflow_allocations,
+        )
+        from integration.p4_dependency_coordinator import set_p4_allocations
+
+        equipment_options = []
+        room_options = []
+        selections = tuple((getattr(self, "_confirmed_selections", {}) or {}).values())
+        for selection in selections:
+            system_id = str(getattr(selection, "system_id", "") or "")
+            equipment_id = str(getattr(selection, "equipment_id", "") or "")
+            capacity = getattr(selection, "catalog_airflow_cfm", None)
+            if (
+                not system_id or not equipment_id
+                or getattr(selection, "dependency_status", "CURRENT") != "CURRENT"
+                or capacity is None or float(capacity) <= 0
+            ):
+                continue
+            cart_item = self.cart.get(system_id, {})
+            equipment_options.append({
+                "equipment_id": equipment_id,
+                "system_id": system_id,
+                "model": getattr(selection, "model", equipment_id),
+                "equipment_airflow_cfm": float(capacity),
+                "selection_id": getattr(selection, "selection_id", None),
+                "indoor_unit_id": cart_item.get("indoor_unit_id"),
+            })
+            for room in self.project_room_service.list_rooms(system_id):
+                if not self.project_room_service.is_ready_for_calculation(room.room_id):
+                    continue
+                # Only expose the HAP requirement when it belongs to this exact
+                # confirmed room requirement. Missing data is not inferred.
+                required = (
+                    getattr(selection, "required_airflow_cfm", None)
+                    if str(getattr(selection, "room_id", "")) == room.room_id
+                    else None
+                )
+                room_options.append({
+                    "project_room_id": room.room_id,
+                    "system_id": system_id,
+                    "name": room.name,
+                    "required_airflow_cfm": required,
+                    "room_source": room.source,
+                    "hap_source": room.source_identifiers.get("hap_source_identity"),
+                })
+
+        if not equipment_options or not room_options:
+            QMessageBox.warning(
+                self,
+                "Airflow Allocation Unavailable",
+                "No current confirmed equipment and approved canonical rooms are "
+                "available in the same project system. Confirm equipment and approve "
+                "the HAP/CAD room mappings first.",
+            )
+            return False
+
+        dialog = AirflowAllocationDialog(
+            equipment_options,
+            room_options,
+            (self._p4_state or {}).get("airflow_allocations", ()),
+            self,
+        )
+        if dialog.exec() != QDialog.Accepted:
+            return False
+
+        try:
+            allocations = tuple(
+                AirflowAllocationRecord.from_dict(item)
+                for item in dialog.allocations
+            )
+            previous = tuple(
+                AirflowAllocationRecord.from_dict(item)
+                for item in (self._p4_state or {}).get("airflow_allocations", ())
+            )
+            context = self._equipment_context()
+            apply_room_airflow_allocations(
+                context, allocations, previous_allocations=previous
+            )
+            previous_by_pair = {
+                (item.equipment_id, item.project_room_id): item for item in previous
+            }
+            next_by_pair = {
+                (item.equipment_id, item.project_room_id): item for item in allocations
+            }
+            changed_rooms = {
+                item.project_room_id
+                for pair, item in next_by_pair.items()
+                if (
+                    pair not in previous_by_pair
+                    or not math.isclose(
+                        item.allocated_airflow_cfm,
+                        previous_by_pair[pair].allocated_airflow_cfm,
+                        rel_tol=0.0,
+                        abs_tol=1e-9,
+                    )
+                    or item.allocation_revision != previous_by_pair[pair].allocation_revision
+                )
+            }
+            changed_rooms.update(
+                room_id for equipment_id, room_id in previous_by_pair
+                if (equipment_id, room_id) not in next_by_pair
+            )
+            for room_id in changed_rooms:
+                saved = (self._p4_state or {}).get("diffuser_results", {}).get(room_id)
+                if isinstance(saved, dict):
+                    saved["dependency_status"] = "STALE"
+                    saved["stale_reason"] = (
+                        "Room airflow allocation changed; recalculate diffuser selection."
+                    )
+                    if isinstance(saved.get("diffuser_result"), dict):
+                        saved["diffuser_result"]["dependency_status"] = "STALE"
+                        saved["diffuser_result"]["dependency_reason"] = saved["stale_reason"]
+            for network_entry in ((self._p4_state or {}).get("networks") or {}).values():
+                if not isinstance(network_entry, dict):
+                    continue
+                snapshot = network_entry.get("result_snapshot")
+                if not isinstance(snapshot, dict):
+                    continue
+                if set(snapshot.get("mapped_room_ids") or ()).intersection(changed_rooms):
+                    snapshot["dependency_status"] = "STALE"
+                    snapshot["stale_reason"] = (
+                        "Room airflow allocation changed; recalculate the affected network."
+                    )
+            set_p4_allocations(self._p4_state, allocations)
+        except (KeyError, TypeError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(
+                self, "Airflow Allocation Blocked",
+                "The allocation was not saved because engineering validation failed:\\n"
+                + str(exc),
+            )
+            return False
+
+        self._unified_dependencies = context.unified_dependencies
+        self.duct_design_page.set_project_network_state(
+            self._p4_state, self.project_relationships
+        )
+        self._mark_project_dirty()
+        self._render_cart()
+        self._refresh_relationship_diagnostics()
+        self.status.setText(
+            f"Saved {len(allocations)} validated room airflow allocation(s). "
+            "Affected diffuser and duct results are STALE until recalculated."
+        )
+        return True
 
     def _equipment_context(self):
         from integration.equipment_cart_integration import ProjectEquipmentContext
