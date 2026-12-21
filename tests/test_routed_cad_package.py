@@ -291,6 +291,8 @@ def test_two_port_right_angle_junction_adds_a_preliminary_elbow_schedule_entry()
     assert len(elbows) == 1
     assert elbows[0].node_id == "B"
     assert elbows[0].connected_segment_ids == ("IN", "OUT")
+    assert elbows[0].inlet_segment_id == "IN"
+    assert elbows[0].outlet_segment_id == "OUT"
     assert elbows[0].status == "PRELIMINARY_REQUIRES_RADIUS_AND_LOSS_SELECTION"
     assert elbows[0].inlet_width_in == pytest.approx(12.0)
     assert elbows[0].inlet_height_in == pytest.approx(8.0)
@@ -376,6 +378,8 @@ def test_fitting_schedule_csv_is_traceable_and_refuses_overwrite(tmp_path):
     written = write_fitting_schedule_csv(package, destination)
     content = written.read_text(encoding="utf-8-sig")
     assert "fitting_id,network_id,fitting_type" in content
+    assert "inlet_segment_id" in content.splitlines()[0]
+    assert "outlet_segment_id" in content.splitlines()[0]
     assert "ELBOW_90_RECTANGULAR" in content
     assert "RECTANGULAR_TEE" in content
     with pytest.raises(FileExistsError):
