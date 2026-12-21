@@ -4,6 +4,7 @@ from .engine import (
     FanPressureCalculationError,
     calculate_fan_pressure,
     pressure_path_from_critical_path,
+    pressure_paths_from_terminal_analysis,
     pressure_to_inwg,
     velocity_pressure_inwg,
 )
@@ -38,6 +39,7 @@ __all__ = [
     "PressureUnit",
     "calculate_fan_pressure",
     "pressure_path_from_critical_path",
+    "pressure_paths_from_terminal_analysis",
     "pressure_to_inwg",
     "velocity_pressure_inwg",
 ]
