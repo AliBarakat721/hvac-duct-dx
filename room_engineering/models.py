@@ -12,7 +12,7 @@ from typing import Any
 
 @dataclass(frozen=True)
 class EngineeringValue:
-    value: float
+    value: float | None
     unit: str
     source: str  # hap_report, user, calculated
     source_section: str | None = None
