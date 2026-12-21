@@ -546,11 +546,11 @@ def test_invalid_component_pressure_is_not_converted_to_zero(value):
 def test_duplicate_component_and_path_ids_are_rejected():
     c1 = component("DUP", 0.2)
     result = calculate_fan_pressure(fan_input(FanSystemType.COMPLETE, [
-        path("P", FanSystemType.SUPPLY, c1),
+        path("P", FanSystemType.SUPPLY, c1, c1),
         path("P", FanSystemType.RETURN, component("DUP", 0.2)),
     ]))
     codes = {item.code for item in result.diagnostics}
-    assert "duplicate_or_invalid_path_id" in codes
+    assert {"duplicate_or_invalid_path_id", "duplicate_component_id"} <= codes
 
 
 def test_airflow_mismatch_is_explicit():
