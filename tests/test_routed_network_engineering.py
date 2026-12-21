@@ -66,7 +66,7 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
                     "source": "selected catalog airflow operating point",
                     "catalog_id": "CAT-1",
                     "catalog_version": "v1",
-                    "catalog_sha256": "abc123",
+                    "catalog_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 },
             selection_confirmed=True, confirmation_status="confirmed",
             dependency_status="CURRENT",
@@ -177,6 +177,8 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     assert invalid_fitting_evidence.network_result is not None
     assert invalid_fitting_evidence.duct_dimensions_reselected
     assert not invalid_fitting_evidence.pressure_budget_complete
+    assert invalid_fitting_evidence.fan_static_margin_inwg is None
+    assert not invalid_fitting_evidence.fan_static_adequate
     assert any("non-negative finite K" in item for item in invalid_fitting_evidence.diagnostics)
 
     unproven_terminal = replace(
@@ -200,6 +202,7 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     )
     assert unproven_assessment.network_result is not None
     assert not unproven_assessment.pressure_budget_complete
+    assert unproven_assessment.fan_static_margin_inwg is None
     assert not unproven_assessment.fan_static_adequate
     assert any(
         "provenance" in item.casefold()
@@ -373,3 +376,20 @@ def test_route_dependent_assessment_reselects_round_diameter_from_routed_length(
         ("ROUND-1", sizing.diameter_in, sizing.diameter_in),
     )
     assert assessment.duct_dimensions_reselected
+
+
+def test_esp_provenance_requires_a_well_formed_sha256_digest():
+    from duct_design.routing.engineering import _has_verified_esp_provenance
+
+    provenance = {
+        "status": "VERIFIED_CATALOG_OPERATING_POINT",
+        "value_inwg": 1.0,
+        "source": "manufacturer catalog",
+        "catalog_id": "CAT-1",
+        "catalog_version": "v2",
+        "catalog_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    }
+    assert _has_verified_esp_provenance(1.0, provenance)
+    for invalid_digest in ("abc123", "g" * 64, "b" * 63, "b" * 65, ""):
+        invalid = {**provenance, "catalog_sha256": invalid_digest}
+        assert not _has_verified_esp_provenance(1.0, invalid)
