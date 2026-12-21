@@ -13186,7 +13186,7 @@
         "Ps (in.wg)": "0.060",
         "NC": "<15"
       },
-      "notes": "Source value confirmed by user's detailed review: Ps=0.060 in.w.g.; stored as negative gauge pressure -0.060 in.w.g. Preserve raw source string.",
+      "notes": "Source anomaly confirmed by user's detailed review: Ps=0.060 in.w.g.; stored as negative gauge pressure -0.060 in.w.g. Preserve raw source string.",
       "automatic_selection_approved": false,
       "source_anomaly_flags": [
         "return_static_pressure_source_value_reconciled"
