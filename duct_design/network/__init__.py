@@ -53,7 +53,6 @@ __all__ = [
     "DuctNetworkSegment",
     "DuctNetworkSegmentResult",
     "DuctShape",
-    "DuctShape",
     "DuctNetworkValidationError",
     "DuctNode",
     "DuctTerminal",
