@@ -323,3 +323,17 @@ def test_terminal_pressure_without_provenance_is_not_promoted_to_manufacturer():
         and line.network_id == "SUP-NET"
     )
     assert terminal_line.data_source is PressureDataSource.UNKNOWN
+
+
+def test_explicit_zero_terminal_loss_is_retained_with_its_source_evidence():
+    supply = _critical_path("SUP-NET", NetworkType.SUPPLY, 0.30, 0.10, 0.0)
+    result = _calculate(supply=supply)
+    line = next(
+        item for item in result.lines
+        if item.component_type is PressureComponentType.TERMINAL
+        and item.network_id == "SUP-NET"
+    )
+    assert line.pressure_loss_inwg == pytest.approx(0.0)
+    assert line.data_source is PressureDataSource.MANUFACTURER
+    assert line.source_reference == "Test diffuser catalog"
+    assert line.source_revision == "rev-1"
