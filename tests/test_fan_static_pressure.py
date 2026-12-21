@@ -320,9 +320,17 @@ def test_orchestrator_rejects_stale_project_terminal_relationship():
                               0.2, 0.0, 0.2, 0.1),),
         (), PressureAnalysisStatus.COMPLETE, True,
     )
+    return_segment = PressureSegmentResult("RET-SEG", 1000, 0.2, 0.0, 0.2)
+    return_analysis = CriticalPathAnalysisResult(
+        "RET-NET", NetworkType.RETURN, "in.w.g.", "RET-T", ("RET-SEG",),
+        0.3, (return_segment,),
+        (PressureTerminalPath("RET-T", "RET-NODE", ("RET-SEG",), (return_segment,),
+                              0.2, 0.0, 0.2, 0.1),),
+        (), PressureAnalysisStatus.COMPLETE, True,
+    )
     with pytest.raises(ValueError, match="ROOM_TERMINAL"):
         EngineeringOrchestrator().calculate_complete_fan_pressure_from_project_registry(
-            analysis, analysis,
+            analysis, return_analysis,
             project_relationships=ProjectRelationshipRegistry(
                 (stale, terminal_network, room_network)
             ),
