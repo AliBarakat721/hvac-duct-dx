@@ -10,10 +10,10 @@ def test_ccd_catalog_area_is_evidence_not_ashrae_ao():
     assert evidence.source_page == 8
     assert not evidence.compatible_with_ashrae_ao and evidence.ashrae_ao_m2 is None
 
-def test_4scd_ak_is_not_ashrae_ao_and_raw_anomaly_is_preserved():
+def test_4scd_ak_is_not_ashrae_ao_and_unverified_value_is_not_used():
     evidence = catalog_area_evidence("4SCD-18")
-    assert evidence.area_kind == "catalog_ak"
-    assert evidence.catalog_reported_area_m2 == pytest.approx(0.13 * 0.09290304)
+    assert evidence.area_kind == "not_available"
+    assert evidence.catalog_reported_area_m2 is None
     assert not evidence.compatible_with_ashrae_ao
 
 def test_3scd_does_not_borrow_4scd_ak():
