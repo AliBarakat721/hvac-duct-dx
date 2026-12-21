@@ -642,3 +642,40 @@ def test_new_round_rcd_transcription_preserves_all_90_rows_and_anomalies():
     assert flow["an_value"] * flow["neck_velocity_value"] == 235.5
     assert flow["airflow_value"] != flow["an_value"] * flow["neck_velocity_value"]
     assert manifest["transcription_sources"][0]["byte_hash_independently_verified"] is False
+
+
+
+def test_square_source_anomalies_are_preserved_and_not_silently_corrected():
+    from catalog.al_andalosia_2026 import load_packaged_catalog
+    dataset, _ = load_packaged_catalog()
+    points = dataset["operating_points"]
+
+    def find(family, size, velocity):
+        return next(p for p in points if p["family"] == family
+                    and p["size_label"] == size
+                    and p["neck_velocity_value"] == velocity)
+
+    for size, expected in (("21 x 21", 0.036), ("24 x 24", 0.038)):
+        before = find("square_scd1_scd2_supply", size, 500)
+        after = find("square_scd1_scd2_supply", size, 600)
+        assert before["pressure_value"] == 0.095
+        assert after["pressure_value"] == expected
+        assert after["raw_values"]["Pt"] == str(expected)
+
+    ret300 = find("square_scd1_scd2_return", "9 x 9", 300)
+    ret400 = find("square_scd1_scd2_return", "9 x 9", 400)
+    assert ret300["raw_values"]["Ps (in.wg)"] == "1.06"
+    assert ret300["pressure_value"] == -1.06
+    assert ret400["raw_values"]["Ps (in.wg)"] == "0.1"
+    assert ret400["pressure_value"] == -0.1
+
+    three_way = [
+        p for p in points if p["family"] == "square_scd3"
+        and p["variant"] == "three_way" and p["size_label"] == "200 x 200 mm"
+    ]
+    by_flow = sorted(three_way, key=lambda p: p["airflow_value"])
+    left = next(p for p in by_flow if p["airflow_value"] == 260)
+    right = next(p for p in by_flow if p["airflow_value"] == 310)
+    assert left["sound_value"] == 37
+    assert right["sound_value"] == 28
+    assert left["sound_metric"] == right["sound_metric"] == "sound_power_dBA"
