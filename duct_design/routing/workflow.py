@@ -67,10 +67,12 @@ def route_and_size_project(
     widths. The result is accepted only when the route's occupied width equals
     the newly selected width and all coordinated collision checks pass.
 
-    Aggregate fitting K selections must be explicitly supplied with source and
-    reference provenance for every segment. Provenance-backed terminal losses
-    and confirmed equipment available ESP are consumed from the project snapshot.
-    No fitting coefficient or fan boundary condition is inferred.
+    Legacy aggregate fitting-K metadata is validated for diagnostics only; it
+    cannot complete the P6 pressure gate because it does not carry typed,
+    per-fitting ReferenceVelocity and geometry. Final fitting losses and the
+    complete fan-system pressure budget must be calculated through the P4
+    typed-fitting/fan-pressure workflow. No missing coefficient or boundary
+    condition is inferred.
     """
     if not isinstance(snapshot, ProjectCadExportSnapshot):
         raise TypeError("snapshot must be a ProjectCadExportSnapshot.")
