@@ -283,6 +283,10 @@ def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
     assert page.p6_export_button.isEnabled()
     assert page.p6_schedule_button.isEnabled()
     assert page.p6_preview.scene.items()
+    assert any(
+        item.layer == "P6_CLEARANCE_OBSTACLE"
+        for item in page._p6_package.geometry.entities
+    )
     assert "PRELIMINARY - NOT FOR CONSTRUCTION" in page.p6_preview.status.text()
     assert "registered obstacles" in page.p6_preview.status.text()
     page.p6_waypoints.setPlainText(
@@ -297,7 +301,11 @@ def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
     assert page.export_spatial_routes(str(target))
     document = ezdxf.readfile(target)
     assert document.header["$INSUNITS"] == 6
-    assert len(document.modelspace().query("LWPOLYLINE")) == 4
+    assert len(document.modelspace().query("LWPOLYLINE")) == 5
+    assert any(
+        entity.dxf.layer == "P6_CLEARANCE_OBSTACLE"
+        for entity in document.modelspace().query("LWPOLYLINE")
+    )
     text_entities = document.modelspace().query("TEXT")
     assert len(text_entities) == 3
     assert sum(item.dxf.text == "PRELIMINARY - NOT FOR CONSTRUCTION" for item in text_entities) == 1
