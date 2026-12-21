@@ -2847,6 +2847,27 @@ class App(QMainWindow):
             "cad_drawings": cad_drawings,
         }
 
+    def _p6_fan_boundary_densities(self) -> dict[str, float]:
+        """Return saved P4 fan-boundary densities in canonical kg/m3 for P6 review."""
+        from duct_design.air_density import validate_air_density
+
+        densities = {}
+        for network_id, entry in (self._p4_state.get("networks") or {}).items():
+            if not isinstance(entry, dict):
+                continue
+            snapshot = entry.get("result_snapshot")
+            provenance = snapshot.get("provenance") if isinstance(snapshot, dict) else None
+            calculation_inputs = provenance.get("calculation_inputs") if isinstance(provenance, dict) else None
+            fan_boundary = calculation_inputs.get("fan_boundary") if isinstance(calculation_inputs, dict) else None
+            if not isinstance(fan_boundary, dict):
+                continue
+            value = fan_boundary.get("air_density_kg_m3")
+            unit = fan_boundary.get("air_density_unit", "kg/m3")
+            if value is None:
+                continue
+            densities[str(network_id)] = validate_air_density(value, unit)
+        return densities
+
     def _build_p6_spatial_snapshot(self):
         """Build a fresh detached snapshot from the live canonical project state."""
         from duct_design.orchestrator import to_primitive
