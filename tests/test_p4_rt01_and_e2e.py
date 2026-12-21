@@ -562,6 +562,20 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         assert len(w2._p4_state["return_terminals"]) == 2
         assert w2._p4_state["networks"]["SUP-E2E"]["result_snapshot"]["input_fingerprint"] == out_sup.input_fingerprint
         assert w2._p4_state["networks"]["RET-E2E"]["result_snapshot"]["input_fingerprint"] == out_ret.input_fingerprint
+        assert w2._p4_state["networks"]["SUP-E2E"]["result_snapshot"]["dependency_status"] == "CURRENT"
+        assert w2._p4_state["networks"]["RET-E2E"]["result_snapshot"]["dependency_status"] == "CURRENT"
+        restored_room_ids = {
+            room.project_room_id for room in w2.project_room_service.list_all_rooms()
+        }
+        assert {r_a.room_id, r_b.room_id}.issubset(restored_room_ids)
+        restored_ts_b_links = [
+            rel for rel in w2.project_relationships.relationships
+            if rel.relationship_type is RelationshipType.TERMINAL_NETWORK
+            and rel.terminal_id == "TS-B"
+        ]
+        assert len(restored_ts_b_links) == 1
+        assert restored_ts_b_links[0].network_id == "SUP-E2E"
+        assert restored_ts_b_links[0].node_id == "NB"
         assert w2.cad_page._engineering_result is not None
         assert w2.cad_page._engineering_result.input_fingerprint == (
             before_report_document["engineering_data"]["cad"]["result_snapshot"]["input_fingerprint"]
@@ -608,6 +622,14 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
                     row[0] == "Other Engineering Data"
                     and row[3] == "[]"
                     and row[1] in {"diagnostics", "cad_drawing_sources"}
+                )
+                # Room-registry dependency projections are reconstructed when
+                # the canonical room service is rebound on Open. Their important
+                # identities/statuses are asserted directly above; compare the
+                # engineering report's stable result rows separately.
+                and not (
+                    row[0] == "Other Engineering Data"
+                    and row[1] in {"unified_room_registry", "project_relationships"}
                 )
                 and not (
                     row[0] == "Other Engineering Data"
