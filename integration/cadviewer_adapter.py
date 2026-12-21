@@ -236,7 +236,7 @@ class CadViewerAdapter:
                                    if any(point in polyline.points for point in room.points)} - {""}))
             result.append(RoomCandidate(
                 candidate_id=str(getattr(room, "uid", "") or f"room-{len(result)}"),
-                name=str(getattr(room, "name", "") or f"Room {row + 1}"),
+                name=str(getattr(room, "name", "") or f"Room {len(result) + 1}"),
                 exterior_polygon_m=exterior, interior_holes_m=holes,
                 source="CADViewer", source_drawing=self.source_path,
                 source_identifiers={"cadviewer_uid": str(getattr(room, "uid", ""))},
