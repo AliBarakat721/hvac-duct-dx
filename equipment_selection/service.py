@@ -373,6 +373,13 @@ class EquipmentSelectionService:
             )
             else None
         )
+        if not available_esp_evidence_is_valid(
+            evaluation.available_esp_inwg, available_esp_provenance
+        ):
+            available_esp_provenance["status"] = "UNAVAILABLE"
+            available_esp_provenance["value_inwg"] = None
+            available_esp_provenance["airflow_cfm"] = None
+            available_esp_provenance["operating_point_evidence"] = None
         required_esp_source = dict(
             requirement.provenance.get("required_esp") or {}
         )
