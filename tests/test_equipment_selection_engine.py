@@ -166,6 +166,10 @@ def test_airflow_and_cooling_are_resolved_from_the_same_esp_operating_point():
             3, 'INTERPOLATED-MODEL', 4, 40000, 1.0, '220V',
             'INDOOR-3', 'OUTDOOR-3', '', '', 3.0
         );
+        INSERT INTO equipment_model VALUES (
+            4, 'NO-FAN-SPEED-MODEL', 4, 40000, 1.0, '220V',
+            'INDOOR-4', 'OUTDOOR-4', '', '', 3.0
+        );
         INSERT INTO airflow_point VALUES
             (1, 'High', 0.30, 1000),
             (1, 'High', 0.50, 900),
@@ -227,4 +231,30 @@ def test_airflow_and_cooling_are_resolved_from_the_same_esp_operating_point():
     assert rejected.airflow == 0
     assert not rejected.suitable
     assert "no common ESP operating point" in rejected.to_legacy_row()[15]
+
+    no_fan_speed = next(
+        result for result in results if result.model_number == "NO-FAN-SPEED-MODEL"
+    )
+    assert not no_fan_speed.suitable
+    assert no_fan_speed.source["fan_speed_resolved"] is None
+    assert "fan speed High unavailable" in no_fan_speed.to_legacy_row()[15]
+
+    sound_limited = engine.select(EquipmentSelectionRequest(
+        catalog_label="Test",
+        catalog_prefix="",
+        required_capacity=35000,
+        required_sensible_capacity=25000,
+        required_airflow=800,
+        required_esp=0.40,
+        required_esp_source_reference="synthetic sound regression fixture",
+        required_esp_source_kind="USER_ENTERED",
+        fan_speed="High",
+        outdoor_db_c=43,
+        max_sound_dba=50,
+    ))
+    missing_sound = next(
+        result for result in sound_limited if result.model_number == "NO-COMMON-MODEL"
+    )
+    assert not missing_sound.suitable
+    assert "sound level is required but missing" in missing_sound.to_legacy_row()[15]
     connection.close()
