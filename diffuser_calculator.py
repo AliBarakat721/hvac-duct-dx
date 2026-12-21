@@ -1568,11 +1568,11 @@ def _evaluate(d: DiffuserModel, n: int, total_cfm: float, room: RoomLayout | Non
         if room is not None else None, max_nc_limit=max_nc,
         pressure_ok=p.pt <= max_dp + 1e-9,
         max_dp_limit_inwg=max_dp,
-        rationale={"catalog_nc": round(p.nc, 1), "room_nc_limit": float(max_nc),
+        rationale={"catalog_nc": round(p.nc, 1) if p.nc is not None else None, "room_nc_limit": float(max_nc),
                    "listener_distance_ft": listener_distance_ft,
                    "listener_distance_correction_db": correction_db,
                    "listener_distance_status": correction_status,
-                   "evaluated_nc": round(evaluated_nc, 1)})
+                   "evaluated_nc": round(evaluated_nc, 1) if evaluated_nc is not None else None})
 
 
 def _distance_to_segment(x: float, y: float, a: tuple[float, float],
@@ -1849,7 +1849,7 @@ def evaluate_layout(total_cfm: float,
         sel.score = round(
             adpi_penalty
             + 45.0 * sel.qty
-            + 0.25 * p.nc
+            + 0.25 * (p.nc if p.nc is not None else 1000.0)
             + _neck_velocity_penalty(p.v_fpm)
             + 40.0 * p.pt
             + 6.0 * (aspect - 1.0)
@@ -2674,7 +2674,7 @@ def select_layout_for_geometry(
     ]
     if not fully_compliant:
         any_noise_compliant = any(
-            candidate[0].nc_estimated <= configured_nc
+            candidate[0].nc_estimated is not None and candidate[0].nc_estimated <= configured_nc
             for candidate in feasible_layouts)
         acoustic_failure = not any_noise_compliant
         alternatives = []
@@ -3059,11 +3059,11 @@ def format_report(sel: DiffuserSelection, room: RoomLayout, total_cfm: float,
         f"({'OK' if sel.pressure_ok else 'REVIEW'}; limit "
         f"{sel.max_dp_limit_inwg:.2f} in.wg)",
         "Pressure basis       : catalog total-pressure loss; not system static pressure",
-        f"Catalog NC            : NC {sel.rationale.get('catalog_nc', sel.nc_estimated):.0f}",
+        f"Catalog NC            : {('NC ' + sel.nc_label) if sel.nc_estimated is not None else sel.nc_label}",
         f"Room NC limit          : NC {sel.rationale.get('room_nc_limit', sel.max_nc_limit):.0f}",
         f"Listener correction    : {sel.rationale.get('listener_distance_correction_db', 0.0):+.0f} dB "
         f"({sel.rationale.get('listener_distance_status', 'not_specified')})",
-        f"Evaluated NC           : NC {sel.nc_estimated:.0f}",
+        f"Evaluated NC           : {('NC ' + sel.nc_label) if sel.nc_estimated is not None else sel.nc_label}",
         f"Throw Range (T100-T50): {sel.throw_t100_ft:.1f} - {sel.throw_t50_ft:.1f} ft",
         f"Max Spacing          : {sel.spacing_max_ft:.1f} ft",
     ]
