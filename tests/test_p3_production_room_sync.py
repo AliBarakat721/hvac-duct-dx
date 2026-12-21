@@ -441,3 +441,43 @@ def test_phase3_room_records_resolve_canonical_id_from_hap_source_identity(
         assert record["system_id"] == "SYS-1"
     finally:
         _close_window(window)
+
+
+def test_phase3_excludes_unmapped_hap_room_when_canonical_registry_exists(
+    qapp,
+):
+    import main
+    from integration.project_room_service import RoomCandidate
+    from room_engineering import RoomEngineering, RoomEngineeringResult
+
+    window = _app_with_system(main)
+    try:
+        window.room_engineering_result = RoomEngineeringResult(
+            rooms=(
+                RoomEngineering(
+                    room_id="hap-parser-row-99",
+                    room_name="Unmapped Office",
+                    system_id="SYS-1",
+                    extraction_metadata={
+                        "hap_source_identity": "HAP-STABLE-ROOM-99",
+                    },
+                ),
+            ),
+            source_report="unmapped-report.rtf#sha256",
+            validation_status="passed",
+        ).to_dict()
+        window.project_room_service.accept(
+            "SYS-1",
+            [RoomCandidate(
+                "cad-office-99",
+                "Office",
+                ((0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)),
+                source_drawing="floor-1.dxf",
+            )],
+        )
+
+        # The CAD room exists, but no HAP-to-canonical mapping was confirmed.
+        # Equipment Selection must not fall back to the HAP parser row ID.
+        assert window._p3_room_records() == []
+    finally:
+        _close_window(window)
