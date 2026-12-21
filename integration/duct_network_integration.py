@@ -72,7 +72,7 @@ class DuctNetworkIntegrationError(ValueError):
 def _canonical_room_dimensions(
     canonical_room: Any,
     room_id: str,
-) -> tuple[tuple[float, float, float] | None, float | None]:
+) -> tuple[tuple[float, ...] | None, float | None]:
     """Return horizontal room dimensions and add height only when verified."""
     if canonical_room is None:
         return None, None
