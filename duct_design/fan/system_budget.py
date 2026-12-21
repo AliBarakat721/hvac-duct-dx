@@ -147,10 +147,6 @@ def calculate_complete_system_pressure_budget(
                 f"Equipment contribution {item.component_id!r} airflow does not "
                 "reconcile with the selected fan operating point."
             )
-    supply_fan_path = replace(
-        supply_fan_path,
-        contributions=(*supply_fan_path.contributions, *equipment_contributions),
-    )
     if not isinstance(boundary_inventory, FanBoundaryInventory):
         raise TypeError("boundary_inventory must be an explicit FanBoundaryInventory.")
     fan_input = FanPressureInput(
@@ -165,5 +161,6 @@ def calculate_complete_system_pressure_budget(
         outlet_velocity_fpm=outlet_velocity_fpm,
         boundaries_defined=boundaries_defined,
         boundary_inventory=boundary_inventory,
+        equipment_contributions=equipment_contributions,
     )
     return calculate_fan_pressure(fan_input)

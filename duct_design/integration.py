@@ -46,6 +46,7 @@ class NetworkTerminalInput:
     height_in: float | None = None
     fitting_k: float = 0.0
     pressure_loss_inwg: float | None = None
+    pressure_loss_provenance: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -192,8 +193,20 @@ def build_network_from_equipment(
             end_node_id=node_id, length_ft=item.length_ft, airflow_cfm=None,
             width_in=item.width_in, height_in=item.height_in, fitting_k=item.fitting_k,
         ))
+        provenance = item.pressure_loss_provenance
+        if not provenance and isinstance(item.diffuser_selection, Mapping):
+            provenance = item.diffuser_selection.get("pressure_loss_provenance") or {}
         duct_terminals.append(DuctTerminal(
             item.terminal_id, node_id, airflow, item.room_id, pressure_loss,
+            pressure_loss_data_source=(
+                str(provenance.get("source")) if isinstance(provenance, Mapping) and provenance.get("source") else None
+            ),
+            pressure_loss_source_reference=(
+                str(provenance.get("reference")) if isinstance(provenance, Mapping) and provenance.get("reference") else None
+            ),
+            pressure_loss_source_revision=(
+                str(provenance.get("revision")) if isinstance(provenance, Mapping) and provenance.get("revision") is not None else None
+            ),
         ))
     return DuctNetwork(
         network_id=network_id or f"{equipment_id}:NETWORK", network_type=network_type,
@@ -209,6 +222,12 @@ def verify_equipment_esp(
     """Compare modeled critical duct loss with the equipment ESP contract."""
     available = _finite(equipment.get("available_esp_inwg"))
     evidence = equipment.get("available_esp_provenance")
+    if not (
+        isinstance(evidence, Mapping)
+        and evidence.get("status") == "VERIFIED_CATALOG_OPERATING_POINT"
+        and _finite(evidence.get("value_inwg")) == available
+    ):
+        available = None
     critical = critical_path.critical_path_pressure_loss_inwg
     if tolerance_inwg < 0 or not math.isfinite(tolerance_inwg):
         raise ValueError("tolerance_inwg must be finite and non-negative")

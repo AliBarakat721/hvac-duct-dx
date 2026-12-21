@@ -241,8 +241,8 @@ def test_confirmed_equipment_to_diffuser_to_supply_and_independent_return_networ
     # Independent return air: 320 + 450 = 770 CFM (intentionally != 896 CFM supply!)
     ret_net = _return_network(room_a.room_id, room_b.room_id, flow_a=320.0, flow_b=450.0)
     ret_records = (
-        ReturnAirTerminalRecord("RET-A1", room_a.room_id, "SYS-1", 320.0, "CFM", terminal_id="TERM-RET-A", network_id="RET-NET-1"),
-        ReturnAirTerminalRecord("RET-B1", room_b.room_id, "SYS-1", 450.0, "CFM", terminal_id="TERM-RET-B", network_id="RET-NET-1"),
+        ReturnAirTerminalRecord("RET-A1", room_a.room_id, "SYS-1", 320.0, "CFM", terminal_id="TERM-RET-A", network_id="RET-NET-1", pressure_loss_inwg=0.08, pressure_loss_provenance={"source":"MANUFACTURER","reference":"Return grille catalog page 14","revision":"rev-1"}),
+        ReturnAirTerminalRecord("RET-B1", room_b.room_id, "SYS-1", 450.0, "CFM", terminal_id="TERM-RET-B", network_id="RET-NET-1", pressure_loss_inwg=0.09, pressure_loss_provenance={"source":"MANUFACTURER","reference":"Return grille catalog page 14","revision":"rev-1"}),
     )
     map_terminal_to_network(
         ctx, air_terminal_id="RET-A1", air_terminal_kind=AirTerminalKind.RETURN_GRILLE,

@@ -47,6 +47,9 @@ def _supply_network(airflow=1000.0):
             DuctTerminal(
                 "SUP-DIFFUSER", "SUP-TERM", airflow,
                 room_id="ROOM-1", pressure_loss_inwg=0.15,
+                pressure_loss_data_source="MANUFACTURER",
+                pressure_loss_source_reference="Diffuser manufacturer catalog",
+                pressure_loss_source_revision="rev-1",
             ),
         ),
         source_node_id="SUP-SOURCE",
@@ -72,6 +75,9 @@ def _return_network(airflow=1000.0):
             DuctTerminal(
                 "RET-GRILLE-1", "RET-GRILLE", airflow,
                 room_id="ROOM-1", pressure_loss_inwg=0.08,
+                pressure_loss_data_source="MANUFACTURER",
+                pressure_loss_source_reference="Return grille manufacturer catalog",
+                pressure_loss_source_revision="rev-1",
             ),
         ),
         source_node_id="RET-FAN",

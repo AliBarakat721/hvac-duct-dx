@@ -43,6 +43,9 @@ def _critical_path(network_id, network_type, straight, fitting, terminal):
         fitting_loss_inwg=fitting,
         total_loss_inwg=straight + fitting + terminal,
         terminal_pressure_loss_inwg=terminal,
+        terminal_pressure_data_source="MANUFACTURER",
+        terminal_pressure_source_reference="Test diffuser catalog",
+        terminal_pressure_source_revision="rev-1",
     )
     return CriticalPathAnalysisResult(
         network_id=network_id,
@@ -173,7 +176,8 @@ def test_installed_internal_equipment_loss_is_counted_once_but_excluded_from_ext
         equipment_contributions=(filter_contribution,),
     )
 
-    assert result.supply_pressure_loss_inwg == pytest.approx(0.55)
+    assert result.supply_pressure_loss_inwg == pytest.approx(0.45)
+    assert result.equipment_pressure_loss_inwg == pytest.approx(0.10)
     assert result.return_pressure_loss_inwg == pytest.approx(0.34)
     assert result.component_pressure_loss_inwg == pytest.approx(0.89)
     assert result.fan_total_pressure_inwg == pytest.approx(0.89)
@@ -210,3 +214,39 @@ def test_equipment_component_airflow_must_match_selected_fan_operating_point():
     )
     with pytest.raises(ValueError, match="airflow does not reconcile"):
         _calculate(equipment_contributions=(contribution,))
+
+
+def test_external_equipment_pressure_is_separate_and_included_once_in_external_static():
+    inventory = FanBoundaryInventory(
+        fan_id="AHU-1-FAN",
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        reviewed_component_types=EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+        components=(
+            FanBoundaryInventoryItem(
+                component_id="AHU-LOUVER-1",
+                component_type=PressureComponentType.LOUVER,
+                disposition=InventoryDisposition.INSTALLED,
+                boundary=BoundaryClassification.EXTERNAL,
+            ),
+        ),
+    )
+    louver = PressureContribution(
+        component_id="AHU-LOUVER-1",
+        component_type=PressureComponentType.LOUVER,
+        pressure_loss=0.12,
+        pressure_unit=PressureUnit.IN_WG,
+        airflow_cfm=1000.0,
+        data_source=PressureDataSource.MANUFACTURER,
+        boundary=BoundaryClassification.EXTERNAL,
+        source_reference="Louver certified pressure-drop table",
+        source_revision="rev-3",
+    )
+    result = _calculate(boundary_inventory=inventory, equipment_contributions=(louver,))
+    assert result.supply_pressure_loss_inwg == pytest.approx(0.45)
+    assert result.return_pressure_loss_inwg == pytest.approx(0.34)
+    assert result.equipment_pressure_loss_inwg == pytest.approx(0.12)
+    assert result.component_pressure_loss_inwg == pytest.approx(0.91)
+    assert result.fan_total_pressure_inwg == pytest.approx(0.91)
+    assert result.fan_external_static_pressure_inwg == pytest.approx(0.91)
