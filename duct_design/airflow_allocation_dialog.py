@@ -6,6 +6,7 @@ application layer. It never accepts free-text IDs or invents room airflow.
 from __future__ import annotations
 
 from copy import deepcopy
+import math
 from typing import Any, Mapping, Sequence
 
 from PySide6.QtWidgets import (
