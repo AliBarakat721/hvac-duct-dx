@@ -403,16 +403,24 @@ def write_fitting_schedule_csv(
     if not path.parent.is_dir():
         raise FileNotFoundError(f"Fitting schedule directory does not exist: {path.parent}")
     mode = "w" if overwrite else "x"
+    if package.fitting_resolutions and len(package.fitting_resolutions) != len(package.fitting_schedule):
+        raise ValueError("Cannot export a partial ASHRAE fitting-resolution set.")
+    resolution_by_id = {item.fitting_id: item for item in package.fitting_resolutions}
+    if len(resolution_by_id) != len(package.fitting_resolutions):
+        raise ValueError("Cannot export duplicate fitting-resolution identities.")
     fields = (
         "fitting_id", "network_id", "fitting_type", "node_id", "segment_id",
         "connected_segment_ids", "location_x_m", "location_y_m",
         "inlet_width_in", "inlet_height_in", "outlet_width_in",
-        "outlet_height_in", "status",
+        "outlet_height_in", "status", "resolution_status", "resolution_message",
+        "ashrae_key", "coefficient_k", "pressure_loss_pa", "pressure_loss_inwg",
+        "applicability_status",
     )
     with path.open(mode, encoding="utf-8-sig", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         for item in package.fitting_schedule:
+            resolution = resolution_by_id.get(item.fitting_id)
             writer.writerow({
                 "fitting_id": item.fitting_id,
                 "network_id": item.network_id,
@@ -427,6 +435,15 @@ def write_fitting_schedule_csv(
                 "outlet_width_in": item.outlet_width_in,
                 "outlet_height_in": item.outlet_height_in,
                 "status": item.status,
+                "resolution_status": resolution.status if resolution else "NOT_RUN",
+                "resolution_message": resolution.message if resolution else (
+                    "ASHRAE fitting resolution was not requested."
+                ),
+                "ashrae_key": resolution.ashrae_key if resolution else "",
+                "coefficient_k": resolution.coefficient_k if resolution else "",
+                "pressure_loss_pa": resolution.pressure_loss_pa if resolution else "",
+                "pressure_loss_inwg": resolution.pressure_loss_inwg if resolution else "",
+                "applicability_status": resolution.applicability_status if resolution else "",
             })
     return path
 
