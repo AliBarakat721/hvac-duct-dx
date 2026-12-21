@@ -532,6 +532,10 @@ def validate_project_document(document: Any) -> dict:
                     or isinstance(evidence.get("airflow_cfm"), bool)
                     or not math.isfinite(float(evidence["airflow_cfm"]))
                     or float(evidence["airflow_cfm"]) <= 0
+                    or not all(
+                        isinstance(evidence.get(key), str) and evidence[key].strip()
+                        for key in ("catalog_id", "catalog_version", "catalog_sha256")
+                    )
                 ):
                     raise ProjectFileError(
                         f"cart[{index}].equipment.esp operating-point provenance is missing or inconsistent.")
