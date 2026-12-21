@@ -84,13 +84,24 @@ def test_18_in_square_ak_printed_mismatch_is_exposed_as_a_warning():
         item for item in operating_points()
         if item.model_id == "4SCD-18" and item.throw_direction == "each-of-4-sides"
     )
-    assert row.catalog_ak_raw_ft2 == 0.13
+    assert row.catalog_ak_raw_ft2 is None
     assert row.calculator_ak_ft2 == 1.13
     assert any(
         issue.field == "AK" and issue.severity == "WARNING"
         for issue in validate_operating_points((row,))
     )
 
+
+
+def test_scd3_acoustic_data_is_not_mapped_to_nc():
+    row = next(item for item in operating_points() if item.family == "3SCD")
+    assert row.nc_numeric is None
+    assert "dB(A)" in row.nc_label
+    assert "not NC" in row.acoustic_basis
+    model = get_catalog("Square 3-way")[0]
+    result = performance(model, model.cfm[2])
+    assert result.nc is None
+    assert "not NC" in result.nc_label
 
 
 def test_return_ccd_does_not_invent_cfm_without_verified_effective_area():
