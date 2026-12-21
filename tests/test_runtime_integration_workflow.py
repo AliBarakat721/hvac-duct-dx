@@ -493,6 +493,9 @@ def test_qt_button_propagates_fitting_loss_once_to_network_and_report(qt_app):
     }
     page = DuctDesignTab()
     page.engineering_input.setPlainText(network_json(network, fittings=[fitting]))
+    fan_boundary = json.loads(page.fan_boundary_input.toPlainText())
+    fan_boundary["air_density_kg_m3"] = 1.2
+    page.fan_boundary_input.setPlainText(json.dumps(fan_boundary))
     QTest.mouseClick(page.calculate_network_button, Qt.MouseButton.LeftButton)
     qt_app.processEvents()
     result = page._engineering_result
