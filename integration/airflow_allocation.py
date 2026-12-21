@@ -698,28 +698,57 @@ def apply_room_airflow_allocations(
             if eq_id and room_id:
                 prev_map[(eq_id, room_id)] = dict(raw)
 
-    # Update cart records for equipment owned by cart systems
+    # Reconcile every cart system touched by either the previous or new
+    # allocation set. Iterating only new records leaves stale values behind
+    # when the last allocation for a system/equipment unit is removed.
     by_system_records: dict[str, list[AirflowAllocationRecord]] = defaultdict(list)
     for rec in report.normalized_records:
         by_system_records[rec.system_id].append(rec)
 
-    changed_rooms: set[str] = set()
-    for sys_id, recs in by_system_records.items():
-        if sys_id in ctx.cart and isinstance(ctx.cart[sys_id], dict):
-            item = ctx.cart[sys_id]
-            eq_id = str(item.get("equipment_id") or "")
-            eq_recs = [r for r in recs if not eq_id or r.equipment_id == eq_id]
-            served = list(dict.fromkeys(r.project_room_id for r in eq_recs))
-            room_cfm_map = {r.project_room_id: r.allocated_airflow_cfm for r in eq_recs}
-            item["equipment_served_systems"] = served
-            item["room_airflow_allocations"] = room_cfm_map
-            item["room_allocation_records"] = [r.to_dict() for r in recs]
-            if len(served) == 1:
-                item["room_airflow_allocation_cfm"] = room_cfm_map[served[0]]
-                item["allocated_airflow_cfm"] = room_cfm_map[served[0]]
-                item["diffuser_design_airflow_cfm"] = room_cfm_map[served[0]]
-            else:
-                item.pop("diffuser_design_airflow_cfm", None)
+    touched_systems = {
+        str(raw.get("system_id") or "").strip()
+        for raw in prev_map.values()
+        if str(raw.get("system_id") or "").strip()
+    }
+    touched_systems.update(
+        str(rec.system_id or "").strip()
+        for rec in report.normalized_records
+        if str(rec.system_id or "").strip()
+    )
+
+    allocation_cart_fields = (
+        "equipment_served_systems",
+        "room_airflow_allocations",
+        "room_allocation_records",
+        "room_airflow_allocation_cfm",
+        "allocated_airflow_cfm",
+        "diffuser_design_airflow_cfm",
+    )
+    for sys_id in sorted(touched_systems):
+        item = ctx.cart.get(sys_id)
+        if not isinstance(item, dict):
+            continue
+        eq_id = str(item.get("equipment_id") or "")
+        system_records = by_system_records.get(sys_id, ())
+        eq_recs = [
+            rec for rec in system_records
+            if not eq_id or rec.equipment_id == eq_id
+        ]
+        # Clear the previous allocation projection first, then rebuild it
+        # exclusively from the validated current records.
+        for field_name in allocation_cart_fields:
+            item.pop(field_name, None)
+        served = list(dict.fromkeys(rec.project_room_id for rec in eq_recs))
+        room_cfm_map = {
+            rec.project_room_id: rec.allocated_airflow_cfm for rec in eq_recs
+        }
+        item["equipment_served_systems"] = served
+        item["room_airflow_allocations"] = room_cfm_map
+        item["room_allocation_records"] = [rec.to_dict() for rec in eq_recs]
+        if len(served) == 1:
+            item["room_airflow_allocation_cfm"] = room_cfm_map[served[0]]
+            item["allocated_airflow_cfm"] = room_cfm_map[served[0]]
+            item["diffuser_design_airflow_cfm"] = room_cfm_map[served[0]]
 
     new_pairs = {(r.equipment_id, r.project_room_id): r for r in report.normalized_records}
     for pair, rec in new_pairs.items():
