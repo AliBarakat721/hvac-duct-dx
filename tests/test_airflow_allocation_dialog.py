@@ -214,3 +214,54 @@ def test_allocation_dialog_does_not_infer_missing_hap_requirement(qapp):
         assert "HAP requirement unavailable (not inferred)." in dialog.summary_label.text()
     finally:
         dialog.close()
+
+
+
+def test_hap_airflow_can_be_copied_as_proposal_but_requires_explicit_add(qapp):
+    from duct_design.airflow_allocation_dialog import AirflowAllocationDialog
+
+    equipment, rooms = _options()
+    dialog = AirflowAllocationDialog(equipment, rooms)
+    try:
+        assert dialog.use_hap_button.isEnabled()
+        assert not dialog.allocations
+        dialog.use_hap_button.click()
+
+        assert dialog.airflow_spin.value() == pytest.approx(420.0)
+        assert not dialog.allocations
+        assert "not yet allocated" in dialog.required_label.text().lower()
+
+        dialog.add_button.click()
+        assert len(dialog.allocations) == 1
+        record = dialog.allocations[0]
+        assert record["allocated_airflow"] == pytest.approx(420.0)
+        assert record["allocation_source"] == "user_explicit"
+        assert record["provenance"]["hap_airflow_used_as_proposal"] is True
+        assert record["provenance"]["user_confirmed"] is True
+    finally:
+        dialog.close()
+
+
+def test_changing_room_clears_previous_airflow_and_disables_missing_hap_proposal(qapp):
+    from duct_design.airflow_allocation_dialog import AirflowAllocationDialog
+
+    equipment, rooms = _options()
+    rooms.append({
+        "project_room_id": "ROOM-2",
+        "system_id": "SYS-1",
+        "name": "Meeting Room",
+        "required_airflow_cfm": None,
+    })
+    dialog = AirflowAllocationDialog(equipment, rooms)
+    try:
+        dialog.airflow_spin.setValue(410.0)
+        next_room = dialog.room_combo.findData("ROOM-2")
+        dialog.room_combo.setCurrentIndex(next_room)
+
+        assert dialog.airflow_spin.value() == pytest.approx(0.0)
+        assert not dialog.use_hap_button.isEnabled()
+        dialog.use_hap_button.click()
+        assert dialog.airflow_spin.value() == pytest.approx(0.0)
+        assert not dialog.allocations
+    finally:
+        dialog.close()
