@@ -2482,11 +2482,49 @@ class App(QMainWindow):
             saved_boundary = inputs.get("fan_boundary") if isinstance(inputs, dict) else None
             if invalid_input or saved_boundary != current_boundary:
                 if isinstance(snapshot, dict):
-                    snapshot["dependency_status"] = "STALE"
-                    snapshot["stale_reason"] = (
-                        "Fan boundary inputs changed or are invalid; recalculate the affected "
-                        "network and complete system fan budget."
+                    # Fan-plane references, velocities, inventory and equipment
+                    # contributions affect the fan calculation, not duct sizing
+                    # or the Supply/Return critical path. Keep network freshness
+                    # independent and track the fan sub-result explicitly.
+                    snapshot["fan_result_dependency_status"] = "STALE"
+                    snapshot["fan_result_stale_reason"] = (
+                        "Fan boundary inputs changed or are invalid; recalculate "
+                        "the fan pressure result and complete system fan budget."
                     )
+                    saved_density = (
+                        saved_boundary.get("air_density_kg_m3")
+                        if isinstance(saved_boundary, dict) else None
+                    )
+                    saved_density_unit = (
+                        saved_boundary.get("air_density_unit", "kg/m3")
+                        if isinstance(saved_boundary, dict) else None
+                    )
+                    current_density = (
+                        current_boundary.get("air_density_kg_m3")
+                        if isinstance(current_boundary, dict) else None
+                    )
+                    current_density_unit = (
+                        current_boundary.get("air_density_unit", "kg/m3")
+                        if isinstance(current_boundary, dict) else None
+                    )
+                    try:
+                        from duct_design.air_density import validate_air_density
+                        density_changed = invalid_input or saved_density is None or current_density is None
+                        if not density_changed:
+                            density_changed = not __import__("math").isclose(
+                                validate_air_density(saved_density, saved_density_unit),
+                                validate_air_density(current_density, current_density_unit),
+                                rel_tol=1e-9,
+                                abs_tol=1e-12,
+                            )
+                    except (TypeError, ValueError):
+                        density_changed = True
+                    if density_changed:
+                        snapshot["dependency_status"] = "STALE"
+                        snapshot["stale_reason"] = (
+                            "Fan-boundary air density changed or is invalid; recalculate "
+                            "the affected duct network and system fan budget."
+                        )
                 system_id = str(entry.get("system_id") or "").strip()
                 if system_id:
                     affected_systems.add(system_id)
@@ -2505,8 +2543,8 @@ class App(QMainWindow):
             )
             self._mark_project_dirty()
             self.status.setText(
-                "Fan boundary inputs changed. Canonical P4 network results and system fan budgets "
-                "are STALE until recalculated."
+                "Fan boundary inputs changed. Fan pressure results and system fan budgets "
+                "are STALE; duct sizing remains current unless air density changed."
             )
 
     def _on_p4_network_recalculation_requested(self, network_id: str) -> bool:
