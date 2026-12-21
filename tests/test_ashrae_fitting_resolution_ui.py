@@ -60,7 +60,7 @@ def test_ashrae_dialog_resolves_reviewed_elbows_and_explains_unsupported_tee():
     app = QApplication.instance() or QApplication([])
     package = _package()
     dialog = AshraeFittingResolutionDialog(package, (_network(),))
-    dialog.density_edit.setText("1.2")
+    dialog._density_edits["SUP-UI"].setText("1.2")
     dialog.radius_confirmation.setChecked(True)
     for fitting in package.fitting_schedule:
         if fitting.fitting_type == "ELBOW_90_RECTANGULAR":
