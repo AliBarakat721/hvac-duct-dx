@@ -248,6 +248,9 @@ def test_terminal_pressure_contribution_uses_terminal_branch_airflow(
                 fitting_loss_inwg=0.0,
                 total_loss_inwg=0.3,
                 terminal_pressure_loss_inwg=0.15,
+                terminal_pressure_data_source="MANUFACTURER",
+                terminal_pressure_source_reference="Test diffuser catalog",
+                terminal_pressure_source_revision="rev-1",
             ),
         ),
         diagnostics=(),
@@ -263,3 +266,32 @@ def test_terminal_pressure_contribution_uses_terminal_branch_airflow(
 
     assert path.design_airflow_cfm == pytest.approx(1000.0)
     assert terminal.airflow_cfm == pytest.approx(350.0)
+
+
+def test_missing_terminal_provenance_is_never_inferred_as_manufacturer():
+    analysis = CriticalPathAnalysisResult(
+        network_id="N-UNKNOWN",
+        network_type=NetworkType.SUPPLY,
+        pressure_unit="in.w.g.",
+        critical_terminal_id="T-UNKNOWN",
+        critical_path_segment_ids=("S-1",),
+        critical_path_pressure_loss_inwg=0.25,
+        critical_path_segments=(PressureSegmentResult("S-1", 500.0, 0.25, 0.0, 0.25),),
+        terminal_paths=(PressureTerminalPath(
+            terminal_id="T-UNKNOWN",
+            node_id="T-NODE",
+            segment_ids=("S-1",),
+            segment_losses=(PressureSegmentResult("S-1", 500.0, 0.25, 0.0, 0.25),),
+            straight_loss_inwg=0.25,
+            fitting_loss_inwg=0.0,
+            total_loss_inwg=0.30,
+            terminal_pressure_loss_inwg=0.05,
+        ),),
+        diagnostics=(),
+        status=PressureAnalysisStatus.COMPLETE,
+        pressure_budget_complete=True,
+    )
+    path = pressure_path_from_critical_path(analysis, airflow_cfm=500.0)
+    terminal = next(item for item in path.contributions if item.component_type is PressureComponentType.TERMINAL)
+    assert terminal.data_source is PressureDataSource.UNKNOWN
+    assert terminal.source_reference is None
