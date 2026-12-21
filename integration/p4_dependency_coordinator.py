@@ -39,6 +39,7 @@ def empty_p4_state() -> dict[str, Any]:
         "return_terminals": [],
         "diffuser_results": {},
         "networks": {},
+        "system_fan_budgets": {},
 
     }
 
