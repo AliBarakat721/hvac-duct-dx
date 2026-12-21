@@ -19,7 +19,6 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from duct_design import (
-    DuctDesignOptions,
     DuctNetwork,
     DuctNetworkSegment,
     DuctNode,
