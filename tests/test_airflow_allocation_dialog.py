@@ -162,7 +162,7 @@ def test_existing_non_cfm_allocation_is_normalized_before_editing(qapp):
         expected_cfm = convert_airflow(100.0, "L/s", "CFM")
         assert dialog.allocations[0]["airflow_unit"] == "CFM"
         assert dialog.allocations[0]["allocated_airflow"] == pytest.approx(expected_cfm)
-        assert dialog.airflow_spin.value() == pytest.approx(420.0)
+        assert dialog.airflow_spin.value() == pytest.approx(0.0)
         dialog.table.selectRow(0)
         assert dialog.airflow_spin.value() == pytest.approx(expected_cfm, abs=0.01)
         assert f"{expected_cfm:,.2f} / 900.00 CFM" in dialog.summary_label.text()
@@ -183,6 +183,23 @@ def test_allocation_dialog_displays_over_capacity_without_adjusting_airflow(qapp
     finally:
         dialog.close()
 
+
+def test_allocation_dialog_requires_explicit_airflow_and_does_not_prefill_hap(qapp):
+    from duct_design.airflow_allocation_dialog import AirflowAllocationDialog
+
+    equipment, rooms = _options()
+    dialog = AirflowAllocationDialog(equipment, rooms)
+    try:
+        assert dialog.airflow_spin.value() == pytest.approx(0.0)
+        assert dialog.airflow_spin.specialValueText() == "Not entered"
+        dialog.add_button.click()
+        assert not dialog.allocations
+        dialog.airflow_spin.setValue(400.0)
+        dialog.add_button.click()
+        assert len(dialog.allocations) == 1
+        assert dialog.allocations[0]["allocated_airflow"] == pytest.approx(400.0)
+    finally:
+        dialog.close()
 
 def test_allocation_dialog_does_not_infer_missing_hap_requirement(qapp):
     from duct_design.airflow_allocation_dialog import AirflowAllocationDialog
