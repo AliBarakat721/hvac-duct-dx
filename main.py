@@ -1952,13 +1952,32 @@ class App(QMainWindow):
             ):
                 continue
             cart_item = self.cart.get(system_id, {})
+            indoor_unit_id = cart_item.get("indoor_unit_id")
+            if not indoor_unit_id:
+                from integration.project_relationships import (
+                    RelationshipStatus,
+                    RelationshipType,
+                )
+                room_links = {
+                    rel.indoor_unit_id
+                    for rel in self.project_relationships.for_room(
+                        str(getattr(selection, "room_id", ""))
+                    )
+                    if (
+                        rel.relationship_type is RelationshipType.ROOM_INDOOR_UNIT
+                        and rel.status is RelationshipStatus.RESOLVED
+                        and rel.indoor_unit_id
+                    )
+                }
+                if len(room_links) == 1:
+                    indoor_unit_id = next(iter(room_links))
             equipment_options.append({
                 "equipment_id": equipment_id,
                 "system_id": system_id,
                 "model": getattr(selection, "model", equipment_id),
                 "equipment_airflow_cfm": float(capacity),
                 "selection_id": getattr(selection, "selection_id", None),
-                "indoor_unit_id": cart_item.get("indoor_unit_id"),
+                "indoor_unit_id": indoor_unit_id,
             })
             for room in self.project_room_service.list_rooms(system_id):
                 if not self.project_room_service.is_ready_for_calculation(room.room_id):
