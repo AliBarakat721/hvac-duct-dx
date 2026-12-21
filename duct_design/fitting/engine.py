@@ -241,6 +241,16 @@ def validate_coefficient(coefficient: FittingCoefficient) -> None:
         or not coefficient.source_version.strip()
     ):
         raise FittingCalculationError("Coefficient source_version must be non-empty when supplied.")
+    if coefficient.source_database_sha256 is not None:
+        digest = coefficient.source_database_sha256
+        if (
+            not isinstance(digest, str)
+            or len(digest) != 64
+            or any(character not in "0123456789abcdefABCDEF" for character in digest)
+        ):
+            raise FittingCalculationError(
+                "Coefficient source_database_sha256 must be a 64-character hexadecimal digest."
+            )
     if coefficient.evaluation_unit_system not in (None, "IP", "SI"):
         raise FittingCalculationError("Coefficient evaluation_unit_system must be IP or SI.")
     for field_name, numeric_values in (
