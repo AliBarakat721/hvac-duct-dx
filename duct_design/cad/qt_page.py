@@ -1257,6 +1257,10 @@ class CadIntegrationPage(QWidget):
         self._p6_obstacles = ()
         self.p6_export_button.setEnabled(False)
         self.p6_schedule_button.setEnabled(False)
+        self.p6_ashrae_button.setEnabled(False)
+        self.p6_apply_network_combo.clear()
+        self.p6_apply_network_combo.setEnabled(False)
+        self.p6_apply_fittings_button.setEnabled(False)
         self.p6_route_button.setEnabled(self._p6_snapshot_provider is not None)
         self.p6_status.setText(
             "P6 routes invalidated because project inputs changed; regenerate from a fresh snapshot."
@@ -1277,6 +1281,10 @@ class CadIntegrationPage(QWidget):
         self.p6_apply_edit_button.setEnabled(False)
         self.p6_export_button.setEnabled(False)
         self.p6_schedule_button.setEnabled(False)
+        self.p6_ashrae_button.setEnabled(False)
+        self.p6_apply_network_combo.clear()
+        self.p6_apply_network_combo.setEnabled(False)
+        self.p6_apply_fittings_button.setEnabled(False)
         self.p6_route_button.setEnabled(True)
 
     def set_spatial_routing_snapshot(self, snapshot: ProjectCadExportSnapshot) -> None:
@@ -1312,6 +1320,10 @@ class CadIntegrationPage(QWidget):
         self.p6_apply_edit_button.setEnabled(False)
         self.p6_export_button.setEnabled(False)
         self.p6_schedule_button.setEnabled(False)
+        self.p6_ashrae_button.setEnabled(False)
+        self.p6_apply_network_combo.clear()
+        self.p6_apply_network_combo.setEnabled(False)
+        self.p6_apply_fittings_button.setEnabled(False)
         try:
             if self._p6_snapshot_provider is not None:
                 self.set_spatial_routing_snapshot(self._p6_snapshot_provider())
@@ -1353,6 +1365,8 @@ class CadIntegrationPage(QWidget):
             self.p6_preview.clear_package()
             self.p6_export_button.setEnabled(False)
             self.p6_schedule_button.setEnabled(False)
+            self.p6_ashrae_button.setEnabled(False)
+            self.p6_apply_fittings_button.setEnabled(False)
             self.p6_status.setText(f"P6 routing blocked: {exc}")
             return False
         self._p6_package = package
@@ -1361,6 +1375,8 @@ class CadIntegrationPage(QWidget):
         self._populate_p6_route_edit_controls()
         self.p6_export_button.setEnabled(True)
         self.p6_schedule_button.setEnabled(True)
+        self.p6_ashrae_button.setEnabled(bool(package.fitting_schedule))
+        self.p6_apply_fittings_button.setEnabled(False)
         segment_count = sum(len(item.routes) for item in result.networks)
         self.p6_status.setText(
             f"Generated {segment_count} duct segment route(s) across {len(result.networks)} "
@@ -1432,6 +1448,10 @@ class CadIntegrationPage(QWidget):
             return False
         self._p6_routing_result = updated
         self._p6_package = package
+        self.p6_ashrae_button.setEnabled(bool(package.fitting_schedule))
+        self.p6_apply_network_combo.clear()
+        self.p6_apply_network_combo.setEnabled(False)
+        self.p6_apply_fittings_button.setEnabled(False)
         self._populate_p6_route_edit_controls()
         self.p6_status.setText(
             f"Manual waypoint edit accepted for {selection[0]}/{selection[1]}. "
