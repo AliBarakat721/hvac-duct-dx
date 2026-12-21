@@ -439,11 +439,17 @@ class DiffuserSelectionService:
                         outside_curve = True
                         continue
                     record, catalog_capacity, low_flow, high_flow, source_points = operating_point
-                    quality_issues = tuple(
+                    # Validate both the resolved operating point and every
+                    # source point used to build it. For interpolation, the
+                    # resolved point carries the AND-combined approval flags;
+                    # checking it prevents a missing/incorrect bracket list from
+                    # accidentally inheriting approval from one endpoint.
+                    quality_records = (record, *source_points)
+                    quality_issues = tuple(dict.fromkeys(
                         issue
-                        for source_point in source_points
-                        for issue in _operating_point_quality_issues(source_point, request)
-                    )
+                        for quality_record in quality_records
+                        for issue in _operating_point_quality_issues(quality_record, request)
+                    ))
                     if quality_issues:
                         model = str(record.get("model_id") or "unknown model")
                         quality_rejections.add(
