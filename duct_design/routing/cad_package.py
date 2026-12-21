@@ -64,8 +64,17 @@ class RoutedCadPackage:
             return ()
         if len(self.fitting_resolutions) != len(self.fitting_schedule):
             raise ValueError("Fitting schedule has not been resolved against an ASHRAE database.")
+        scheduled_ids = tuple(item.fitting_id for item in self.fitting_schedule)
+        resolution_ids = tuple(item.fitting_id for item in self.fitting_resolutions)
+        if len(set(scheduled_ids)) != len(scheduled_ids):
+            raise ValueError("Fitting schedule contains duplicate fitting identities.")
+        if len(set(resolution_ids)) != len(resolution_ids):
+            raise ValueError("ASHRAE fitting resolutions contain duplicate fitting identities.")
+        if set(resolution_ids) != set(scheduled_ids):
+            raise ValueError("ASHRAE fitting-resolution identities do not match the fitting schedule.")
         required_ids = {item.fitting_id for item in entries}
-        resolutions = tuple(item for item in self.fitting_resolutions if item.fitting_id in required_ids)
+        resolution_by_id = {item.fitting_id: item for item in self.fitting_resolutions}
+        resolutions = tuple(resolution_by_id[item.fitting_id] for item in entries)
         if len(resolutions) != len(required_ids):
             raise ValueError(f"Network {network_id!r} fitting resolutions are incomplete.")
         unresolved = [item for item in resolutions if item.fitting_input is None]
