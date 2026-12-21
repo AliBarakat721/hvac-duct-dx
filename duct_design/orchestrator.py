@@ -14,10 +14,18 @@ from typing import Any, Mapping
 
 from .engine import DuctDesignOptions
 from .air_density import validate_air_density
+from .fan.boundary import (
+    FanBoundaryInventory,
+    FanBoundaryInventoryItem,
+    FanEquipmentArrangement,
+    InventoryDisposition,
+    validate_fan_boundary_inventory,
+)
 from .fan.engine import calculate_fan_pressure, pressure_path_from_critical_path
 from .fan.models import (
     BoundaryClassification, FanPressureDiagnostic, FanPressureInput,
     FanPressureResult, FanSystemType, FanCalculationStatus,
+    PressureComponentType, PressureContribution, PressureDataSource, PressureUnit,
 )
 from .fitting.engine import calculate_fitting_losses
 from .fitting.models import (
@@ -81,7 +89,11 @@ class FanBoundaryInput:
     inlet_velocity_fpm: float | None = None
     outlet_velocity_fpm: float | None = None
     boundaries_defined: bool = False
+    # Retained only for reading legacy project snapshots. This caller-supplied
+    # flag is never treated as verified inventory evidence.
     known_components_complete: bool = False
+    inventory: FanBoundaryInventory | None = None
+    equipment_contributions: tuple[PressureContribution, ...] = ()
     air_density_kg_m3: float = 1.204
     air_density_unit: str = "kg/m3"
 
@@ -274,6 +286,26 @@ class EngineeringOrchestrator:
                     if NetworkType(network.network_type) is NetworkType.RETURN
                     else FanSystemType.SUPPLY
                 )
+                if fan_boundary.equipment_contributions:
+                    fan_path = replace(
+                        fan_path,
+                        contributions=(
+                            *fan_path.contributions,
+                            *fan_boundary.equipment_contributions,
+                        ),
+                    )
+                inventory_validation = None
+                if fan_boundary.inventory is not None:
+                    inventory_validation = validate_fan_boundary_inventory(
+                        fan_boundary.inventory,
+                        (fan_path,),
+                        expected_fan_id=fan_boundary.fan_id,
+                    )
+                inventory_verified = bool(
+                    inventory_validation is not None
+                    and inventory_validation.is_complete
+                    and critical_path.pressure_budget_complete
+                )
                 fan_input = FanPressureInput(
                     fan_id=fan_boundary.fan_id,
                     system_type=fan_system_type,
@@ -285,12 +317,41 @@ class EngineeringOrchestrator:
                     inlet_velocity_fpm=fan_boundary.inlet_velocity_fpm,
                     outlet_velocity_fpm=fan_boundary.outlet_velocity_fpm,
                     boundaries_defined=fan_boundary.boundaries_defined,
-                    known_components_complete=(
-                        fan_boundary.known_components_complete
-                        and critical_path.pressure_budget_complete
-                    ),
+                    # Only the domain validator can establish this value.
+                    # The legacy JSON Boolean is deliberately ignored.
+                    known_components_complete=inventory_verified,
                 )
                 fan_result = calculate_fan_pressure(fan_input)
+                if inventory_validation is not None and not inventory_validation.is_complete:
+                    inventory_diagnostics = tuple(
+                        FanPressureDiagnostic(
+                            code=f"fan-boundary-{item.code}",
+                            message=item.message,
+                            component_id=item.component_id,
+                        )
+                        for item in inventory_validation.diagnostics
+                    )
+                    fan_result = replace(
+                        fan_result,
+                        status=FanCalculationStatus.INCOMPLETE,
+                        fan_external_static_pressure_inwg=None,
+                        fesp_is_authoritative=False,
+                        diagnostics=(*fan_result.diagnostics, *inventory_diagnostics),
+                    )
+                elif inventory_validation is None:
+                    fan_result = replace(
+                        fan_result,
+                        diagnostics=(
+                            *fan_result.diagnostics,
+                            FanPressureDiagnostic(
+                                code="fan-boundary-inventory-missing",
+                                message=(
+                                    "Fan pressure is preliminary: provide a typed Fan Boundary "
+                                    "Inventory and traceable equipment pressure contributions."
+                                ),
+                            ),
+                        ),
+                    )
                 preliminary_fittings = tuple(
                     item for item in fitting_results
                     if item.applicability_status is not FittingApplicabilityStatus.APPLICABLE
@@ -422,6 +483,48 @@ def fitting_from_mapping(raw: Mapping[str, Any]) -> FittingInput:
         raise EngineeringWorkflowError(f"Invalid fitting input: {exc}") from exc
 
 
+def _fan_boundary_inventory_from_mapping(raw: Mapping[str, Any] | None) -> FanBoundaryInventory | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise TypeError("fan_boundary.inventory must be an object")
+    items = tuple(
+        FanBoundaryInventoryItem(
+            component_id=str(item["component_id"]),
+            component_type=PressureComponentType(item["component_type"]),
+            disposition=InventoryDisposition(item["disposition"]),
+            boundary=(
+                BoundaryClassification(item["boundary"])
+                if item.get("boundary") is not None else None
+            ),
+        )
+        for item in raw.get("components", ())
+    )
+    return FanBoundaryInventory(
+        fan_id=str(raw["fan_id"]),
+        arrangement=FanEquipmentArrangement(raw["arrangement"]),
+        inlet_reference=str(raw["inlet_reference"]),
+        outlet_reference=str(raw["outlet_reference"]),
+        reviewed_component_types=tuple(
+            PressureComponentType(item) for item in raw.get("reviewed_component_types", ())
+        ),
+        components=items,
+        arrangement_description=raw.get("arrangement_description"),
+    )
+
+
+def _pressure_contribution_from_mapping(raw: Mapping[str, Any]) -> PressureContribution:
+    values = dict(raw)
+    for key, enum_type in (
+        ("component_type", PressureComponentType),
+        ("pressure_unit", PressureUnit),
+        ("data_source", PressureDataSource),
+        ("boundary", BoundaryClassification),
+    ):
+        values[key] = enum_type(values[key])
+    return PressureContribution(**values)
+
+
 def workflow_from_json(source: str) -> tuple[DuctNetwork, DuctDesignOptions, tuple[FittingInput, ...], FanBoundaryInput]:
     """Validate and construct domain inputs from the Duct Design JSON editor."""
     try:
@@ -431,7 +534,19 @@ def workflow_from_json(source: str) -> tuple[DuctNetwork, DuctDesignOptions, tup
         network = network_from_mapping(raw["network"])
         options = DuctDesignOptions(**raw.get("options", {}))
         fittings = tuple(fitting_from_mapping(item) for item in raw.get("fittings", []))
-        fan = FanBoundaryInput(**raw.get("fan_boundary", {}))
+        fan_raw = dict(raw.get("fan_boundary", {}))
+        inventory = _fan_boundary_inventory_from_mapping(fan_raw.pop("inventory", None))
+        equipment_contributions = tuple(
+            _pressure_contribution_from_mapping(item)
+            for item in fan_raw.pop("equipment_contributions", ())
+        )
+        # Never accept the legacy Boolean as proof of inventory completeness.
+        fan_raw.pop("known_components_complete", None)
+        fan = FanBoundaryInput(
+            **fan_raw,
+            inventory=inventory,
+            equipment_contributions=equipment_contributions,
+        )
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         raise EngineeringWorkflowError(f"Invalid engineering workflow JSON: {exc}") from exc
     return network, options, fittings, fan
