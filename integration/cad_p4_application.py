@@ -24,7 +24,7 @@ from duct_design.fitting.models import (
     ReferenceVelocity,
 )
 from duct_design.network import DuctNetwork
-from duct_design.orchestrator import fan_boundary_from_mapping, network_from_mapping, to_primitive
+from duct_design.orchestrator import FanBoundaryInput, fan_boundary_from_mapping, network_from_mapping, to_primitive
 from integration.airflow_allocation import AirflowAllocationRecord
 from integration.cad_relationship_adapters import (
     CadDrawingIdentity,
