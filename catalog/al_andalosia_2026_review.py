@@ -1,0 +1,139 @@
+"""Read-only review surface for the Al-Andalosia 2026 diffuser source tables.
+
+The source values are displayed verbatim with their PDF/table/row provenance.
+This module does not approve records or enable them for automatic selection.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from .al_andalosia_2026 import load_packaged_catalog, validate_dataset
+
+
+def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Return source-faithful rows and review metadata for the application UI."""
+    dataset, manifest = load_packaged_catalog()
+    issues = validate_dataset(dataset, manifest)
+    rows = []
+    for point in dataset.get("operating_points", []):
+        source = point.get("source") or {}
+        raw = point.get("raw_values") or {}
+        rows.append({
+            "family": point.get("family", ""),
+            "model": point.get("model_id", ""),
+            "variant": point.get("variant", ""),
+            "size": raw.get("SIZE", point.get("size_label", "")),
+            "neck_velocity": raw.get("Vn", point.get("neck_velocity_value", "")),
+            "airflow": raw.get("CFM", point.get("airflow_value", "")),
+            "pressure": raw.get("Pt", point.get("pressure_value", "")),
+            "throw": raw.get("Th", point.get("throw_label", "")),
+            "sound": raw.get("NC", point.get("sound_value", "")),
+            "pdf": source.get("pdf_filename", ""),
+            "pdf_page": source.get("pdf_page", ""),
+            "printed_page": source.get("printed_page", ""),
+            "table": source.get("table_id", ""),
+            "row": source.get("row_id", ""),
+            "verification_status": point.get("verification_status", ""),
+            "notes": point.get("notes", ""),
+        })
+    metadata = {
+        "catalog_id": dataset.get("catalog_id", ""),
+        "version": dataset.get("version", ""),
+        "record_count": len(rows),
+        "structural_validation_errors": issues,
+        "automatic_selection_approved": dataset.get("automatic_selection_approved") is True,
+        "source_pdf_count": len(manifest.get("source_documents", [])),
+    }
+    return rows, metadata
+
+
+def create_review_dialog(parent=None):
+    """Create a searchable, read-only Qt dialog; importing this module stays Qt-free."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import (
+        QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit,
+        QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    )
+
+    rows, metadata = load_review_rows()
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("Al-Andalosia 2026 — Diffuser Data Review")
+    dialog.resize(1320, 720)
+    layout = QVBoxLayout(dialog)
+
+    approval = (
+        "Automatic selection: APPROVED"
+        if metadata["automatic_selection_approved"]
+        else "Automatic selection: DISABLED — source records are review-only"
+    )
+    validation = (
+        "Structural validation: PASS"
+        if not metadata["structural_validation_errors"]
+        else f"Structural validation: {len(metadata['structural_validation_errors'])} issue(s)"
+    )
+    summary = QLabel(
+        f"{metadata['record_count']} source records · {metadata['source_pdf_count']} PDFs · "
+        f"{validation} · {approval}"
+    )
+    summary.setWordWrap(True)
+    layout.addWidget(summary)
+
+    filters = QHBoxLayout()
+    search = QLineEdit()
+    search.setPlaceholderText("Search model, size, raw value, PDF, table or source row…")
+    family = QComboBox()
+    family.addItem("All families")
+    for value in sorted({str(row["family"]) for row in rows if row["family"]}):
+        family.addItem(value)
+    filters.addWidget(search, 1)
+    filters.addWidget(family)
+    layout.addLayout(filters)
+
+    headers = [
+        "Family", "Model", "Size", "Vn", "CFM", "Pt", "Th (raw)",
+        "NC (raw)", "PDF page", "Table", "Source row", "Status",
+    ]
+    table = QTableWidget(0, len(headers), dialog)
+    table.setHorizontalHeaderLabels(headers)
+    table.setEditTriggers(QTableWidget.NoEditTriggers)
+    table.setSelectionBehavior(QTableWidget.SelectRows)
+    table.setAlternatingRowColors(True)
+    table.setSortingEnabled(True)
+    layout.addWidget(table, 1)
+
+    count = QLabel()
+    layout.addWidget(count)
+
+    def refresh():
+        query = search.text().strip().casefold()
+        selected_family = family.currentText()
+        filtered = [
+            row for row in rows
+            if (selected_family == "All families" or row["family"] == selected_family)
+            and (not query or query in " ".join(str(value) for value in row.values()).casefold())
+        ]
+        table.setSortingEnabled(False)
+        table.setRowCount(len(filtered))
+        columns = (
+            "family", "model", "size", "neck_velocity", "airflow", "pressure",
+            "throw", "sound", "pdf_page", "table", "row", "verification_status",
+        )
+        for row_index, row in enumerate(filtered):
+            for column_index, key in enumerate(columns):
+                item = QTableWidgetItem(str(row.get(key, "")))
+                item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+                table.setItem(row_index, column_index, item)
+        table.setSortingEnabled(True)
+        count.setText(f"Showing {len(filtered)} of {len(rows)} records")
+
+    search.textChanged.connect(refresh)
+    family.currentTextChanged.connect(refresh)
+    refresh()
+
+    close_button = QPushButton("Close")
+    close_button.clicked.connect(dialog.accept)
+    footer = QHBoxLayout()
+    footer.addStretch(1)
+    footer.addWidget(close_button)
+    layout.addLayout(footer)
+    return dialog
