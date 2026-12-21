@@ -199,7 +199,7 @@ class CatalogApprovalLedger:
 
     def register_source_revision(
         self, *, catalog_id: str, source_revision: str, source_bytes: bytes,
-        fingerprint: str, actor: str,
+        dataset: Mapping[str, Any], actor: str,
     ) -> bool:
         """Register current source identity and invalidate approvals on drift.
 
@@ -209,7 +209,7 @@ class CatalogApprovalLedger:
         catalog_id = _required_text(catalog_id, "catalog_id")
         source_revision = _required_text(source_revision, "source_revision")
         source_sha256 = source_bytes_sha256(source_bytes)
-        fingerprint = _digest(fingerprint, "dataset_fingerprint")
+        fingerprint = dataset_fingerprint(dataset)
         actor = _required_text(actor, "actor")
         current = self._execute(
             f"SELECT * FROM {_SOURCE_TABLE} WHERE catalog_id=?", (catalog_id,)
@@ -270,9 +270,10 @@ class CatalogApprovalLedger:
 
     def _assert_current(
         self, *, catalog_id: str, source_revision: str,
-        source_bytes: bytes, fingerprint: str,
+        source_bytes: bytes, dataset: Mapping[str, Any],
     ) -> None:
         source_sha256 = source_bytes_sha256(source_bytes)
+        fingerprint = dataset_fingerprint(dataset)
         current = self._execute(
             f"SELECT * FROM {_SOURCE_TABLE} WHERE catalog_id=?", (catalog_id,)
         ).fetchone()
@@ -286,7 +287,7 @@ class CatalogApprovalLedger:
 
     def record_supplier_verification(
         self, *, catalog_id: str, family: str, source_revision: str,
-        source_bytes: bytes, fingerprint: str, supplier_name: str,
+        source_bytes: bytes, dataset: Mapping[str, Any], supplier_name: str,
         supplier_reference: str, supplier_revision: str, test_basis: str,
         definitions_confirmed: Iterable[str], evidence_refs: Iterable[str],
         actor: str,
@@ -296,7 +297,7 @@ class CatalogApprovalLedger:
         family = _required_text(family, "family")
         actor = _required_text(actor, "actor")
         source_sha256 = source_bytes_sha256(source_bytes)
-        fingerprint = _digest(fingerprint, "dataset_fingerprint")
+        fingerprint = dataset_fingerprint(dataset)
         supplier_name = _required_text(supplier_name, "supplier_name")
         supplier_reference = _required_text(supplier_reference, "supplier_reference")
         supplier_revision = _required_text(supplier_revision, "supplier_revision")
@@ -305,7 +306,7 @@ class CatalogApprovalLedger:
         evidence = _evidence(evidence_refs)
         self._assert_current(
             catalog_id=catalog_id, source_revision=source_revision,
-            source_bytes=source_bytes, fingerprint=fingerprint,
+            source_bytes=source_bytes, dataset=dataset,
         )
         now = utc_now()
         with self._transaction():
@@ -366,7 +367,7 @@ class CatalogApprovalLedger:
 
     def approve_family(
         self, *, catalog_id: str, family: str, source_revision: str,
-        source_bytes: bytes, fingerprint: str, approver: str, rationale: str,
+        source_bytes: bytes, dataset: Mapping[str, Any], approver: str, rationale: str,
         evidence_refs: Iterable[str],
     ) -> int:
         """Record independent family-specific engineering approval."""
@@ -375,11 +376,11 @@ class CatalogApprovalLedger:
         approver = _required_text(approver, "approver")
         rationale = _required_text(rationale, "rationale")
         source_sha256 = source_bytes_sha256(source_bytes)
-        fingerprint = _digest(fingerprint, "dataset_fingerprint")
+        fingerprint = dataset_fingerprint(dataset)
         evidence = _evidence(evidence_refs)
         self._assert_current(
             catalog_id=catalog_id, source_revision=source_revision,
-            source_bytes=source_bytes, fingerprint=fingerprint,
+            source_bytes=source_bytes, dataset=dataset,
         )
         row = self._execute(
             f"""SELECT * FROM {_APPROVAL_TABLE}
@@ -421,15 +422,15 @@ class CatalogApprovalLedger:
 
     def is_approved_for_selection(
         self, *, catalog_id: str, family: str, source_revision: str,
-        source_bytes: bytes, fingerprint: str,
+        source_bytes: bytes, dataset: Mapping[str, Any],
     ) -> bool:
-        """Fail closed unless both approval stages match the current source bytes."""
+        """Fail closed unless approvals match the exact source bytes and dataset."""
         source_sha256 = source_bytes_sha256(source_bytes)
-        fingerprint = _digest(fingerprint, "dataset_fingerprint")
+        fingerprint = dataset_fingerprint(dataset)
         try:
             self._assert_current(
                 catalog_id=catalog_id, source_revision=source_revision,
-                source_bytes=source_bytes, fingerprint=fingerprint,
+                source_bytes=source_bytes, dataset=dataset,
             )
         except CatalogApprovalError:
             return False
