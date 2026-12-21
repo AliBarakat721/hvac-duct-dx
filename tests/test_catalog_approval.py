@@ -23,7 +23,7 @@ def _source():
         "catalog_id": "demo",
         "source_revision": "rev-A",
         "source_bytes": b"exact source archive revision A",
-        "fingerprint": dataset_fingerprint(dataset),
+        "dataset": dataset,
         "actor": "catalog-owner",
     }
 
@@ -62,7 +62,7 @@ def test_family_requires_supplier_verification_before_engineering_approval():
             family="square_scd1_scd2_supply",
             source_revision=source["source_revision"],
             source_bytes=source["source_bytes"],
-            fingerprint=source["fingerprint"],
+            dataset=source["dataset"],
             approver="HVAC reviewer",
             rationale="Reviewed against the controlled manufacturer test basis.",
             evidence_refs=("evidence/engineering-review.pdf",),
@@ -81,7 +81,7 @@ def test_automatic_selection_requires_both_approval_stages_and_exact_source():
         "family": "square_scd1_scd2_supply",
         "source_revision": source["source_revision"],
         "source_bytes": source["source_bytes"],
-        "fingerprint": source["fingerprint"],
+        "dataset": source["dataset"],
     }
     assert not ledger.is_approved_for_selection(**args)
 
@@ -108,7 +108,7 @@ def test_source_change_invalidates_active_family_approval():
         "family": "square_scd1_scd2_supply",
         "source_revision": source["source_revision"],
         "source_bytes": source["source_bytes"],
-        "fingerprint": source["fingerprint"],
+        "dataset": source["dataset"],
     }
     ledger.approve_family(
         **args,
@@ -122,7 +122,7 @@ def test_source_change_invalidates_active_family_approval():
         **source,
         "source_revision": "rev-B",
         "source_bytes": b"exact source archive revision B",
-        "fingerprint": hashlib.sha256(b"dataset-rev-b").hexdigest(),
+        "dataset": {"catalog_id": "demo", "operating_points": [{"flow": 401}]},
         "actor": "catalog-owner",
     }
     assert ledger.register_source_revision(**changed)
@@ -143,7 +143,7 @@ def test_supplier_reverification_resets_family_engineering_approval():
         "family": "square_scd1_scd2_supply",
         "source_revision": source["source_revision"],
         "source_bytes": source["source_bytes"],
-        "fingerprint": source["fingerprint"],
+        "dataset": source["dataset"],
     }
     ledger.approve_family(
         **args,
