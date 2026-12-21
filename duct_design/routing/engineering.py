@@ -272,6 +272,19 @@ def assess_routed_network_engineering(
                 if terminal_pressure_loss is not None and terminal_pressure_provenance
                 else None
             ),
+            pressure_loss_data_source=(
+                str(terminal_pressure_provenance.get("source"))
+                if isinstance(terminal_pressure_provenance, Mapping) else None
+            ),
+            pressure_loss_source_reference=(
+                str(terminal_pressure_provenance.get("reference"))
+                if isinstance(terminal_pressure_provenance, Mapping) else None
+            ),
+            pressure_loss_source_revision=(
+                str(terminal_pressure_provenance.get("revision"))
+                if isinstance(terminal_pressure_provenance, Mapping)
+                and terminal_pressure_provenance.get("revision") is not None else None
+            ),
         ))
     if diagnostics:
         return RoutedEngineeringAssessment(None, None, (), tuple(diagnostics))
