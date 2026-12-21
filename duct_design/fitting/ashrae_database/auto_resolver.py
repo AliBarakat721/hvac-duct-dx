@@ -260,18 +260,18 @@ def resolve_fitting_schedule(
                 "No reviewed ASHRAE mapping exists for this topology fitting family.",
             ))
             continue
+        if not isinstance(rule, FittingResolutionRule):
+            results.append(AutomaticFittingResolution(
+                fitting_id, "RULE_INVALID",
+                "Resolver entry must be a validated FittingResolutionRule.",
+            ))
+            continue
         density = density_by_network.get(str(item.network_id)) if default_density is None else default_density
         if density is None:
             results.append(AutomaticFittingResolution(
                 fitting_id, "INSUFFICIENT_DATA",
                 f"No explicit air density was supplied for P4 network {item.network_id!r}.",
                 ashrae_key=rule.ashrae_key,
-            ))
-            continue
-        if not isinstance(rule, FittingResolutionRule):
-            results.append(AutomaticFittingResolution(
-                fitting_id, "RULE_INVALID",
-                "Resolver entry must be a validated FittingResolutionRule.",
             ))
             continue
         if rule.fitting_type != str(item.fitting_type):
