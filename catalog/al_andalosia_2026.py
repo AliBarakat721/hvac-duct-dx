@@ -11,6 +11,7 @@ import json
 import math
 import re
 from pathlib import Path
+from importlib.resources import files
 from typing import Any, Mapping
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -25,9 +26,27 @@ _SOUND_METRICS = {
 }
 
 
-def load_dataset(path: str | Path) -> dict[str, Any]:
-    """Load a UTF-8 JSON dataset."""
+def load_dataset(path: str | Path | Any) -> dict[str, Any]:
+    """Load UTF-8 JSON from a filesystem path or package resource."""
+    if hasattr(path, "read_text"):
+        return json.loads(path.read_text(encoding="utf-8"))
     return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def load_packaged_catalog() -> tuple[dict[str, Any], dict[str, Any]]:
+    """Load the versioned 2026 dataset and its source manifest from the package."""
+    root = files("catalog").joinpath(
+        "manufacturers", "al_andalosia", "2026"
+    )
+    manifest = load_dataset(root.joinpath("manifest.json"))
+    dataset = load_dataset(root.joinpath("operating_points.json"))
+    return dataset, manifest
+
+
+def validate_packaged_catalog() -> list[str]:
+    """Validate the packaged dataset against its exact PDF inventory."""
+    dataset, manifest = load_packaged_catalog()
+    return validate_dataset(dataset, manifest)
 
 
 def validate_dataset(
