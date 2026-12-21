@@ -441,6 +441,25 @@ def test_reviewed_elbow_rule_resolves_against_the_packaged_ashrae_database():
     assert result.fitting_input.coefficient.source_database_sha256 == rule.source_sha256
 
 
+def test_packaged_po_is_normalized_from_ashrae_standard_density_to_project_density():
+    rule = reviewed_rectangular_90_elbow_rule(radius_in=18.0)
+    with AshraeFittingDatabase() as database:
+        project_density = resolve_fitting_schedule(
+            (_schedule(),), (_network(),), database,
+            {"N:S:ELBOW:1": rule}, air_density_kg_m3=1.2,
+        )[0]
+        source_density = resolve_fitting_schedule(
+            (_schedule(),), (_network(),), database,
+            {"N:S:ELBOW:1": rule}, air_density_kg_m3=1.2013,
+        )[0]
+
+    assert project_density.status == "RESOLVED_PROVISIONAL", project_density.message
+    assert source_density.status == "RESOLVED_PROVISIONAL", source_density.message
+    assert project_density.pressure_loss_pa == pytest.approx(
+        source_density.pressure_loss_pa * (1.2 / 1.2013), rel=1e-5,
+    )
+
+
 def test_packaged_cr3_1_source_record_explicitly_identifies_without_vanes():
     with AshraeFittingDatabase() as database:
         fitting = database.get_fitting("CR3-1")
