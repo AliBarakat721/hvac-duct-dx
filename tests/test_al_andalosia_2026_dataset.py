@@ -113,6 +113,7 @@ def test_only_explicitly_approved_records_can_be_returned():
     dataset["automatic_selection_approved"] = True
     point["verification_status"] = "supplier_verified"
     point["family_engine_approved"] = True
+    point["automatic_selection_approved"] = True
     assert selection_eligible_points(dataset) == [point]
 
 
@@ -785,5 +786,53 @@ def test_diagnostic_validator_rejects_text_hypothesis_in_numeric_field():
     }]
     assert any(
         "expected_engineering_value must be finite numeric or null" in issue
+        for issue in validate_dataset(dataset, _manifest())
+    )
+
+
+
+def test_throw_diagnostic_requires_text_only_hypothesis():
+    dataset = _dataset()
+    point = dataset["operating_points"][0]
+    point["engineering_diagnostics"] = [{
+        "parameter_name": "Throw",
+        "printed_raw_value": "14-12",
+        "expected_engineering_value": None,
+        "expected_engineering_str": "14-21",
+        "derivation_method": "Trend hypothesis only",
+        "confidence_level": "MEDIUM (85%)",
+        "is_published_by_manufacturer": False,
+        "anomaly_classification": "POSSIBLE_SOURCE_LABEL_TYPO",
+        "notes": "Text range hypothesis only.",
+    }]
+    assert validate_dataset(dataset, _manifest()) == []
+
+    point["engineering_diagnostics"][0]["expected_engineering_value"] = 14.21
+    assert any(
+        "Throw/range hypotheses must keep expected_engineering_value null" in issue
+        for issue in validate_dataset(dataset, _manifest())
+    )
+
+
+def test_scalar_diagnostic_rejects_text_hypothesis_field():
+    dataset = _dataset()
+    point = dataset["operating_points"][0]
+    point["engineering_diagnostics"] = [{
+        "parameter_name": "Pt",
+        "printed_raw_value": "0.036",
+        "expected_engineering_value": 0.137,
+        "expected_engineering_str": "0.137",
+        "derivation_method": "Quadratic diagnostic",
+        "confidence_level": "HIGH (95%)",
+        "is_published_by_manufacturer": False,
+        "anomaly_classification": "PUBLISHER_PRINTING_TYPO",
+        "notes": "Scalar estimate must remain numeric.",
+    }]
+    assert any(
+        "expected_engineering_value and expected_engineering_str are mutually exclusive" in issue
+        for issue in validate_dataset(dataset, _manifest())
+    )
+    assert any(
+        "scalar engineering diagnostics must use expected_engineering_value" in issue
         for issue in validate_dataset(dataset, _manifest())
     )
