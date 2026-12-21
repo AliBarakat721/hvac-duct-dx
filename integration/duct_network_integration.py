@@ -1034,23 +1034,30 @@ def run_integrated_duct_network(
             selected = getattr(diffuser_result, "diffuser_result", None)
             pressure_loss = getattr(selected, "pressure_drop_inwg", None)
             selected_provenance = getattr(selected, "provenance", {}) or {}
-            has_manufacturer_source = (
+            has_documented_source = (
                 isinstance(selected_provenance, Mapping)
-                and bool(selected_provenance.get("manufacturer"))
                 and bool(selected_provenance.get("source_file"))
                 and bool(selected_provenance.get("source_sha256"))
+            )
+            is_manufacturer_source = (
+                has_documented_source
+                and bool(selected_provenance.get("manufacturer"))
+                and str(selected_provenance.get("manufacturer")).casefold() != "test fixture only"
             )
             enriched_terminals.append(replace(
                 terminal,
                 pressure_loss_inwg=pressure_loss,
-                pressure_loss_data_source="MANUFACTURER" if has_manufacturer_source else None,
+                pressure_loss_data_source=(
+                    "MANUFACTURER" if is_manufacturer_source
+                    else "USER_PROVIDED" if has_documented_source else None
+                ),
                 pressure_loss_source_reference=(
                     f"{selected_provenance.get('source_file')} page {selected_provenance.get('printed_page')}"
-                    if has_manufacturer_source else None
+                    if has_documented_source else None
                 ),
                 pressure_loss_source_revision=(
                     str(selected_provenance.get("catalog_version") or selected_provenance.get("source_sha256"))
-                    if has_manufacturer_source else None
+                    if has_documented_source else None
                 ),
             ))
         calculation_network = replace(
