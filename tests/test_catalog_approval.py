@@ -93,7 +93,7 @@ def test_automatic_selection_requires_both_approval_stages_and_exact_source():
     )
     assert ledger.is_approved_for_selection(**args)
     assert not ledger.is_approved_for_selection(
-        **{**args, "fingerprint": hashlib.sha256(b"changed").hexdigest()}
+        **{**args, "dataset": {"catalog_id": "demo", "operating_points": [{"flow": 401}]}}
     )
     connection.close()
 
