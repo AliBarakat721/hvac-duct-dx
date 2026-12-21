@@ -163,6 +163,8 @@ def test_fan_pressure_budget_and_velocity_correction_benchmark():
                             airflow_cfm=1000,
                             data_source=PressureDataSource.MANUFACTURER,
                             boundary=BoundaryClassification.INTERNAL,
+                            source_reference="B-FILTER-submittal",
+                            source_revision="Rev-B",
                         ),
                     ),
                 ),
