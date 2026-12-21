@@ -39,6 +39,14 @@ from .project_adapter import (
 )
 
 
+def _snapshot_segment_envelope_width_in(segment: object) -> float | None:
+    """Return the plan-view envelope width for either rectangular or round duct."""
+    shape = str(getattr(segment, "duct_shape", "RECTANGULAR")).upper()
+    if shape == "ROUND":
+        return getattr(segment, "diameter_in", None)
+    return getattr(segment, "width_in", None)
+
+
 def _available_xy(placement: object) -> tuple[float, float] | None:
     if (
         getattr(placement, "availability", None) is DataAvailability.AVAILABLE
@@ -729,7 +737,7 @@ def route_project_snapshot(
             )
             root_widths = [
                 width_overrides.get(
-                    (network.network_id, segment.segment_id), segment.width_in
+                    (network.network_id, segment.segment_id), _snapshot_segment_envelope_width_in(segment)
                 ) * 0.0254
                 for segment in network.segments
                 if root_id in {segment.start_node_id, segment.end_node_id}
