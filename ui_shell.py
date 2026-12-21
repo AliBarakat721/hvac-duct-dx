@@ -991,6 +991,10 @@ def build_shell(app):
         app.cad_page.project_changed.connect(app._mark_project_dirty)
     if hasattr(app.cad_page, "network_calculated"):
         app.cad_page.network_calculated.connect(app._integrate_cad_network_into_p4)
+    if hasattr(app.cad_page, "p6_fitting_package_apply_requested"):
+        app.cad_page.p6_fitting_package_apply_requested.connect(
+            app._on_p6_fitting_package_apply_requested
+        )
     # Keep the CAD page reference for signals and persistence while making its
     # stacked mapping/diagnostic/routing workflows scrollable on smaller displays.
     app.stack.addWidget(_scroll(app.cad_page))
