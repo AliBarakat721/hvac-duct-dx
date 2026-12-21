@@ -45,6 +45,7 @@ from .target_friction import (
 from .orchestrator import (
     EngineeringCalculationResult,
     EngineeringWorkflowController,
+    FanBoundaryInput,
     EngineeringWorkflowError,
     to_primitive,
 )
@@ -74,6 +75,9 @@ class DuctDesignTab(QWidget):
         self.engineering_controller = EngineeringWorkflowController()
         self._engineering_result: EngineeringCalculationResult | None = None
         self._cart_result_snapshot: dict | None = None
+        self._complete_fan_result_snapshot: dict | None = None
+        self._project_p4_state: dict = {}
+        self._project_relationships = None
         self._selection_cart: dict = {}
         root = QVBoxLayout(self)
         root.setContentsMargins(22, 20, 22, 22)
@@ -109,6 +113,9 @@ class DuctDesignTab(QWidget):
         )
         self.project_network_workspace.fitting_inputs_edit_requested.connect(
             self.fitting_inputs_edit_requested
+        )
+        self.project_network_workspace.complete_fan_calculation_requested.connect(
+            self.calculate_complete_fan_circuit
         )
 
         def _scroll_workspace(workspace: QWidget) -> QScrollArea:
@@ -517,8 +524,20 @@ class DuctDesignTab(QWidget):
         self.project_changed.emit()
 
     def set_project_network_state(self, p4_state: dict | None, relationships=None) -> None:
-        """Render canonical P4 networks and the relationship review queue."""
+        """Render canonical P4 networks and retain the live registry for fan pairing."""
+        self._project_p4_state = (
+            deepcopy(dict(p4_state)) if isinstance(p4_state, dict) else {}
+        )
+        self._project_relationships = relationships
         self.project_network_workspace.set_project_state(p4_state, relationships)
+        if self._complete_fan_result_snapshot is not None:
+            self._complete_fan_result_snapshot["status"] = "HISTORICAL_UNVERIFIED"
+            self.complete_fan_output.setPlainText(
+                json.dumps(self._complete_fan_result_snapshot, indent=2, ensure_ascii=False)
+            )
+            self.complete_fan_status.setText(
+                "Project networks/relationships changed; prior paired result is historical. Recalculate."
+            )
 
     def set_selection_cart(self, cart: dict | None) -> None:
         """Expose persisted Cart records to the engineering integration UI."""
