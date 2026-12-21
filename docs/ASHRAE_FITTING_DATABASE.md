@@ -110,6 +110,14 @@ input range validation and the fitting engine's applicability checks.
 - The typed coefficient retains the source database version, exact evaluated input/output
   variables, unit system, and units. P4 calculation snapshots therefore preserve the
   equation inputs needed to audit the selected coefficient later.
+
+- The ASHRAE IP `Po` pressure output uses the database's standard-air reference
+  density of 1.2013 kg/m³ (0.075 lb/ft³). Before reconciliation with the dynamic
+  loss engine, `Po` is density-normalized to the project's explicitly supplied
+  air density using `Po_project = Po_source × rho_project / 1.2013`. The engine
+  still calculates the final project pressure loss using the project's density;
+  this normalization is only for an apples-to-apples source-output check.
+  A mismatch after normalization remains a blocking resolver error.
 - The user must explicitly select the coefficient output variable, fitting
   category, reference-velocity convention, and actual segment geometry. A named
   INLET/OUTLET/BRANCH/STRAIGHT_THROUGH basis is calculated from its matching
