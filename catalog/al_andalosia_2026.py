@@ -114,8 +114,21 @@ def validate_dataset(
             if diagnostic.get("is_published_by_manufacturer") is not False:
                 errors.append(f"{diagnostic_prefix}.is_published_by_manufacturer must be false")
             expected = diagnostic.get("expected_engineering_value")
-            if expected is not None and (isinstance(expected, bool) or not isinstance(expected, (int, float)) or not math.isfinite(expected)):
-                errors.append(f"{diagnostic_prefix}.expected_engineering_value must be finite numeric or null")
+            if expected is not None and (
+                isinstance(expected, bool)
+                or not isinstance(expected, (int, float))
+                or not math.isfinite(expected)
+            ):
+                errors.append(
+                    f"{diagnostic_prefix}.expected_engineering_value must be finite numeric or null"
+                )
+            expected_text = diagnostic.get("expected_engineering_str")
+            if expected_text is not None and (
+                not isinstance(expected_text, str) or not expected_text.strip()
+            ):
+                errors.append(
+                    f"{diagnostic_prefix}.expected_engineering_str must be a non-empty string or null"
+                )
             if point.get("automatic_selection_approved") is True:
                 errors.append(f"{diagnostic_prefix}: records with engineering diagnostics cannot be automatically approved")
 
