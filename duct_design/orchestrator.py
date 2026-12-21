@@ -92,10 +92,10 @@ class FanBoundaryInput:
     # Retained only for reading legacy project snapshots. This caller-supplied
     # flag is never treated as verified inventory evidence.
     known_components_complete: bool = False
-    inventory: FanBoundaryInventory | None = None
-    equipment_contributions: tuple[PressureContribution, ...] = ()
     air_density_kg_m3: float = 1.204
     air_density_unit: str = "kg/m3"
+    inventory: FanBoundaryInventory | None = None
+    equipment_contributions: tuple[PressureContribution, ...] = ()
 
 
 def to_primitive(value: Any) -> Any:
