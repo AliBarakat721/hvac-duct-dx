@@ -689,6 +689,44 @@ def test_availability_and_geometry_consistency_rules():
     assert partial_net.spatial_availability is NetworkSpatialAvailability.PARTIAL
 
 
+def test_source_adapter_diagnostics_are_part_of_export_readiness(tmp_path):
+    from integration.project_cad_export_service import ProjectCadExportService
+
+    rooms = _builder_room_service()
+    relationships = _builder_registry()
+    request = ProjectCadExportRequest(destination_path=tmp_path / "source-warning.dxf")
+
+    workflow = ProjectCadExportService().prepare(
+        request,
+        project_room_service=rooms,
+        project_relationships=relationships,
+        source_diagnostics=(
+            "Diffuser AT-7 does not match the current canonical room revision.",
+            "CAD source fingerprint does not match the persisted drawing identity.",
+        ),
+    )
+
+    diagnostics = [
+        finding
+        for finding in workflow.readiness.findings
+        if finding.entity_type == "source_evidence"
+    ]
+    assert len(diagnostics) == 2
+    assert all(finding.severity is ExportValidationSeverity.WARNING for finding in diagnostics)
+    assert workflow.readiness.state is ExportReadiness.READY_WITH_WARNINGS
+    assert workflow.readiness.dxf_export_possible is True
+    assert workflow.readiness.full_spatial_coverage is False
+    assert workflow.result.findings == workflow.readiness.findings
+
+    with pytest.raises(ValueError, match="source_diagnostics"):
+        ProjectCadExportService().prepare(
+            request,
+            project_room_service=rooms,
+            project_relationships=relationships,
+            source_diagnostics=(" ",),
+        )
+
+
 def test_export_result_readiness_invariants(tmp_path):
     req = ProjectCadExportRequest(destination_path=tmp_path / "readiness.dxf")
     snap = ProjectCadExportSnapshot(project_key="proj-r")
