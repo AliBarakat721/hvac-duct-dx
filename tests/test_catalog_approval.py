@@ -240,6 +240,8 @@ def test_source_sha256_is_computed_from_exact_bytes_not_caller_supplied_digest()
 
 def test_ledger_uses_same_database_connection_without_changing_row_factory():
     connection = sqlite3.connect(":memory:")
+    connection.execute("CREATE TABLE application_state (value TEXT)")
+    connection.execute("INSERT INTO application_state VALUES ('uncommitted')")
     original_factory = connection.row_factory
     ledger = CatalogApprovalLedger(connection)
     assert connection.row_factory is original_factory
