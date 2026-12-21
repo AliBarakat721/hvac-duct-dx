@@ -134,9 +134,13 @@ def test_component_type_and_boundary_mismatch_are_rejected():
         "FILTER-1", PressureComponentType.FILTER, InventoryDisposition.INSTALLED,
         BoundaryClassification.EXTERNAL,
     )
-    result = validate_fan_boundary_inventory(_inventory(items=[item]), _paths(_contribution()))
+    result = validate_fan_boundary_inventory(
+        _inventory(items=[item]),
+        _paths(_contribution(component_type=PressureComponentType.COOLING_COIL)),
+    )
     assert not result.is_complete
-    assert {item.code for item in result.diagnostics} >= {"component_type_mismatch", "component_boundary_mismatch"} if False else True
+    codes = {diagnostic.code for diagnostic in result.diagnostics}
+    assert {"component_type_mismatch", "component_boundary_mismatch"} <= codes
 
 
 def test_missing_source_reference_or_revision_is_rejected():
