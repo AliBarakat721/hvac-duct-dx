@@ -1301,9 +1301,14 @@ def test_main_fan_boundary_edit_marks_p4_network_and_system_budget_stale():
                 "system_id": "SYS-1",
                 "result_snapshot": {
                     "dependency_status": "CURRENT",
+                    "fan_result_dependency_status": "CURRENT",
                     "provenance": {
                         "calculation_inputs": {
-                            "fan_boundary": {"fan_id": "FAN-OLD"},
+                            "fan_boundary": {
+                                "fan_id": "FAN-OLD",
+                                "air_density_kg_m3": 1.204,
+                                "air_density_unit": "kg/m3",
+                            },
                         },
                     },
                 },
@@ -1323,10 +1328,22 @@ def test_main_fan_boundary_edit_marks_p4_network_and_system_budget_stale():
 
     main.App._on_fan_boundary_input_changed(app)
 
-    assert app._p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    snapshot = app._p4_state["networks"]["SUP-1"]["result_snapshot"]
+    assert snapshot["dependency_status"] == "CURRENT"
+    assert snapshot["fan_result_dependency_status"] == "STALE"
+    assert "fan pressure result" in snapshot["fan_result_stale_reason"]
     assert app._p4_state["system_fan_budgets"]["SYS-1"]["dependency_status"] == "STALE"
     assert app.project_dirty is True
-    assert "STALE" in app.status_text
+    assert "duct sizing remains current" in app.status_text
+
+    # Air-density changes alter fitting pressure loss and therefore must stale
+    # the network calculation as well as the fan/system pressure results.
+    app._p4_state["networks"]["SUP-1"]["result_snapshot"]["provenance"]["calculation_inputs"]["fan_boundary"]["air_density_kg_m3"] = 1.204
+    app.duct_design_page.fan_boundary_model = lambda: FanBoundaryInput(
+        fan_id="FAN-NEW", air_density_kg_m3=1.25,
+    )
+    main.App._on_fan_boundary_input_changed(app)
+    assert app._p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
 
 
 def test_removing_final_room_allocation_clears_cart_projection_and_stales_dependents():
