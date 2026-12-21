@@ -104,6 +104,7 @@ def test_qdmt_characterization_captures_ranking_and_model_information():
             "airflow_cfm": 790.0,
             "airflow_esp_inwg": 0.16,
             "cooling_esp_inwg": 0.16,
+            "operating_point_reconciled": True,
             "requested_esp_inwg": 0.16,
             "airflow_source": "QDMT airflow-point table",
             "airflow_provenance": "unverified_catalog_point",
