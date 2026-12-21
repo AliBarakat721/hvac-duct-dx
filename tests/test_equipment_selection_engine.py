@@ -162,6 +162,7 @@ def test_confirmed_selection_does_not_promote_unapproved_catalog_point_to_verifi
     assert confirmed.catalog_airflow_cfm == pytest.approx(790.0)
     assert confirmed.available_esp_provenance["status"] == "UNVERIFIED_CATALOG_POINT"
     assert confirmed.available_esp_provenance["airflow_provenance"] == "unverified_catalog_point"
+    assert confirmed.available_esp_provenance["airflow_esp_inwg"] == pytest.approx(0.16)
     assert confirmed.available_esp_provenance["manufacturer_operating_point_approved"] is False
     assert confirmed.available_esp_inwg is None
     assert confirmed.available_esp_provenance["verification_reason"]
