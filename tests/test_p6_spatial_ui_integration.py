@@ -283,6 +283,7 @@ def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
     assert page.p6_export_button.isEnabled()
     assert page.p6_schedule_button.isEnabled()
     assert page.p6_preview.scene.items()
+    assert "PRELIMINARY - NOT FOR CONSTRUCTION" in page.p6_preview.status.text()
     page.p6_waypoints.setPlainText(
         json.dumps([[0.0, 0.0], [0.0, 1.0], [10.0, 1.0], [10.0, 0.0]])
     )
@@ -296,6 +297,9 @@ def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
     document = ezdxf.readfile(target)
     assert document.header["$INSUNITS"] == 6
     assert len(document.modelspace().query("LWPOLYLINE")) == 2
+    warning = document.modelspace().query("TEXT")
+    assert len(warning) == 1
+    assert warning[0].dxf.text == "PRELIMINARY - NOT FOR CONSTRUCTION"
     schedule_path = tmp_path / "p6-fittings.csv"
     assert page.export_fitting_schedule(str(schedule_path))
     assert schedule_path.exists()
