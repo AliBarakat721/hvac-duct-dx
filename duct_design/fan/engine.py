@@ -243,7 +243,6 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         ))
 
     path_ids: set[str] = set()
-    component_ids: set[str] = set()
     lines: list[PressureBudgetLine] = []
     path_totals: dict[FanSystemType, list[tuple[FanPressurePath, float, float]]] = {
         FanSystemType.SUPPLY: [],
@@ -278,7 +277,6 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
             if component.component_id in path_component_ids:
                 diagnostics.append(_component_diagnostic("duplicate_component_id", f"Physical component {component.component_id} is repeated within path {path.path_id}.", component.component_id, path.path_id))
             path_component_ids.add(component.component_id)
-            component_ids.add(component.component_id)
             if not isinstance(component.component_id, str) or not component.component_id.strip():
                 diagnostics.append(_component_diagnostic("invalid_component_id", "Component ID must be non-empty.", component.component_id, path.path_id))
             if not _finite_nonnegative(component.pressure_loss):
@@ -395,8 +393,11 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
             ))
         else:
             governing = min(paired_circuits, key=lambda item: (-item[3], item[0]))
-            _, supply_critical, return_critical, component_total, external_total = governing
+            _, supply_critical, return_critical, component_total, _ = governing
             supply_total, return_total = supply_critical[1], return_critical[1]
+            # External static can have a different governing room, but it must
+            # still be a valid paired room circuit (never cross-pair sides).
+            external_total = max(item[4] for item in paired_circuits)
     else:
         side = system_type
         side_paths = path_totals[side]
