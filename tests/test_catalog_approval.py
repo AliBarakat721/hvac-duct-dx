@@ -220,7 +220,7 @@ def test_family_approval_rejects_same_actor_even_with_case_variation():
             family="square_scd1_scd2_supply",
             source_revision=source["source_revision"],
             source_bytes=source["source_bytes"],
-            fingerprint=source["fingerprint"],
+            dataset=source["dataset"],
             approver=" CATALOG-OWNER ",
             rationale="Attempted self-approval.",
             evidence_refs=("evidence/engineering-review.pdf",),
