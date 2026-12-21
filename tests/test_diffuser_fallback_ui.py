@@ -308,15 +308,21 @@ def test_p4_summary_displays_generic_air_distribution_screening_not_adpi():
         "size": "6 in",
         "qty": 1,
         "cfm_each": 60.0,
-        "candidate": {
-            "air_distribution_screening": {
-                "status": "screened",
-                "ao_basis": "neck",
-                "throw_zone3_ft_by_terminal_velocity_fpm": {
-                    "50.0": 12.4,
+        "p4_room_results": [
+            {
+                "diffuser_result": {
+                    "candidate": {
+                        "air_distribution_screening": {
+                            "status": "screened",
+                            "ao_basis": "neck",
+                            "throw_zone3_ft_by_terminal_velocity_fpm": {
+                                "50.0": 12.4,
+                            },
+                        },
+                    },
                 },
             },
-        },
+        ],
     })
 
     assert "ASHRAE Zone 3" in values[12]
@@ -335,10 +341,29 @@ def test_p4_summary_explains_unsupported_air_distribution_family():
         "size": "150 x 150 mm",
         "qty": 2,
         "cfm_each": 120.0,
-        "air_distribution_screening": {
-            "status": "unsupported_generic_coefficient",
-        },
+        "p4_room_results": [
+            {
+                "diffuser_result": {
+                    "candidate": {
+                        "air_distribution_screening": {
+                            "status": "screened",
+                            "throw_zone3_ft_by_terminal_velocity_fpm": {"50.0": 10.0},
+                        },
+                    },
+                },
+            },
+            {
+                "diffuser_result": {
+                    "candidate": {
+                        "air_distribution_screening": {
+                            "status": "unsupported_generic_coefficient",
+                        },
+                    },
+                },
+            },
+        ],
     })
 
+    assert "Partial ASHRAE screen" in values[12]
+    assert "1/2 rooms screened" in values[12]
     assert "unsupported generic coefficient" in values[12]
-    assert "no coefficient/inputs assumed" in values[12]
