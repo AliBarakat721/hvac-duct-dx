@@ -21,6 +21,7 @@ from .fan.boundary import (
     InventoryDisposition,
 )
 from .fan.engine import calculate_fan_pressure, pressure_path_from_critical_path
+from .fan.system_budget import calculate_complete_system_pressure_budget
 from .fan.models import (
     BoundaryClassification, FanPressureDiagnostic, FanPressureInput,
     FanPressureResult, FanSystemType, FanCalculationStatus,
