@@ -6212,10 +6212,23 @@ class App(QMainWindow):
                     f"{option.qty} × {option.cfm_per_unit:,.0f} CFM",
                     option_key(option),
                 )
-            safe_index = max(0, min(int(selected_index or 0), combo.count() - 1))
+            requested_index = (
+                None if selected_index is None else int(selected_index)
+            )
+            if (requested_index is None or requested_index < 0
+                    or requested_index >= combo.count()):
+                combo.setCurrentIndex(-1)
+                combo.setEnabled(True)
+                if hasattr(self, "diff_quantity_label"):
+                    self.diff_quantity_label.setText("Quantity: —")
+                for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
+                    button = getattr(self, name, None)
+                    if button is not None:
+                        button.setEnabled(False)
+                return
             combo.setEnabled(combo.count() > 1)
-            combo.setCurrentIndex(safe_index)
-            selected = self._diffuser_candidate_options[safe_index]
+            combo.setCurrentIndex(requested_index)
+            selected = self._diffuser_candidate_options[requested_index]
             if hasattr(self, "diff_quantity_label"):
                 self.diff_quantity_label.setText(f"Quantity: {selected.qty}")
             quantity_keys = getattr(self, "_diffuser_quantity_option_keys", set())
@@ -7206,7 +7219,6 @@ class App(QMainWindow):
             m_to_ft,
             option_key,
             rank_options,
-            resolve_option_index,
             room_layout_from_geometry,
             select_layout_for_geometry,
             select_return_diffusers,
@@ -7302,8 +7314,15 @@ class App(QMainWindow):
         if hasattr(self, "diff_access_door_result_lbl"):
             self._update_return_accessories(item, return_cfm)
 
-        selected_option_index = int(
-            previous_selection.get("selected_option_index", 0) or 0)
+        saved_option_index = previous_selection.get("selected_option_index")
+        try:
+            selected_option_index = (
+                int(saved_option_index)
+                if saved_option_index is not None
+                and not isinstance(saved_option_index, bool) else -1
+            )
+        except (TypeError, ValueError, OverflowError):
+            selected_option_index = -1
         selected_option_key = previous_selection.get("selected_option_key")
         saved_layout_errors = list(
             (cad_room or {}).get("layout_validation_errors", []))
@@ -7327,32 +7346,61 @@ class App(QMainWindow):
                 if all(option_key(option) != selected_key
                        for option in ranked_candidates):
                     ranked_candidates.append(selected_candidate)
+                if not selected_option_key and selected_option_index < 0:
+                    # A precomputed selected candidate is an explicit identity,
+                    # unlike an implicit fallback to candidate zero.
+                    selected_option_key = selected_key
             if ranked_candidates:
-                selected_option_index = resolve_option_index(
-                    ranked_candidates, selected_option_key,
-                    selected_option_index)
-                selected_option_key = option_key(
-                    ranked_candidates[selected_option_index])
-                self._populate_diffuser_candidate_choices(
-                    ranked_candidates, selected_option_index)
+                if selected_option_key:
+                    selected_option_index = next(
+                        (index for index, option in enumerate(ranked_candidates)
+                         if option_key(option) == selected_option_key),
+                        -1,
+                    )
+                elif 0 <= selected_option_index < len(ranked_candidates):
+                    # Legacy projects without a stable key may retain a valid
+                    # saved index, but an out-of-range index is not index zero.
+                    selected_option_index = selected_option_index
+                else:
+                    selected_option_index = -1
+
+                if selected_option_index < 0:
+                    self._populate_diffuser_candidate_choices(
+                        ranked_candidates, None)
+                    self.status.setText(
+                        "Saved diffuser selection is STALE. Choose a candidate "
+                        "again; no replacement was selected automatically.")
+                else:
+                    selected_option_key = option_key(
+                        ranked_candidates[selected_option_index])
+                    self._populate_diffuser_candidate_choices(
+                        ranked_candidates, selected_option_index)
             else:
+                selected_option_index = -1
                 self._populate_diffuser_candidate_choices([], 0)
         else:
             self._populate_diffuser_candidate_choices([], 0)
         if cad_room is not None:
             saved_diffusers = cad_room.get("diffusers", []) or []
             face_half_extent_m = None
+            detected_identity_error = (
+                "Saved diffuser layout has no matching selected diffuser "
+                "identity; choose a candidate again before applying."
+                if saved_diffusers and selected_option_index < 0 else None
+            )
             if saved_diffusers and geometry.is_valid:
                 selected_candidate = (
                     ranked_candidates[selected_option_index]
                     if ranked_candidates and 0 <= selected_option_index < len(ranked_candidates)
-                    else (ranked_candidates[0] if ranked_candidates else None))
+                    else None)
                 if selected_candidate is not None:
                     face_half_extent_m = diffuser_face_half_extent_m(
                         selected_candidate)
 
             if saved_diffusers:
                 detected_layout_errors = []
+                if detected_identity_error:
+                    detected_layout_errors.append(detected_identity_error)
                 if not geometry.is_valid:
                     detected_layout_errors.append(
                         "Saved diffuser layout cannot be verified because "
@@ -8413,8 +8461,8 @@ class App(QMainWindow):
                 ft_to_m,
                 get_catalog,
                 m_to_ft,
+                option_key,
                 rank_options,
-                resolve_option_index,
                 select_return_diffusers,
             )
             from room_designer import RoomDesignerDialog
@@ -8454,13 +8502,21 @@ class App(QMainWindow):
         app_key = selection.get("app_key", "office_priv")
         type_label = selection.get("type_label", "Circular")
         max_nc = selection.get("max_nc") or None
-        max_dp = float(selection.get("max_dp", 0.20) or 0.20)
+        max_dp_value = selection.get("max_dp", 0.20)
+        max_dp = float(0.20 if max_dp_value is None else max_dp_value)
         sensible_load = float(item.get("sensible_btu", 0) or 0)
         sensible_load_btuh = sensible_load if sensible_load > 0 else None
 
         selected_option_key = selection.get("selected_option_key")
-        selected_option_index = int(
-            selection.get("selected_option_index", 0) or 0)
+        saved_option_index = selection.get("selected_option_index")
+        try:
+            selected_option_index = (
+                int(saved_option_index)
+                if saved_option_index is not None
+                and not isinstance(saved_option_index, bool) else -1
+            )
+        except (TypeError, ValueError, OverflowError):
+            selected_option_index = -1
 
         def recommended_diffuser_count(room_layout):
             """Spec for the candidate chosen on the Diffuser page.
@@ -8478,21 +8534,30 @@ class App(QMainWindow):
                 sensible_load_btuh=sensible_load_btuh, top=24)
             if not options:
                 return None
-            return options[resolve_option_index(
-                options, selected_option_key, selected_option_index)]
+            if selected_option_key:
+                selected_candidate = next(
+                    (option for option in options
+                     if option_key(option) == selected_option_key),
+                    None,
+                )
+                if selected_candidate is None:
+                    # A saved key is an identity contract. Never silently
+                    # substitute a newly ranked candidate when it disappears.
+                    return None
+                return selected_candidate
+            if not 0 <= selected_option_index < len(options):
+                return None
+            return options[selected_option_index]
 
         return_cfm = float(self.diff_return_cfm.value() or 0.0)
 
         def recommended_returns(room_layout):
             if return_cfm <= 0:
                 return None
-            try:
-                return select_return_diffusers(
-                    return_cfm, application=app_key, max_nc=max_nc,
-                    max_dp=max_dp, ceiling_height_ft=room_layout.room_h_ft,
-                    floor_area_ft2=room_layout.floor_area_ft2)
-            except ValueError:
-                return None
+            return select_return_diffusers(
+                return_cfm, application=app_key, max_nc=max_nc,
+                max_dp=max_dp, ceiling_height_ft=room_layout.room_h_ft,
+                floor_area_ft2=room_layout.floor_area_ft2)
 
         dlg = RoomDesignerDialog(
             parent=self, room_data=existing_room,
@@ -8502,6 +8567,13 @@ class App(QMainWindow):
 
         if dlg.exec():
             res = dlg.get_result_data()
+            if res.get("apply_blockers"):
+                QMessageBox.warning(
+                    self, "Room layout is not ready",
+                    "The Room Designer did not pass its save gates:\n"
+                    + "\n".join(str(reason) for reason in res["apply_blockers"])
+                )
+                return
             geometry_changed = False
             previous_room_data = item.get("cad_room_data") or {}
             if canonical_room is not None:

@@ -68,7 +68,8 @@ def test_room_designer_action_buttons_follow_room_state(qapp):
         ]
         dialog.update_ui_from_room()
         assert dialog.btn_export_dxf.isEnabled()
-        assert dialog.btn_apply.isEnabled()
+        assert not dialog.btn_apply.isEnabled()
+        assert "No diffuser candidate" in dialog.btn_apply.toolTip()
         assert dialog.btn_auto_dist.isEnabled()
         dialog.table.selectRow(0)
         assert dialog.btn_del_wall.isEnabled()
