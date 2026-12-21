@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 
 from ..engine import PA_PER_IN_WG
 from ..network.models import NetworkType
@@ -148,6 +149,110 @@ def pressure_path_from_critical_path(
         contributions=tuple(contributions),
         pressure_budget_complete=analysis.pressure_budget_complete,
     )
+
+
+
+def pressure_paths_from_terminal_analysis(
+    analysis: CriticalPathAnalysisResult,
+    *,
+    canonical_room_by_terminal: Mapping[str, str],
+    system_id: str,
+    fan_id: str,
+    boundary: BoundaryClassification = BoundaryClassification.EXTERNAL,
+) -> tuple[FanPressurePath, ...]:
+    """Adapt every terminal path using caller-resolved canonical project rooms.
+
+    The mapping must come from current project relationship validation, not
+    terminal labels, ordering, geometry, or free-text terminal.room_id.
+    Missing mappings are retained as None so COMPLETE calculation fails closed.
+    """
+    if analysis.status is not PressureAnalysisStatus.COMPLETE:
+        raise FanPressureCalculationError(
+            "A complete terminal-path analysis is required; no pressure paths were fabricated."
+        )
+    if not isinstance(canonical_room_by_terminal, Mapping):
+        raise FanPressureCalculationError("Canonical terminal-room mapping must be a mapping.")
+    if not isinstance(system_id, str) or not system_id.strip():
+        raise FanPressureCalculationError("A declared canonical system_id is required.")
+    if not isinstance(fan_id, str) or not fan_id.strip():
+        raise FanPressureCalculationError("A declared fan_id is required.")
+    if analysis.network_type is NetworkType.SUPPLY:
+        side = FanSystemType.SUPPLY
+    elif analysis.network_type is NetworkType.RETURN:
+        side = FanSystemType.RETURN
+    else:
+        raise FanPressureCalculationError(
+            f"Unsupported terminal-path network type {analysis.network_type!r}."
+        )
+    if not analysis.terminal_paths:
+        raise FanPressureCalculationError("Terminal-path analysis contains no terminal paths.")
+
+    result: list[FanPressurePath] = []
+    for terminal_path in analysis.terminal_paths:
+        contributions: list[PressureContribution] = []
+        for segment in terminal_path.segment_losses:
+            contributions.extend((
+                PressureContribution(
+                    component_id=f"{segment.segment_id}:straight",
+                    component_type=PressureComponentType.DUCT_FRICTION,
+                    pressure_loss=segment.straight_loss_inwg,
+                    pressure_unit=PressureUnit.IN_WG,
+                    airflow_cfm=segment.airflow_cfm,
+                    data_source=PressureDataSource.CALCULATED,
+                    boundary=boundary,
+                    network_id=analysis.network_id,
+                    segment_id=segment.segment_id,
+                ),
+                PressureContribution(
+                    component_id=f"{segment.segment_id}:fitting",
+                    component_type=PressureComponentType.FITTING,
+                    pressure_loss=segment.fitting_loss_inwg,
+                    pressure_unit=PressureUnit.IN_WG,
+                    airflow_cfm=segment.airflow_cfm,
+                    data_source=PressureDataSource.CALCULATED,
+                    boundary=boundary,
+                    network_id=analysis.network_id,
+                    segment_id=segment.segment_id,
+                ),
+            ))
+        terminal_airflow = 0.0
+        if terminal_path.segment_losses:
+            terminal_segment = (
+                terminal_path.segment_losses[0]
+                if side is FanSystemType.RETURN
+                else terminal_path.segment_losses[-1]
+            )
+            terminal_airflow = terminal_segment.airflow_cfm
+        terminal_loss = terminal_path.terminal_pressure_loss_inwg
+        if terminal_loss is not None:
+            contributions.append(PressureContribution(
+                component_id=f"{terminal_path.terminal_id}:terminal",
+                component_type=PressureComponentType.TERMINAL,
+                pressure_loss=terminal_loss,
+                pressure_unit=PressureUnit.IN_WG,
+                airflow_cfm=terminal_airflow,
+                data_source=PressureDataSource.MANUFACTURER,
+                boundary=boundary,
+                network_id=analysis.network_id,
+            ))
+        complete = (
+            len(terminal_path.segment_losses) == len(terminal_path.segment_ids)
+            and terminal_loss is not None
+            and terminal_path.total_loss_inwg is not None
+        )
+        room_id = canonical_room_by_terminal.get(terminal_path.terminal_id)
+        result.append(FanPressurePath(
+            path_id=f"{analysis.network_id}:{terminal_path.terminal_id}",
+            system_type=side,
+            network_id=analysis.network_id,
+            design_airflow_cfm=terminal_airflow,
+            contributions=tuple(contributions),
+            pressure_budget_complete=complete,
+            project_room_id=room_id if isinstance(room_id, str) and room_id.strip() else None,
+            system_id=system_id,
+            fan_id=fan_id,
+        ))
+    return tuple(result)
 
 
 def _finite_positive(value: object) -> bool:
@@ -500,4 +605,4 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
     )
 
 
-__all__ = ["FanPressureCalculationError", "calculate_fan_pressure", "pressure_path_from_critical_path", "pressure_to_inwg", "velocity_pressure_inwg"]
+__all__ = ["FanPressureCalculationError", "calculate_fan_pressure", "pressure_path_from_critical_path", "pressure_paths_from_terminal_analysis", "pressure_to_inwg", "velocity_pressure_inwg"]
