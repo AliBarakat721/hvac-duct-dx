@@ -22,10 +22,12 @@ fan selection unless all required source evidence and boundaries are present.
   supported by the network topology contract.
 - The orchestrator currently needs a verified system-level assembly path for
   supply and return networks, terminal association, and fan boundary evidence.
-- The existing COMPLETE fan calculation aggregates supplied path contributions.
-  P6.2 must first establish the physical series/parallel path semantics; it
-  must never sum mutually exclusive parallel terminal branches as though they
-  were in series.
+- The existing fan engine already selects the highest-loss path on each
+  SUPPLY/RETURN side instead of summing every parallel branch. However, its
+  COMPLETE result combines the two side maxima without a canonical physical
+  terminal/circuit pairing contract. P6.2 must verify when those side maxima
+  form one valid series circuit and when system topology requires another
+  pairing rule; unrelated terminal branches must never be combined.
 - Existing component boundary labels alone do not prove that the inventory is
   complete. Manufacturer maximum ESP is not a verified airflow operating point.
 
