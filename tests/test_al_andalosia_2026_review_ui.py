@@ -88,3 +88,14 @@ def test_diffuser_workspace_review_action_opens_read_only_catalog_dialog(monkeyp
     ui_shell._open_al_andalosia_2026_review(parent)
 
     assert calls == [parent, "exec"]
+
+
+def test_catalog_review_explains_supplier_and_family_approval_release_gates():
+    _, metadata = load_review_rows()
+
+    workflow = metadata["approval_workflow"]
+    assert len(workflow) == 4
+    assert "controlled PDF revision" in workflow[0]
+    assert "written manufacturer confirmation" in workflow[1]
+    assert "responsible approver" in workflow[2]
+    assert "keep the catalog disabled" in workflow[3]
