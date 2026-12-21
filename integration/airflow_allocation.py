@@ -771,6 +771,69 @@ def apply_room_airflow_allocations(
     return report
 
 
+def resolve_room_allocation_records(
+    cart: Mapping[str, Any],
+    p4_state: Mapping[str, Any],
+    system_id: str,
+) -> tuple[dict[str, Any], ...]:
+    """Resolve downstream allocations from the cart's explicit room records.
+
+    room_allocation_records is the authoritative editable allocation source.
+    P4 airflow_allocations remains a persisted downstream mirror for project
+    snapshots and older projects. When cart records exist, replace only that
+    system's mirror rows; never silently combine old and new allocations.
+    """
+    system = str(system_id or "").strip()
+    if not system:
+        raise AirflowAllocationError("A system_id is required to resolve room allocations.")
+    cart_item = cart.get(system, {}) if isinstance(cart, Mapping) else {}
+    if not isinstance(cart_item, Mapping):
+        raise AirflowAllocationError(f"Cart entry for system {system!r} is invalid.")
+
+    raw_p4 = p4_state.get("airflow_allocations", ()) if isinstance(p4_state, Mapping) else ()
+    if not isinstance(raw_p4, (list, tuple)):
+        raise AirflowAllocationError("P4 airflow_allocations must be an array.")
+
+    if "room_allocation_records" not in cart_item:
+        return tuple(dict(row) for row in raw_p4 if isinstance(row, Mapping))
+
+    raw_cart = cart_item.get("room_allocation_records")
+    if not isinstance(raw_cart, (list, tuple)) or not raw_cart:
+        raise AirflowAllocationError(
+            f"System {system!r} has an explicit but empty/invalid room_allocation_records set; "
+            "P4 calculation is blocked rather than falling back to stale allocation data."
+        )
+
+    resolved: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for index, row in enumerate(raw_cart):
+        try:
+            record = AirflowAllocationRecord.from_dict(row)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise AirflowAllocationError(
+                f"room_allocation_records[{index}] is invalid: {exc}"
+            ) from exc
+        if record.system_id != system:
+            raise AirflowAllocationError(
+                f"room_allocation_records[{index}] belongs to system {record.system_id!r}, "
+                f"not {system!r}."
+            )
+        identity = (record.equipment_id, record.project_room_id)
+        if identity in seen:
+            raise AirflowAllocationError(
+                f"Duplicate room allocation for equipment {record.equipment_id!r} "
+                f"and canonical room {record.project_room_id!r}."
+            )
+        seen.add(identity)
+        resolved.append(record.to_dict())
+
+    other_system_rows = [
+        dict(row) for row in raw_p4
+        if isinstance(row, Mapping) and str(row.get("system_id") or "") != system
+    ]
+    return tuple((*other_system_rows, *resolved))
+
+
 __all__ = [
     "AirflowAllocationError",
     "AirflowAllocationRecord",
@@ -779,5 +842,6 @@ __all__ = [
     "EquipmentAllocationSummary",
     "RoomAllocationSummary",
     "apply_room_airflow_allocations",
+    "resolve_room_allocation_records",
     "validate_multi_room_allocations",
 ]
