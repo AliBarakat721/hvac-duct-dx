@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
-from math import hypot, isfinite
+from math import hypot, isclose, isfinite
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -127,6 +127,46 @@ class RoutedCadPackage:
                     f"Fitting {entry.fitting_id!r} uses segment {fitting_input.segment_id!r}, "
                     f"but scheduled ReferenceVelocity requires segment {expected_segment_id!r}."
                 )
+            geometry = fitting_input.geometry
+            if geometry is None:
+                raise ValueError(f"Fitting {entry.fitting_id!r} has no typed fitting geometry.")
+            for side in ("inlet", "outlet"):
+                shape = str(getattr(entry, f"{side}_shape", "RECTANGULAR")).upper()
+                if shape == "ROUND":
+                    expected_diameter = getattr(entry, f"{side}_width_in")
+                    if expected_diameter is None:
+                        expected_diameter = getattr(entry, f"{side}_height_in")
+                    actual_diameter = getattr(geometry, f"{side}_diameter_in")
+                    if expected_diameter is not None and (
+                        actual_diameter is None
+                        or not isclose(
+                            float(actual_diameter), float(expected_diameter),
+                            rel_tol=1e-6, abs_tol=1e-6,
+                        )
+                    ):
+                        raise ValueError(
+                            f"Fitting {entry.fitting_id!r} {side} round diameter does not "
+                            "match the scheduled section dimension."
+                        )
+                elif shape == "RECTANGULAR":
+                    for dimension in ("width", "height"):
+                        expected_value = getattr(entry, f"{side}_{dimension}_in")
+                        actual_value = getattr(geometry, f"{side}_{dimension}_in")
+                        if expected_value is not None and (
+                            actual_value is None
+                            or not isclose(
+                                float(actual_value), float(expected_value),
+                                rel_tol=1e-6, abs_tol=1e-6,
+                            )
+                        ):
+                            raise ValueError(
+                                f"Fitting {entry.fitting_id!r} {side} {dimension} does not "
+                                "match the scheduled section dimension."
+                            )
+                else:
+                    raise ValueError(
+                        f"Fitting {entry.fitting_id!r} has unsupported scheduled shape {shape!r}."
+                    )
             resolved_inputs.append(fitting_input)
         return tuple(resolved_inputs)
 
