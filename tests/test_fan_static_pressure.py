@@ -249,6 +249,31 @@ def test_complete_selects_governing_same_room_pair_not_unrelated_side_maxima():
     assert not any(item.code == "duplicate_component_id" for item in result.diagnostics)
 
 
+
+def test_complete_external_static_uses_governing_valid_paired_room_not_total_pressure_room():
+    paths = [
+        path("SA", FanSystemType.SUPPLY,
+             component("SA-EXT", 0.1),
+             component("SA-INT", 0.5, boundary=BoundaryClassification.INTERNAL),
+             room_id="A", system_id="SYS", fan_id="FAN-1"),
+        path("RA", FanSystemType.RETURN,
+             component("RA-EXT", 0.1),
+             component("RA-INT", 0.5, boundary=BoundaryClassification.INTERNAL),
+             room_id="A", system_id="SYS", fan_id="FAN-1"),
+        path("SB", FanSystemType.SUPPLY,
+             component("SB-EXT", 0.45),
+             component("SB-INT", 0.05, boundary=BoundaryClassification.INTERNAL),
+             room_id="B", system_id="SYS", fan_id="FAN-1"),
+        path("RB", FanSystemType.RETURN,
+             component("RB-EXT", 0.45),
+             component("RB-INT", 0.15, boundary=BoundaryClassification.INTERNAL),
+             room_id="B", system_id="SYS", fan_id="FAN-1"),
+    ]
+    result = calculate_fan_pressure(fan_input(FanSystemType.COMPLETE, paths))
+    assert result.component_pressure_loss_inwg == pytest.approx(1.2)
+    assert result.fan_external_static_pressure_inwg == pytest.approx(0.9)
+
+
 def test_complete_uses_independent_supply_and_return_design_airflows():
     paths = [
         path("S1", FanSystemType.SUPPLY, component("S1-D", 0.4, airflow=900), airflow=900,
