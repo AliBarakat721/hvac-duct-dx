@@ -693,7 +693,7 @@ def write_fitting_schedule_csv(
     if package.fitting_resolutions and set(resolution_by_id) != set(scheduled_ids):
         raise ValueError("ASHRAE fitting-resolution identities do not match the fitting schedule.")
     fields = (
-        "fitting_id", "network_id", "fitting_type", "node_id", "segment_id",
+        "project_status", "fitting_id", "network_id", "fitting_type", "node_id", "segment_id",
         "connected_segment_ids", "inlet_segment_id", "outlet_segment_id",
         "branch_segment_id", "location_x_m", "location_y_m",
         "inlet_width_in", "inlet_height_in", "outlet_width_in",
@@ -715,6 +715,7 @@ def write_fitting_schedule_csv(
             geometry = fitting_input.geometry if fitting_input else None
             reference_velocity = fitting_input.reference_velocity if fitting_input else None
             writer.writerow({
+                "project_status": "PRELIMINARY - NOT FOR CONSTRUCTION",
                 "fitting_id": item.fitting_id,
                 "network_id": item.network_id,
                 "fitting_type": item.fitting_type,
