@@ -463,7 +463,12 @@ def resolve_fitting_schedule(
                     source_pressure = _finite(evaluation.pressure_loss_value, "ASHRAE pressure-loss output")
                     if not isclose(loss.pressure_loss_inwg, source_pressure, rel_tol=1e-5, abs_tol=1e-6):
                         raise AutomaticFittingResolutionError(
-                            "Calculated loss does not reproduce the ASHRAE Po output; reference velocity, geometry, or coefficient mapping is inconsistent."
+                            "Calculated loss does not reproduce the ASHRAE Po output: "
+                            f"source Po={source_pressure:g} {evaluation.units.get('Po') or 'unknown unit'}, "
+                            f"engine ΔP={loss.pressure_loss_inwg:g} in.w.g., K={loss.k:g}, "
+                            f"reference velocity={loss.reference_velocity_fpm:g} fpm, "
+                            f"dynamic pressure={loss.dynamic_pressure_pa:g} Pa. "
+                            "Reference velocity, geometry, or coefficient mapping is inconsistent."
                         )
             results.append(AutomaticFittingResolution(
                 fitting_id=fitting_id,
