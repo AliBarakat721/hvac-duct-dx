@@ -3059,11 +3059,11 @@ def format_report(sel: DiffuserSelection, room: RoomLayout, total_cfm: float,
         f"({'OK' if sel.pressure_ok else 'REVIEW'}; limit "
         f"{sel.max_dp_limit_inwg:.2f} in.wg)",
         "Pressure basis       : catalog total-pressure loss; not system static pressure",
-        f"Catalog NC            : {('NC ' + sel.nc_label) if sel.nc_estimated is not None else sel.nc_label}",
+        f"Acoustic result       : {('NC ' + sel.nc_label) if sel.nc_estimated is not None else sel.nc_label}",
         f"Room NC limit          : NC {sel.rationale.get('room_nc_limit', sel.max_nc_limit):.0f}",
         f"Listener correction    : {sel.rationale.get('listener_distance_correction_db', 0.0):+.0f} dB "
         f"({sel.rationale.get('listener_distance_status', 'not_specified')})",
-        f"Evaluated NC           : {('NC ' + sel.nc_label) if sel.nc_estimated is not None else sel.nc_label}",
+        f"Evaluated acoustic result: {('NC ' + sel.nc_label) if sel.nc_estimated is not None else sel.nc_label}",
         f"Legacy throw range proxy: {sel.throw_t100_ft:.1f} - {sel.throw_t50_ft:.1f} ft (terminal-velocity basis unverified)",
         f"Max Spacing (proxy)  : {sel.spacing_max_ft:.1f} ft",
     ]
