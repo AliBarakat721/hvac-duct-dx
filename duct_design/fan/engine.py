@@ -6,6 +6,7 @@ import math
 from ..engine import PA_PER_IN_WG
 from ..network.models import NetworkType
 from ..network.pressure_analysis import CriticalPathAnalysisResult, PressureAnalysisStatus
+from .boundary import validate_fan_boundary_inventory
 from .models import (
     BoundaryClassification,
     FanCalculationStatus,
@@ -208,6 +209,28 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
     except (KeyError, ValueError):
         selected_paths = ()
         diagnostics.append(_component_diagnostic("invalid_system_type", "Fan system type is not supported."))
+
+    inventory_complete = False
+    if fan_input.boundary_inventory is None:
+        diagnostics.append(_component_diagnostic(
+            "fan-boundary-inventory-missing",
+            "A typed, validated Fan Boundary Inventory is required before Fan Pressure is eligible.",
+        ))
+    else:
+        inventory_validation = validate_fan_boundary_inventory(
+            fan_input.boundary_inventory,
+            tuple(selected_paths),
+            expected_fan_id=fan_input.fan_id,
+            expected_inlet_reference=fan_input.fan_inlet_reference,
+            expected_outlet_reference=fan_input.fan_outlet_reference,
+        )
+        inventory_complete = inventory_validation.is_complete
+        for item in inventory_validation.diagnostics:
+            diagnostics.append(_component_diagnostic(
+                f"fan-boundary-{item.code}",
+                item.message,
+                item.component_id,
+            ))
     expected_types = {
         FanSystemType.SUPPLY: {FanSystemType.SUPPLY},
         FanSystemType.RETURN: {FanSystemType.RETURN},
@@ -388,14 +411,21 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
             "missing_pressure_contribution",
             "unselected_path",
         }
-    has_blocking_diagnostics = any(item.code in blocking_codes for item in diagnostics)
+    has_blocking_diagnostics = any(
+        item.code in blocking_codes or item.code.startswith("fan-boundary-")
+        for item in diagnostics
+    )
     inlet_vp = outlet_vp = total_pressure = external_static = None
     if _finite_positive(fan_input.air_density_kg_m3) and _finite_nonnegative(fan_input.inlet_velocity_fpm) and _finite_nonnegative(fan_input.outlet_velocity_fpm):
         inlet_vp = velocity_pressure_inwg(fan_input.air_density_kg_m3, fan_input.inlet_velocity_fpm)
         outlet_vp = velocity_pressure_inwg(fan_input.air_density_kg_m3, fan_input.outlet_velocity_fpm)
         if pressure_budget_complete and not has_blocking_diagnostics and math.isfinite(component_total):
             total_pressure = component_total + outlet_vp - inlet_vp
-    if pressure_budget_complete and fan_input.boundaries_defined and fan_input.fan_inlet_reference and fan_input.fan_outlet_reference and not has_blocking_diagnostics:
+    if (
+        pressure_budget_complete and inventory_complete and fan_input.boundaries_defined
+        and fan_input.fan_inlet_reference and fan_input.fan_outlet_reference
+        and not has_blocking_diagnostics
+    ):
         external_static = external_total
     elif not pressure_budget_complete:
         external_static = None
@@ -407,7 +437,7 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
     if has_blocking_diagnostics:
         status = FanCalculationStatus.INCOMPLETE
     elif (
-        not fan_input.known_components_complete
+        not inventory_complete
         or not pressure_budget_complete
         or not fan_input.boundaries_defined
         or not fan_input.fan_inlet_reference
