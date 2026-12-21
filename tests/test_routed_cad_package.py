@@ -180,8 +180,17 @@ def test_package_exports_through_real_dxf_writer_with_traceable_geometry(tmp_pat
     assert document.header["$INSUNITS"] == 6
     assert len(modelspace.query("LWPOLYLINE")) == 6
     assert len(modelspace.query(f'LWPOLYLINE[layer=="{SUPPLY_OUTLINE_LAYER}"]')) == 3
-    assert len(written.entities) == 6
+    assert len(written.entities) == 7
+    assert len(modelspace.query("TEXT")) == 1
+    warning = modelspace.query("TEXT")[0]
+    assert warning.dxf.text == "PRELIMINARY - NOT FOR CONSTRUCTION"
+    assert warning.dxf.layer == "P6_PRELIMINARY_NOTE"
     assert all(trace.sources for trace in written.entities)
+    warning_trace = next(
+        trace for trace in written.entities
+        if trace.geometry_key == ("preliminary_note", "P6", "NOT_FOR_CONSTRUCTION")
+    )
+    assert warning_trace.sources
 
 
 def test_obstacle_conversion_requires_explicit_layer_and_verified_scale():
