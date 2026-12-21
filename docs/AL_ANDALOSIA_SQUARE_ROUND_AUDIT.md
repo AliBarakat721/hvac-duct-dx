@@ -22,7 +22,10 @@ The 540 square rows remain the user's reviewed square source data. The checks be
 3. **SCD3 is not a numeric NC curve.** Its dB(A) values are sound-power data, not NC. Keep the separate throw values tied to their own terminal velocities, and do not synthesize a missing side-B airflow value.
 4. **Return pressure is signed static pressure.** Negative values are expected under the recorded sign convention. Monotonicity checks must compare pressure magnitude or the declared static-pressure basis, not treat negative values as supply total-pressure inversions.
 5. **Square supply / return / SCD3 are separate curves.** Never compare mixed units, variants, pressure bases or acoustic metrics as if they were one series.
-6. Existing audit notes also preserve the printed 9×9 / 300-FPM return static-pressure value 1.060 (as a source anomaly) and the non-monotonic three-way sound-power row for explicit supplier review. These are not silently normalized.
+6. **Square supply pressure inversions:** on printed page 12, SCD1/SCD2 21×21 Pt falls from 0.095 in.w.g. at 500 FPM to 0.036 at 600 FPM; 24×24 falls from 0.095 to 0.038. The airflow and neck velocity rise in both cases. Preserve both printed values and flag them for source-page / supplier review; do not smooth the curve.
+7. **Return static-pressure anomaly:** on printed page 13, 9×9 at 300 FPM prints Ps=1.06 in.w.g. (normalized signed value −1.06), then 0.1 in.w.g. at 400 FPM (normalized −0.1). This is a large discontinuity. Preserve the printed magnitude and signed-basis convention; do not change it to 0.06 or infer a missing decimal.
+8. **SCD3 three-way acoustic inversion:** for 200×200 mm, sound power drops from 37 dB(A) at 260 m³/h to 28 dB(A) at 310 m³/h while pressure loss rises. This is not NC; preserve as a source anomaly for confirmation.
+9. Existing audit notes also preserve the 18×18 AK withholding, the 15×15 / 500-FPM 4SCD directional-flow transcription conflict, and the missing 3SCD side-B airflow. These are not silently normalized.
 
 No Square source values were changed in this update. The square records remain unavailable to automatic selection until the existing per-point and family-specific approval gates are satisfied.
 
