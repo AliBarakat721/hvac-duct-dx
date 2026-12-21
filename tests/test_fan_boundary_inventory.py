@@ -1,5 +1,3 @@
-import pytest
-
 from duct_design.fan.boundary import (
     EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
     FanBoundaryInventory,
