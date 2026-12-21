@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
-from math import isfinite
+from math import hypot, isfinite
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -94,6 +94,31 @@ class RoutedCadPackage:
             for network_id in dict.fromkeys(item.network_id for item in self.fitting_schedule)
             for fitting in self.fitting_inputs_for_network(network_id)
         )
+
+
+def _two_port_turn_kind(
+    incoming_route: object,
+    outgoing_route: object,
+) -> str:
+    """Classify the directed turn where two routed segments meet."""
+    incoming_points = getattr(incoming_route, "points_m", ())
+    outgoing_points = getattr(outgoing_route, "points_m", ())
+    if len(incoming_points) < 2 or len(outgoing_points) < 2:
+        return "UNSUPPORTED"
+    node = incoming_points[-1]
+    if node != outgoing_points[0]:
+        return "UNSUPPORTED"
+    incoming = (node[0] - incoming_points[-2][0], node[1] - incoming_points[-2][1])
+    outgoing = (outgoing_points[1][0] - node[0], outgoing_points[1][1] - node[1])
+    denominator = hypot(*incoming) * hypot(*outgoing)
+    if not isfinite(denominator) or denominator <= 0:
+        return "UNSUPPORTED"
+    cosine = (incoming[0] * outgoing[0] + incoming[1] * outgoing[1]) / denominator
+    if abs(cosine) <= 1e-8:
+        return "ELBOW_90"
+    if cosine >= 1.0 - 1e-8:
+        return "STRAIGHT"
+    return "UNSUPPORTED"
 
 
 def _segment_dimensions(
@@ -390,21 +415,38 @@ def build_routed_cad_package(
                 inlet_id = incoming[0] if flow_direction_known else unique[0]
                 outlet_id = outgoing[0] if flow_direction_known else unique[1]
                 inlet_size, outlet_size = dimensions[inlet_id], dimensions[outlet_id]
+                turn_kind = (
+                    _two_port_turn_kind(route_by_id[inlet_id], route_by_id[outlet_id])
+                    if flow_direction_known else "UNSUPPORTED"
+                )
                 if inlet_size != outlet_size:
                     if not flow_direction_known:
                         status = "FLOW_DIRECTION_UNRESOLVED_MANUAL_REVIEW"
-                    elif all(value is not None for value in (*inlet_size, *outlet_size)):
-                        status = "PRELIMINARY_REQUIRES_TRANSITION_LENGTH_AND_OFFSET_SELECTION"
+                        fitting_type = (
+                            f"{source_segments[inlet_id].duct_shape}_TO_"
+                            f"{source_segments[outlet_id].duct_shape}_TRANSITION"
+                        )
+                    elif turn_kind == "ELBOW_90":
+                        status = "COMBINED_ELBOW_TRANSITION_REQUIRES_MANUAL_GEOMETRY_AND_LOSS_REVIEW"
+                        fitting_type = "ELBOW_WITH_TRANSITION"
+                    elif turn_kind == "UNSUPPORTED":
+                        status = "UNSUPPORTED_TWO_PORT_TURN_REQUIRES_MANUAL_REVIEW"
+                        fitting_type = "UNSUPPORTED_TWO_PORT_TURN"
                     else:
-                        status = "SIZE_DATA_INCOMPLETE_MANUAL_REVIEW"
-                    schedule.append(FittingScheduleEntry(
-                        fitting_id=f"{routed_network.network_id}:{node_id}:TRANSITION",
-                        network_id=routed_network.network_id,
-                        fitting_type=(
+                        status = (
+                            "PRELIMINARY_REQUIRES_TRANSITION_LENGTH_AND_OFFSET_SELECTION"
+                            if all(value is not None for value in (*inlet_size, *outlet_size))
+                            else "SIZE_DATA_INCOMPLETE_MANUAL_REVIEW"
+                        )
+                        fitting_type = (
                             f"{source_segments[inlet_id].duct_shape}_TRANSITION"
                             if source_segments[inlet_id].duct_shape == source_segments[outlet_id].duct_shape
                             else f"{source_segments[inlet_id].duct_shape}_TO_{source_segments[outlet_id].duct_shape}_TRANSITION"
-                        ),
+                        )
+                    schedule.append(FittingScheduleEntry(
+                        fitting_id=f"{routed_network.network_id}:{node_id}:TRANSITION",
+                        network_id=routed_network.network_id,
+                        fitting_type=fitting_type,
                         node_id=node_id,
                         segment_id=None,
                         connected_segment_ids=unique,
@@ -414,6 +456,41 @@ def build_routed_cad_package(
                         outlet_width_in=outlet_size[0],
                         outlet_height_in=outlet_size[1],
                         status=status,
+                        inlet_shape=source_segments[inlet_id].duct_shape,
+                        outlet_shape=source_segments[outlet_id].duct_shape,
+                    ))
+                elif turn_kind == "ELBOW_90":
+                    shape = source_segments[inlet_id].duct_shape
+                    schedule.append(FittingScheduleEntry(
+                        fitting_id=f"{routed_network.network_id}:{node_id}:ELBOW",
+                        network_id=routed_network.network_id,
+                        fitting_type=f"ELBOW_90_{shape}",
+                        node_id=node_id,
+                        segment_id=None,
+                        connected_segment_ids=unique,
+                        location_m=node_xy[node_id],
+                        inlet_width_in=inlet_size[0],
+                        inlet_height_in=inlet_size[1],
+                        outlet_width_in=outlet_size[0],
+                        outlet_height_in=outlet_size[1],
+                        status="PRELIMINARY_REQUIRES_RADIUS_AND_LOSS_SELECTION",
+                        inlet_shape=shape,
+                        outlet_shape=shape,
+                    ))
+                elif turn_kind == "UNSUPPORTED":
+                    schedule.append(FittingScheduleEntry(
+                        fitting_id=f"{routed_network.network_id}:{node_id}:TURN",
+                        network_id=routed_network.network_id,
+                        fitting_type="UNSUPPORTED_TWO_PORT_TURN",
+                        node_id=node_id,
+                        segment_id=None,
+                        connected_segment_ids=unique,
+                        location_m=node_xy[node_id],
+                        inlet_width_in=inlet_size[0],
+                        inlet_height_in=inlet_size[1],
+                        outlet_width_in=outlet_size[0],
+                        outlet_height_in=outlet_size[1],
+                        status="UNSUPPORTED_TWO_PORT_TURN_REQUIRES_MANUAL_REVIEW",
                         inlet_shape=source_segments[inlet_id].duct_shape,
                         outlet_shape=source_segments[outlet_id].duct_shape,
                     ))
