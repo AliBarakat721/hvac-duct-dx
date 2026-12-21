@@ -67,3 +67,24 @@ def test_engineering_diagnostics_are_visible_but_separate_from_source_values():
     assert "0.137" in row["engineering_diagnostics"]
     assert "HIGH (95%)" in row["engineering_diagnostics"]
     assert metadata["automatic_selection_approved"] is False
+
+
+def test_diffuser_workspace_review_action_opens_read_only_catalog_dialog(monkeypatch):
+    import ui_shell
+    import catalog.al_andalosia_2026_review as review_module
+
+    calls = []
+
+    class Dialog:
+        def exec(self):
+            calls.append("exec")
+
+    parent = object()
+    monkeypatch.setattr(
+        review_module, "create_review_dialog",
+        lambda received_parent: (calls.append(received_parent) or Dialog()),
+    )
+
+    ui_shell._open_al_andalosia_2026_review(parent)
+
+    assert calls == [parent, "exec"]
