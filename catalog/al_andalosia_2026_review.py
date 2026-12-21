@@ -28,7 +28,7 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             ),
             "model": point.get("model_id", ""),
             "variant": point.get("variant", ""),
-            "size": raw.get("SIZE", point.get("size_label", "")),
+            "size": raw.get("SIZE", raw.get("Neck Size", point.get("size_label", ""))),
             "an": raw.get("An", raw.get("An (ft2)", point.get("an_value", ""))),
             "ak": raw.get("AK", raw.get("Ak (ft2)", point.get("ak_value", ""))),
             "neck_velocity": raw.get("Vn", raw.get("Neck Velocity (FPM)", point.get("neck_velocity_value", ""))),
