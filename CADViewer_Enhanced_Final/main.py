@@ -2586,6 +2586,10 @@ class Main(QMainWindow):
                 shown = (c.red(), c.green(), c.blue())
                 display_colors.append(shown)
             name_item = QTableWidgetItem(r.name)
+            # The table can be sorted independently from the backing room list.
+            # Carry the stable room UID so embedded integrations never mistake
+            # a visual row index for a room identity.
+            name_item.setData(Qt.UserRole, str(getattr(r, "uid", "")))
             swatch = shown or getattr(r, "color", None)
             if swatch:
                 name_item.setData(Qt.DecorationRole, QColor(*swatch))
