@@ -267,7 +267,6 @@ def _confirmed_equipment_index(
             "equipment_airflow_cfm": airflow or existing.get("equipment_airflow_cfm"),
             "confirmed": True,
             "indoor_unit_id": item.get("indoor_unit_id") or existing.get("indoor_unit_id"),
-            "served_room_ids": tuple(item.get("equipment_served_systems") or existing.get("served_room_ids") or ()),
         }
         # Also allow lookup by indoor_unit_id when cart links one to the same selection
         iu_id = item.get("indoor_unit_id")
