@@ -122,7 +122,7 @@ def validate_dataset(
             seen_rows.add(key)
 
         for field in ("airflow_value", "neck_velocity_value", "pressure_value",
-                      "throw_min", "throw_max"):
+                      "velocity_pressure_value", "throw_min", "throw_max"):
             value = point.get(field)
             if value is not None and (
                 not isinstance(value, (int, float)) or not math.isfinite(value)
@@ -151,6 +151,12 @@ def validate_dataset(
                 errors.append(f"{prefix}.pressure_unit must be Pa or in.wg")
             if point.get("pressure_basis") not in _PRESSURE_BASES:
                 errors.append(f"{prefix}.pressure_basis is missing or invalid")
+        velocity_pressure = point.get("velocity_pressure_value")
+        if velocity_pressure is not None:
+            if velocity_pressure < 0:
+                errors.append(f"{prefix}.velocity_pressure_value cannot be negative")
+            if point.get("velocity_pressure_unit") not in _PRESSURE_UNITS:
+                errors.append(f"{prefix}.velocity_pressure_unit must be Pa or in.wg")
 
         if point.get("throw_min") is not None or point.get("throw_max") is not None:
             if point.get("throw_min") is None or point.get("throw_max") is None:
