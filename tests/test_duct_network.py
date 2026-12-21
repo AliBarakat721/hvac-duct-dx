@@ -886,3 +886,41 @@ def test_round_network_rejects_conflicting_rectangular_dimensions():
 
     with pytest.raises(DuctNetworkValidationError):
         validate_network(network)
+
+
+
+def test_explicit_round_diameter_is_checked_against_velocity_and_friction_limits():
+    network = DuctNetwork(
+        network_id="ROUND-FAIL",
+        network_type=NetworkType.SUPPLY,
+        nodes=(
+            DuctNode("SRC", NodeType.SOURCE),
+            DuctNode("T1_NODE", NodeType.TERMINAL),
+        ),
+        segments=(
+            DuctNetworkSegment(
+                "R1", "SRC", "T1_NODE", 30,
+                duct_shape=DuctShape.ROUND, diameter_in=4,
+            ),
+        ),
+        terminals=(DuctTerminal("T1", "T1_NODE", 1000),),
+        source_node_id="SRC",
+    )
+    options = DuctDesignOptions(
+        max_velocity_fpm=500,
+        max_friction_inwg_100ft=0.08,
+        min_width_in=8,
+        max_width_in=48,
+        min_height_in=8,
+        max_height_in=24,
+        size_step_in=1,
+    )
+
+    result = calculate_duct_network(network, options)
+
+    assert not result.validation.is_valid
+    assert any(
+        item.code == "specified_size_exceeds_criteria"
+        and "velocity limit" in item.message
+        for item in result.validation.diagnostics
+    )
