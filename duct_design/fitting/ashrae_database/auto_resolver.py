@@ -234,6 +234,12 @@ def resolve_fitting_schedule(
                 "No reviewed ASHRAE mapping exists for this topology fitting family.",
             ))
             continue
+        if not isinstance(rule, FittingResolutionRule):
+            results.append(AutomaticFittingResolution(
+                fitting_id, "RULE_INVALID",
+                "Resolver entry must be a validated FittingResolutionRule.",
+            ))
+            continue
         if rule.fitting_type != str(item.fitting_type):
             raise AutomaticFittingResolutionError(f"Rule key/type mismatch for {item.fitting_type!r}.")
         if database.version != rule.source_version:
@@ -288,6 +294,12 @@ def resolve_fitting_schedule(
             ))
             continue
         try:
+            if not isinstance(rule.input_bindings, Mapping):
+                raise AutomaticFittingResolutionError("input_bindings must be a mapping.")
+            if not isinstance(rule.geometry_bindings, Mapping):
+                raise AutomaticFittingResolutionError("geometry_bindings must be a mapping.")
+            if not isinstance(rule.geometry_literals, Mapping):
+                raise AutomaticFittingResolutionError("geometry_literals must be a mapping.")
             specs = database.fitting_inputs(rule.ashrae_key)
             values: dict[str, float] = {}
             unknown_bindings = set(rule.input_bindings) - {spec.variable for spec in specs}
@@ -435,7 +447,7 @@ def resolve_fitting_schedule(
                 applicability_status=loss.applicability_status.value,
                 fitting_input=fitting_input,
             ))
-        except (AshraeDatabaseError, AutomaticFittingResolutionError, ValueError, KeyError) as exc:
+        except (AshraeDatabaseError, AutomaticFittingResolutionError, ValueError, TypeError, KeyError) as exc:
             results.append(AutomaticFittingResolution(
                 fitting_id, "INSUFFICIENT_DATA", str(exc), ashrae_key=rule.ashrae_key,
             ))
