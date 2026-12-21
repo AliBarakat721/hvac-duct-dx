@@ -13,11 +13,12 @@ Al-Andalosia PDF bundle dated 2026-12-21.
 
 ## Application registration
 
-The application registry now registers this dataset as a separate catalog version
+The application registry registers this dataset as a separate catalog version
 (`al_andalosia_air_outlets_2026`) with `pending` / `unverified` status and
 disabled selection. It is not written into the legacy SQLite tables. The legacy
-Al-Andalosia catalog remains enabled and unchanged until the new rows are fully
-reconciled and approved.
+Al-Andalosia catalog remains enabled and unchanged. Additional verified data can
+be added to this version incrementally without replacing or silently mutating
+legacy records.
 
 ## Compare new Round CCD data with the legacy baseline
 
@@ -45,29 +46,37 @@ python scripts/verify_al_andalosia_2026_archive.py "/path/to/ANDALOSIA DATA SHEE
 
 It checks the archive checksum, exact PDF filename set, each PDF SHA-256, byte size and page count against the committed manifest.
 
-## Import policy
+## Incremental data policy
 
+This PR is the first **data-foundation phase**, not a claim that the manufacturer's
+full catalog has been transcribed. The current 423 source rows are retained as a
+partial, versioned dataset. Missing product families and tables will be added in
+later data updates as their source pages are transcribed and reviewed.
+
+Each future update must:
 1. Preserve each source value and its printed unit. Store canonical conversions
    separately; never overwrite source values.
-2. Every operating point must reference the exact PDF SHA-256, PDF page,
-   printed page (when present), table ID and unique row ID.
+2. Reference the exact PDF SHA-256, PDF page, printed page (when present), table
+   ID and unique row ID for every operating point.
 3. Keep `An`, `AK` and `Aeff` independent.
 4. Keep total pressure, static pressure, velocity pressure and pressure loss
-   independent. A return static-pressure row must never enter a supply total-
-   pressure curve.
+   independent. A return static-pressure row must never enter a supply
+   total-pressure curve.
 5. Keep `NC`, `LwA`, sound-power dB(A), sound-pressure dB(A), and octave-band
    data as different metrics.
-6. Throw is unusable for automatic selection unless its terminal velocity,
+6. Treat throw as unusable for automatic selection unless its terminal velocity,
    direction and source condition are explicit.
-7. A source transcription is not supplier verification. Automatic selection
-   remains disabled until source revision, test basis and family-specific
-   engineering approval are recorded.
-8. Existing `catalog_data.py` and `diffuser_catalog_records.py` are retained
-   unchanged as the legacy regression baseline.
+7. Treat source transcription as distinct from supplier verification. Automatic
+   selection remains disabled until source revision, test basis and
+   family-specific engineering approval are recorded.
+8. Keep the existing `catalog_data.py` and `diffuser_catalog_records.py`
+   unchanged as the legacy regression baseline unless a separately reviewed
+   migration explicitly changes them.
 
-## Review status
+## Current review status
 
 The bundle contains 34 PDFs. Most are scanned/image-only and have no embedded
-text layer. The page inventory is complete; row-level transcription and visual
-verification are still pending. Do not infer missing values from OCR or from
-a different Al-Andalosia document revision.
+text layer. The page inventory is complete, but row-level transcription and
+visual verification remain incomplete. The current 423 rows are a partial
+source transcription, not a complete or supplier-approved catalog. Do not infer
+missing values from OCR or from a different Al-Andalosia document revision.
