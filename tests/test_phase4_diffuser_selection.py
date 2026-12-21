@@ -1,4 +1,8 @@
+import sqlite3
+
 import pytest
+
+from catalog.approval import CatalogApprovalLedger, dataset_fingerprint
 
 from diffuser_selection import (
     DiffuserCatalogRegistry,
@@ -412,3 +416,101 @@ def test_interpolation_requires_explicit_approval_of_both_curve_endpoints(
 
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
     assert any(expected in reason for reason in result.rejection_reasons)
+
+
+
+def test_al_andalosia_2026_selection_requires_live_ledger_approval_for_exact_source():
+    source_bytes = b"exact manufacturer source archive bytes"
+    dataset_fp = dataset_fingerprint({"catalog_id": "ledger-test", "rows": [1, 2]})
+    family = "square_scd1_scd2_supply"
+    catalog = DiffuserCatalog(
+        catalog_id="al_andalosia_air_outlets_2026",
+        manufacturer="Al-Andalosia",
+        version="2026-test",
+        enabled=True,
+        source_file="source.zip",
+        source_revision="rev-test-A",
+        source_bytes=source_bytes,
+        dataset_fingerprint=dataset_fp,
+        records=({
+            "model_id": "AND-TEST",
+            "family": family,
+            "neck_size": "10 in",
+            "airflow_cfm": 400,
+            "total_pressure_inwg": 0.1,
+            "throw_max_ft": 12,
+            "nc_numeric": 25,
+            "verification_status": "transcribed_pending_supplier_confirmation",
+            "automatic_selection_approved": False,
+            "family_engine_approved": False,
+            "nc_basis_verified": True,
+            "throw_basis_verified": True,
+        },),
+    )
+    registry = DiffuserCatalogRegistry((catalog,))
+    request = DiffuserSelectionRequest(
+        room_id="G01",
+        equipment_id="AHU-1",
+        room_airflow_cfm=400,
+        equipment_airflow_cfm=500,
+        catalog_id=catalog.catalog_id,
+        family=family,
+    )
+    connection = sqlite3.connect(":memory:")
+    service = DiffuserSelectionService(registry, approval_connection=connection)
+
+    blocked = service.select(request)
+    assert blocked.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("source-bound supplier verification" in reason
+               for reason in blocked.rejection_reasons)
+
+    ledger = service.approval_ledger
+    assert ledger is not None
+    ledger.register_source_revision(
+        catalog_id=catalog.catalog_id,
+        source_revision=catalog.source_revision,
+        source_bytes=source_bytes,
+        fingerprint=dataset_fp,
+        actor="catalog-owner",
+    )
+    ledger.record_supplier_verification(
+        catalog_id=catalog.catalog_id,
+        family=family,
+        source_revision=catalog.source_revision,
+        source_bytes=source_bytes,
+        fingerprint=dataset_fp,
+        supplier_name="Al-Andalosia",
+        supplier_reference="SUPPLIER-CONFIRMATION-1",
+        supplier_revision="rev-test-A",
+        test_basis="Manufacturer controlled test basis",
+        definitions_confirmed=("Total pressure", "NC", "Throw terminal velocity"),
+        evidence_refs=("evidence/supplier-confirmation.pdf",),
+        actor="supplier-verifier-account",
+    )
+    ledger.approve_family(
+        catalog_id=catalog.catalog_id,
+        family=family,
+        source_revision=catalog.source_revision,
+        source_bytes=source_bytes,
+        fingerprint=dataset_fp,
+        approver="independent-engineer-account",
+        rationale="Independent review of exact source family.",
+        evidence_refs=("evidence/engineering-approval.pdf",),
+    )
+    approved = service.select(request)
+    assert approved.status is DiffuserSelectionStatus.SELECTED
+    assert approved.provenance["source_sha256"] is None or (
+        approved.provenance["source_sha256"]
+        == __import__("hashlib").sha256(source_bytes).hexdigest()
+    )
+
+    ledger.register_source_revision(
+        catalog_id=catalog.catalog_id,
+        source_revision="rev-test-B",
+        source_bytes=b"changed manufacturer source archive bytes",
+        fingerprint=dataset_fingerprint({"catalog_id": "ledger-test", "rows": [3]}),
+        actor="catalog-owner",
+    )
+    invalidated = service.select(request)
+    assert invalidated.status is DiffuserSelectionStatus.NO_CANDIDATE
+    connection.close()
