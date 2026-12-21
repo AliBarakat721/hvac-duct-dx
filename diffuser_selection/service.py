@@ -16,7 +16,7 @@ from typing import Any, Iterable, Mapping
 
 from calculation_context import CalculationContext
 from integration.dependency_invalidation import fingerprint
-from catalog.approval import CatalogApprovalLedger, dataset_fingerprint
+from catalog.approval import CatalogApprovalLedger, dataset_fingerprint as compute_dataset_fingerprint
 
 from .models import (
     DiffuserSelectionRequest,
@@ -42,8 +42,14 @@ class DiffuserCatalog:
     source_revision: str | None = None
     source_bytes: bytes | None = None
     dataset_fingerprint: str | None = None
+    source_dataset: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
+        if self.source_dataset is not None:
+            computed_fingerprint = compute_dataset_fingerprint(self.source_dataset)
+            if self.dataset_fingerprint is not None and self.dataset_fingerprint != computed_fingerprint:
+                raise ValueError("dataset_fingerprint does not match source_dataset")
+            object.__setattr__(self, "dataset_fingerprint", computed_fingerprint)
         if self.source_bytes is not None:
             if not isinstance(self.source_bytes, bytes) or not self.source_bytes:
                 raise ValueError("source_bytes must be the exact non-empty source archive bytes")
@@ -201,7 +207,7 @@ def default_diffuser_registry() -> DiffuserCatalogRegistry:
         hashlib.sha256(source_bytes).hexdigest()
         if source_bytes is not None else None
     )
-    normalized_fingerprint = dataset_fingerprint(dataset)
+    normalized_fingerprint = compute_dataset_fingerprint(dataset)
     return DiffuserCatalogRegistry((
         DiffuserCatalog(
             catalog_id="al_andalosia_diffusers", manufacturer="Al-Andalosia", version="1",
@@ -218,6 +224,7 @@ def default_diffuser_registry() -> DiffuserCatalogRegistry:
             source_revision=str(manifest.get("catalog_version") or dataset.get("version") or ""),
             source_bytes=source_bytes,
             dataset_fingerprint=normalized_fingerprint,
+            source_dataset=dataset,
         ),
     ))
 
@@ -496,12 +503,14 @@ class DiffuserSelectionService:
                             and catalog.source_bytes
                             and catalog.source_revision
                             and catalog.dataset_fingerprint
+                            and catalog.source_dataset is not None
+                            and compute_dataset_fingerprint(catalog.source_dataset) == catalog.dataset_fingerprint
                             and self.approval_ledger.is_approved_for_selection(
                                 catalog_id=catalog.catalog_id,
                                 family=str(record.get("family") or ""),
                                 source_revision=catalog.source_revision,
                                 source_bytes=catalog.source_bytes,
-                                fingerprint=catalog.dataset_fingerprint,
+                                dataset=catalog.source_dataset,
                             )
                         )
                         if ledger_approved:
