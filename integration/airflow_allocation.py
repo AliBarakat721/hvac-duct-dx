@@ -243,6 +243,7 @@ def _confirmed_equipment_index(
             "equipment_airflow_cfm": airflow,
             "confirmed": True,
             "indoor_unit_id": None,
+            "cart_present": False,
         }
         index[sel.equipment_id] = entry
 
@@ -267,6 +268,7 @@ def _confirmed_equipment_index(
             "equipment_airflow_cfm": airflow or existing.get("equipment_airflow_cfm"),
             "confirmed": True,
             "indoor_unit_id": item.get("indoor_unit_id") or existing.get("indoor_unit_id"),
+            "cart_present": True,
         }
         # Also allow lookup by indoor_unit_id when cart links one to the same selection
         iu_id = item.get("indoor_unit_id")
@@ -353,6 +355,12 @@ def validate_multi_room_allocations(
             continue  # Ignore the indoor_unit_id lookup alias.
         indoor_id = meta.get("indoor_unit_id")
         if not indoor_id:
+            if meta.get("cart_present") and eq_id in requested_equipment_ids:
+                add_diag(
+                    "missing_indoor_unit_identity", eq_id, None, None,
+                    "Confirmed equipment in the project cart has no indoor_unit_id and cannot be linked to canonical rooms.",
+                    "Restore or confirm the Indoor Unit identity and its ROOM_INDOOR_UNIT relationships before allocation.",
+                )
             continue
         all_room_links = (
             [
