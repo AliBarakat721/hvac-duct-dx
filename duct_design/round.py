@@ -56,6 +56,8 @@ class RoundDuctOptions:
     air_temperature_c: float = 20.0
     absolute_pressure_kpa: float = 101.325
     roughness_mm: float = 0.09
+    roughness_material: str | None = None
+    roughness_condition: str | None = None
 
 
 @dataclass(frozen=True)
@@ -101,6 +103,19 @@ def validate_round_options(options: RoundDuctOptions) -> None:
         raise DuctDesignCalculationError("Maximum diameter is below minimum diameter.")
     if not math.isfinite(options.air_temperature_c) or options.air_temperature_c <= -273.15:
         raise DuctDesignCalculationError("Air temperature must be above absolute zero.")
+    if (options.roughness_material is None) != (options.roughness_condition is None):
+        raise DuctDesignCalculationError(
+            "Select both a duct roughness material and condition, or leave both unset."
+        )
+    if options.roughness_material is not None and (
+        not isinstance(options.roughness_material, str)
+        or not isinstance(options.roughness_condition, str)
+        or not options.roughness_material.strip()
+        or not options.roughness_condition.strip()
+    ):
+        raise DuctDesignCalculationError(
+            "Duct roughness material and condition cannot be blank."
+        )
 
 
 def evaluate_round_duct(
@@ -121,8 +136,29 @@ def evaluate_round_duct(
         options.air_temperature_c, options.absolute_pressure_kpa
     )
     reynolds = density * velocity_m_s * diameter_m / viscosity
+    selected_roughness_mm = options.roughness_mm
+    if options.roughness_material is not None:
+        get_roughness = getattr(_DUCT_CATALOG, "get_duct_roughness", None)
+        if not callable(get_roughness):
+            raise DuctDesignCalculationError(
+                "The duct roughness reference database is unavailable."
+            )
+        selected_roughness = get_roughness(
+            options.roughness_material, options.roughness_condition
+        )
+        if selected_roughness is None:
+            raise DuctDesignCalculationError(
+                "The selected duct roughness material/condition is not present in the reference database."
+            )
+        try:
+            selected_roughness_mm = float(selected_roughness["roughness_mm"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise DuctDesignCalculationError(
+                "The selected duct roughness reference has no valid roughness_mm value."
+            ) from exc
+        _finite_positive("catalog absolute roughness", selected_roughness_mm, allow_zero=True)
     friction_factor, transitional = _friction_factor(
-        reynolds, diameter_m, options.roughness_mm / 1000.0
+        reynolds, diameter_m, selected_roughness_mm / 1000.0
     )
     dynamic_pressure_pa = 0.5 * density * velocity_m_s**2
     length_m = segment.length_ft * FT_TO_M
