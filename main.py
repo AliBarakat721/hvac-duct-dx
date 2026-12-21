@@ -2206,6 +2206,26 @@ class App(QMainWindow):
             fitting_inputs = package.fitting_inputs_for_network(str(network_id))
             if not fitting_inputs:
                 raise ValueError("The selected network has no resolved routed fitting inputs.")
+            entry = (self._p4_state.get("networks") or {}).get(str(network_id), {})
+            snapshot = entry.get("result_snapshot") if isinstance(entry, dict) else None
+            provenance = snapshot.get("provenance") if isinstance(snapshot, dict) else None
+            calculation_inputs = provenance.get("calculation_inputs") if isinstance(provenance, dict) else None
+            saved_fittings = calculation_inputs.get("fittings", ()) if isinstance(calculation_inputs, dict) else ()
+            if saved_fittings:
+                answer = QMessageBox.question(
+                    self,
+                    "Replace Existing Fitting Inputs?",
+                    f"Network {network_id} already has {len(saved_fittings)} saved typed fitting input(s). "
+                    f"Applying the routed ASHRAE package will replace that complete set with "
+                    f"{len(fitting_inputs)} routed fitting input(s). Continue?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if answer != QMessageBox.Yes:
+                    message = "Routed fitting application cancelled; existing P4 fitting inputs were preserved."
+                    self.status.setText(message)
+                    self.cad_page.p6_status.setText(message)
+                    return False
             ctx = self._equipment_context()
             result = recalculate_p4_network(
                 ctx,
