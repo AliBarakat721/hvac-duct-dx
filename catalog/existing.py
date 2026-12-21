@@ -194,13 +194,32 @@ def bootstrap_registry(
             source_sha256=archive["sha256"],
             source_document=archive["filename"],
             importer_version="al_andalosia_2026_dataset",
-            record_count=0,
+            # This count describes the packaged source dataset, not SQLite rows.
+            # Keep stored_in_database=False so consistency checks never expect tables.
+            record_count=len(dataset["operating_points"]),
             import_status=STATUS_PENDING,
-            validation_status=VALIDATION_UNVERIFIED,
+            validation_status=(
+                VALIDATION_VALID if not validation_issues else VALIDATION_UNVERIFIED
+            ),
             enabled=False,
             metadata={
                 "legacy": False,
                 "stored_in_database": False,
+                "source_data_user_reviewed": False,
+                "source_data_user_reviewed_families": [
+                    "square_scd1_scd2_supply", "square_scd3", "square_scd1_scd2_return",
+                ],
+                "source_data_user_reviewed_record_count": sum(
+                    point.get("family") in {
+                        "square_scd1_scd2_supply", "square_scd3", "square_scd1_scd2_return",
+                    } for point in dataset["operating_points"]
+                ),
+                "source_data_review_pending_families": ["round_ccd_supply"],
+                "review_scope": (
+                    "repository owner reviewed square diffuser source values; "
+                    "round_ccd_supply is outside this review scope"
+                ),
+                "engineering_selection_approved": False,
                 "source_dataset_path": (
                     "catalog/manufacturers/al_andalosia/2026/operating_points.json"
                 ),
@@ -210,7 +229,7 @@ def bootstrap_registry(
                 "source_pdf_count": len(manifest["source_documents"]),
                 "source_operating_point_count": len(dataset["operating_points"]),
                 "automatic_selection_approved": False,
-                "transcription_status": "partial",
+                "transcription_status": "partial_owner_review_by_family",
                 "structural_validation_errors": validation_issues,
             },
         )
