@@ -110,8 +110,9 @@ def assess_routed_network_engineering(
     Existing P4 dimensions are not reused as constraints. The network engine
     selects new sections from the configured velocity, friction, size-grid, and
     aspect-ratio limits. The caller must route again with selected widths and
-    revalidate clearances. Fitting coefficients, terminal losses, and fan
-    boundary conditions remain explicit inputs and are never guessed.
+    revalidate clearances. This P6 assessment does not accept aggregate segment
+    K as complete fitting evidence; typed per-fitting losses and the complete
+    fan-system boundary are handled by the P4 engineering calculation path.
     """
     if not isinstance(snapshot, ProjectCadExportSnapshot):
         raise TypeError("snapshot must be a ProjectCadExportSnapshot.")
