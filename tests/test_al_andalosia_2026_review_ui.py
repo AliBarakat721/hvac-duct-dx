@@ -7,7 +7,11 @@ def test_review_surface_exposes_all_source_records_and_exact_provenance():
     assert metadata["record_count"] == 630
     assert metadata["catalog_id"] == "al_andalosia_air_outlets_2026"
     assert metadata["automatic_selection_approved"] is False
-    assert metadata["source_data_user_reviewed"] is True
+    assert metadata["source_data_user_reviewed"] is False
+    assert metadata["source_data_user_reviewed_record_count"] == 540
+    assert metadata["source_data_review_pending_families"] == ["round_ccd_supply"]
+    assert sum(row["owner_review_status"] == "OWNER_REVIEWED" for row in rows) == 540
+    assert sum(row["owner_review_status"] == "PENDING_OWNER_REVIEW" for row in rows) == 90
     assert metadata["structural_validation_errors"] == []
     assert len(rows) == 630
 
@@ -17,6 +21,7 @@ def test_review_surface_exposes_all_source_records_and_exact_provenance():
     assert supply["row"]
     assert supply["throw"]
     assert supply["sound"] == "<15"
+    assert supply["owner_review_status"] == "OWNER_REVIEWED"
     assert supply["verification_status"] == (
         "visually_transcribed_pending_supplier_confirmation"
     )
