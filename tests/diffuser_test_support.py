@@ -17,6 +17,8 @@ def approved_test_diffuser_service() -> DiffuserSelectionService:
         # Integration tests exercise allocation/dependency behavior, not the
         # supplier-verification gate. Mark only the fixture copy as approved.
         record["verification_status"] = "verified"
+        record["automatic_selection_approved"] = True
+        record["family_engine_approved"] = True
         record["nc_basis_verified"] = True
         record["throw_basis_verified"] = True
         if record.get("family") in {"3SCD", "4SCD"}:
