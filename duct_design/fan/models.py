@@ -116,6 +116,8 @@ class PressureBudgetLine:
     network_id: str | None
     segment_id: str | None
     reference_velocity_fpm: float | None
+    path_id: str | None = None
+    project_room_id: str | None = None
 
 
 @dataclass(frozen=True)
