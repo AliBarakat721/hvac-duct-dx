@@ -401,6 +401,7 @@ class CadIntegrationPage(QWidget):
 
     project_changed = Signal()
     network_calculated = Signal(object, object, object)
+    p6_fitting_package_apply_requested = Signal(str, object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -513,10 +514,31 @@ class CadIntegrationPage(QWidget):
         self.p6_schedule_button.clicked.connect(
             lambda checked=False: self.export_fitting_schedule()
         )
+        self.p6_ashrae_button = QPushButton("Review / resolve ASHRAE fittings")
+        self.p6_ashrae_button.setEnabled(False)
+        self.p6_ashrae_button.clicked.connect(
+            lambda checked=False: self.review_ashrae_fittings()
+        )
         p6_actions.addWidget(self.p6_route_button)
         p6_actions.addWidget(self.p6_export_button)
         p6_actions.addWidget(self.p6_schedule_button)
+        p6_actions.addWidget(self.p6_ashrae_button)
         p6_layout.addLayout(p6_actions)
+        p6_apply_actions = QHBoxLayout()
+        p6_apply_actions.addWidget(QLabel("Apply complete fitting set to P4 network"))
+        self.p6_apply_network_combo = QComboBox()
+        self.p6_apply_network_combo.setEnabled(False)
+        self.p6_apply_network_combo.currentIndexChanged.connect(
+            self._update_p6_apply_availability
+        )
+        p6_apply_actions.addWidget(self.p6_apply_network_combo, 1)
+        self.p6_apply_fittings_button = QPushButton("Apply fitting losses to P4")
+        self.p6_apply_fittings_button.setEnabled(False)
+        self.p6_apply_fittings_button.clicked.connect(
+            lambda checked=False: self.apply_p6_fittings_to_p4()
+        )
+        p6_apply_actions.addWidget(self.p6_apply_fittings_button)
+        p6_layout.addLayout(p6_apply_actions)
         p6_edit_layout = QVBoxLayout()
         p6_edit_label = QLabel(
             "Manual waypoint edit (metres): select a segment, edit its XY point list, "
