@@ -1359,6 +1359,14 @@ class App(QMainWindow):
                             and mapping.get("source_id") == hap_source_id):
                         canonical_room_id = canonical.room_id
                         break
+            # Once the project has a canonical room registry, an HAP room
+            # without an explicitly confirmed source mapping must not enter
+            # Equipment Selection under its parser/display ID. That would
+            # create a second identity which P4 allocations cannot safely join.
+            # Keep the legacy fallback only for projects with no canonical
+            # room registry at all.
+            if self.project_room_service.has_rooms and not canonical_room_id:
+                continue
             records.append({
                 "room_id": canonical_room_id or str(room.room_id or "").strip(),
                 "hap_room_id": str(room.room_id or "").strip(),
