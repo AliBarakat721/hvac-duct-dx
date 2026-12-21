@@ -2171,6 +2171,7 @@ class App(QMainWindow):
                 str(Path(self._project_path).resolve()) if self._project_path else None
             ),
             cad_drawings=self._current_cad_drawing_contexts(),
+            database_connection=self.conn,
         )
 
     def _integrate_cad_network_into_p4(self, network, mapping, layer_mapping):
