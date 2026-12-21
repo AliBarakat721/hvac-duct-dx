@@ -2008,8 +2008,32 @@ class App(QMainWindow):
                 for item in (self._p4_state or {}).get("airflow_allocations", ())
             )
             context = self._equipment_context()
+            from integration.project_relationships import (
+                RelationshipStatus,
+                RelationshipType,
+            )
+            expected_rooms_by_equipment = {}
+            for equipment in equipment_options:
+                equipment_id = str(equipment["equipment_id"])
+                indoor_unit_id = str(equipment.get("indoor_unit_id") or "")
+                if not indoor_unit_id:
+                    continue
+                served_rooms = {
+                    rel.room_id
+                    for rel in context.project_relationships.for_indoor_unit(indoor_unit_id)
+                    if (
+                        rel.relationship_type is RelationshipType.ROOM_INDOOR_UNIT
+                        and rel.status is RelationshipStatus.RESOLVED
+                        and rel.room_id
+                    )
+                }
+                if served_rooms:
+                    expected_rooms_by_equipment[equipment_id] = tuple(sorted(served_rooms))
             apply_room_airflow_allocations(
-                context, allocations, previous_allocations=previous
+                context,
+                allocations,
+                previous_allocations=previous,
+                expected_rooms_by_equipment=expected_rooms_by_equipment,
             )
             previous_by_pair = {
                 (item.equipment_id, item.project_room_id): item for item in previous
