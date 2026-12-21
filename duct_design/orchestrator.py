@@ -19,7 +19,6 @@ from .fan.boundary import (
     FanBoundaryInventoryItem,
     FanEquipmentArrangement,
     InventoryDisposition,
-    validate_fan_boundary_inventory,
 )
 from .fan.engine import calculate_fan_pressure, pressure_path_from_critical_path
 from .fan.models import (
@@ -294,20 +293,6 @@ class EngineeringOrchestrator:
                             *fan_boundary.equipment_contributions,
                         ),
                     )
-                inventory_validation = None
-                if fan_boundary.inventory is not None:
-                    inventory_validation = validate_fan_boundary_inventory(
-                        fan_boundary.inventory,
-                        (fan_path,),
-                        expected_fan_id=fan_boundary.fan_id,
-                        expected_inlet_reference=fan_boundary.inlet_reference,
-                        expected_outlet_reference=fan_boundary.outlet_reference,
-                    )
-                inventory_verified = bool(
-                    inventory_validation is not None
-                    and inventory_validation.is_complete
-                    and critical_path.pressure_budget_complete
-                )
                 fan_input = FanPressureInput(
                     fan_id=fan_boundary.fan_id,
                     system_type=fan_system_type,
@@ -319,44 +304,11 @@ class EngineeringOrchestrator:
                     inlet_velocity_fpm=fan_boundary.inlet_velocity_fpm,
                     outlet_velocity_fpm=fan_boundary.outlet_velocity_fpm,
                     boundaries_defined=fan_boundary.boundaries_defined,
-                    # Only the domain validator can establish this value.
-                    # The legacy JSON Boolean is deliberately ignored.
-                    known_components_complete=inventory_verified,
+                    # The fan engine validates this typed inventory itself.
+                    # The legacy caller-supplied Boolean is never trusted.
+                    boundary_inventory=fan_boundary.inventory,
                 )
                 fan_result = calculate_fan_pressure(fan_input)
-                if inventory_validation is not None and not inventory_validation.is_complete:
-                    inventory_diagnostics = tuple(
-                        FanPressureDiagnostic(
-                            code=f"fan-boundary-{item.code}",
-                            message=item.message,
-                            component_id=item.component_id,
-                        )
-                        for item in inventory_validation.diagnostics
-                    )
-                    fan_result = replace(
-                        fan_result,
-                        status=FanCalculationStatus.INCOMPLETE,
-                        fan_external_static_pressure_inwg=None,
-                        fesp_is_authoritative=False,
-                        diagnostics=(*fan_result.diagnostics, *inventory_diagnostics),
-                    )
-                elif inventory_validation is None:
-                    fan_result = replace(
-                        fan_result,
-                        status=FanCalculationStatus.INCOMPLETE,
-                        fan_external_static_pressure_inwg=None,
-                        fesp_is_authoritative=False,
-                        diagnostics=(
-                            *fan_result.diagnostics,
-                            FanPressureDiagnostic(
-                                code="fan-boundary-inventory-missing",
-                                message=(
-                                    "Fan Pressure is not eligible: provide a typed Fan Boundary "
-                                    "Inventory and traceable equipment pressure contributions."
-                                ),
-                            ),
-                        ),
-                    )
                 preliminary_fittings = tuple(
                     item for item in fitting_results
                     if item.applicability_status is not FittingApplicabilityStatus.APPLICABLE
