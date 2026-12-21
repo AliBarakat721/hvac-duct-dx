@@ -33,6 +33,7 @@ class ProjectNetworkWorkspace(QWidget):
     """Browse canonical P4 networks and apply guarded mapping, airflow, and fitting-input changes."""
 
     return_airflow_edit_requested = Signal(str, str, float)
+    return_pressure_edit_requested = Signal(str, str, float, str, str, str)
     network_recalculation_requested = Signal(str)
     relationship_resolution_requested = Signal(str)
     relationship_removal_requested = Signal(str)
@@ -72,7 +73,7 @@ class ProjectNetworkWorkspace(QWidget):
         self.map_return_button.setEnabled(False)
         self.map_return_button.clicked.connect(self._map_selected_return_grille)
         actions.addWidget(self.map_return_button)
-        self.recalculate_network_button = QPushButton("Recalculate Selected Network")
+        self.recalculate_network_button = QPushButton("Recalculate Network / System")
         self.recalculate_network_button.setObjectName("recalculateProjectNetworkButton")
         self.recalculate_network_button.setEnabled(False)
         self.recalculate_network_button.clicked.connect(self._recalculate_selected_network)
@@ -87,6 +88,11 @@ class ProjectNetworkWorkspace(QWidget):
         self.edit_return_button.setEnabled(False)
         self.edit_return_button.clicked.connect(self._edit_selected_return_airflow)
         actions.addWidget(self.edit_return_button)
+        self.edit_return_pressure_button = QPushButton("Edit Return Terminal Pressure Evidence")
+        self.edit_return_pressure_button.setObjectName("editReturnPressureEvidenceButton")
+        self.edit_return_pressure_button.setEnabled(False)
+        self.edit_return_pressure_button.clicked.connect(self._edit_selected_return_pressure)
+        actions.addWidget(self.edit_return_pressure_button)
         self.edit_allocations_button = QPushButton("Manage Room Airflow Allocations")
         self.edit_allocations_button.setObjectName("manageRoomAirflowAllocationsButton")
         self.edit_allocations_button.clicked.connect(self.airflow_allocation_edit_requested.emit)
@@ -272,7 +278,19 @@ class ProjectNetworkWorkspace(QWidget):
                 self.network_tree,
                 [f"{network_type} · {network_id} · {system_id}", status],
             )
-            top.setData(0, Qt.UserRole, self._network_details(network_id, entry, status, reason))
+            system_budgets = self._mapping(state.get("system_fan_budgets"))
+            system_budget = dict(self._mapping(system_budgets.get(system_id)))
+            same_system_entries = [
+                self._mapping(candidate)
+                for candidate in networks.values()
+                if self._mapping(candidate).get("system_id") == system_id
+            ]
+            system_statuses = [self._status(candidate)[0] for candidate in same_system_entries]
+            if system_budget and any(value != "CURRENT" for value in system_statuses):
+                system_budget["dependency_status"] = "STALE"
+            top.setData(0, Qt.UserRole, self._network_details(
+                network_id, entry, status, reason, system_budget=system_budget,
+            ))
             top.setData(0, Qt.UserRole + 2, str(network_id))
 
             nodes = self._mapping_by_id(network.get("nodes"), "node_id")
@@ -648,7 +666,8 @@ class ProjectNetworkWorkspace(QWidget):
 
     @staticmethod
     def _network_details(
-        network_id: str, entry: Mapping[str, Any], status: str, reason: str
+        network_id: str, entry: Mapping[str, Any], status: str, reason: str,
+        *, system_budget: Mapping[str, Any] | None = None,
     ) -> str:
         network = ProjectNetworkWorkspace._mapping(entry.get("network"))
         snapshot = ProjectNetworkWorkspace._mapping(entry.get("result_snapshot"))
@@ -656,6 +675,10 @@ class ProjectNetworkWorkspace(QWidget):
         critical = ProjectNetworkWorkspace._mapping(snapshot.get("critical_path"))
         esp = ProjectNetworkWorkspace._mapping(snapshot.get("esp_verification"))
         fan = ProjectNetworkWorkspace._mapping(snapshot.get("fan_result"))
+        system_budget = ProjectNetworkWorkspace._mapping(system_budget)
+        system_fan = ProjectNetworkWorkspace._mapping(system_budget.get("fan_result"))
+        if system_fan:
+            fan = system_fan
         balancing = ProjectNetworkWorkspace._mapping(snapshot.get("pressure_balancing"))
         validation = ProjectNetworkWorkspace._mapping(result.get("validation"))
         lines = [
@@ -677,9 +700,13 @@ class ProjectNetworkWorkspace(QWidget):
             f"Critical path modeled loss: {critical.get('critical_path_pressure_loss_inwg')} in.w.g.",
             f"Critical path budget complete: {critical.get('pressure_budget_complete', 'Unavailable')}",
             f"Pressure balancing status: {balancing.get('status') or 'Unavailable'}",
+            f"System fan budget status: {system_budget.get('dependency_status') or 'Not composed'}",
+            f"System fan budget networks: {system_budget.get('supply_network_id') or '—'} / {system_budget.get('return_network_id') or '—'}",
             f"Fan pressure status: {fan.get('status') or 'Unavailable'}",
             f"Supply pressure loss: {fan.get('supply_pressure_loss_inwg')} in.w.g.",
             f"Return pressure loss: {fan.get('return_pressure_loss_inwg')} in.w.g.",
+            f"Return design airflow: {fan.get('return_design_airflow_cfm')} CFM",
+            f"Equipment pressure loss: {fan.get('equipment_pressure_loss_inwg')} in.w.g.",
             f"Component pressure loss: {fan.get('component_pressure_loss_inwg')} in.w.g.",
             f"Inlet velocity pressure: {fan.get('inlet_velocity_pressure_inwg')} in.w.g.",
             f"Outlet velocity pressure: {fan.get('outlet_velocity_pressure_inwg')} in.w.g.",
@@ -716,6 +743,7 @@ class ProjectNetworkWorkspace(QWidget):
         if current is None:
             self.details.clear()
             self.edit_return_button.setEnabled(False)
+            self.edit_return_pressure_button.setEnabled(False)
             self.recalculate_network_button.setEnabled(False)
             self.confirm_mapping_button.setEnabled(False)
             self.remove_mapping_button.setEnabled(False)
@@ -727,10 +755,12 @@ class ProjectNetworkWorkspace(QWidget):
         self.edit_return_button.setEnabled(
             isinstance(payload, Mapping) and current.text(1) == "MAPPED"
         )
-        network_id = current.data(0, Qt.UserRole + 2)
-        self.recalculate_network_button.setEnabled(
-            bool(network_id) and current.text(1) in {"STALE", "BLOCKED"}
+        self.edit_return_pressure_button.setEnabled(
+            isinstance(payload, Mapping) and current.text(1) == "MAPPED"
+            and bool(payload.get("network_id")) and bool(payload.get("terminal_id"))
         )
+        network_id = current.data(0, Qt.UserRole + 2)
+        self.recalculate_network_button.setEnabled(bool(network_id))
         self.edit_fittings_button.setEnabled(bool(network_id))
         relationship_payload = current.data(0, Qt.UserRole + 1)
         self.confirm_mapping_button.setEnabled(
@@ -756,6 +786,55 @@ class ProjectNetworkWorkspace(QWidget):
             self.relationship_resolution_requested.emit(
                 str(payload.get("relationship_id") or "")
             )
+
+
+    def _edit_selected_return_pressure(self) -> None:
+        item = self.network_tree.currentItem()
+        if item is None or item.text(1) != "MAPPED":
+            return
+        record = item.data(0, Qt.UserRole + 1)
+        if not isinstance(record, Mapping):
+            return
+        current = record.get("pressure_loss_inwg")
+        value, accepted = QInputDialog.getDouble(
+            self,
+            "Edit Return Terminal Pressure Loss",
+            f"Return pressure loss for {record.get('return_grille_id')} (in.w.g.):",
+            float(current) if current is not None else 0.0,
+            0.0,
+            10.0,
+            4,
+        )
+        if not accepted:
+            return
+        source, accepted = QInputDialog.getItem(
+            self,
+            "Return Pressure Evidence",
+            "Data source:",
+            ["MANUFACTURER", "MEASURED", "CALCULATED", "USER_PROVIDED"],
+            0,
+            False,
+        )
+        if not accepted:
+            return
+        reference, accepted = QInputDialog.getText(
+            self, "Return Pressure Evidence", "Source reference (document/page/test ID):"
+        )
+        if not accepted or not reference.strip():
+            return
+        revision, accepted = QInputDialog.getText(
+            self, "Return Pressure Evidence", "Source revision/date:"
+        )
+        if not accepted or not revision.strip():
+            return
+        self.return_pressure_edit_requested.emit(
+            str(record.get("system_id") or ""),
+            str(record.get("return_grille_id") or ""),
+            float(value),
+            str(source),
+            reference.strip(),
+            revision.strip(),
+        )
 
     def _recalculate_selected_network(self) -> None:
         item = self.network_tree.currentItem()
