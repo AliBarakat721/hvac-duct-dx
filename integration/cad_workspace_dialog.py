@@ -108,6 +108,7 @@ class CADWorkspaceDialog(QDialog):
     def _update_selection_status(self):
         rows = sorted({index.row() for index in self.adapter.viewer.table.selectedIndexes()})
         if rows:
+            self.accept_button.setEnabled(True)
             self.selection_status.setText(
                 f"{len(rows)} room(s) explicitly selected. These rows override the "
                 "Detection Preview Keep set. Review geometry, holes, and measurements."
