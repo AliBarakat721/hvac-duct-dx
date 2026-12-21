@@ -24,6 +24,7 @@ from typing import Any
 
 from airflow_utils import normalize_airflow_fields, normalize_airflow_unit
 from entity_identity import ensure_indoor_unit_ids, indoor_unit_ids_from_rooms
+from equipment_selection.persistence import available_esp_evidence_is_valid
 from integration.project_relationships import (
     ProjectRelationshipRegistry,
     RelationshipContractError,
@@ -48,6 +49,7 @@ class ProjectFileError(ValueError):
 
 _ESP_CART_STATUSES = {
     "VERIFIED_CATALOG_OPERATING_POINT",
+    "INTERPOLATED_CATALOG_OPERATING_POINT",
     "UNAVAILABLE",
     "SOURCE_NOT_CAPTURED",
     "LEGACY_UNVERIFIED",
@@ -516,39 +518,30 @@ def validate_project_document(document: Any) -> dict:
             elif esp_status == "UNAVAILABLE":
                 raise ProjectFileError(
                     f"cart[{index}].equipment.esp is present but provenance says UNAVAILABLE.")
-            if esp_status == "VERIFIED_CATALOG_OPERATING_POINT":
+            if esp_status in {
+                "VERIFIED_CATALOG_OPERATING_POINT",
+                "INTERPOLATED_CATALOG_OPERATING_POINT",
+            }:
                 evidence = equipment.get("available_esp_provenance")
                 if (
                     esp is None
                     or not isinstance(evidence, Mapping)
-                    or evidence.get("status") != "VERIFIED_CATALOG_OPERATING_POINT"
-                    or not isinstance(evidence.get("value_inwg"), (int, float))
-                    or isinstance(evidence.get("value_inwg"), bool)
-                    or not math.isfinite(float(evidence["value_inwg"]))
-                    or not math.isclose(
-                        float(evidence["value_inwg"]),
-                        float(esp),
-                        rel_tol=0.0,
-                        abs_tol=1e-9,
-                    )
+                    or evidence.get("status") != esp_status
+                    or not available_esp_evidence_is_valid(float(esp), evidence)
                     or not isinstance(evidence.get("airflow_cfm"), (int, float))
                     or isinstance(evidence.get("airflow_cfm"), bool)
                     or not math.isfinite(float(evidence["airflow_cfm"]))
                     or float(evidence["airflow_cfm"]) <= 0
-                    or not all(
-                        isinstance(evidence.get(key), str)
-                        and evidence[key].strip()
-                        for key in ("catalog_id", "catalog_version", "catalog_sha256")
-                    )
                 ):
                     raise ProjectFileError(
-                        f"cart[{index}].equipment.esp verified provenance is missing or inconsistent.")
+                        f"cart[{index}].equipment.esp operating-point provenance is missing or inconsistent.")
             elif isinstance(equipment.get("available_esp_provenance"), Mapping):
-                if equipment["available_esp_provenance"].get("status") == (
-                    "VERIFIED_CATALOG_OPERATING_POINT"
-                ):
+                if equipment["available_esp_provenance"].get("status") in {
+                    "VERIFIED_CATALOG_OPERATING_POINT",
+                    "INTERPOLATED_CATALOG_OPERATING_POINT",
+                }:
                     raise ProjectFileError(
-                        f"cart[{index}].equipment.esp conflicts with verified ESP provenance.")
+                        f"cart[{index}].equipment.esp conflicts with catalog ESP provenance.")
         if "esp_provenance" in equipment and not isinstance(
             equipment["esp_provenance"], str
         ):
