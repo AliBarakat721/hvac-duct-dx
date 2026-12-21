@@ -421,12 +421,20 @@ def run_room_diffuser_selection(
             ),
         },
     )
-    if diffuser_service is not None and approval_connection is not None:
+    context_connection = getattr(ctx, "database_connection", None)
+    if approval_connection is not None and context_connection is not None and (
+        approval_connection is not context_connection
+    ):
         raise DuctNetworkIntegrationError(
-            "Pass either diffuser_service or approval_connection, not both."
+            "approval_connection must be the same connection borrowed by ProjectEquipmentContext."
+        )
+    shared_connection = approval_connection or context_connection
+    if diffuser_service is not None and shared_connection is not None:
+        raise DuctNetworkIntegrationError(
+            "Pass either diffuser_service or the context database connection, not both."
         )
     service = diffuser_service or DiffuserSelectionService(
-        approval_connection=approval_connection
+        approval_connection=shared_connection
     )
     result = service.select(
         request,
