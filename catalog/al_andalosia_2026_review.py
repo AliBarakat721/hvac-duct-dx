@@ -76,6 +76,12 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             if "Round CCD Throw-basis source conflict" in note
             or "Round CCD page-5 sound-level table" in note
         ],
+        "approval_workflow": [
+            "Owner source review: reconcile each transcribed value against the exact controlled PDF revision and preserve source/page/table/row provenance.",
+            "Supplier verification: record written manufacturer confirmation for the controlled revision, performance test basis, pressure/acoustic/throw definitions, and resolved discrepancies.",
+            "Family engineering approval: record the responsible approver, UTC timestamp, scope, rationale, evidence references, and source-dataset fingerprint.",
+            "Automatic-selection release: enable only records whose supplier verification and family-specific engineering approval are explicit; otherwise keep the catalog disabled and explain the blocking reasons.",
+        ],
     }
     return rows, metadata
 
@@ -115,6 +121,16 @@ def create_review_dialog(parent=None):
     )
     summary.setWordWrap(True)
     layout.addWidget(summary)
+    workflow = QLabel(
+        "RELEASE WORKFLOW —\n"
+        + "\n".join(
+            f"{index}. {step}"
+            for index, step in enumerate(metadata["approval_workflow"], start=1)
+        )
+        + "\nThis screen is read-only: source review is not supplier verification or engineering approval."
+    )
+    workflow.setWordWrap(True)
+    layout.addWidget(workflow)
     if metadata["source_definition_warnings"]:
         definition_warnings = QLabel(
             "Source-definition warnings:\n" + "\n".join(metadata["source_definition_warnings"])
