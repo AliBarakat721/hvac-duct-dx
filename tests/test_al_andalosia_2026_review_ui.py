@@ -26,4 +26,4 @@ def test_review_rows_preserve_source_anomalies_without_silent_correction():
 
     assert any(row["throw"] == "31-38--54" for row in rows)
     assert any(row["throw"] == "14-12-35" for row in rows)
-    assert any(row["neck_velocity"] == "b" for row in rows)
+    assert any(row["ak"] == "b" for row in rows)
