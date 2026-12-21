@@ -50,6 +50,7 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
         "ak_value": ("ak value", "ak"),
         "ak_unit": ("ak unit",),
         "throw_label": ("throw label", "throw raw"),
+        "throw_definition_status": ("throw definition status",),
         "raw_values": ("raw values",),
         "airflow_basis": ("airflow basis",),
         "discharge_pattern": ("discharge pattern",),
@@ -154,7 +155,8 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
         # from being collapsed into unrelated canonical fields.
         extension_fields = (
             "family", "variant", "size_label", "an_value", "an_unit",
-            "ak_value", "ak_unit", "throw_label", "raw_values",
+            "ak_value", "ak_unit", "throw_label", "throw_definition_status",
+            "raw_values",
             "airflow_basis", "discharge_pattern", "airflow_value", "airflow_unit",
             "neck_velocity_value", "neck_velocity_unit",
             "neck_area_an", "area_factor_ak",
@@ -300,6 +302,7 @@ class AlAndalosiaAdapter(ManufacturerAdapter):
                 "ak_value": point.get("ak_value"),
                 "ak_unit": point.get("ak_unit"),
                 "throw_label": point.get("throw_label"),
+                "throw_definition_status": point.get("throw_definition_status"),
                 "raw_values": point.get("raw_values"),
                 "airflow_basis": point.get("airflow_basis"),
                 "discharge_pattern": point.get("discharge_pattern"),
