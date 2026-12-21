@@ -46,11 +46,13 @@ https://handbook.ashrae.org/Handbooks/F25/SI/F25_Ch20/F25_Ch20_si.aspx
 ## Catalog evidence and area semantics
 
 `catalog_area_evidence()` extracts CCD page 8 `effective_area_m2` as catalog
-guide evidence, 4SCD printed AK as catalog AK (preserving the raw page 11
-value and its 18-inch anomaly), and 3SCD area as unavailable. These values are
-not automatically ASHRAE Ao. The CCD guide definition has not been reconciled
+guide evidence, unambiguous 4SCD AK transcriptions as catalog evidence, and
+the anomalous 18-inch 4SCD AK as unavailable. Values 0.977/1.13 found in the
+4CCD round-neck table are not square 4SCD areas. These values are not
+automatically ASHRAE Ao. The CCD guide definition has not been reconciled
 with the exact Standard 70 test basis. 4SCD AK is not Ao. 3SCD does not borrow
-4SCD AK or geometric dimensions.
+4SCD AK or geometric dimensions. See
+`docs/ANDALOSIA_DIFFUSER_CATALOG_VERIFICATION.md` for source reconciliation.
 
 `resolve_ashrae_ao()` records an explicit caller attestation and traceable
 source string. It cannot independently inspect or validate the cited document;
