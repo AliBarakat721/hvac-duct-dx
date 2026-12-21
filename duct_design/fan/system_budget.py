@@ -10,6 +10,7 @@ import math
 
 from ..network.models import NetworkType
 from ..network.pressure_analysis import CriticalPathAnalysisResult, PressureAnalysisStatus
+from .boundary import FanBoundaryInventory
 from .engine import calculate_fan_pressure, pressure_path_from_critical_path
 from .models import BoundaryClassification, FanPressureInput, FanPressureResult, FanSystemType
 
@@ -28,7 +29,7 @@ def calculate_complete_system_pressure_budget(
     inlet_velocity_fpm: float | None,
     outlet_velocity_fpm: float | None,
     boundaries_defined: bool,
-    known_components_complete: bool,
+    boundary_inventory: FanBoundaryInventory,
     airflow_tolerance_cfm: float = 1.0,
 ) -> FanPressureResult:
     """Compose one AHU/fan budget from explicit critical Supply and Return paths.
@@ -97,6 +98,8 @@ def calculate_complete_system_pressure_budget(
         boundary=BoundaryClassification.EXTERNAL,
         path_id=f"{return_path.network_id}:{return_path.critical_terminal_id}",
     )
+    if not isinstance(boundary_inventory, FanBoundaryInventory):
+        raise TypeError("boundary_inventory must be an explicit FanBoundaryInventory.")
     fan_input = FanPressureInput(
         fan_id=fan_id,
         system_type=FanSystemType.COMPLETE,
@@ -108,10 +111,6 @@ def calculate_complete_system_pressure_budget(
         inlet_velocity_fpm=inlet_velocity_fpm,
         outlet_velocity_fpm=outlet_velocity_fpm,
         boundaries_defined=boundaries_defined,
-        known_components_complete=(
-            known_components_complete
-            and supply.pressure_budget_complete
-            and return_path.pressure_budget_complete
-        ),
+        boundary_inventory=boundary_inventory,
     )
     return calculate_fan_pressure(fan_input)
