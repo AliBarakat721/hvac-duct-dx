@@ -246,6 +246,29 @@ def test_orchestrator_propagates_typed_fitting_once_into_critical_and_fan_result
         )
 
 
+def test_legacy_boolean_cannot_complete_fan_pressure_without_inventory():
+    boundary = FanBoundaryInput(
+        fan_id="FAN-LEGACY",
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        inlet_velocity_fpm=500,
+        outlet_velocity_fpm=800,
+        boundaries_defined=True,
+        known_components_complete=True,
+        air_density_kg_m3=1.2,
+    )
+    result = EngineeringOrchestrator().calculate(
+        supply_network(), options(), fan_boundary=boundary,
+    )
+    assert result.fan_result is not None
+    assert result.fan_result.status.value == "INCOMPLETE"
+    assert result.fan_result.fan_external_static_pressure_inwg is None
+    assert any(
+        item.code == "fan-boundary-inventory-missing"
+        for item in result.fan_result.diagnostics
+    )
+
+
 def test_fan_adapter_preserves_each_branch_airflow():
     result = EngineeringOrchestrator().calculate(supply_network(), options())
     lines = {line.segment_id: line.airflow_cfm for line in result.fan_result.lines}
