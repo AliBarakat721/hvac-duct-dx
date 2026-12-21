@@ -359,12 +359,34 @@ def test_resolver_rejects_ambiguous_ashrae_vane_construction_description():
 def test_resolver_accepts_positive_vane_count_only_for_with_vanes_record():
     rule = _rule(geometry_literals={"turning_vane_count": 2})
     result = resolve_fitting_schedule(
-        (_schedule(),), (_network(),), _FakeDatabase(label="With Vanes"),
+        (_schedule(),), (_network(),), _FakeDatabase(label="With 2 Vanes"),
         {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
     )[0]
     assert result.status == "RESOLVED_PROVISIONAL"
     assert result.fitting_input is not None
     assert result.fitting_input.geometry.turning_vane_count == 2
+
+
+def test_resolver_rejects_vane_count_that_disagrees_with_ashrae_description():
+    rule = _rule(geometry_literals={"turning_vane_count": 2})
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(label="With 3 Vanes"),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "ASHRAE specifies 3 vanes" in result.message
+    assert result.fitting_input is None
+
+
+def test_resolver_rejects_with_vanes_record_without_exact_source_count():
+    rule = _rule(geometry_literals={"turning_vane_count": 2})
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(label="With Vanes"),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "does not specify an exact vane count" in result.message
+    assert result.fitting_input is None
 
 
 def test_resolver_rejects_flow_direction_for_single_path_elbow():
