@@ -72,8 +72,9 @@ def test_downstream_contract_exposes_rated_airflow_not_room_load():
     assert "design_operating_point" in contract
     assert contract["available_esp_inwg"] == selection.available_esp_inwg
     assert contract["available_esp_provenance"]["status"] == (
-        "VERIFIED_CATALOG_OPERATING_POINT"
+        "UNVERIFIED_CATALOG_POINT"
     )
+    assert contract["available_esp_provenance"]["manufacturer_operating_point_approved"] is False
 
 
 def test_downstream_contract_never_substitutes_catalog_max_for_operating_point():
