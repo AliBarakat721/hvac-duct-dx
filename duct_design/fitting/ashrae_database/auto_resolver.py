@@ -166,14 +166,25 @@ def _finite(value: Any, label: str) -> float:
     return float(value)
 
 
-def _binding_value(binding: str | float, *, schedule: Any, segment: Any) -> float:
+def _binding_value(binding: str | float, *, schedule: Any, segment: Any, geometry_bindings: Mapping[str, str | float] | None = None) -> float:
     if isinstance(binding, bool):
         raise AutomaticFittingResolutionError("Boolean values are not valid engineering inputs.")
     if isinstance(binding, (int, float)):
         return _finite(binding, "Explicit rule value")
     if not isinstance(binding, str) or not binding.strip():
-        raise AutomaticFittingResolutionError("Input binding must be a field name or finite number.")
+        raise AutomaticFittingResolutionError("An explicit numeric input or supported field binding is required.")
     name = binding.strip()
+    if name == "radius_ratio":
+        bindings = geometry_bindings or {}
+        radius_binding = bindings.get("radius_in")
+        width_binding = bindings.get("inlet_width_in")
+        if radius_binding is None or width_binding is None:
+            raise AutomaticFittingResolutionError("radius_ratio requires explicit radius_in and inlet_width_in geometry bindings.")
+        radius = _binding_value(radius_binding, schedule=schedule, segment=segment)
+        width = _binding_value(width_binding, schedule=schedule, segment=segment)
+        if radius <= 0 or width <= 0:
+            raise AutomaticFittingResolutionError("Radius and inlet width must be positive to calculate radius_ratio.")
+        return radius / width
     if name in _SCHEDULE_FIELDS:
         value = getattr(schedule, name, None)
     elif name in _SEGMENT_FIELDS:
@@ -227,7 +238,7 @@ def resolve_fitting_schedule(
                 "The current schedule represents a tee as one junction; separate main-path and branch-path loss elements are required before calculating tee losses.",
             ))
             continue
-        rule = rules.get(str(item.fitting_type))
+        rule = rules.get(fitting_id, rules.get(str(item.fitting_type)))
         if rule is None:
             results.append(AutomaticFittingResolution(
                 fitting_id, "UNMAPPED",
@@ -313,7 +324,7 @@ def resolve_fitting_schedule(
                     raise AutomaticFittingResolutionError(
                         f"ASHRAE input {spec.variable!r} ({spec.prompt}) has no explicit resolver binding."
                     )
-                values[spec.variable] = _binding_value(binding, schedule=item, segment=segment)
+                values[spec.variable] = _binding_value(binding, schedule=item, segment=segment, geometry_bindings=rule.geometry_bindings)
             geometry_values: dict[str, Any] = {}
             unsupported_numeric = set(rule.geometry_bindings) - _NUMERIC_GEOMETRY_FIELDS
             if unsupported_numeric:
@@ -454,7 +465,45 @@ def resolve_fitting_schedule(
     return tuple(results)
 
 
+
+_REVIEWED_ASHRAE_V4_SHA256 = "b27461a5757f9a8ef72dbf6c69ccb6399fa7e7bddb6fdd810d77080c9ad3879d"
+
+
+def reviewed_rectangular_90_elbow_rule(*, radius_in: float | None) -> FittingResolutionRule:
+    """Build the source-pinned CR3-1 mapping for a measured no-vane 90° elbow.
+
+    Radius is supplied per fitting; RR is calculated from measured radius and
+    routed inlet width. The resolver rechecks source construction and geometry.
+    """
+    if radius_in is None:
+        radius_binding: str | float = ""
+    else:
+        radius_binding = _finite(radius_in, "Measured elbow centerline radius")
+        if radius_binding <= 0:
+            raise AutomaticFittingResolutionError("Measured elbow centerline radius must be greater than zero.")
+    return FittingResolutionRule(
+        fitting_type="ELBOW_90_RECTANGULAR",
+        ashrae_key="CR3-1",
+        coefficient_variable="Co",
+        engine_fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        reference_velocity=ReferenceVelocity.INLET,
+        input_bindings={
+            "W": "inlet_width_in", "H": "inlet_height_in",
+            "RR": "radius_ratio", "Theta": "angle_deg", "Q": "airflow_cfm",
+        },
+        geometry_bindings={
+            "inlet_width_in": "inlet_width_in",
+            "inlet_height_in": "inlet_height_in",
+            "angle_deg": 90.0,
+            "radius_in": radius_binding,
+        },
+        geometry_literals={"turning_vane_count": 0},
+        source_version="4.0.0",
+        source_sha256=_REVIEWED_ASHRAE_V4_SHA256,
+    )
+
+
 __all__ = [
     "AutomaticFittingResolutionError", "FittingResolutionRule",
-    "AutomaticFittingResolution", "resolve_fitting_schedule",
+    "AutomaticFittingResolution", "resolve_fitting_schedule", "reviewed_rectangular_90_elbow_rule",
 ]
