@@ -10,8 +10,9 @@ import hashlib
 import json
 import re
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Iterator, Mapping
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _SOURCE_TABLE = "catalog_source_revision"
@@ -86,16 +87,16 @@ class CatalogApprovalLedger:
         return cursor
 
     def ensure_schema(self) -> None:
-        self.connection.executescript(
-            f"""
-            CREATE TABLE IF NOT EXISTS {_SOURCE_TABLE} (
+        """Create additive tables without committing the caller's transaction."""
+        statements = (
+            f"""CREATE TABLE IF NOT EXISTS {_SOURCE_TABLE} (
                 catalog_id TEXT PRIMARY KEY,
                 source_revision TEXT NOT NULL,
                 source_sha256 TEXT NOT NULL,
                 dataset_fingerprint TEXT NOT NULL,
                 updated_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS {_APPROVAL_TABLE} (
+            )""",
+            f"""CREATE TABLE IF NOT EXISTS {_APPROVAL_TABLE} (
                 approval_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 catalog_id TEXT NOT NULL,
                 family TEXT NOT NULL,
@@ -122,8 +123,8 @@ class CatalogApprovalLedger:
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 UNIQUE(catalog_id, family, source_revision, source_sha256, dataset_fingerprint)
-            );
-            CREATE TABLE IF NOT EXISTS {_AUDIT_TABLE} (
+            )""",
+            f"""CREATE TABLE IF NOT EXISTS {_AUDIT_TABLE} (
                 event_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 catalog_id TEXT NOT NULL,
                 family TEXT,
@@ -136,16 +137,29 @@ class CatalogApprovalLedger:
                 detail_json TEXT NOT NULL,
                 previous_event_hash TEXT NOT NULL,
                 event_hash TEXT NOT NULL UNIQUE
-            );
-            CREATE TRIGGER IF NOT EXISTS catalog_approval_audit_no_update
-            BEFORE UPDATE ON {_AUDIT_TABLE}
-            BEGIN SELECT RAISE(ABORT, 'catalog approval audit is append-only'); END;
-            CREATE TRIGGER IF NOT EXISTS catalog_approval_audit_no_delete
-            BEFORE DELETE ON {_AUDIT_TABLE}
-            BEGIN SELECT RAISE(ABORT, 'catalog approval audit is append-only'); END;
-            """
+            )""",
+            f"""CREATE TRIGGER IF NOT EXISTS catalog_approval_audit_no_update
+                BEFORE UPDATE ON {_AUDIT_TABLE}
+                BEGIN SELECT RAISE(ABORT, 'catalog approval audit is append-only'); END""",
+            f"""CREATE TRIGGER IF NOT EXISTS catalog_approval_audit_no_delete
+                BEFORE DELETE ON {_AUDIT_TABLE}
+                BEGIN SELECT RAISE(ABORT, 'catalog approval audit is append-only'); END""",
         )
-        self.connection.commit()
+        for statement in statements:
+            self.connection.execute(statement)
+
+    @contextmanager
+    def _transaction(self) -> Iterator[None]:
+        """Keep ledger writes atomic without committing an outer app transaction."""
+        cursor = self.connection.cursor()
+        cursor.execute("SAVEPOINT catalog_approval_ledger")
+        try:
+            yield
+            cursor.execute("RELEASE SAVEPOINT catalog_approval_ledger")
+        except Exception:
+            cursor.execute("ROLLBACK TO SAVEPOINT catalog_approval_ledger")
+            cursor.execute("RELEASE SAVEPOINT catalog_approval_ledger")
+            raise
 
     def _audit(
         self, *, catalog_id: str, family: str | None, event_type: str,
@@ -206,7 +220,7 @@ class CatalogApprovalLedger:
             current["dataset_fingerprint"],
         ) != identity
         now = utc_now()
-        with self.connection:
+        with self._transaction():
             self._execute(
                 f"""INSERT INTO {_SOURCE_TABLE} (
                     catalog_id, source_revision, source_sha256,
@@ -294,7 +308,7 @@ class CatalogApprovalLedger:
             source_bytes=source_bytes, fingerprint=fingerprint,
         )
         now = utc_now()
-        with self.connection:
+        with self._transaction():
             existing = self._execute(
                 f"""SELECT approval_id FROM {_APPROVAL_TABLE}
                 WHERE catalog_id=? AND family=? AND source_revision=?
@@ -384,7 +398,7 @@ class CatalogApprovalLedger:
                 "family engineering approver must be a different person from supplier verifier"
             )
         now = utc_now()
-        with self.connection:
+        with self._transaction():
             self._execute(
                 f"""UPDATE {_APPROVAL_TABLE} SET
                 status='active', family_engine_approved=1, approver=?,
