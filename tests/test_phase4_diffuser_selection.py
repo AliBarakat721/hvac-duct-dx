@@ -421,7 +421,7 @@ def test_interpolation_requires_explicit_approval_of_both_curve_endpoints(
 
 def test_al_andalosia_2026_selection_requires_live_ledger_approval_for_exact_source():
     source_bytes = b"exact manufacturer source archive bytes"
-    dataset_fp = dataset_fingerprint({"catalog_id": "ledger-test", "rows": [1, 2]})
+    source_dataset = {"catalog_id": "ledger-test", "rows": [1, 2]}
     family = "square_scd1_scd2_supply"
     catalog = DiffuserCatalog(
         catalog_id="al_andalosia_air_outlets_2026",
@@ -431,7 +431,7 @@ def test_al_andalosia_2026_selection_requires_live_ledger_approval_for_exact_sou
         source_file="source.zip",
         source_revision="rev-test-A",
         source_bytes=source_bytes,
-        dataset_fingerprint=dataset_fp,
+        source_dataset=source_dataset,
         records=({
             "model_id": "AND-TEST",
             "family": family,
@@ -470,7 +470,7 @@ def test_al_andalosia_2026_selection_requires_live_ledger_approval_for_exact_sou
         catalog_id=catalog.catalog_id,
         source_revision=catalog.source_revision,
         source_bytes=source_bytes,
-        fingerprint=dataset_fp,
+        dataset=source_dataset,
         actor="catalog-owner",
     )
     ledger.record_supplier_verification(
@@ -478,7 +478,7 @@ def test_al_andalosia_2026_selection_requires_live_ledger_approval_for_exact_sou
         family=family,
         source_revision=catalog.source_revision,
         source_bytes=source_bytes,
-        fingerprint=dataset_fp,
+        dataset=source_dataset,
         supplier_name="Al-Andalosia",
         supplier_reference="SUPPLIER-CONFIRMATION-1",
         supplier_revision="rev-test-A",
@@ -492,7 +492,7 @@ def test_al_andalosia_2026_selection_requires_live_ledger_approval_for_exact_sou
         family=family,
         source_revision=catalog.source_revision,
         source_bytes=source_bytes,
-        fingerprint=dataset_fp,
+        dataset=source_dataset,
         approver="independent-engineer-account",
         rationale="Independent review of exact source family.",
         evidence_refs=("evidence/engineering-approval.pdf",),
@@ -507,7 +507,7 @@ def test_al_andalosia_2026_selection_requires_live_ledger_approval_for_exact_sou
         catalog_id=catalog.catalog_id,
         source_revision="rev-test-B",
         source_bytes=b"changed manufacturer source archive bytes",
-        fingerprint=dataset_fingerprint({"catalog_id": "ledger-test", "rows": [3]}),
+        dataset={"catalog_id": "ledger-test", "rows": [3]},
         actor="catalog-owner",
     )
     invalidated = service.select(request)
