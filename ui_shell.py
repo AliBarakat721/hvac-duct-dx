@@ -987,6 +987,9 @@ def build_shell(app):
     app.cad_page.set_spatial_routing_snapshot_provider(
         app._build_p6_spatial_snapshot,
     )
+    app.cad_page.set_p4_fan_boundary_density_provider(
+        app._p6_fan_boundary_densities,
+    )
     if hasattr(app.cad_page, "project_changed"):
         app.cad_page.project_changed.connect(app._mark_project_dirty)
     if hasattr(app.cad_page, "network_calculated"):
