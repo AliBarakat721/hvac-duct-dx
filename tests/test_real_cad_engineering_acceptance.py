@@ -11,6 +11,7 @@ are covered by their own engineering integration contracts.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -40,6 +41,8 @@ def test_school_dxf_import_room_detection_user_acceptance_and_canonical_registra
         / "SchoolProjectEngineersHouse.dxf"
     )
     assert fixture.is_file(), f"Real CAD acceptance fixture is missing: {fixture}"
+    digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
+    assert digest == "5ad7503093fe15da25a4a61772c50d7db7ff5f1fcb85ad222de16c65ed5ef7b2"
 
     adapter = CadViewerAdapter()
     try:
