@@ -928,3 +928,11 @@ def test_explicit_round_diameter_is_checked_against_velocity_and_friction_limits
         and "velocity limit" in item.message
         for item in result.validation.diagnostics
     )
+
+
+def test_network_public_exports_are_unique_and_include_duct_shape():
+    import duct_design.network as network_api
+
+    assert len(network_api.__all__) == len(set(network_api.__all__))
+    assert "DuctShape" in network_api.__all__
+    assert network_api.DuctShape.ROUND.value == "ROUND"
