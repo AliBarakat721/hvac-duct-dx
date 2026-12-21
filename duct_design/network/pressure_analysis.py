@@ -269,6 +269,7 @@ def analyze_critical_path(
             ))
             pressure_budget_complete = False
             terminal_loss = None
+            total = None
         if total is not None and terminal_loss is not None:
             combined_total = _sum_losses((total, float(terminal_loss)))
             if combined_total is None:
