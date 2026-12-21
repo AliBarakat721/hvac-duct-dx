@@ -73,7 +73,7 @@ def _canonical_room_dimensions(
     canonical_room: Any,
     room_id: str,
 ) -> tuple[tuple[float, float, float] | None, float | None]:
-    """Return usable 3D room dimensions only when a verified height exists."""
+    """Return horizontal room dimensions and add height only when verified."""
     if canonical_room is None:
         return None, None
     room_points = tuple(canonical_room.exterior_polygon_m)
@@ -85,7 +85,9 @@ def _canonical_room_dimensions(
     length_m = max(room_y) - min(room_y)
     raw_height = canonical_room.ceiling_height_m
     if raw_height is None:
-        return None, None
+        # Horizontal span remains valid for plan-view screening; do not invent
+        # a third dimension or a mounting height.
+        return (width_m, length_m), None
     height_m = float(raw_height)
     if not math.isfinite(height_m) or height_m <= 0:
         raise DuctNetworkIntegrationError(
