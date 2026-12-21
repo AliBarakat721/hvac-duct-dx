@@ -25,7 +25,7 @@ from duct_design.network import (
     NetworkType,
     NodeType,
 )
-from duct_design.orchestrator import FanBoundaryInput
+from duct_design.orchestrator import FanBoundaryInput, to_primitive
 from extractors import RTFNativeText
 from equipment_selection.requirements import EquipmentRequirement
 from equipment_selection.service import EquipmentSelectionService
@@ -441,15 +441,19 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
 
         all_nets = (sup_net, ret_net)
         sys_ids = {"SUP-E2E": "G01", "RET-E2E": "G01"}
+        fan_boundary = FanBoundaryInput(
+            "FAN-1", "in", "out", 500.0, 800.0, True, True, 1.2
+        )
         out_sup = run_integrated_duct_network(
             ctx, sup_net, _options(), system_id="G01",
-            fan_boundary=FanBoundaryInput("FAN-1", "in", "out", 500.0, 800.0, True, True, 1.2),
+            fan_boundary=fan_boundary,
             allocations=allocs,
             diffuser_results_by_room={r_a.room_id: diff_a, r_b.room_id: diff_b},
             all_networks=all_nets, network_system_ids=sys_ids,
         )
         out_ret = run_integrated_duct_network(
             ctx, ret_net, _options(), system_id="G01",
+            fan_boundary=fan_boundary,
             return_terminals=ret_recs,
             all_networks=all_nets, network_system_ids=sys_ids,
         )
@@ -459,6 +463,12 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         # calculation context, exactly as the App recalculation handler does.
         w1.project_relationships = ctx.project_relationships
         w1._unified_dependencies = ctx.unified_dependencies
+        # Keep the editor's shared fan-boundary state identical to the inputs
+        # used for both persisted network snapshots. A different/default
+        # boundary on reopen must invalidate fan evidence, not duct sizing.
+        w1.duct_design_page.fan_boundary_input.setPlainText(
+            json.dumps(to_primitive(fan_boundary), indent=2)
+        )
 
         cad_source = tmp_path / "p4-composite.dxf"
         cad_document = ezdxf.new("R2013")
