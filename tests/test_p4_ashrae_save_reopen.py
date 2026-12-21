@@ -56,7 +56,21 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
     assert saved_inputs[0]["air_density_unit"] == "lb/ft³"
     assert saved_boundary["air_density_kg_m3"] == (1.204 / 16.01846)
     assert saved_boundary["air_density_unit"] == "lb/ft³"
-    assert saved_inputs[0]["air_density_kg_m3"] == (1.204 / 16.01846)
+    calculated.p4_state["system_fan_budgets"] = {
+        "SYS-1": {
+            "system_id": "SYS-1",
+            "fan_id": "FAN-1",
+            "supply_network_id": "SUP-1",
+            "return_network_id": "RET-1",
+            "supply_input_fingerprint": "supply-fingerprint",
+            "return_input_fingerprint": "return-fingerprint",
+            "dependency_status": "STALE",
+            "fan_result": {
+                "fan_id": "FAN-1",
+                "fesp_is_authoritative": False,
+            },
+        },
+    }
     assert saved_inputs[0]["coefficient"]["source"] == "CATALOG_REFERENCE"
     assert saved_inputs[0]["coefficient"]["validity"] == "PROVISIONAL"
     assert saved_inputs[0]["coefficient"]["source_version"] == "test-1"
@@ -89,6 +103,8 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
     assert restored_inputs == saved_inputs
     assert restored_boundary == saved_boundary
     assert restored_boundary["air_density_unit"] == "lb/ft³"
+    assert restored["system_fan_budgets"]["SYS-1"]["dependency_status"] == "STALE"
+    assert restored["system_fan_budgets"]["SYS-1"]["fan_result"]["fesp_is_authoritative"] is False
     assert restored_inputs[0]["air_density_kg_m3"] == (1.204 / 16.01846)
     assert restored_inputs[0]["air_density_unit"] == "lb/ft³"
 

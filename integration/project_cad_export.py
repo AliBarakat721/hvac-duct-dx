@@ -19,6 +19,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol, TypeAlias, runtime_checkable
 
+from equipment_selection.persistence import available_esp_evidence_is_valid
+
 ScalarValue: TypeAlias = str | int | float | bool | None
 FrozenValue: TypeAlias = (
     ScalarValue | tuple["FrozenValue", ...] | Mapping[str, "FrozenValue"]
@@ -2378,10 +2380,11 @@ def build_project_cad_export_snapshot(
             available_esp_inwg=(
                 selection.available_esp_inwg
                 if (
-                    getattr(selection, "available_esp_provenance", {}).get("status")
-                    == "VERIFIED_CATALOG_OPERATING_POINT"
-                    and getattr(selection, "available_esp_provenance", {}).get("value_inwg")
-                    == getattr(selection, "available_esp_inwg", None)
+                    available_esp_evidence_is_valid(
+                        getattr(selection, "available_esp_inwg", None),
+                        getattr(selection, "available_esp_provenance", {}),
+                    )
+                    and isinstance(getattr(selection, "available_esp_provenance", {}), Mapping)
                     and all(
                         isinstance(getattr(selection, "available_esp_provenance", {}).get(key), str)
                         and bool(getattr(selection, "available_esp_provenance", {}).get(key, "").strip())

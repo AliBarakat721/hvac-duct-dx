@@ -73,9 +73,11 @@ When typed fitting coefficients are provisional, unverified, applicability
 incomplete, or close-coupling interaction unresolved, the orchestrator
 downgrades an otherwise complete fan budget to `PRELIMINARY` and includes a
 diagnostic. Catalog maximum ESP is not substituted for ESP at the selected
-airflow: equipment ESP verification requires persisted
-`VERIFIED_CATALOG_OPERATING_POINT` evidence whose value matches the selected
-operating-point record. Legacy numeric ESP values without evidence remain
+airflow: equipment ESP verification requires persisted, value-matched catalog evidence.
+Exact catalog points use `VERIFIED_CATALOG_OPERATING_POINT`; bracketed linear
+interpolation at one common ESP uses `INTERPOLATED_CATALOG_OPERATING_POINT` and
+must retain both airflow and cooling source brackets, the target ESP, and the
+catalog identity/hash. Legacy numeric ESP values without evidence remain
 unverified.
 
 ## Data quality and statuses

@@ -90,8 +90,13 @@ def test_ui_workflow_confirms_and_persists_selection(qapp, tmp_path):
         assert selection.model == chosen.model
         assert selection.catalog_id == chosen.catalog_id
         assert selection.provenance.get("catalog_sha256")
-        assert selection.available_esp_provenance["status"] == (
-            "VERIFIED_CATALOG_OPERATING_POINT"
+        assert selection.available_esp_provenance["status"] in {
+            "VERIFIED_CATALOG_OPERATING_POINT",
+            "INTERPOLATED_CATALOG_OPERATING_POINT",
+        }
+        from equipment_selection.persistence import available_esp_evidence_is_valid
+        assert available_esp_evidence_is_valid(
+            selection.available_esp_inwg, selection.available_esp_provenance
         )
         assert selection.required_esp_provenance["status"] == "SOURCE_RECORDED"
         assert selection.required_esp_provenance["source_reference"] == (

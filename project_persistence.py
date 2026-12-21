@@ -24,6 +24,7 @@ from typing import Any
 
 from airflow_utils import normalize_airflow_fields, normalize_airflow_unit
 from entity_identity import ensure_indoor_unit_ids, indoor_unit_ids_from_rooms
+from equipment_selection.persistence import available_esp_evidence_is_valid
 from integration.project_relationships import (
     ProjectRelationshipRegistry,
     RelationshipContractError,
@@ -48,6 +49,7 @@ class ProjectFileError(ValueError):
 
 _ESP_CART_STATUSES = {
     "VERIFIED_CATALOG_OPERATING_POINT",
+    "INTERPOLATED_CATALOG_OPERATING_POINT",
     "UNAVAILABLE",
     "SOURCE_NOT_CAPTURED",
     "LEGACY_UNVERIFIED",
@@ -516,39 +518,34 @@ def validate_project_document(document: Any) -> dict:
             elif esp_status == "UNAVAILABLE":
                 raise ProjectFileError(
                     f"cart[{index}].equipment.esp is present but provenance says UNAVAILABLE.")
-            if esp_status == "VERIFIED_CATALOG_OPERATING_POINT":
+            if esp_status in {
+                "VERIFIED_CATALOG_OPERATING_POINT",
+                "INTERPOLATED_CATALOG_OPERATING_POINT",
+            }:
                 evidence = equipment.get("available_esp_provenance")
                 if (
                     esp is None
                     or not isinstance(evidence, Mapping)
-                    or evidence.get("status") != "VERIFIED_CATALOG_OPERATING_POINT"
-                    or not isinstance(evidence.get("value_inwg"), (int, float))
-                    or isinstance(evidence.get("value_inwg"), bool)
-                    or not math.isfinite(float(evidence["value_inwg"]))
-                    or not math.isclose(
-                        float(evidence["value_inwg"]),
-                        float(esp),
-                        rel_tol=0.0,
-                        abs_tol=1e-9,
-                    )
+                    or evidence.get("status") != esp_status
+                    or not available_esp_evidence_is_valid(float(esp), evidence)
                     or not isinstance(evidence.get("airflow_cfm"), (int, float))
                     or isinstance(evidence.get("airflow_cfm"), bool)
                     or not math.isfinite(float(evidence["airflow_cfm"]))
                     or float(evidence["airflow_cfm"]) <= 0
                     or not all(
-                        isinstance(evidence.get(key), str)
-                        and evidence[key].strip()
+                        isinstance(evidence.get(key), str) and evidence[key].strip()
                         for key in ("catalog_id", "catalog_version", "catalog_sha256")
                     )
                 ):
                     raise ProjectFileError(
-                        f"cart[{index}].equipment.esp verified provenance is missing or inconsistent.")
+                        f"cart[{index}].equipment.esp operating-point provenance is missing or inconsistent.")
             elif isinstance(equipment.get("available_esp_provenance"), Mapping):
-                if equipment["available_esp_provenance"].get("status") == (
-                    "VERIFIED_CATALOG_OPERATING_POINT"
-                ):
+                if equipment["available_esp_provenance"].get("status") in {
+                    "VERIFIED_CATALOG_OPERATING_POINT",
+                    "INTERPOLATED_CATALOG_OPERATING_POINT",
+                }:
                     raise ProjectFileError(
-                        f"cart[{index}].equipment.esp conflicts with verified ESP provenance.")
+                        f"cart[{index}].equipment.esp conflicts with catalog ESP provenance.")
         if "esp_provenance" in equipment and not isinstance(
             equipment["esp_provenance"], str
         ):
@@ -1066,6 +1063,7 @@ def _validate_p4_state(
     state = _require_object(raw, "engineering_data.p4_state")
     allowed_keys = {
         "airflow_allocations", "return_terminals", "diffuser_results", "networks",
+        "system_fan_budgets",
     }
     unknown = set(state) - allowed_keys
     if unknown:
@@ -1168,6 +1166,69 @@ def _validate_p4_state(
                 if not isinstance(fp_val, str) or not fp_val.strip():
                     raise ProjectFileError(
                         f"p4_state.networks[{net_id!r}].result_snapshot.{fp_key} is required.")
+
+
+    system_budgets = state.get("system_fan_budgets", {})
+    if not isinstance(system_budgets, dict):
+        raise ProjectFileError("p4_state.system_fan_budgets must be an object.")
+    for system_id, raw_budget in system_budgets.items():
+        if not isinstance(system_id, str) or not system_id.strip():
+            raise ProjectFileError("p4_state.system_fan_budgets keys must be non-empty system IDs.")
+        budget = _require_object(raw_budget, f"p4_state.system_fan_budgets[{system_id!r}]")
+        if str(budget.get("system_id") or "") != system_id:
+            raise ProjectFileError(
+                f"p4_state.system_fan_budgets[{system_id!r}].system_id mismatch."
+            )
+        supply_id = budget.get("supply_network_id")
+        return_id = budget.get("return_network_id")
+        if supply_id not in parsed_networks or return_id not in parsed_networks:
+            raise ProjectFileError(
+                f"p4_state.system_fan_budgets[{system_id!r}] references missing Supply/Return networks."
+            )
+        if (
+            parsed_networks[supply_id].network_type.value != "SUPPLY"
+            or parsed_networks[return_id].network_type.value != "RETURN"
+            or str(networks[supply_id].get("system_id") or "") != system_id
+            or str(networks[return_id].get("system_id") or "") != system_id
+        ):
+            raise ProjectFileError(
+                f"p4_state.system_fan_budgets[{system_id!r}] must reference the matching Supply/Return pair."
+            )
+        dependency_status = budget.get("dependency_status")
+        if dependency_status not in DEPENDENCY_STATUSES:
+            raise ProjectFileError(
+                f"p4_state.system_fan_budgets[{system_id!r}] has invalid dependency_status."
+            )
+        fan_result = _require_object(
+            budget.get("fan_result"),
+            f"p4_state.system_fan_budgets[{system_id!r}].fan_result",
+        )
+        if str(fan_result.get("fan_id") or "") != str(budget.get("fan_id") or ""):
+            raise ProjectFileError(
+                f"p4_state.system_fan_budgets[{system_id!r}] fan_id does not match its result."
+            )
+        if fan_result.get("fesp_is_authoritative") is not False:
+            raise ProjectFileError(
+                f"p4_state.system_fan_budgets[{system_id!r}] cannot claim certified/authoritative FESP."
+            )
+        if dependency_status == "CURRENT":
+            for network_id, fp_key in (
+                (supply_id, "supply_input_fingerprint"),
+                (return_id, "return_input_fingerprint"),
+            ):
+                snapshot = networks[network_id].get("result_snapshot")
+                if not isinstance(snapshot, Mapping):
+                    raise ProjectFileError(
+                        f"Current system fan budget {system_id!r} requires current network snapshots."
+                    )
+                if snapshot.get("dependency_status") != "CURRENT":
+                    raise ProjectFileError(
+                        f"Current system fan budget {system_id!r} references a stale network."
+                    )
+                if budget.get(fp_key) != snapshot.get("input_fingerprint"):
+                    raise ProjectFileError(
+                        f"Current system fan budget {system_id!r} has stale {fp_key}."
+                    )
 
     if relationships is not None and parsed_networks:
         reg = ProjectRelationshipRegistry.from_dict(relationships)

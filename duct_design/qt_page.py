@@ -8,6 +8,7 @@ from dataclasses import asdict
 
 from PySide6.QtCore import Qt, Signal
 from hvac_icons import icons
+from equipment_selection.persistence import available_esp_evidence_is_valid
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
@@ -62,6 +63,7 @@ class DuctDesignTab(QWidget):
 
     project_changed = Signal()
     return_airflow_edit_requested = Signal(str, str, float)
+    return_pressure_edit_requested = Signal(str, str, float, str, str, str)
     network_recalculation_requested = Signal(str)
     relationship_resolution_requested = Signal(str)
     relationship_removal_requested = Signal(str)
@@ -95,6 +97,9 @@ class DuctDesignTab(QWidget):
         self.project_network_workspace = ProjectNetworkWorkspace()
         self.project_network_workspace.return_airflow_edit_requested.connect(
             self.return_airflow_edit_requested
+        )
+        self.project_network_workspace.return_pressure_edit_requested.connect(
+            self.return_pressure_edit_requested
         )
         self.project_network_workspace.network_recalculation_requested.connect(
             self.network_recalculation_requested
@@ -593,11 +598,10 @@ class DuctDesignTab(QWidget):
             "rated_airflow_cfm": rated_airflow,
             "available_esp_inwg": (
                 item.get("airflow_esp_inwg")
-                if isinstance(item.get("available_esp_provenance"), dict)
-                and item["available_esp_provenance"].get("status")
-                == "VERIFIED_CATALOG_OPERATING_POINT"
-                and item["available_esp_provenance"].get("value_inwg")
-                == item.get("airflow_esp_inwg")
+                if available_esp_evidence_is_valid(
+                    item.get("airflow_esp_inwg"),
+                    item.get("available_esp_provenance"),
+                )
                 else None
             ),
             "available_esp_provenance": item.get("available_esp_provenance"),
@@ -843,6 +847,29 @@ class DuctDesignTab(QWidget):
             "inventory": None,
             "equipment_contributions": [],
         }, indent=2)
+
+    def fan_boundary_model(self):
+        """Return explicit typed fan-boundary inputs, or None when the editor is untouched."""
+        from duct_design.orchestrator import fan_boundary_from_mapping
+
+        boundary = json.loads(self.fan_boundary_input.toPlainText())
+        if not isinstance(boundary, dict):
+            raise ValueError("Fan Boundary input must be a JSON object.")
+        model = fan_boundary_from_mapping(boundary)
+        if (
+            model.fan_id == "FAN-1"
+            and model.inventory is None
+            and not model.equipment_contributions
+            and not model.boundaries_defined
+            and not model.inlet_reference
+            and not model.outlet_reference
+            and model.inlet_velocity_fpm is None
+            and model.outlet_velocity_fpm is None
+            and model.air_density_kg_m3 == 1.204
+            and model.air_density_unit == "kg/m3"
+        ):
+            return None
+        return model
 
     def _engineering_workflow_source(self) -> str:
         """Combine the network and dedicated Fan Boundary editor as one input."""

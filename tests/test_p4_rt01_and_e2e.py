@@ -526,10 +526,17 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
         assert w2.cart["G01"]["outdoor_component_id"] == "ODU-E2E-1"
         assert w2.cart["G01"]["selection_confirmed"] is True
         assert w2.project_components["outdoor_units"][0]["connected_indoor_unit_ids"] == ["IDU-E2E-1"]
+        expected_registry = before_report_document["engineering_data"]["unified_room_registry"]
+        restored_registry = w2.project_room_service.to_dict()
+        assert restored_registry == expected_registry
         assert len(w2._p4_state["airflow_allocations"]) == 2
         assert len(w2._p4_state["return_terminals"]) == 2
         assert w2._p4_state["networks"]["SUP-E2E"]["result_snapshot"]["input_fingerprint"] == out_sup.input_fingerprint
         assert w2._p4_state["networks"]["RET-E2E"]["result_snapshot"]["input_fingerprint"] == out_ret.input_fingerprint
+        before_ret_snapshot = before_report_document["engineering_data"]["p4_state"]["networks"]["RET-E2E"]["result_snapshot"]
+        assert before_ret_snapshot["dependency_status"] == "CURRENT", repr(before_ret_snapshot)
+        restored_ret_snapshot = w2._p4_state["networks"]["RET-E2E"]["result_snapshot"]
+        assert restored_ret_snapshot["dependency_status"] == "CURRENT", repr(restored_ret_snapshot)
         assert w2.cad_page._engineering_result is not None
         assert w2.cad_page._engineering_result.input_fingerprint == (
             before_report_document["engineering_data"]["cad"]["result_snapshot"]["input_fingerprint"]
@@ -545,6 +552,8 @@ def test_p4_end_to_end_app_save_reopen_and_negative_controls(tmp_path, monkeypat
 
         assert w2.save_project(str(project_path)) is True
         after_report_document = load_project(project_path)
+        assert after_report_document["engineering_data"]["unified_room_registry"] == expected_registry
+        assert after_report_document["engineering_data"]["p4_state"]["networks"]["RET-E2E"]["result_snapshot"]["dependency_status"] == "CURRENT"
         after_report_headers, after_report_rows, after_report_summary = (
             project_report_table(after_report_document)
         )

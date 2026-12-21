@@ -17,6 +17,7 @@ from .engine import (
     pressure_to_inwg,
     velocity_pressure_inwg,
 )
+from .system_budget import calculate_complete_system_pressure_budget
 from .models import (
     BoundaryClassification,
     FanCalculationStatus,
@@ -53,6 +54,7 @@ __all__ = [
     "PressureContribution",
     "PressureDataSource",
     "PressureUnit",
+    "calculate_complete_system_pressure_budget",
     "calculate_fan_pressure",
     "pressure_path_from_critical_path",
     "pressure_to_inwg",

@@ -3,6 +3,19 @@ from types import SimpleNamespace
 import pytest
 
 from duct_design.engine import DuctDesignOptions
+from duct_design.fan.boundary import (
+    EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+    FanBoundaryInventory,
+    FanEquipmentArrangement,
+)
+from duct_design.network import NetworkType
+from duct_design.network.pressure_analysis import (
+    CriticalPathAnalysisResult,
+    PressureAnalysisStatus,
+    PressureSegmentResult,
+    PressureTerminalPath,
+)
+from duct_design.orchestrator import FanBoundaryInput
 from duct_design.cad.models import (
     CadEntity,
     CadEntityKind,
@@ -16,7 +29,9 @@ import integration.cad_p4_application as cad_p4_application
 from integration.duct_network_integration import DuctNetworkIntegrationError
 from integration.cad_p4_application import (
     CadP4ApplicationError,
+    CadP4ApplicationResult,
     integrate_cad_network_into_p4,
+    recalculate_p4_system,
 )
 from integration.cad_relationship_adapters import CadDrawingIdentity
 from integration.equipment_cart_integration import ProjectEquipmentContext
@@ -266,3 +281,127 @@ def test_repository_real_dxf_fixture_is_not_promoted_without_explicit_hvac_mappi
             identity=CadDrawingIdentity("FIXTURE", "FIXTURE-SESSION", "fixture-revision"),
             system_id="SYSTEM-1",
         )
+
+
+def test_p4_system_recalculation_composes_supply_and_independent_return_fan_budget(monkeypatch):
+    ctx = _context()
+    ctx.confirmed_selections["EQ-1"] = SimpleNamespace(
+        system_id="SYSTEM-1",
+        equipment_id="EQ-1",
+        available_esp_provenance={
+            "status": "VERIFIED_CATALOG_OPERATING_POINT",
+            "airflow_cfm": 1000.0,
+        },
+    )
+    supply_network = SimpleNamespace(network_id="SUP-1", network_type=NetworkType.SUPPLY)
+    return_network = SimpleNamespace(network_id="RET-1", network_type=NetworkType.RETURN)
+    networks = (supply_network, return_network)
+    entries = {
+        "SUP-1": {"network": {}, "result_snapshot": {}},
+        "RET-1": {"network": {}, "result_snapshot": {}},
+    }
+    boundary = FanBoundaryInput(
+        fan_id="FAN-1",
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        inlet_velocity_fpm=0.0,
+        outlet_velocity_fpm=0.0,
+        boundaries_defined=False,
+        inventory=FanBoundaryInventory(
+            fan_id="FAN-1",
+            arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+            inlet_reference="fan inlet plane",
+            outlet_reference="fan outlet plane",
+            reviewed_component_types=EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+            components=(),
+        ),
+    )
+
+    def critical(network_id, network_type, airflow, straight, terminal_loss):
+        segment = PressureSegmentResult(
+            segment_id=f"{network_id}:SEG",
+            airflow_cfm=airflow,
+            straight_loss_inwg=straight,
+            fitting_loss_inwg=0.0,
+            total_loss_inwg=straight,
+        )
+        terminal = PressureTerminalPath(
+            terminal_id=f"{network_id}:TERM",
+            node_id=f"{network_id}:NODE",
+            segment_ids=(segment.segment_id,),
+            segment_losses=(segment,),
+            straight_loss_inwg=straight,
+            fitting_loss_inwg=0.0,
+            total_loss_inwg=straight + terminal_loss,
+            terminal_pressure_loss_inwg=terminal_loss,
+            terminal_pressure_data_source="CALCULATED",
+            terminal_pressure_source_reference="Verified test pressure point",
+            terminal_pressure_source_revision="fixture-v1",
+        )
+        return CriticalPathAnalysisResult(
+            network_id=network_id,
+            network_type=network_type,
+            pressure_unit="in.w.g.",
+            critical_terminal_id=terminal.terminal_id,
+            critical_path_segment_ids=(segment.segment_id,),
+            critical_path_pressure_loss_inwg=straight + terminal_loss,
+            critical_path_segments=(segment,),
+            terminal_paths=(terminal,),
+            diagnostics=(),
+            status=PressureAnalysisStatus.COMPLETE,
+            pressure_budget_complete=True,
+        )
+
+    supply_critical = critical("SUP-1", NetworkType.SUPPLY, 1000.0, 0.40, 0.05)
+    return_critical = critical("RET-1", NetworkType.RETURN, 770.0, 0.30, 0.04)
+
+    monkeypatch.setattr(
+        cad_p4_application,
+        "_persisted_networks",
+        lambda _state: (networks, {"SUP-1": "SYSTEM-1", "RET-1": "SYSTEM-1"}),
+    )
+    monkeypatch.setattr(
+        cad_p4_application,
+        "_saved_calculation_inputs",
+        lambda _entry: (DuctDesignOptions(), (), boundary),
+    )
+
+    def fake_recalculate(_ctx, state, *, network_id, **_kwargs):
+        is_supply = network_id == "SUP-1"
+        critical_path = supply_critical if is_supply else return_critical
+        airflow = 1000.0 if is_supply else 770.0
+        calc = SimpleNamespace(
+            critical_path=critical_path,
+            network_result=SimpleNamespace(calculated_airflow_cfm=airflow),
+        )
+        outcome = SimpleNamespace(
+            engineering_result=calc,
+            dependency_status="CURRENT",
+            input_fingerprint=f"{network_id}-fingerprint",
+        )
+        next_state = dict(state)
+        next_state["networks"] = dict(entries)
+        return CadP4ApplicationResult(
+            network=supply_network if is_supply else return_network,
+            outcome=outcome,
+            relationships=_ctx.project_relationships,
+            p4_state=next_state,
+        )
+
+    monkeypatch.setattr(cad_p4_application, "recalculate_p4_network", fake_recalculate)
+    result = recalculate_p4_system(
+        ctx,
+        {"networks": entries},
+        network_id="SUP-1",
+    )
+
+    assert result is not None
+    assert result.fan_result.design_airflow_cfm == pytest.approx(1000.0)
+    assert result.fan_result.return_design_airflow_cfm == pytest.approx(770.0)
+    assert result.fan_result.supply_pressure_loss_inwg == pytest.approx(0.45)
+    assert result.fan_result.return_pressure_loss_inwg == pytest.approx(0.34)
+    assert result.fan_result.component_pressure_loss_inwg == pytest.approx(0.79)
+    saved = result.p4_state["system_fan_budgets"]["SYSTEM-1"]
+    assert saved["supply_network_id"] == "SUP-1"
+    assert saved["return_network_id"] == "RET-1"
+    assert saved["dependency_status"] == "CURRENT"

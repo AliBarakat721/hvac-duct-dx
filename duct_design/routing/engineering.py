@@ -12,6 +12,7 @@ from duct_design.network.models import (
     DuctShape, NodeType, NetworkType, NetworkValidationPolicy,
 )
 from duct_design.round import RoundDuctResult
+from equipment_selection.persistence import available_esp_evidence_is_valid
 
 from duct_design.network.network_engine import calculate_duct_network
 from duct_design.network.pressure_analysis import CriticalPathAnalysisResult, analyze_critical_path
@@ -22,16 +23,16 @@ from duct_design.routing.project_adapter import RoutedNetwork
 
 
 def _has_verified_esp_provenance(value: object, provenance: object) -> bool:
+    if not available_esp_evidence_is_valid(
+        value,
+        provenance if isinstance(provenance, Mapping) else None,
+    ):
+        return False
     return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and isfinite(value)
-        and value >= 0
-        and isinstance(provenance, Mapping)
-        and provenance.get("status") == "VERIFIED_CATALOG_OPERATING_POINT"
-        and provenance.get("value_inwg") == value
+        isinstance(provenance, Mapping)
         and all(
-            isinstance(provenance.get(key), str) and bool(provenance.get(key, "").strip())
+            isinstance(provenance.get(key), str)
+            and bool(provenance.get(key, "").strip())
             for key in ("source", "catalog_id", "catalog_version")
         )
         and isinstance(provenance.get("catalog_sha256"), str)
@@ -271,6 +272,19 @@ def assess_routed_network_engineering(
                 float(terminal_pressure_loss)
                 if terminal_pressure_loss is not None and terminal_pressure_provenance
                 else None
+            ),
+            pressure_loss_data_source=(
+                str(terminal_pressure_provenance.get("source"))
+                if isinstance(terminal_pressure_provenance, Mapping) else None
+            ),
+            pressure_loss_source_reference=(
+                str(terminal_pressure_provenance.get("reference"))
+                if isinstance(terminal_pressure_provenance, Mapping) else None
+            ),
+            pressure_loss_source_revision=(
+                str(terminal_pressure_provenance.get("revision"))
+                if isinstance(terminal_pressure_provenance, Mapping)
+                and terminal_pressure_provenance.get("revision") is not None else None
             ),
         ))
     if diagnostics:

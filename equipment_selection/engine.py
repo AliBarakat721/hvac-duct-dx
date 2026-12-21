@@ -104,31 +104,174 @@ class EquipmentSelectionEngine:
                 results.append(self._result(row, mid, model, request))
                 continue
 
-            cap_row = self.repository.execute(f"""
-                SELECT total_capacity_btuh, sensible_capacity_btuh, esp_inwg
-                FROM {t_cool}
-                WHERE equipment_model_id=? AND fan_speed=?
-                  AND indoor_db_c=27 AND indoor_wb_c=19
-                  {anomaly_filter}
-                ORDER BY (outdoor_db_c < ?), ABS(outdoor_db_c - ?),
-                         (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
-            """, (mid, fan_to_use, request.outdoor_db_c - eps, request.outdoor_db_c,
-                   request.required_esp - eps, request.required_esp)).fetchone()
-            anomaly_excluded = False
-            if not cap_row and fan_to_use != "High":
-                cap_row = self.repository.execute(f"""
-                    SELECT total_capacity_btuh, sensible_capacity_btuh, esp_inwg
+            # Evaluate airflow and cooling at the same required ESP. The catalog
+            # tables may publish different ESP grids, so interpolate each table
+            # only between its own bracketing manufacturer points. Never extrapolate.
+            def interpolate_operating_value(rows, target_esp, value_indices):
+                points = []
+                for row in rows:
+                    try:
+                        esp_value = float(row[0])
+                        values = tuple(float(row[index]) for index in value_indices)
+                    except (TypeError, ValueError, IndexError):
+                        continue
+                    if not math.isfinite(esp_value) or not all(math.isfinite(v) for v in values):
+                        continue
+                    points.append((esp_value, values))
+                points.sort(key=lambda item: item[0])
+                if not points:
+                    return None
+                exact = next(
+                    (point for point in points
+                     if math.isclose(point[0], target_esp, rel_tol=0.0, abs_tol=1e-6)),
+                    None,
+                )
+                if exact is not None:
+                    return exact[1], {
+                        "method": "catalog_exact",
+                        "lower_esp_inwg": exact[0],
+                        "upper_esp_inwg": exact[0],
+                        "source_values": list(exact[1]),
+                    }
+                lower = next((point for point in reversed(points) if point[0] < target_esp), None)
+                upper = next((point for point in points if point[0] > target_esp), None)
+                if lower is None or upper is None or upper[0] <= lower[0]:
+                    return None
+                fraction = (target_esp - lower[0]) / (upper[0] - lower[0])
+                values = tuple(
+                    low + fraction * (high - low)
+                    for low, high in zip(lower[1], upper[1])
+                )
+                return values, {
+                    "method": "linear_bracketed",
+                    "lower_esp_inwg": lower[0],
+                    "upper_esp_inwg": upper[0],
+                    "lower_source_values": list(lower[1]),
+                    "upper_source_values": list(upper[1]),
+                    "interpolation_fraction": fraction,
+                }
+
+            def aligned_operating_point(speed):
+                airflow_rows = self.repository.execute(f"""
+                    SELECT esp_inwg, airflow_cfm
+                    FROM {t_air}
+                    WHERE equipment_model_id=? AND fan_speed=?
+                    ORDER BY esp_inwg
+                """, (mid, speed)).fetchall()
+                outdoor_row = self.repository.execute(f"""
+                    SELECT outdoor_db_c
                     FROM {t_cool}
-                    WHERE equipment_model_id=? AND fan_speed='High'
+                    WHERE equipment_model_id=? AND fan_speed=?
+                      AND indoor_db_c=27 AND indoor_wb_c=19
+                      {anomaly_filter}
+                    ORDER BY (outdoor_db_c < ?), ABS(outdoor_db_c - ?)
+                    LIMIT 1
+                """, (mid, speed, request.outdoor_db_c - eps,
+                       request.outdoor_db_c)).fetchone()
+                if not airflow_rows or not outdoor_row:
+                    return None
+                selected_outdoor = float(outdoor_row[0])
+                cooling_rows = self.repository.execute(f"""
+                    SELECT esp_inwg, total_capacity_btuh, sensible_capacity_btuh
+                    FROM {t_cool}
+                    WHERE equipment_model_id=? AND fan_speed=?
+                      AND indoor_db_c=27 AND indoor_wb_c=19
+                      AND outdoor_db_c=?
+                      {anomaly_filter}
+                    ORDER BY esp_inwg
+                """, (mid, speed, selected_outdoor)).fetchall()
+                target_esp = float(request.required_esp or 0.0)
+                if target_esp <= 0.0:
+                    airflow_esps = [
+                        float(row[0]) for row in airflow_rows
+                        if row[0] is not None and math.isfinite(float(row[0]))
+                    ]
+                    cooling_esps = [
+                        float(row[0]) for row in cooling_rows
+                        if row[0] is not None and math.isfinite(float(row[0]))
+                    ]
+                    if not airflow_esps or not cooling_esps:
+                        return None
+                    target_esp = max(min(airflow_esps), min(cooling_esps))
+                airflow_result = interpolate_operating_value(
+                    airflow_rows, target_esp, (1,)
+                )
+                cooling_result = interpolate_operating_value(
+                    cooling_rows, target_esp, (1, 2)
+                )
+                if airflow_result is None or cooling_result is None:
+                    return None
+                airflow_values, airflow_evidence = airflow_result
+                cooling_values, cooling_evidence = cooling_result
+                evidence = {
+                    "status": "INTERPOLATED" if (
+                        airflow_evidence["method"] == "linear_bracketed"
+                        or cooling_evidence["method"] == "linear_bracketed"
+                    ) else "CATALOG_EXACT",
+                    "fan_speed": speed,
+                    "outdoor_db_c": selected_outdoor,
+                    "target_esp_inwg": target_esp,
+                    "airflow": {
+                        **airflow_evidence,
+                        "airflow_cfm": airflow_values[0],
+                    },
+                    "cooling": {
+                        **cooling_evidence,
+                        "total_capacity_btuh": cooling_values[0],
+                        "sensible_capacity_btuh": cooling_values[1],
+                    },
+                }
+                return (
+                    (cooling_values[0], cooling_values[1], target_esp),
+                    (target_esp, airflow_values[0]),
+                    evidence,
+                )
+
+            operating_point_evidence = None
+            aligned = aligned_operating_point(fan_to_use)
+            if aligned is None and fan_to_use != "High":
+                aligned = aligned_operating_point("High")
+                if aligned is not None:
+                    fan_to_use = "High"
+                    fan_fallback_reason = (
+                        f"{fan_fallback_reason}; aligned operating point fallback to High"
+                        if fan_fallback_reason else
+                        "aligned operating point fallback to High"
+                    )
+            if aligned is None:
+                cap_row = None
+                # Keep the independently published rows visible for diagnostics,
+                # but never combine their capacity/airflow as one operating point.
+                diagnostic_esp = float(request.required_esp or 0.0)
+                flow_row = self.repository.execute(f"""
+                    SELECT esp_inwg, airflow_cfm
+                    FROM {t_air}
+                    WHERE equipment_model_id=? AND fan_speed=?
+                    ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?)
+                    LIMIT 1
+                """, (mid, fan_to_use, diagnostic_esp - eps, diagnostic_esp)).fetchone()
+                cooling_diag_row = self.repository.execute(f"""
+                    SELECT esp_inwg
+                    FROM {t_cool}
+                    WHERE equipment_model_id=? AND fan_speed=?
                       AND indoor_db_c=27 AND indoor_wb_c=19
                       {anomaly_filter}
                     ORDER BY (outdoor_db_c < ?), ABS(outdoor_db_c - ?),
-                             (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
-                """, (mid, request.outdoor_db_c - eps, request.outdoor_db_c,
-                       request.required_esp - eps, request.required_esp)).fetchone()
-                if cap_row:
-                    fan_to_use = "High"
-            if not cap_row and has_anomaly_flag:
+                             ABS(esp_inwg - ?)
+                    LIMIT 1
+                """, (
+                    mid, fan_to_use, request.outdoor_db_c - eps,
+                    request.outdoor_db_c, diagnostic_esp,
+                )).fetchone()
+                cooling_diag_esp = (
+                    float(cooling_diag_row[0])
+                    if cooling_diag_row and cooling_diag_row[0] is not None else None
+                )
+            else:
+                cap_row, flow_row, operating_point_evidence = aligned
+                cooling_diag_esp = float(cap_row[2])
+            anomaly_excluded = False
+            if cap_row is None and has_anomaly_flag:
                 anomaly_excluded = self.repository.execute(f"""
                     SELECT 1 FROM {t_cool}
                     WHERE equipment_model_id=? AND fan_speed=?
@@ -140,12 +283,6 @@ class EquipmentSelectionEngine:
 
             cap = cap_row[0] if cap_row else rated_cap
             sens_cap = cap_row[1] if cap_row else 0
-            flow_row = self.repository.execute(f"""
-                SELECT esp_inwg, airflow_cfm FROM {t_air}
-                WHERE equipment_model_id=? AND fan_speed=?
-                ORDER BY (esp_inwg < ?), ABS(esp_inwg - ?) LIMIT 1
-            """, (mid, fan_to_use, request.required_esp - eps,
-                   request.required_esp)).fetchone()
             airflow_esp = (
                 float(flow_row[0])
                 if flow_row and flow_row[0] is not None else None
@@ -158,9 +295,17 @@ class EquipmentSelectionEngine:
                 "catalog_prefix": prefix, "fan_speed_requested": request.fan_speed,
                 "fan_speed_resolved": fan_to_use, "airflow_cfm": airflow_point,
                 "airflow_esp_inwg": airflow_esp,
-                "cooling_esp_inwg": (
-                    float(cap_row[2])
-                    if cap_row is not None and cap_row[2] is not None else None
+                "cooling_esp_inwg": cooling_diag_esp,
+                "operating_point_aligned": bool(
+                    cap_row is not None and flow_row is not None
+                    and math.isclose(float(flow_row[0]), float(cap_row[2]),
+                                     rel_tol=0.0, abs_tol=1e-6)
+                ),
+                "cooling_capacity_interpolation": (
+                    operating_point_evidence.get("cooling")
+                    if operating_point_evidence
+                    and operating_point_evidence.get("cooling", {}).get("method") == "linear_bracketed"
+                    else None
                 ),
                 "requested_esp_inwg": request.required_esp,
                 "airflow_source": f"{label} airflow-point table" if flow_row else "airflow point unavailable",
@@ -203,6 +348,10 @@ class EquipmentSelectionEngine:
                     f"(required {request.required_esp:.2f}) - verify"
                 )
             if request.required_esp > 0:
+                if cap_row is None or flow_row is None:
+                    reasons.append(
+                        "no common ESP operating point exists in both airflow and cooling tables"
+                    )
                 if maxesp is not None and maxesp < request.required_esp - eps:
                     reasons.append(f"ESP max {maxesp:.2f}")
                 if airflow_esp is None:
@@ -214,11 +363,11 @@ class EquipmentSelectionEngine:
                         f"airflow data only to {airflow_esp:.2f} in.wg "
                         f"(required {request.required_esp:.2f})"
                     )
-                if cap_row is None:
+                if cooling_diag_esp is None:
                     reasons.append(
                         "cooling operating point unavailable at required ESP"
                     )
-                elif cap_row[2] is None or cap_row[2] < request.required_esp - eps:
+                elif cooling_diag_esp < request.required_esp - eps:
                     reasons.append(
                         "cooling operating point below required ESP"
                     )
@@ -280,13 +429,16 @@ class EquipmentSelectionEngine:
             row = (ok, score, model, klass, cap, sens_cap, flow, power, indoor,
                    outdoor_model, indoor_dims, outdoor_dims, sound, fan_to_use,
                    heat_cap, "; ".join(reasons), label, eer, metadata)
-            results.append(self._result(row, mid, model, request))
+            results.append(self._result(row, mid, model, request, operating_point_evidence))
         return results
 
     @staticmethod
-    def _result(row, model_id, model, request):
+    def _result(row, model_id, model, request, operating_point_evidence=None):
+        source = dict(row[18] or {})
+        if operating_point_evidence is not None:
+            source["operating_point_evidence"] = operating_point_evidence
         return EquipmentSelectionResult(
             suitable=row[0], score=row[1], model_id=model_id, manufacturer=None,
             model_number=model, capacity=row[4], airflow=row[6], esp=request.required_esp,
-            catalog_id=request.catalog_label, source=row[18], legacy_row=row,
+            catalog_id=request.catalog_label, source=source, legacy_row=row,
         )

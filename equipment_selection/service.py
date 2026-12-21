@@ -43,6 +43,7 @@ from .compatibility import (
 from .models import EquipmentSelectionResult
 from .persistence import (
     ConfirmedSelection,
+    available_esp_evidence_is_valid,
     SelectionRevalidation,
     SelectionStaleness,
     utc_now,
@@ -335,22 +336,50 @@ class EquipmentSelectionService:
             "max_sound_dba": requirement.max_sound_dba,
             "application": requirement.application,
         }
+        operating_point_evidence = evaluation.provenance.get(
+            "operating_point_evidence"
+        )
+        evidence_status = (
+            str(operating_point_evidence.get("status") or "")
+            if isinstance(operating_point_evidence, Mapping) else ""
+        )
         available_esp_provenance = {
             "status": (
-                "VERIFIED_CATALOG_OPERATING_POINT"
-                if evaluation.available_esp_inwg is not None
+                "INTERPOLATED_CATALOG_OPERATING_POINT"
+                if evidence_status == "INTERPOLATED"
+                else "VERIFIED_CATALOG_OPERATING_POINT"
+                if evidence_status == "CATALOG_EXACT"
+                and evaluation.available_esp_inwg is not None
                 and evaluation.catalog_airflow_cfm is not None
                 else "UNAVAILABLE"
             ),
-            "source": "selected catalog airflow operating point",
+            "source": "selected catalog airflow and cooling operating point",
             "value_inwg": evaluation.available_esp_inwg,
             "airflow_cfm": evaluation.catalog_airflow_cfm,
+            "operating_point_evidence": (
+                dict(operating_point_evidence)
+                if isinstance(operating_point_evidence, Mapping) else None
+            ),
             "catalog_id": evaluation.catalog_id,
             "catalog_version": evaluation.catalog_version,
             "catalog_sha256": str(
                 evaluation.provenance.get("catalog_sha256", "")
             ),
         }
+        available_esp_value = (
+            evaluation.available_esp_inwg
+            if available_esp_evidence_is_valid(
+                evaluation.available_esp_inwg, available_esp_provenance
+            )
+            else None
+        )
+        if not available_esp_evidence_is_valid(
+            evaluation.available_esp_inwg, available_esp_provenance
+        ):
+            available_esp_provenance["status"] = "UNAVAILABLE"
+            available_esp_provenance["value_inwg"] = None
+            available_esp_provenance["airflow_cfm"] = None
+            available_esp_provenance["operating_point_evidence"] = None
         required_esp_source = dict(
             requirement.provenance.get("required_esp") or {}
         )
@@ -387,7 +416,7 @@ class EquipmentSelectionService:
             catalog_sensible_capacity_btuh=evaluation.catalog_sensible_capacity_btuh,
             catalog_airflow_cfm=evaluation.catalog_airflow_cfm,
             catalog_max_esp_inwg=evaluation.catalog_max_esp_inwg,
-            available_esp_inwg=evaluation.available_esp_inwg,
+            available_esp_inwg=available_esp_value,
             status=str(evaluation.status),
             warnings=tuple(evaluation.warnings),
             ranking_explanation=evaluation.ranking_explanation,

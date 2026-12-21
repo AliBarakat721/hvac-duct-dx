@@ -36,6 +36,8 @@ class PressureComponentType(StrEnum):
 
 
 class PressureDataSource(StrEnum):
+    UNKNOWN = "UNKNOWN"
+    USER_PROVIDED = "USER_PROVIDED"
     CALCULATED = "CALCULATED"
     MANUFACTURER = "MANUFACTURER"
     MEASURED = "MEASURED"
@@ -100,6 +102,9 @@ class FanPressureInput:
     # Deprecated compatibility field; it is never trusted as inventory evidence.
     known_components_complete: bool = False
     boundary_inventory: FanBoundaryInventory | None = None
+    equipment_contributions: tuple[PressureContribution, ...] = ()
+    supply_design_airflow_cfm: float | None = None
+    return_design_airflow_cfm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -148,3 +153,5 @@ class FanPressureResult:
     lines: tuple[PressureBudgetLine, ...]
     diagnostics: tuple[FanPressureDiagnostic, ...]
     assumptions: tuple[str, ...]
+    equipment_pressure_loss_inwg: float | None = None
+    return_design_airflow_cfm: float | None = None

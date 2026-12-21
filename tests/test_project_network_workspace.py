@@ -561,3 +561,59 @@ def test_flat_p4_fitting_results_render_saved_ashrae_provenance(monkeypatch, qap
         assert "ASHRAE Duct Fitting Database" in details
     finally:
         widget.close()
+
+
+def test_mapped_return_terminal_pressure_edit_emits_source_reference_and_revision(monkeypatch, qapp):
+    from PySide6.QtWidgets import QInputDialog
+    from duct_design.project_network_workspace import ProjectNetworkWorkspace
+
+    monkeypatch.setattr(QInputDialog, "getDouble", staticmethod(lambda *_a, **_k: (0.15, True)))
+    monkeypatch.setattr(QInputDialog, "getItem", staticmethod(lambda *_a, **_k: ("MANUFACTURER", True)))
+    text_values = iter([("Return grille catalog page 14", True), ("rev-2", True)])
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *_a, **_k: next(text_values)))
+    widget = ProjectNetworkWorkspace()
+    requests = []
+    widget.return_pressure_edit_requested.connect(
+        lambda *args: requests.append(args)
+    )
+    try:
+        widget.set_project_state({
+            "networks": {
+                "RET-1": {
+                    "system_id": "SYS-1",
+                    "network": {
+                        "network_id": "RET-1",
+                        "network_type": "RETURN",
+                        "nodes": [{"node_id": "N1", "node_type": "TERMINAL"}],
+                        "segments": [],
+                        "terminals": [{
+                            "terminal_id": "TR-1",
+                            "node_id": "N1",
+                            "room_id": "ROOM-1",
+                            "required_airflow_cfm": 350.0,
+                        }],
+                    },
+                    "result_snapshot": {"dependency_status": "CURRENT"},
+                },
+            },
+            "return_terminals": [{
+                "return_grille_id": "RG-1",
+                "project_room_id": "ROOM-1",
+                "system_id": "SYS-1",
+                "return_airflow": 350.0,
+                "return_airflow_cfm": 350.0,
+                "return_airflow_unit": "CFM",
+                "network_id": "RET-1",
+                "terminal_id": "TR-1",
+            }],
+        })
+        return_item = widget.network_tree.topLevelItem(0).child(5).child(0)
+        widget.network_tree.setCurrentItem(return_item)
+        assert widget.edit_return_pressure_button.isEnabled()
+        widget.edit_return_pressure_button.click()
+        assert requests == [(
+            "SYS-1", "RG-1", 0.15, "MANUFACTURER",
+            "Return grille catalog page 14", "rev-2",
+        )]
+    finally:
+        widget.close()

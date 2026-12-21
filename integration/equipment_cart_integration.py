@@ -637,7 +637,7 @@ def confirm_equipment_selection(
             "fan_speed_resolved": fan_speed,
             "esp": esp_val,
             "esp_provenance": (
-                "VERIFIED_CATALOG_OPERATING_POINT"
+                str((selection.available_esp_provenance or {}).get("status") or "")
                 if available_esp is not None
                 else "UNAVAILABLE"
             ),
