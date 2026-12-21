@@ -29,12 +29,14 @@
       "text_layer_chars": 0,
       "transcription_status": "partial_row_level_transcription",
       "transcribed_pdf_pages": [
-        9
+        9,
+        17
       ],
       "transcribed_printed_pages": [
-        7
+        7,
+        15
       ],
-      "transcribed_operating_points": 45
+      "transcribed_operating_points": 85
     },
     {
       "filename": "02  ROUND CEILLING DIFFUSER.pdf",
