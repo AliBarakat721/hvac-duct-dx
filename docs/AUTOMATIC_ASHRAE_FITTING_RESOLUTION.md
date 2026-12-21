@@ -96,6 +96,16 @@ Use the resulting `RoutedCadPackage.fitting_inputs` tuple as the `fittings=`
 argument to `run_integrated_duct_network()` only after the package property
 confirms that the entire schedule is calculable.
 
+## Schedule export and incomplete networks
+
+The fitting-schedule CSV includes both topology status and resolver status,
+message, ASHRAE key, coefficient, pressure loss, and applicability status.
+When automatic resolution was not requested, the resolution status is
+`NOT_RUN`. Unresolved tees, transitions, and unsupported families remain
+visible as unresolved; the export never labels them as calculated. Partial or
+identity-mismatched resolution sets are rejected rather than exported as if
+complete.
+
 ## Known source limitations
 
 The supplied database snapshot is v4.0.0. The source audit found 33 incomplete
