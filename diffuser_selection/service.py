@@ -156,7 +156,6 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
             "source_printed_page": source.get("printed_page"),
             "source_table_id": source.get("table_id"),
             "source_row_id": source.get("row_id"),
-            "source_pdf_sha256": source.get("pdf_sha256"),
             "automatic_selection_approved": point.get("automatic_selection_approved") is True,
             "raw_values": dict(point.get("raw_values") or {}),
             "source_notes": point.get("notes"),
