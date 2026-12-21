@@ -338,9 +338,6 @@ class EquipmentSelectionService:
         airflow_source_status = str(
             evaluation.provenance.get("airflow_provenance") or ""
         ).strip().casefold()
-        point_reconciled = (
-            evaluation.provenance.get("operating_point_reconciled") is True
-        )
         manufacturer_point_approved = (
             evaluation.provenance.get("manufacturer_operating_point_approved") is True
         )
@@ -352,7 +349,6 @@ class EquipmentSelectionService:
             evaluation.available_esp_inwg is not None
             and evaluation.catalog_airflow_cfm is not None
             and airflow_source_status == "verified"
-            and point_reconciled
             and manufacturer_point_approved
             and has_traceable_catalog
         )
@@ -371,13 +367,13 @@ class EquipmentSelectionService:
             "source": "selected catalog airflow operating point",
             "value_inwg": evaluation.available_esp_inwg,
             "airflow_cfm": evaluation.catalog_airflow_cfm,
+            "airflow_esp_inwg": evaluation.available_esp_inwg,
             "cooling_esp_inwg": evaluation.provenance.get("cooling_esp_inwg"),
             "airflow_provenance": airflow_source_status or "missing",
-            "operating_point_reconciled": point_reconciled,
             "manufacturer_operating_point_approved": manufacturer_point_approved,
             "verification_reason": (
                 None if verified_operating_point else
-                "Manufacturer approval, matching airflow/cooling ESP, and traceable source evidence are all required."
+                "Manufacturer approval and traceable source evidence are required before this airflow-table ESP can be used as verified fan capability."
             ),
             "catalog_id": evaluation.catalog_id,
             "catalog_version": evaluation.catalog_version,
