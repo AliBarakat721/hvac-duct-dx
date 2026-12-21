@@ -44,6 +44,8 @@ class FittingScheduleEntry:
     outlet_width_in: float | None
     outlet_height_in: float | None
     status: str = "PRELIMINARY_REQUIRES_ENGINEERING_SELECTION"
+    inlet_shape: str = "RECTANGULAR"
+    outlet_shape: str = "RECTANGULAR"
 
 
 @dataclass(frozen=True)
@@ -298,7 +300,7 @@ def build_routed_cad_package(
                 schedule.append(FittingScheduleEntry(
                     fitting_id=f"{routed_network.network_id}:{route.segment_id}:ELBOW:{bend_index}",
                     network_id=routed_network.network_id,
-                    fitting_type="ELBOW_90_RECTANGULAR",
+                    fitting_type=f"ELBOW_90_{source_segment.duct_shape}",
                     node_id=None,
                     segment_id=route.segment_id,
                     connected_segment_ids=(route.segment_id,),
@@ -307,6 +309,8 @@ def build_routed_cad_package(
                     inlet_height_in=height_in,
                     outlet_width_in=width_in,
                     outlet_height_in=height_in,
+                    inlet_shape=source_segment.duct_shape,
+                    outlet_shape=source_segment.duct_shape,
                 ))
 
         # Derive junction fittings only from the explicit P4 graph.
@@ -351,7 +355,10 @@ def build_routed_cad_package(
                     schedule.append(FittingScheduleEntry(
                         fitting_id=f"{routed_network.network_id}:{node_id}:TRANSITION",
                         network_id=routed_network.network_id,
-                        fitting_type="RECTANGULAR_TRANSITION",
+                        fitting_type=(
+                            f"{source_segments[inlet_id].duct_shape}_TO_"
+                            f"{source_segments[outlet_id].duct_shape}_TRANSITION"
+                        ),
                         node_id=node_id,
                         segment_id=None,
                         connected_segment_ids=unique,
@@ -361,6 +368,8 @@ def build_routed_cad_package(
                         outlet_width_in=outlet_size[0],
                         outlet_height_in=outlet_size[1],
                         status=status,
+                        inlet_shape=source_segments[inlet_id].duct_shape,
+                        outlet_shape=source_segments[outlet_id].duct_shape,
                     ))
             elif len(unique) >= 3:
                 run_id = max(
@@ -378,8 +387,11 @@ def build_routed_cad_package(
                     fitting_id=f"{routed_network.network_id}:{node_id}:TEE",
                     network_id=routed_network.network_id,
                     fitting_type=(
-                        "RECTANGULAR_TEE" if len(unique) == 3
-                        else "UNSUPPORTED_MULTI_PORT_JUNCTION"
+                        (
+                            f"{source_segments[run_id].duct_shape}_TEE"
+                            if all(source_segments[item].duct_shape == source_segments[run_id].duct_shape for item in branch_ids)
+                            else "MIXED_SHAPE_TEE"
+                        ) if len(unique) == 3 else "UNSUPPORTED_MULTI_PORT_JUNCTION"
                     ),
                     node_id=node_id,
                     segment_id=None,
@@ -389,6 +401,8 @@ def build_routed_cad_package(
                     inlet_height_in=run_size[1],
                     outlet_width_in=branch_size[0],
                     outlet_height_in=branch_size[1],
+                    inlet_shape=source_segments[run_id].duct_shape,
+                    outlet_shape=source_segments[branch_ids[0]].duct_shape,
                     status=(
                         "PRELIMINARY_REQUIRES_BRANCH_ORIENTATION_AND_LOSS_SELECTION"
                         if (
@@ -433,7 +447,7 @@ def write_fitting_schedule_csv(
         "fitting_id", "network_id", "fitting_type", "node_id", "segment_id",
         "connected_segment_ids", "location_x_m", "location_y_m",
         "inlet_width_in", "inlet_height_in", "outlet_width_in",
-        "outlet_height_in", "status",
+        "outlet_height_in", "inlet_shape", "outlet_shape", "status",
     )
     with path.open(mode, encoding="utf-8-sig", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
@@ -452,6 +466,8 @@ def write_fitting_schedule_csv(
                 "inlet_height_in": item.inlet_height_in,
                 "outlet_width_in": item.outlet_width_in,
                 "outlet_height_in": item.outlet_height_in,
+                "inlet_shape": item.inlet_shape,
+                "outlet_shape": item.outlet_shape,
                 "status": item.status,
             })
     return path
