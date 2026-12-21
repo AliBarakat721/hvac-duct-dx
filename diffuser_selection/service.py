@@ -245,6 +245,18 @@ def _operating_point_quality_issues(
     return tuple(issues)
 
 
+def _has_duplicate_operating_flows(records: Iterable[Mapping[str, Any]]) -> bool:
+    """Reject a curve whose same-flow rows are ambiguous after curve partitioning."""
+    flows = sorted(
+        flow for record in records
+        if (flow := _number(record.get("airflow_cfm"))) is not None and flow > 0
+    )
+    return any(
+        math.isclose(left, right, rel_tol=0.0, abs_tol=1e-9)
+        for left, right in zip(flows, flows[1:])
+    )
+
+
 def _operating_point_at_flow(
     records: Iterable[Mapping[str, Any]], target_cfm: float,
 ) -> tuple[dict[str, Any], float, float, float, tuple[Mapping[str, Any], ...]] | None:
@@ -439,6 +451,13 @@ class DiffuserSelectionService:
                 )
                 curves.setdefault(key, []).append(record)
             for curve in curves.values():
+                if _has_duplicate_operating_flows(curve):
+                    model = str(curve[0].get("model_id") or "unknown model")
+                    quality_rejections.add(
+                        f"{model}: duplicate airflow operating points remain "
+                        "ambiguous within one source/variant curve"
+                    )
+                    continue
                 for quantity in range(request.quantity, max_quantity + 1):
                     per_diffuser = request.room_airflow_cfm / quantity
                     operating_point = _operating_point_at_flow(curve, per_diffuser)
