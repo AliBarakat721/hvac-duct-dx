@@ -19,6 +19,146 @@ from typing import Any, Mapping
 
 SELECTION_SCHEMA_VERSION = 2
 
+def available_esp_evidence_is_valid(value: Any, provenance: Mapping[str, Any] | None) -> bool:
+    """Validate exact or bracket-interpolated catalog ESP evidence.
+
+    Interpolated operating points are accepted only when both airflow and
+    cooling values are traceable to exact catalog rows or finite bracketing
+    rows at one shared target ESP. No extrapolated values are accepted.
+    """
+    import math
+    import re
+
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(float(value))
+        or float(value) < 0
+        or not isinstance(provenance, Mapping)
+    ):
+        return False
+    try:
+        recorded = float(provenance.get("value_inwg"))
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if not math.isclose(recorded, float(value), rel_tol=0.0, abs_tol=1e-9):
+        return False
+    if not all(
+        isinstance(provenance.get(key), str) and provenance.get(key, "").strip()
+        for key in ("source", "catalog_id", "catalog_version")
+    ):
+        return False
+    digest = provenance.get("catalog_sha256")
+    if not isinstance(digest, str) or re.fullmatch(r"[0-9a-fA-F]{64}", digest) is None:
+        return False
+
+    status = provenance.get("status")
+    if status == "VERIFIED_CATALOG_OPERATING_POINT":
+        # Legacy exact catalog records remain valid without the newer detail object.
+        evidence = provenance.get("operating_point_evidence")
+        if evidence is None:
+            return True
+        if not isinstance(evidence, Mapping):
+            return False
+        return (
+            evidence.get("status") == "CATALOG_EXACT"
+            and _valid_operating_point_detail(evidence, float(value))
+        )
+    if status != "INTERPOLATED_CATALOG_OPERATING_POINT":
+        return False
+    evidence = provenance.get("operating_point_evidence")
+    return (
+        isinstance(evidence, Mapping)
+        and evidence.get("status") == "INTERPOLATED"
+        and _valid_operating_point_detail(evidence, float(value))
+    )
+
+
+def _valid_operating_point_detail(evidence: Mapping[str, Any], target_esp: float) -> bool:
+    import math
+
+    try:
+        target = float(evidence.get("target_esp_inwg"))
+        outdoor = float(evidence.get("outdoor_db_c"))
+    except (TypeError, ValueError, OverflowError):
+        return False
+    if (
+        not math.isclose(target, target_esp, rel_tol=0.0, abs_tol=1e-9)
+        or not math.isfinite(outdoor)
+        or not isinstance(evidence.get("fan_speed"), str)
+        or not evidence.get("fan_speed", "").strip()
+    ):
+        return False
+
+    def valid_table(table: Any, value_key: str, count: int) -> bool:
+        if not isinstance(table, Mapping):
+            return False
+        method = table.get("method")
+        try:
+            lower = float(table.get("lower_esp_inwg"))
+            upper = float(table.get("upper_esp_inwg"))
+            result = float(table.get(value_key))
+        except (TypeError, ValueError, OverflowError):
+            return False
+        if not all(math.isfinite(v) for v in (lower, upper, result)):
+            return False
+        if method == "catalog_exact":
+            source_values = table.get("source_values")
+            return (
+                math.isclose(lower, target, rel_tol=0.0, abs_tol=1e-6)
+                and math.isclose(upper, target, rel_tol=0.0, abs_tol=1e-6)
+                and isinstance(source_values, (list, tuple))
+                and len(source_values) == count
+                and all(
+                    isinstance(v, (int, float)) and not isinstance(v, bool)
+                    and math.isfinite(float(v)) for v in source_values
+                )
+            )
+        if method == "linear_bracketed":
+            low_values = table.get("lower_source_values")
+            high_values = table.get("upper_source_values")
+            try:
+                fraction = float(table.get("interpolation_fraction"))
+            except (TypeError, ValueError, OverflowError):
+                return False
+            return (
+                lower < target < upper
+                and upper > lower
+                and 0.0 < fraction < 1.0
+                and math.isclose(
+                    fraction, (target - lower) / (upper - lower),
+                    rel_tol=1e-9, abs_tol=1e-9,
+                )
+                and isinstance(low_values, (list, tuple))
+                and isinstance(high_values, (list, tuple))
+                and len(low_values) == count
+                and len(high_values) == count
+                and all(
+                    isinstance(v, (int, float)) and not isinstance(v, bool)
+                    and math.isfinite(float(v))
+                    for v in (*low_values, *high_values)
+                )
+            )
+        return False
+
+    airflow = evidence.get("airflow")
+    cooling = evidence.get("cooling")
+    try:
+        airflow_value = float(airflow.get("airflow_cfm")) if isinstance(airflow, Mapping) else math.nan
+        total_capacity = float(cooling.get("total_capacity_btuh")) if isinstance(cooling, Mapping) else math.nan
+        sensible_capacity = float(cooling.get("sensible_capacity_btuh")) if isinstance(cooling, Mapping) else math.nan
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return (
+        math.isfinite(airflow_value) and airflow_value > 0
+        and math.isfinite(total_capacity) and total_capacity > 0
+        and math.isfinite(sensible_capacity) and sensible_capacity >= 0
+        and valid_table(airflow, "airflow_cfm", 1)
+        and valid_table(cooling, "total_capacity_btuh", 2)
+    )
+
+
+
 
 class SelectionStaleness(StrEnum):
     """Why a saved selection may need attention."""
@@ -153,10 +293,9 @@ class ConfirmedSelection:
             "rated_airflow_cfm": self.catalog_airflow_cfm,
             "available_esp_inwg": (
                 self.available_esp_inwg
-                if self.available_esp_provenance.get("status")
-                == "VERIFIED_CATALOG_OPERATING_POINT"
-                and self.available_esp_provenance.get("value_inwg")
-                == self.available_esp_inwg
+                if available_esp_evidence_is_valid(
+                    self.available_esp_inwg, self.available_esp_provenance
+                )
                 else None
             ),
             "available_esp_provenance": dict(self.available_esp_provenance),
