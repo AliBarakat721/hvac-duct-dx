@@ -413,7 +413,6 @@ def test_2026_catalog_is_registered_pending_but_disabled_for_selection():
     from catalog.existing import bootstrap_registry
     from catalog.registry import (
         STATUS_PENDING,
-        VALIDATION_UNVERIFIED,
         VALIDATION_VALID,
         CatalogRegistry,
     )
