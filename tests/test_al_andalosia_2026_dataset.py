@@ -166,3 +166,33 @@ def test_al_andalosia_adapter_preserves_2026_family_fields_as_extensions():
     assert record.extensions["al_andalosia:throw_terminal_velocity"] == 0.25
     assert record.values["source_page"] == 15
     assert adapter.validate(record) == []
+
+
+def test_packaged_2026_catalog_manifest_is_complete_and_valid():
+    from catalog.al_andalosia_2026 import (
+        load_packaged_catalog,
+        validate_packaged_catalog,
+    )
+
+    dataset, manifest = load_packaged_catalog()
+    assert manifest["source_archive"]["pdf_count"] == 34
+    assert len(manifest["source_documents"]) == 34
+    assert all(len(item["sha256"]) == 64 for item in manifest["source_documents"])
+    assert validate_packaged_catalog() == []
+    assert dataset["automatic_selection_approved"] is False
+
+
+def test_2026_adapter_path_is_separate_from_legacy_catalog_rows():
+    from catalog.adapters.al_andalosia import AlAndalosiaAdapter
+    from catalog.adapters.base import AdapterContext
+
+    adapter = AlAndalosiaAdapter()
+    context = AdapterContext(
+        catalog_id="al_andalosia_air_outlets_2026",
+        catalog_name="Al-Andalosia 2026",
+        catalog_version="2026-12-21",
+        source_document="2026 bundle",
+    )
+
+    assert adapter.canonical_2026_records(context) == []
+    assert adapter.catalog_rows()  # the legacy source remains available
