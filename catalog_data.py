@@ -1,4 +1,4 @@
-"""Al-Andalosia catalog tables from diffuser.pdf.
+"""Al-Andalosia catalog tables transcribed from public catalogue reproductions.
 Circular supply/return performance is on printed pp.6-7, 4SCD on p.11,
 and 3SCD on p.14. The calculator arrays remain a legacy representation;
 see diffuser_catalog_records.py for source-traceable normalized records.
