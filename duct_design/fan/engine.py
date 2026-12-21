@@ -114,7 +114,6 @@ def pressure_path_from_critical_path(
     if (
         terminal_path is not None
         and terminal_path.terminal_pressure_loss_inwg is not None
-        and terminal_path.terminal_pressure_loss_inwg > 0
     ):
         terminal_airflow_cfm = airflow_cfm
         if terminal_path.segment_losses:
