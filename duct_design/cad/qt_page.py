@@ -652,7 +652,8 @@ class CadIntegrationPage(QWidget):
             raise ValueError("Select a system before synchronizing CAD rooms.")
         identity = self._cad_identity()
         from integration.cad_room_synchronization import (
-            CadRoomMapping, CadRoomSynchronization, synchronize_cad_rooms,
+            CadRoomMapping, CadRoomSynchronization, ceiling_height_from_cad_row,
+            synchronize_cad_rooms,
         )
 
         assignment_by_source = {
@@ -681,12 +682,18 @@ class CadIntegrationPage(QWidget):
             aliases[source_id] = canonical_id
             aliases[str(row.get("room_id") or source_id)] = canonical_id
             name = str(row.get("name") or f"CAD Room {source_id}").strip()
+            ceiling_height_m = ceiling_height_from_cad_row(row)
             normalized = dict(row)
             normalized.update({
                 "cad_room_id": source_id,
                 "canonical_room_id": canonical_id,
                 "room_id": canonical_id,
                 "name": name,
+                "height_m": ceiling_height_m,
+                "ceiling_height_status": "missing" if ceiling_height_m is None else "source_provided",
+                "missing_engineering_fields": (
+                    ["ceiling_height_m"] if ceiling_height_m is None else []
+                ),
             })
             normalized_rows.append(normalized)
             mappings.append(CadRoomMapping(
@@ -697,8 +704,12 @@ class CadIntegrationPage(QWidget):
                 source_entity_handles=(str(row["handle"]),),
                 source_identifiers={"cad_room_handle": str(row["handle"])},
                 source_layers=(),
-                ceiling_height_m=float(row.get("height_m", 3.0)),
-                metadata={"cad_room_area_m2": assignment.get("area_m2")},
+                ceiling_height_m=ceiling_height_m,
+                metadata={
+                    "cad_room_area_m2": assignment.get("area_m2"),
+                    "ceiling_height_status": "missing" if ceiling_height_m is None else "source_provided",
+                    "missing_engineering_fields": ["ceiling_height_m"] if ceiling_height_m is None else [],
+                },
             ))
         result = synchronize_cad_rooms(
             CadRoomSynchronization(
