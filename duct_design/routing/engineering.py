@@ -23,9 +23,20 @@ from duct_design.routing.project_adapter import RoutedNetwork
 
 
 def _has_verified_esp_provenance(value: object, provenance: object) -> bool:
-    return available_esp_evidence_is_valid(
+    if not available_esp_evidence_is_valid(
         value,
         provenance if isinstance(provenance, Mapping) else None,
+    ):
+        return False
+    return (
+        isinstance(provenance, Mapping)
+        and all(
+            isinstance(provenance.get(key), str)
+            and bool(provenance.get(key, "").strip())
+            for key in ("source", "catalog_id", "catalog_version")
+        )
+        and isinstance(provenance.get("catalog_sha256"), str)
+        and re.fullmatch(r"[0-9a-fA-F]{64}", provenance["catalog_sha256"]) is not None
     )
 
 
