@@ -87,7 +87,46 @@ class RoutedCadPackage:
         if unresolved:
             details = "; ".join(f"{item.fitting_id}: {item.status} - {item.message}" for item in unresolved)
             raise ValueError("Fitting schedule is not fully calculable: " + details)
-        return tuple(item.fitting_input for item in resolutions if item.fitting_input is not None)
+        from duct_design.fitting.models import FittingInput, ReferenceVelocity
+
+        resolved_inputs = []
+        for entry, resolution in zip(entries, resolutions, strict=True):
+            fitting_input = resolution.fitting_input
+            if not isinstance(fitting_input, FittingInput):
+                raise ValueError(f"Fitting {entry.fitting_id!r} does not contain a typed FittingInput.")
+            if fitting_input.fitting_id != entry.fitting_id:
+                raise ValueError(
+                    f"Typed fitting identity {fitting_input.fitting_id!r} does not match "
+                    f"schedule identity {entry.fitting_id!r}."
+                )
+            if fitting_input.segment_id not in entry.connected_segment_ids:
+                raise ValueError(
+                    f"Fitting {entry.fitting_id!r} references segment {fitting_input.segment_id!r} "
+                    "outside its scheduled connected-segment inventory."
+                )
+            if entry.segment_id is not None:
+                expected_segment_id = entry.segment_id
+            else:
+                reference = ReferenceVelocity(fitting_input.coefficient.reference_velocity)
+                expected_segment_id = {
+                    ReferenceVelocity.INLET: entry.inlet_segment_id,
+                    ReferenceVelocity.STRAIGHT_THROUGH: entry.inlet_segment_id,
+                    ReferenceVelocity.OUTLET: entry.outlet_segment_id,
+                    ReferenceVelocity.BRANCH: entry.branch_segment_id,
+                    ReferenceVelocity.USER_DEFINED: fitting_input.segment_id,
+                }[reference]
+            if not expected_segment_id:
+                raise ValueError(
+                    f"Fitting {entry.fitting_id!r} has no explicit segment identity for "
+                    f"ReferenceVelocity={fitting_input.coefficient.reference_velocity}."
+                )
+            if fitting_input.segment_id != expected_segment_id:
+                raise ValueError(
+                    f"Fitting {entry.fitting_id!r} uses segment {fitting_input.segment_id!r}, "
+                    f"but scheduled ReferenceVelocity requires segment {expected_segment_id!r}."
+                )
+            resolved_inputs.append(fitting_input)
+        return tuple(resolved_inputs)
 
     @property
     def fitting_inputs(self) -> tuple[Any, ...]:
