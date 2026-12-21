@@ -872,7 +872,7 @@ class DuctDesignTab(QWidget):
         fan = result.fan_result
         fan_text = f"Fan pressure: {fan.status.value}" if fan else "Fan pressure: unavailable for this network type or incomplete critical path"
         if fan and fan.fan_total_pressure_inwg is None:
-            fan_text += " (boundary velocities/required inputs missing; no zero default applied)"
+            fan_text += " (required boundary or inventory evidence missing; no zero default applied)"
         self.engineering_status.setText(
             f"{result.network_result.network_type.value} {result.network_result.network_id}: "
             f"{result.network_result.calculated_airflow_cfm:g} CFM; "
