@@ -101,6 +101,9 @@ class DuctTerminal:
     required_airflow_cfm: float
     room_id: str | None = None
     pressure_loss_inwg: float | None = None
+    pressure_loss_data_source: str | None = None
+    pressure_loss_source_reference: str | None = None
+    pressure_loss_source_revision: str | None = None
 
 
 @dataclass(frozen=True)
