@@ -1,0 +1,102 @@
+import os
+
+import pytest
+
+pytest.importorskip("PySide6")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+def _options():
+    equipment = [{
+        "equipment_id": "EQ-1",
+        "system_id": "SYS-1",
+        "model": "IDU-24",
+        "equipment_airflow_cfm": 900.0,
+        "selection_id": "SEL-1",
+        "indoor_unit_id": "IDU-1",
+    }]
+    rooms = [{
+        "project_room_id": "ROOM-1",
+        "system_id": "SYS-1",
+        "name": "Office",
+        "required_airflow_cfm": 420.0,
+        "room_source": "CAD",
+        "hap_source": "HAP-ROOM-1",
+    }]
+    return equipment, rooms
+
+
+def test_allocation_dialog_adds_explicit_cfm_with_hap_requirement(qapp):
+    from duct_design.airflow_allocation_dialog import AirflowAllocationDialog
+
+    equipment, rooms = _options()
+    dialog = AirflowAllocationDialog(equipment, rooms)
+    try:
+        assert dialog.room_combo.count() == 1
+        assert dialog.room_combo.itemData(0) == "ROOM-1"
+        assert "420.00 CFM" in dialog.required_label.text()
+        dialog.airflow_spin.setValue(400.0)
+        dialog.add_button.click()
+
+        assert len(dialog.allocations) == 1
+        record = dialog.allocations[0]
+        assert record["equipment_id"] == "EQ-1"
+        assert record["project_room_id"] == "ROOM-1"
+        assert record["system_id"] == "SYS-1"
+        assert record["allocated_airflow"] == pytest.approx(400.0)
+        assert record["room_required_airflow_cfm"] == pytest.approx(420.0)
+        assert record["confirmed_selection_id"] == "SEL-1"
+        assert record["indoor_unit_id"] == "IDU-1"
+        assert record["provenance"]["hap_source"] == "HAP-ROOM-1"
+    finally:
+        dialog.close()
+
+
+def test_allocation_dialog_updates_existing_pair_without_duplicate(qapp):
+    from duct_design.airflow_allocation_dialog import AirflowAllocationDialog
+
+    equipment, rooms = _options()
+    existing = [{
+        "equipment_id": "EQ-1",
+        "project_room_id": "ROOM-1",
+        "allocated_airflow": 400.0,
+        "airflow_unit": "CFM",
+        "system_id": "SYS-1",
+        "allocation_revision": 2,
+        "room_required_airflow_cfm": 420.0,
+    }]
+    dialog = AirflowAllocationDialog(equipment, rooms, existing)
+    try:
+        dialog.table.selectRow(0)
+        dialog.airflow_spin.setValue(410.0)
+        dialog.add_button.click()
+        assert len(dialog.allocations) == 1
+        assert dialog.allocations[0]["allocated_airflow"] == pytest.approx(410.0)
+        assert dialog.allocations[0]["allocation_revision"] == 3
+    finally:
+        dialog.close()
+
+
+def test_allocation_dialog_does_not_offer_rooms_from_other_system(qapp):
+    from duct_design.airflow_allocation_dialog import AirflowAllocationDialog
+
+    equipment, rooms = _options()
+    rooms.append({
+        "project_room_id": "ROOM-2",
+        "system_id": "SYS-2",
+        "name": "Other system room",
+        "required_airflow_cfm": 300.0,
+    })
+    dialog = AirflowAllocationDialog(equipment, rooms)
+    try:
+        assert dialog.room_combo.count() == 1
+        assert dialog.room_combo.itemData(0) == "ROOM-1"
+    finally:
+        dialog.close()
