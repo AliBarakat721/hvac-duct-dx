@@ -349,18 +349,29 @@ def validate_multi_room_allocations(
                     rel for rel in project_relationships.for_indoor_unit(str(indoor_id))
                     if rel.relationship_type is RelationshipType.ROOM_INDOOR_UNIT
                 ]
-                linked_rooms = [
-                    rel.room_id for rel in all_room_links
-                    if rel.status is RelationshipStatus.RESOLVED
-                    and rel.room_id
-                    and (not meta.get("system_id") or rel.system_id == meta.get("system_id"))
-                ]
-                if not linked_rooms:
+                if not all_room_links:
                     add_diag(
                         "missing_confirmed_room_relationship", eq_id, None, indoor_id,
-                        "The confirmed Indoor Unit has no resolved canonical ROOM_INDOOR_UNIT relationship.",
+                        "The confirmed Indoor Unit has no canonical ROOM_INDOOR_UNIT relationship.",
                         "Resolve the Indoor Unit to every canonical room it serves before airflow allocation.",
                     )
+                for rel in all_room_links:
+                    if rel.status is not RelationshipStatus.RESOLVED:
+                        add_diag(
+                            "stale_equipment_relationship", eq_id, rel.room_id, rel.relationship_id,
+                            f"Confirmed room relationship {rel.relationship_id!r} is {rel.status.value}.",
+                            "Re-resolve every Indoor Unit to canonical room relationship before allocating airflow.",
+                        )
+                    if meta.get("system_id") and rel.system_id != meta.get("system_id"):
+                        add_diag(
+                            "equipment_system_mismatch", eq_id, rel.room_id, rel.system_id,
+                            f"Indoor Unit relationship system {rel.system_id!r} does not match equipment system {meta.get('system_id')!r}.",
+                            "Correct the confirmed equipment-to-room system relationship.",
+                        )
+                linked_rooms = [
+                    rel.room_id for rel in all_room_links
+                    if rel.room_id and (not meta.get("system_id") or rel.system_id == meta.get("system_id"))
+                ]
         if not linked_rooms:
             linked_rooms = list(meta.get("served_room_ids") or ())
         if linked_rooms:
