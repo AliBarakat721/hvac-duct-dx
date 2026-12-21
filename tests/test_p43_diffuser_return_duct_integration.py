@@ -60,13 +60,13 @@ def _run_room_diffuser_selection(*args, **kwargs):
     return _run_room_diffuser_selection_impl(*args, **kwargs)
 
 
-def test_missing_canonical_ceiling_height_never_creates_partial_3d_dimensions():
+def test_missing_canonical_ceiling_height_preserves_only_horizontal_dimensions():
     room = SimpleNamespace(
         exterior_polygon_m=((0.0, 0.0), (5.0, 0.0), (5.0, 4.0), (0.0, 4.0)),
         ceiling_height_m=None,
     )
     dimensions, mounting_height = _canonical_room_dimensions(room, "ROOM-1")
-    assert dimensions is None
+    assert dimensions == pytest.approx((5.0, 4.0))
     assert mounting_height is None
 
     room.ceiling_height_m = 3.1
