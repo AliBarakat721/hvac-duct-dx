@@ -94,6 +94,7 @@ class CatalogApprovalLedger:
                 source_revision TEXT NOT NULL,
                 source_sha256 TEXT NOT NULL,
                 dataset_fingerprint TEXT NOT NULL,
+                source_bytes BLOB,
                 updated_at TEXT NOT NULL
             )""",
             f"""CREATE TABLE IF NOT EXISTS {_APPROVAL_TABLE} (
@@ -148,6 +149,15 @@ class CatalogApprovalLedger:
         with self._transaction():
             for statement in statements:
                 self.connection.execute(statement)
+            columns = {
+                row[1] for row in self.connection.execute(
+                    f"PRAGMA table_info({_SOURCE_TABLE})"
+                ).fetchall()
+            }
+            if "source_bytes" not in columns:
+                self.connection.execute(
+                    f"ALTER TABLE {_SOURCE_TABLE} ADD COLUMN source_bytes BLOB"
+                )
 
     @contextmanager
     def _transaction(self) -> Iterator[None]:
@@ -225,14 +235,15 @@ class CatalogApprovalLedger:
             self._execute(
                 f"""INSERT INTO {_SOURCE_TABLE} (
                     catalog_id, source_revision, source_sha256,
-                    dataset_fingerprint, updated_at
-                ) VALUES (?, ?, ?, ?, ?)
+                    dataset_fingerprint, source_bytes, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(catalog_id) DO UPDATE SET
                     source_revision=excluded.source_revision,
                     source_sha256=excluded.source_sha256,
                     dataset_fingerprint=excluded.dataset_fingerprint,
+                    source_bytes=excluded.source_bytes,
                     updated_at=excluded.updated_at""",
-                (catalog_id, source_revision, source_sha256, fingerprint, now),
+                (catalog_id, source_revision, source_sha256, fingerprint, sqlite3.Binary(source_bytes), now),
             )
             if changed:
                 stale = self._execute(
@@ -271,14 +282,24 @@ class CatalogApprovalLedger:
 
     def _assert_current(
         self, *, catalog_id: str, source_revision: str,
-        source_bytes: bytes, dataset: Mapping[str, Any],
+        source_bytes: bytes | None, dataset: Mapping[str, Any],
     ) -> None:
-        source_sha256 = source_bytes_sha256(source_bytes)
         fingerprint = dataset_fingerprint(dataset)
         current = self._execute(
             f"SELECT * FROM {_SOURCE_TABLE} WHERE catalog_id=?", (catalog_id,)
         ).fetchone()
-        if current is None or (
+        if current is None:
+            raise CatalogApprovalError(
+                "approval source identity does not match the registered current revision"
+            )
+        if source_bytes is None:
+            source_bytes = current["source_bytes"]
+        if not isinstance(source_bytes, bytes) or not source_bytes:
+            raise CatalogApprovalError(
+                "exact source archive bytes are not stored in the application database"
+            )
+        source_sha256 = source_bytes_sha256(source_bytes)
+        if (
             current["source_revision"], current["source_sha256"],
             current["dataset_fingerprint"],
         ) != (source_revision, source_sha256, fingerprint):
@@ -423,17 +444,22 @@ class CatalogApprovalLedger:
 
     def is_approved_for_selection(
         self, *, catalog_id: str, family: str, source_revision: str,
-        source_bytes: bytes, dataset: Mapping[str, Any],
+        source_bytes: bytes | None, dataset: Mapping[str, Any],
     ) -> bool:
-        """Fail closed unless approvals match the exact source bytes and dataset."""
-        source_sha256 = source_bytes_sha256(source_bytes)
+        """Fail closed using exact source bytes stored with the current DB revision."""
         fingerprint = dataset_fingerprint(dataset)
         try:
             self._assert_current(
                 catalog_id=catalog_id, source_revision=source_revision,
                 source_bytes=source_bytes, dataset=dataset,
             )
-        except CatalogApprovalError:
+            current = self._execute(
+                f"SELECT source_bytes FROM {_SOURCE_TABLE} WHERE catalog_id=?",
+                (catalog_id,),
+            ).fetchone()
+            effective_bytes = source_bytes if source_bytes is not None else current["source_bytes"]
+            source_sha256 = source_bytes_sha256(effective_bytes)
+        except (CatalogApprovalError, TypeError, KeyError):
             return False
         row = self._execute(
             f"""SELECT 1 FROM {_APPROVAL_TABLE}
@@ -445,6 +471,66 @@ class CatalogApprovalLedger:
             (catalog_id, family, source_revision, source_sha256, fingerprint),
         ).fetchone()
         return row is not None
+
+    def family_statuses(
+        self, *, catalog_id: str, families: Iterable[str],
+    ) -> list[dict[str, Any]]:
+        """Return current and invalidated approval metadata for the approval UI."""
+        current = self._execute(
+            f"SELECT * FROM {_SOURCE_TABLE} WHERE catalog_id=?", (catalog_id,)
+        ).fetchone()
+        statuses: list[dict[str, Any]] = []
+        for family in sorted({_required_text(value, "family") for value in families}):
+            row = self._execute(
+                f"""SELECT * FROM {_APPROVAL_TABLE}
+                WHERE catalog_id=? AND family=?
+                ORDER BY approval_id DESC LIMIT 1""",
+                (catalog_id, family),
+            ).fetchone()
+            is_current = bool(
+                current is not None and row is not None
+                and row["source_revision"] == current["source_revision"]
+                and row["source_sha256"] == current["source_sha256"]
+                and row["dataset_fingerprint"] == current["dataset_fingerprint"]
+            )
+            status = "not_registered" if row is None else str(row["status"])
+            if row is not None and not is_current and status != "invalidated":
+                status = "stale"
+            statuses.append({
+                "family": family,
+                "status": status,
+                "source_revision": row["source_revision"] if row else (
+                    current["source_revision"] if current else None
+                ),
+                "source_sha256": row["source_sha256"] if row else (
+                    current["source_sha256"] if current else None
+                ),
+                "dataset_fingerprint": row["dataset_fingerprint"] if row else (
+                    current["dataset_fingerprint"] if current else None
+                ),
+                "supplier_verified": bool(row["supplier_verified"]) if row else False,
+                "supplier_name": row["supplier_name"] if row else None,
+                "supplier_reference": row["supplier_reference"] if row else None,
+                "supplier_revision": row["supplier_revision"] if row else None,
+                "supplier_test_basis": row["supplier_test_basis"] if row else None,
+                "supplier_definitions": json.loads(row["supplier_definitions_json"]) if row else [],
+                "supplier_evidence": json.loads(row["supplier_evidence_json"]) if row else [],
+                "supplier_verified_by": row["supplier_verified_by"] if row else None,
+                "supplier_verified_at": row["supplier_verified_at"] if row else None,
+                "family_engine_approved": bool(row["family_engine_approved"]) if row else False,
+                "approver": row["approver"] if row else None,
+                "approval_rationale": row["approval_rationale"] if row else None,
+                "approval_evidence": json.loads(row["approval_evidence_json"]) if row else [],
+                "approved_at": row["approved_at"] if row else None,
+                "invalidation_reason": row["invalidation_reason"] if row else None,
+                "invalidated_at": row["invalidated_at"] if row else None,
+                "automatic_selection_eligible": bool(
+                    is_current and row is not None and row["status"] == "active"
+                    and row["supplier_verified"] and row["family_engine_approved"]
+                    and current["source_bytes"]
+                ),
+            })
+        return statuses
 
     def audit_events(self, *, catalog_id: str | None = None) -> list[dict[str, Any]]:
         """Return audit events in append order for display/export."""
