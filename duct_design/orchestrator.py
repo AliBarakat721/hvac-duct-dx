@@ -530,6 +530,25 @@ def _pressure_contribution_from_mapping(raw: Mapping[str, Any]) -> PressureContr
     return PressureContribution(**values)
 
 
+def fan_boundary_from_mapping(raw: Mapping[str, Any]) -> FanBoundaryInput:
+    """Reconstruct typed Fan Boundary inputs from project/JSON snapshots."""
+    if not isinstance(raw, Mapping):
+        raise TypeError("fan_boundary must be an object")
+    fan_raw = dict(raw)
+    inventory = _fan_boundary_inventory_from_mapping(fan_raw.pop("inventory", None))
+    equipment_contributions = tuple(
+        _pressure_contribution_from_mapping(item)
+        for item in fan_raw.pop("equipment_contributions", ())
+    )
+    # Never accept the legacy Boolean as proof of inventory completeness.
+    fan_raw.pop("known_components_complete", None)
+    return FanBoundaryInput(
+        **fan_raw,
+        inventory=inventory,
+        equipment_contributions=equipment_contributions,
+    )
+
+
 def workflow_from_json(source: str) -> tuple[DuctNetwork, DuctDesignOptions, tuple[FittingInput, ...], FanBoundaryInput]:
     """Validate and construct domain inputs from the Duct Design JSON editor."""
     try:
@@ -539,19 +558,7 @@ def workflow_from_json(source: str) -> tuple[DuctNetwork, DuctDesignOptions, tup
         network = network_from_mapping(raw["network"])
         options = DuctDesignOptions(**raw.get("options", {}))
         fittings = tuple(fitting_from_mapping(item) for item in raw.get("fittings", []))
-        fan_raw = dict(raw.get("fan_boundary", {}))
-        inventory = _fan_boundary_inventory_from_mapping(fan_raw.pop("inventory", None))
-        equipment_contributions = tuple(
-            _pressure_contribution_from_mapping(item)
-            for item in fan_raw.pop("equipment_contributions", ())
-        )
-        # Never accept the legacy Boolean as proof of inventory completeness.
-        fan_raw.pop("known_components_complete", None)
-        fan = FanBoundaryInput(
-            **fan_raw,
-            inventory=inventory,
-            equipment_contributions=equipment_contributions,
-        )
+        fan = fan_boundary_from_mapping(raw.get("fan_boundary", {}))
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         raise EngineeringWorkflowError(f"Invalid engineering workflow JSON: {exc}") from exc
     return network, options, fittings, fan
