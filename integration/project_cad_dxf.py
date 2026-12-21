@@ -82,6 +82,9 @@ def _xdata_chunks(entity: GeneratedCadGeometry) -> tuple[str, ...]:
     }
     if entity.rotation_deg is not None:
         data["rotation_deg"] = entity.rotation_deg
+    if entity.text is not None:
+        data["text"] = entity.text
+        data["text_height_m"] = entity.text_height_m
     payload = json.dumps(
         data,
         sort_keys=True,
@@ -122,6 +125,16 @@ def _write_entity(
             close=entity.closed,
             dxfattribs=attrs,
         )
+    elif entity.geometry_kind == "TEXT":
+        dxf_entity = modelspace.add_text(
+            entity.text,
+            dxfattribs={
+                **attrs,
+                "height": entity.text_height_m,
+                "rotation": entity.rotation_deg or 0.0,
+            },
+        )
+        dxf_entity.set_placement(entity.points_m[0])
     else:
         raise ValueError(f"Unsupported generated geometry kind {entity.geometry_kind!r}.")
     dxf_entity.set_xdata(
