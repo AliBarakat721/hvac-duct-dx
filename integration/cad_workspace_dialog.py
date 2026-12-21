@@ -102,9 +102,19 @@ class CADWorkspaceDialog(QDialog):
 
     def _update_selection_status(self):
         rows = sorted({index.row() for index in self.adapter.viewer.table.selectedIndexes()})
+        if rows:
+            self.selection_status.setText(
+                f"{len(rows)} room(s) explicitly selected. These rows override the "
+                "Detection Preview Keep set. Review geometry, holes, and measurements."
+            )
+            return
+        kept_count = len(getattr(self.adapter.viewer, "rooms", ()) or ())
         self.selection_status.setText(
-            f"{len(rows)} room(s) selected. Review geometry, holes, and measurements in CADViewer."
-            if rows else "No rooms selected. Select one or more room rows before accepting."
+            f"{kept_count} room(s) kept in Detection Preview. All kept rooms will be "
+            "accepted unless you select a smaller subset in the CADViewer table."
+            if kept_count else
+            "No kept rooms. Run room detection and keep at least one candidate, "
+            "or create a room before accepting."
         )
 
     def accept_workspace(self):
