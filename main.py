@@ -2006,6 +2006,54 @@ class App(QMainWindow):
                 allocations,
                 previous_allocations=previous,
             )
+            previous_by_pair = {
+                (item.equipment_id, item.project_room_id): item
+                for item in previous
+            }
+            next_by_pair = {
+                (item.equipment_id, item.project_room_id): item
+                for item in allocations
+            }
+            changed_rooms = {
+                room_id
+                for pair, item in next_by_pair.items()
+                if (
+                    pair not in previous_by_pair
+                    or not math.isclose(
+                        item.allocated_airflow_cfm,
+                        previous_by_pair[pair].allocated_airflow_cfm,
+                        rel_tol=0.0,
+                        abs_tol=1e-9,
+                    )
+                    or item.allocation_revision
+                    != previous_by_pair[pair].allocation_revision
+                )
+                for room_id in (item.project_room_id,)
+            }
+            changed_rooms.update(
+                room_id for equipment_id, room_id in previous_by_pair
+                if (equipment_id, room_id) not in next_by_pair
+            )
+            for room_id in changed_rooms:
+                saved = (self._p4_state or {}).get("diffuser_results", {}).get(room_id)
+                if isinstance(saved, dict):
+                    saved["dependency_status"] = "STALE"
+                    saved["stale_reason"] = "Room airflow allocation changed; recalculate diffuser selection."
+                    if isinstance(saved.get("diffuser_result"), dict):
+                        saved["diffuser_result"]["dependency_status"] = "STALE"
+                        saved["diffuser_result"]["dependency_reason"] = saved["stale_reason"]
+            for network_entry in ((self._p4_state or {}).get("networks") or {}).values():
+                if not isinstance(network_entry, dict):
+                    continue
+                snapshot = network_entry.get("result_snapshot")
+                if not isinstance(snapshot, dict):
+                    continue
+                mapped_rooms = set(snapshot.get("mapped_room_ids") or ())
+                if mapped_rooms.intersection(changed_rooms):
+                    snapshot["dependency_status"] = "STALE"
+                    snapshot["stale_reason"] = (
+                        "Room airflow allocation changed; recalculate the affected network."
+                    )
             set_p4_allocations(self._p4_state, allocations)
         except (KeyError, TypeError, ValueError, RuntimeError) as exc:
             QMessageBox.warning(
