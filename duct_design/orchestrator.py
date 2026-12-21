@@ -14,7 +14,7 @@ from typing import Any, Mapping
 
 from .engine import DuctDesignOptions
 from .air_density import validate_air_density
-from .fan.engine import calculate_fan_pressure, pressure_path_from_critical_path
+from .fan.engine import (\n    calculate_fan_pressure, pressure_path_from_critical_path,\n    pressure_paths_from_terminal_analysis,\n)
 from .fan.models import (
     BoundaryClassification, FanPressureDiagnostic, FanPressureInput,
     FanPressureResult, FanSystemType, FanCalculationStatus,
@@ -200,6 +200,71 @@ def _validate_fitting_air_density(
 
 class EngineeringOrchestrator:
     """Coordinate network, fitting, critical-path and fan engines once."""
+
+
+    def calculate_complete_fan_pressure(
+        self,
+        supply_analysis: CriticalPathAnalysisResult,
+        return_analysis: CriticalPathAnalysisResult,
+        *,
+        canonical_supply_room_by_terminal: Mapping[str, str],
+        canonical_return_room_by_terminal: Mapping[str, str],
+        system_id: str,
+        supply_design_airflow_cfm: float,
+        return_design_airflow_cfm: float,
+        fan_boundary: FanBoundaryInput = FanBoundaryInput(),
+    ) -> FanPressureResult:
+        """Calculate one complete fan circuit from paired all-terminal analyses.
+
+        The caller must resolve both terminal-to-room maps from the current
+        authoritative project relationship registry. This API intentionally
+        does not infer canonical rooms from DuctTerminal.room_id.
+        """
+        if supply_analysis.network_type is not NetworkType.SUPPLY:
+            raise EngineeringWorkflowError("The first pressure analysis must be SUPPLY.")
+        if return_analysis.network_type is not NetworkType.RETURN:
+            raise EngineeringWorkflowError("The second pressure analysis must be RETURN.")
+        if supply_analysis.network_id == return_analysis.network_id:
+            raise EngineeringWorkflowError("SUPPLY and RETURN must reference distinct network IDs.")
+        supply_paths = pressure_paths_from_terminal_analysis(
+            supply_analysis,
+            canonical_room_by_terminal=canonical_supply_room_by_terminal,
+            system_id=system_id,
+            fan_id=fan_boundary.fan_id,
+            boundary=BoundaryClassification.EXTERNAL,
+        )
+        return_paths = pressure_paths_from_terminal_analysis(
+            return_analysis,
+            canonical_room_by_terminal=canonical_return_room_by_terminal,
+            system_id=system_id,
+            fan_id=fan_boundary.fan_id,
+            boundary=BoundaryClassification.EXTERNAL,
+        )
+        try:
+            density = validate_air_density(
+                fan_boundary.air_density_kg_m3, fan_boundary.air_density_unit,
+            )
+        except ValueError as exc:
+            raise EngineeringWorkflowError(f"Fan Boundary air density is invalid: {exc}") from exc
+        fan_input = FanPressureInput(
+            fan_id=fan_boundary.fan_id,
+            system_type=FanSystemType.COMPLETE,
+            # Retained as the legacy scalar field; the two authoritative side
+            # flows are carried and validated independently below.
+            design_airflow_cfm=supply_design_airflow_cfm,
+            paths=(*supply_paths, *return_paths),
+            fan_inlet_reference=fan_boundary.inlet_reference,
+            fan_outlet_reference=fan_boundary.outlet_reference,
+            air_density_kg_m3=density,
+            inlet_velocity_fpm=fan_boundary.inlet_velocity_fpm,
+            outlet_velocity_fpm=fan_boundary.outlet_velocity_fpm,
+            boundaries_defined=fan_boundary.boundaries_defined,
+            known_components_complete=fan_boundary.known_components_complete,
+            supply_design_airflow_cfm=supply_design_airflow_cfm,
+            return_design_airflow_cfm=return_design_airflow_cfm,
+            system_id=system_id,
+        )
+        return calculate_fan_pressure(fan_input)
 
     def calculate(
         self,
