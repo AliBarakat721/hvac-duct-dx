@@ -8181,6 +8181,3766 @@
         "Sound Power Level (dB(A))": "37"
       },
       "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "150 x 150 mm",
+      "airflow_value": 80,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 4.8,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 1.12,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.19,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_150x150_80M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "150 x 150",
+        "Flow Rate (m3/h)": "80",
+        "Throw at 0.25 m/s (m)": "1.12",
+        "Throw at 0.10 m/s (m)": "3.19",
+        "Pressure Loss (Pa)": "4.8",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "150 x 150 mm",
+      "airflow_value": 110,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 9,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 1.61,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.63,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "25",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_150x150_110M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "150 x 150",
+        "Flow Rate (m3/h)": "110",
+        "Throw at 0.25 m/s (m)": "1.61",
+        "Throw at 0.10 m/s (m)": "4.63",
+        "Pressure Loss (Pa)": "9",
+        "Sound Power Level (dB(A))": "25"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "150 x 150 mm",
+      "airflow_value": 140,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 14,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.14,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.06,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "30",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_150x150_140M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "150 x 150",
+        "Flow Rate (m3/h)": "140",
+        "Throw at 0.25 m/s (m)": "2.14",
+        "Throw at 0.10 m/s (m)": "6.06",
+        "Pressure Loss (Pa)": "14",
+        "Sound Power Level (dB(A))": "30"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "150 x 150 mm",
+      "airflow_value": 170,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 21,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.57,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 7.38,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "35",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_150x150_170M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "150 x 150",
+        "Flow Rate (m3/h)": "170",
+        "Throw at 0.25 m/s (m)": "2.57",
+        "Throw at 0.10 m/s (m)": "7.38",
+        "Pressure Loss (Pa)": "21",
+        "Sound Power Level (dB(A))": "35"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "150 x 150 mm",
+      "airflow_value": 200,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 28,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 8.5,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "40",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_150x150_200M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "150 x 150",
+        "Flow Rate (m3/h)": "200",
+        "Throw at 0.25 m/s (m)": "3",
+        "Throw at 0.10 m/s (m)": "8.5",
+        "Pressure Loss (Pa)": "28",
+        "Sound Power Level (dB(A))": "40"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "200 x 200 mm",
+      "airflow_value": 160,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 5.5,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 1.8,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.46,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_200x200_160M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "200 x 200",
+        "Flow Rate (m3/h)": "160",
+        "Throw at 0.25 m/s (m)": "1.8",
+        "Throw at 0.10 m/s (m)": "4.46",
+        "Pressure Loss (Pa)": "5.5",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "200 x 200 mm",
+      "airflow_value": 210,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 9,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.46,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.32,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "25",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_200x200_210M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "200 x 200",
+        "Flow Rate (m3/h)": "210",
+        "Throw at 0.25 m/s (m)": "2.46",
+        "Throw at 0.10 m/s (m)": "6.32",
+        "Pressure Loss (Pa)": "9",
+        "Sound Power Level (dB(A))": "25"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "200 x 200 mm",
+      "airflow_value": 260,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 14,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.13,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 7.78,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "30",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_200x200_260M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "200 x 200",
+        "Flow Rate (m3/h)": "260",
+        "Throw at 0.25 m/s (m)": "3.13",
+        "Throw at 0.10 m/s (m)": "7.78",
+        "Pressure Loss (Pa)": "14",
+        "Sound Power Level (dB(A))": "30"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "200 x 200 mm",
+      "airflow_value": 310,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 21,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.72,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 9.31,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "35",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_200x200_310M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "200 x 200",
+        "Flow Rate (m3/h)": "310",
+        "Throw at 0.25 m/s (m)": "3.72",
+        "Throw at 0.10 m/s (m)": "9.31",
+        "Pressure Loss (Pa)": "21",
+        "Sound Power Level (dB(A))": "35"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "200 x 200 mm",
+      "airflow_value": 360,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 28,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.26,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 10.64,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "40",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_200x200_360M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "200 x 200",
+        "Flow Rate (m3/h)": "360",
+        "Throw at 0.25 m/s (m)": "4.26",
+        "Throw at 0.10 m/s (m)": "10.64",
+        "Pressure Loss (Pa)": "28",
+        "Sound Power Level (dB(A))": "40"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "250 x 250 mm",
+      "airflow_value": 210,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 4.7,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 1.86,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.46,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_250x250_210M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "250 x 250",
+        "Flow Rate (m3/h)": "210",
+        "Throw at 0.25 m/s (m)": "1.86",
+        "Throw at 0.10 m/s (m)": "4.46",
+        "Pressure Loss (Pa)": "4.7",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "250 x 250 mm",
+      "airflow_value": 300,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 8,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.46,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 5.99,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "24",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_250x250_300M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "250 x 250",
+        "Flow Rate (m3/h)": "300",
+        "Throw at 0.25 m/s (m)": "2.46",
+        "Throw at 0.10 m/s (m)": "5.99",
+        "Pressure Loss (Pa)": "8",
+        "Sound Power Level (dB(A))": "24"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "250 x 250 mm",
+      "airflow_value": 390,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 13,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.13,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 7.58,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "29",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_250x250_390M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "250 x 250",
+        "Flow Rate (m3/h)": "390",
+        "Throw at 0.25 m/s (m)": "3.13",
+        "Throw at 0.10 m/s (m)": "7.58",
+        "Pressure Loss (Pa)": "13",
+        "Sound Power Level (dB(A))": "29"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "250 x 250 mm",
+      "airflow_value": 480,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 19,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.92,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 9.44,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "34",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_250x250_480M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "250 x 250",
+        "Flow Rate (m3/h)": "480",
+        "Throw at 0.25 m/s (m)": "3.92",
+        "Throw at 0.10 m/s (m)": "9.44",
+        "Pressure Loss (Pa)": "19",
+        "Sound Power Level (dB(A))": "34"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "250 x 250 mm",
+      "airflow_value": 570,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 26,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.66,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 11.17,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "37",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_250x250_570M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "250 x 250",
+        "Flow Rate (m3/h)": "570",
+        "Throw at 0.25 m/s (m)": "4.66",
+        "Throw at 0.10 m/s (m)": "11.17",
+        "Pressure Loss (Pa)": "26",
+        "Sound Power Level (dB(A))": "37"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "300 x 300 mm",
+      "airflow_value": 290,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 4.2,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.19,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.06,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_300x300_290M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "300 x 300",
+        "Flow Rate (m3/h)": "290",
+        "Throw at 0.25 m/s (m)": "2.19",
+        "Throw at 0.10 m/s (m)": "6.06",
+        "Pressure Loss (Pa)": "4.2",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "300 x 300 mm",
+      "airflow_value": 380,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 7.5,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.88,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 7.47,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "22",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_300x300_380M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "300 x 300",
+        "Flow Rate (m3/h)": "380",
+        "Throw at 0.25 m/s (m)": "2.88",
+        "Throw at 0.10 m/s (m)": "7.47",
+        "Pressure Loss (Pa)": "7.5",
+        "Sound Power Level (dB(A))": "22"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "300 x 300 mm",
+      "airflow_value": 470,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 11,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.77,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 9.31,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "26",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_300x300_470M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "300 x 300",
+        "Flow Rate (m3/h)": "470",
+        "Throw at 0.25 m/s (m)": "3.77",
+        "Throw at 0.10 m/s (m)": "9.31",
+        "Pressure Loss (Pa)": "11",
+        "Sound Power Level (dB(A))": "26"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "300 x 300 mm",
+      "airflow_value": 560,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 16,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.38,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 11.21,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "32",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_300x300_560M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "300 x 300",
+        "Flow Rate (m3/h)": "560",
+        "Throw at 0.25 m/s (m)": "4.38",
+        "Throw at 0.10 m/s (m)": "11.21",
+        "Pressure Loss (Pa)": "16",
+        "Sound Power Level (dB(A))": "32"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "300 x 300 mm",
+      "airflow_value": 650,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 22,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 5,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 12.55,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "37",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_300x300_650M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "300 x 300",
+        "Flow Rate (m3/h)": "650",
+        "Throw at 0.25 m/s (m)": "5",
+        "Throw at 0.10 m/s (m)": "12.55",
+        "Pressure Loss (Pa)": "22",
+        "Sound Power Level (dB(A))": "37"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "350 x 350 mm",
+      "airflow_value": 350,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 4,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.73,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.49,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_350x350_350M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "350 x 350",
+        "Flow Rate (m3/h)": "350",
+        "Throw at 0.25 m/s (m)": "2.73",
+        "Throw at 0.10 m/s (m)": "6.49",
+        "Pressure Loss (Pa)": "4",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "350 x 350 mm",
+      "airflow_value": 450,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 7.5,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.36,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 8,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "22",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_350x350_450M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "350 x 350",
+        "Flow Rate (m3/h)": "450",
+        "Throw at 0.25 m/s (m)": "3.36",
+        "Throw at 0.10 m/s (m)": "8",
+        "Pressure Loss (Pa)": "7.5",
+        "Sound Power Level (dB(A))": "22"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "350 x 350 mm",
+      "airflow_value": 550,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 12,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.2,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 10.35,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "28",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_350x350_550M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "350 x 350",
+        "Flow Rate (m3/h)": "550",
+        "Throw at 0.25 m/s (m)": "4.2",
+        "Throw at 0.10 m/s (m)": "10.35",
+        "Pressure Loss (Pa)": "12",
+        "Sound Power Level (dB(A))": "28"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "350 x 350 mm",
+      "airflow_value": 650,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 18,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.83,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 11.66,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "34",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_350x350_650M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "350 x 350",
+        "Flow Rate (m3/h)": "650",
+        "Throw at 0.25 m/s (m)": "4.83",
+        "Throw at 0.10 m/s (m)": "11.66",
+        "Pressure Loss (Pa)": "18",
+        "Sound Power Level (dB(A))": "34"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "350 x 350 mm",
+      "airflow_value": 750,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 24,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 5.6,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 13.66,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "37",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_350x350_750M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "350 x 350",
+        "Flow Rate (m3/h)": "750",
+        "Throw at 0.25 m/s (m)": "5.6",
+        "Throw at 0.10 m/s (m)": "13.66",
+        "Pressure Loss (Pa)": "24",
+        "Sound Power Level (dB(A))": "37"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "400 x 400 mm",
+      "airflow_value": 440,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 4,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.08,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 7.31,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_400x400_440M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "400 x 400",
+        "Flow Rate (m3/h)": "440",
+        "Throw at 0.25 m/s (m)": "3.08",
+        "Throw at 0.10 m/s (m)": "7.31",
+        "Pressure Loss (Pa)": "4",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "400 x 400 mm",
+      "airflow_value": 580,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 7,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.92,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 9.52,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "22",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_400x400_580M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "400 x 400",
+        "Flow Rate (m3/h)": "580",
+        "Throw at 0.25 m/s (m)": "3.92",
+        "Throw at 0.10 m/s (m)": "9.52",
+        "Pressure Loss (Pa)": "7",
+        "Sound Power Level (dB(A))": "22"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "400 x 400 mm",
+      "airflow_value": 720,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 12,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.83,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 11.73,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "26",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_400x400_720M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "400 x 400",
+        "Flow Rate (m3/h)": "720",
+        "Throw at 0.25 m/s (m)": "4.83",
+        "Throw at 0.10 m/s (m)": "11.73",
+        "Pressure Loss (Pa)": "12",
+        "Sound Power Level (dB(A))": "26"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "400 x 400 mm",
+      "airflow_value": 860,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 17,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 5.67,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 13.66,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "34",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_400x400_860M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "400 x 400",
+        "Flow Rate (m3/h)": "860",
+        "Throw at 0.25 m/s (m)": "5.67",
+        "Throw at 0.10 m/s (m)": "13.66",
+        "Pressure Loss (Pa)": "17",
+        "Sound Power Level (dB(A))": "34"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "400 x 400 mm",
+      "airflow_value": 1000,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 24,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.72,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 16.01,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "37",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_400x400_1000M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "400 x 400",
+        "Flow Rate (m3/h)": "1000",
+        "Throw at 0.25 m/s (m)": "6.72",
+        "Throw at 0.10 m/s (m)": "16.01",
+        "Pressure Loss (Pa)": "24",
+        "Sound Power Level (dB(A))": "37"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "450 x 450 mm",
+      "airflow_value": 580,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 2.2,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.44,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 8.93,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_450x450_580M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "450 x 450",
+        "Flow Rate (m3/h)": "580",
+        "Throw at 0.25 m/s (m)": "3.44",
+        "Throw at 0.10 m/s (m)": "8.93",
+        "Pressure Loss (Pa)": "2.2",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "450 x 450 mm",
+      "airflow_value": 760,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 2.7,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.39,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 11.45,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_450x450_760M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "450 x 450",
+        "Flow Rate (m3/h)": "760",
+        "Throw at 0.25 m/s (m)": "4.39",
+        "Throw at 0.10 m/s (m)": "11.45",
+        "Pressure Loss (Pa)": "2.7",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "450 x 450 mm",
+      "airflow_value": 940,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 4,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 5.54,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 14.4,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_450x450_940M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "450 x 450",
+        "Flow Rate (m3/h)": "940",
+        "Throw at 0.25 m/s (m)": "5.54",
+        "Throw at 0.10 m/s (m)": "14.4",
+        "Pressure Loss (Pa)": "4",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "450 x 450 mm",
+      "airflow_value": 1120,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 7.5,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.62,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 17.42,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "22",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_450x450_1120M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "450 x 450",
+        "Flow Rate (m3/h)": "1120",
+        "Throw at 0.25 m/s (m)": "6.62",
+        "Throw at 0.10 m/s (m)": "17.42",
+        "Pressure Loss (Pa)": "7.5",
+        "Sound Power Level (dB(A))": "22"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "450 x 450 mm",
+      "airflow_value": 1300,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 12,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 7.9,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 20.88,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "27",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_450x450_1300M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "450 x 450",
+        "Flow Rate (m3/h)": "1300",
+        "Throw at 0.25 m/s (m)": "7.9",
+        "Throw at 0.10 m/s (m)": "20.88",
+        "Pressure Loss (Pa)": "12",
+        "Sound Power Level (dB(A))": "27"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "500 x 500 mm",
+      "airflow_value": 750,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 4.5,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.33,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.52,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_500x500_750M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "500 x 500",
+        "Flow Rate (m3/h)": "750",
+        "Throw at 0.25 m/s (m)": "3.33",
+        "Throw at 0.10 m/s (m)": "6.52",
+        "Pressure Loss (Pa)": "4.5",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "500 x 500 mm",
+      "airflow_value": 950,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 8,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.32,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 10.51,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "23",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_500x500_950M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "500 x 500",
+        "Flow Rate (m3/h)": "950",
+        "Throw at 0.25 m/s (m)": "4.32",
+        "Throw at 0.10 m/s (m)": "10.51",
+        "Pressure Loss (Pa)": "8",
+        "Sound Power Level (dB(A))": "23"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "500 x 500 mm",
+      "airflow_value": 1150,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 12,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 5.25,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 12.9,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "28",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_500x500_1150M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "500 x 500",
+        "Flow Rate (m3/h)": "1150",
+        "Throw at 0.25 m/s (m)": "5.25",
+        "Throw at 0.10 m/s (m)": "12.9",
+        "Pressure Loss (Pa)": "12",
+        "Sound Power Level (dB(A))": "28"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "500 x 500 mm",
+      "airflow_value": 1350,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 18,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.32,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 15.96,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "34",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_500x500_1350M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "500 x 500",
+        "Flow Rate (m3/h)": "1350",
+        "Throw at 0.25 m/s (m)": "6.32",
+        "Throw at 0.10 m/s (m)": "15.96",
+        "Pressure Loss (Pa)": "18",
+        "Sound Power Level (dB(A))": "34"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "two_way",
+      "size_label": "500 x 500 mm",
+      "airflow_value": 1550,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 25,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 7.32,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 18.62,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "37",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 18,
+        "printed_page": 16,
+        "table_id": "SCD3_TWO_WAY",
+        "row_id": "two_way_500x500_1550M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "500 x 500",
+        "Flow Rate (m3/h)": "1550",
+        "Throw at 0.25 m/s (m)": "7.32",
+        "Throw at 0.10 m/s (m)": "18.62",
+        "Pressure Loss (Pa)": "25",
+        "Sound Power Level (dB(A))": "37"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "150 x 150 mm",
+      "airflow_value": 80,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 1.1,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 1.08,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.19,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_150x150_80M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "150 x 150",
+        "Flow Rate (m3/h)": "80",
+        "Throw at 0.25 m/s (m)": "1.08",
+        "Throw at 0.10 m/s (m)": "3.19",
+        "Pressure Loss (Pa)": "1.1",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "150 x 150 mm",
+      "airflow_value": 110,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 1.9,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 1.55,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.63,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "21",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_150x150_110M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "150 x 150",
+        "Flow Rate (m3/h)": "110",
+        "Throw at 0.25 m/s (m)": "1.55",
+        "Throw at 0.10 m/s (m)": "4.63",
+        "Pressure Loss (Pa)": "1.9",
+        "Sound Power Level (dB(A))": "21"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "150 x 150 mm",
+      "airflow_value": 140,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 3,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.06,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.06,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "29",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_150x150_140M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "150 x 150",
+        "Flow Rate (m3/h)": "140",
+        "Throw at 0.25 m/s (m)": "2.06",
+        "Throw at 0.10 m/s (m)": "6.06",
+        "Pressure Loss (Pa)": "3",
+        "Sound Power Level (dB(A))": "29"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "150 x 150 mm",
+      "airflow_value": 170,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 4.4,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.47,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 7.38,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "36",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_150x150_170M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "150 x 150",
+        "Flow Rate (m3/h)": "170",
+        "Throw at 0.25 m/s (m)": "2.47",
+        "Throw at 0.10 m/s (m)": "7.38",
+        "Pressure Loss (Pa)": "4.4",
+        "Sound Power Level (dB(A))": "36"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "150 x 150 mm",
+      "airflow_value": 200,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 6.7,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.88,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 8.5,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "41",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_150x150_200M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "150 x 150",
+        "Flow Rate (m3/h)": "200",
+        "Throw at 0.25 m/s (m)": "2.88",
+        "Throw at 0.10 m/s (m)": "8.5",
+        "Pressure Loss (Pa)": "6.7",
+        "Sound Power Level (dB(A))": "41"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "200 x 200 mm",
+      "airflow_value": 160,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 2,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 1.77,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.39,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "21",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_200x200_160M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "200 x 200",
+        "Flow Rate (m3/h)": "160",
+        "Throw at 0.25 m/s (m)": "1.77",
+        "Throw at 0.10 m/s (m)": "4.39",
+        "Pressure Loss (Pa)": "2",
+        "Sound Power Level (dB(A))": "21"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "200 x 200 mm",
+      "airflow_value": 210,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 3.4,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.42,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.22,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "29",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_200x200_210M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "200 x 200",
+        "Flow Rate (m3/h)": "210",
+        "Throw at 0.25 m/s (m)": "2.42",
+        "Throw at 0.10 m/s (m)": "6.22",
+        "Pressure Loss (Pa)": "3.4",
+        "Sound Power Level (dB(A))": "29"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "200 x 200 mm",
+      "airflow_value": 260,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 5.6,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.08,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 7.66,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "37",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_200x200_260M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "200 x 200",
+        "Flow Rate (m3/h)": "260",
+        "Throw at 0.25 m/s (m)": "3.08",
+        "Throw at 0.10 m/s (m)": "7.66",
+        "Pressure Loss (Pa)": "5.6",
+        "Sound Power Level (dB(A))": "37"
+      },
+      "notes": "The printed sound-power sequence for this size is non-monotonic (21, 29, 37, 28, 33); values are retained verbatim and require supplier confirmation."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "200 x 200 mm",
+      "airflow_value": 310,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 7.3,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.67,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 9.17,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "28",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_200x200_310M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "200 x 200",
+        "Flow Rate (m3/h)": "310",
+        "Throw at 0.25 m/s (m)": "3.67",
+        "Throw at 0.10 m/s (m)": "9.17",
+        "Pressure Loss (Pa)": "7.3",
+        "Sound Power Level (dB(A))": "28"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "200 x 200 mm",
+      "airflow_value": 360,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 10.1,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.19,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 10.48,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "33",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_200x200_360M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "200 x 200",
+        "Flow Rate (m3/h)": "360",
+        "Throw at 0.25 m/s (m)": "4.19",
+        "Throw at 0.10 m/s (m)": "10.48",
+        "Pressure Loss (Pa)": "10.1",
+        "Sound Power Level (dB(A))": "33"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "250 x 250 mm",
+      "airflow_value": 210,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 1.9,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 1.9,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.59,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_250x250_210M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "250 x 250",
+        "Flow Rate (m3/h)": "210",
+        "Throw at 0.25 m/s (m)": "1.9",
+        "Throw at 0.10 m/s (m)": "4.59",
+        "Pressure Loss (Pa)": "1.9",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "250 x 250 mm",
+      "airflow_value": 300,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 3.8,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.52,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.17,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_250x250_300M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "250 x 250",
+        "Flow Rate (m3/h)": "300",
+        "Throw at 0.25 m/s (m)": "2.52",
+        "Throw at 0.10 m/s (m)": "6.17",
+        "Pressure Loss (Pa)": "3.8",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "250 x 250 mm",
+      "airflow_value": 390,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 6.4,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.2,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 7.81,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "22",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_250x250_390M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "250 x 250",
+        "Flow Rate (m3/h)": "390",
+        "Throw at 0.25 m/s (m)": "3.2",
+        "Throw at 0.10 m/s (m)": "7.81",
+        "Pressure Loss (Pa)": "6.4",
+        "Sound Power Level (dB(A))": "22"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "250 x 250 mm",
+      "airflow_value": 480,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 9.6,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.01,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 9.73,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "29",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_250x250_480M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "250 x 250",
+        "Flow Rate (m3/h)": "480",
+        "Throw at 0.25 m/s (m)": "4.01",
+        "Throw at 0.10 m/s (m)": "9.73",
+        "Pressure Loss (Pa)": "9.6",
+        "Sound Power Level (dB(A))": "29"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "250 x 250 mm",
+      "airflow_value": 570,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 12.6,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.76,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 11.51,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "34",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_250x250_570M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "250 x 250",
+        "Flow Rate (m3/h)": "570",
+        "Throw at 0.25 m/s (m)": "4.76",
+        "Throw at 0.10 m/s (m)": "11.51",
+        "Pressure Loss (Pa)": "12.6",
+        "Sound Power Level (dB(A))": "34"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "300 x 300 mm",
+      "airflow_value": 290,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 2.4,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.19,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.06,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_300x300_290M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "300 x 300",
+        "Flow Rate (m3/h)": "290",
+        "Throw at 0.25 m/s (m)": "2.19",
+        "Throw at 0.10 m/s (m)": "6.06",
+        "Pressure Loss (Pa)": "2.4",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "300 x 300 mm",
+      "airflow_value": 380,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 4.2,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.88,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 7.47,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_300x300_380M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "300 x 300",
+        "Flow Rate (m3/h)": "380",
+        "Throw at 0.25 m/s (m)": "2.88",
+        "Throw at 0.10 m/s (m)": "7.47",
+        "Pressure Loss (Pa)": "4.2",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "300 x 300 mm",
+      "airflow_value": 470,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 6.6,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.77,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 9.31,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_300x300_470M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "300 x 300",
+        "Flow Rate (m3/h)": "470",
+        "Throw at 0.25 m/s (m)": "3.77",
+        "Throw at 0.10 m/s (m)": "9.31",
+        "Pressure Loss (Pa)": "6.6",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "300 x 300 mm",
+      "airflow_value": 560,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 9,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.38,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 11.21,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "29",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_300x300_560M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "300 x 300",
+        "Flow Rate (m3/h)": "560",
+        "Throw at 0.25 m/s (m)": "4.38",
+        "Throw at 0.10 m/s (m)": "11.21",
+        "Pressure Loss (Pa)": "9",
+        "Sound Power Level (dB(A))": "29"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "300 x 300 mm",
+      "airflow_value": 650,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 12.5,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 5,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 12.55,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "35",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_300x300_650M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "300 x 300",
+        "Flow Rate (m3/h)": "650",
+        "Throw at 0.25 m/s (m)": "5",
+        "Throw at 0.10 m/s (m)": "12.55",
+        "Pressure Loss (Pa)": "12.5",
+        "Sound Power Level (dB(A))": "35"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "350 x 350 mm",
+      "airflow_value": 350,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 2.1,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.73,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.58,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_350x350_350M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "350 x 350",
+        "Flow Rate (m3/h)": "350",
+        "Throw at 0.25 m/s (m)": "2.73",
+        "Throw at 0.10 m/s (m)": "6.58",
+        "Pressure Loss (Pa)": "2.1",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "350 x 350 mm",
+      "airflow_value": 450,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 3.3,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.36,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 8.12,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_350x350_450M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "350 x 350",
+        "Flow Rate (m3/h)": "450",
+        "Throw at 0.25 m/s (m)": "3.36",
+        "Throw at 0.10 m/s (m)": "8.12",
+        "Pressure Loss (Pa)": "3.3",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "350 x 350 mm",
+      "airflow_value": 550,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 4.4,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.2,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 10.5,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_350x350_550M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "350 x 350",
+        "Flow Rate (m3/h)": "550",
+        "Throw at 0.25 m/s (m)": "4.2",
+        "Throw at 0.10 m/s (m)": "10.5",
+        "Pressure Loss (Pa)": "4.4",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "350 x 350 mm",
+      "airflow_value": 650,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 6.2,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.83,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 11.83,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "25",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_350x350_650M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "350 x 350",
+        "Flow Rate (m3/h)": "650",
+        "Throw at 0.25 m/s (m)": "4.83",
+        "Throw at 0.10 m/s (m)": "11.83",
+        "Pressure Loss (Pa)": "6.2",
+        "Sound Power Level (dB(A))": "25"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "350 x 350 mm",
+      "airflow_value": 750,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 8.1,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 5.6,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 13.86,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "29",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_350x350_750M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "350 x 350",
+        "Flow Rate (m3/h)": "750",
+        "Throw at 0.25 m/s (m)": "5.6",
+        "Throw at 0.10 m/s (m)": "13.86",
+        "Pressure Loss (Pa)": "8.1",
+        "Sound Power Level (dB(A))": "29"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "400 x 400 mm",
+      "airflow_value": 440,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 1.9,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 2.97,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 7.47,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_400x400_440M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "400 x 400",
+        "Flow Rate (m3/h)": "440",
+        "Throw at 0.25 m/s (m)": "2.97",
+        "Throw at 0.10 m/s (m)": "7.47",
+        "Pressure Loss (Pa)": "1.9",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "400 x 400 mm",
+      "airflow_value": 580,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 2.8,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.78,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 9.73,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_400x400_580M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "400 x 400",
+        "Flow Rate (m3/h)": "580",
+        "Throw at 0.25 m/s (m)": "3.78",
+        "Throw at 0.10 m/s (m)": "9.73",
+        "Pressure Loss (Pa)": "2.8",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "400 x 400 mm",
+      "airflow_value": 720,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 4.2,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.66,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 11.99,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_400x400_720M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "400 x 400",
+        "Flow Rate (m3/h)": "720",
+        "Throw at 0.25 m/s (m)": "4.66",
+        "Throw at 0.10 m/s (m)": "11.99",
+        "Pressure Loss (Pa)": "4.2",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "400 x 400 mm",
+      "airflow_value": 860,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 6.1,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 5.47,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 13.96,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "25",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_400x400_860M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "400 x 400",
+        "Flow Rate (m3/h)": "860",
+        "Throw at 0.25 m/s (m)": "5.47",
+        "Throw at 0.10 m/s (m)": "13.96",
+        "Pressure Loss (Pa)": "6.1",
+        "Sound Power Level (dB(A))": "25"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "400 x 400 mm",
+      "airflow_value": 1000,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 8,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.48,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 16.36,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "29",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_400x400_1000M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "400 x 400",
+        "Flow Rate (m3/h)": "1000",
+        "Throw at 0.25 m/s (m)": "6.48",
+        "Throw at 0.10 m/s (m)": "16.36",
+        "Pressure Loss (Pa)": "8",
+        "Sound Power Level (dB(A))": "29"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "450 x 450 mm",
+      "airflow_value": 580,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 2,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.44,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 8.74,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_450x450_580M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "450 x 450",
+        "Flow Rate (m3/h)": "580",
+        "Throw at 0.25 m/s (m)": "3.44",
+        "Throw at 0.10 m/s (m)": "8.74",
+        "Pressure Loss (Pa)": "2",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "450 x 450 mm",
+      "airflow_value": 760,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 3.2,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.39,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 11.21,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_450x450_760M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "450 x 450",
+        "Flow Rate (m3/h)": "760",
+        "Throw at 0.25 m/s (m)": "4.39",
+        "Throw at 0.10 m/s (m)": "11.21",
+        "Pressure Loss (Pa)": "3.2",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "450 x 450 mm",
+      "airflow_value": 940,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 4.7,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 5.54,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 14.1,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "21",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_450x450_940M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "450 x 450",
+        "Flow Rate (m3/h)": "940",
+        "Throw at 0.25 m/s (m)": "5.54",
+        "Throw at 0.10 m/s (m)": "14.1",
+        "Pressure Loss (Pa)": "4.7",
+        "Sound Power Level (dB(A))": "21"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "450 x 450 mm",
+      "airflow_value": 1120,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 6.7,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.62,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 17.06,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "27",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_450x450_1120M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "450 x 450",
+        "Flow Rate (m3/h)": "1120",
+        "Throw at 0.25 m/s (m)": "6.62",
+        "Throw at 0.10 m/s (m)": "17.06",
+        "Pressure Loss (Pa)": "6.7",
+        "Sound Power Level (dB(A))": "27"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "450 x 450 mm",
+      "airflow_value": 1300,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 8.7,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 7.9,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 20.45,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "32",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_450x450_1300M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "450 x 450",
+        "Flow Rate (m3/h)": "1300",
+        "Throw at 0.25 m/s (m)": "7.9",
+        "Throw at 0.10 m/s (m)": "20.45",
+        "Pressure Loss (Pa)": "8.7",
+        "Sound Power Level (dB(A))": "32"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "500 x 500 mm",
+      "airflow_value": 750,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 2,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 3.28,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.42,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_500x500_750M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "500 x 500",
+        "Flow Rate (m3/h)": "750",
+        "Throw at 0.25 m/s (m)": "3.28",
+        "Throw at 0.10 m/s (m)": "6.42",
+        "Pressure Loss (Pa)": "2",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "500 x 500 mm",
+      "airflow_value": 950,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 3.1,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 4.26,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 10.35,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "<20",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_500x500_950M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "500 x 500",
+        "Flow Rate (m3/h)": "950",
+        "Throw at 0.25 m/s (m)": "4.26",
+        "Throw at 0.10 m/s (m)": "10.35",
+        "Pressure Loss (Pa)": "3.1",
+        "Sound Power Level (dB(A))": "<20"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "500 x 500 mm",
+      "airflow_value": 1150,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 4.9,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 5.17,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 12.71,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "23",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_500x500_1150M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "500 x 500",
+        "Flow Rate (m3/h)": "1150",
+        "Throw at 0.25 m/s (m)": "5.17",
+        "Throw at 0.10 m/s (m)": "12.71",
+        "Pressure Loss (Pa)": "4.9",
+        "Sound Power Level (dB(A))": "23"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "500 x 500 mm",
+      "airflow_value": 1350,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 6.5,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 6.22,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 15.72,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "27",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_500x500_1350M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "500 x 500",
+        "Flow Rate (m3/h)": "1350",
+        "Throw at 0.25 m/s (m)": "6.22",
+        "Throw at 0.10 m/s (m)": "15.72",
+        "Pressure Loss (Pa)": "6.5",
+        "Sound Power Level (dB(A))": "27"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
+    },
+    {
+      "model_id": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "variant": "three_way",
+      "size_label": "500 x 500 mm",
+      "airflow_value": 1550,
+      "airflow_unit": "m3/h",
+      "airflow_basis": "per_diffuser_total",
+      "pressure_value": 8.6,
+      "pressure_unit": "Pa",
+      "pressure_basis": "pressure_loss",
+      "throw_points": [
+        {
+          "terminal_velocity_value": 0.25,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 7.21,
+          "distance_unit": "m"
+        },
+        {
+          "terminal_velocity_value": 0.1,
+          "terminal_velocity_unit": "m/s",
+          "distance_value": 18.34,
+          "distance_unit": "m"
+        }
+      ],
+      "sound_value": "32",
+      "sound_metric": "sound_power_dBA",
+      "sound_basis": "sound_power",
+      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_500x500_1550M3H"
+      },
+      "raw_values": {
+        "Size (mm)": "500 x 500",
+        "Flow Rate (m3/h)": "1550",
+        "Throw at 0.25 m/s (m)": "7.21",
+        "Throw at 0.10 m/s (m)": "18.34",
+        "Pressure Loss (Pa)": "8.6",
+        "Sound Power Level (dB(A))": "32"
+      },
+      "notes": "Two throw values are tied to separate terminal velocities; sound field is sound power dB(A), never NC."
     }
   ],
   "families": [
@@ -8218,14 +11978,25 @@
         "two_way",
         "three_way"
       ],
-      "status": "partially_transcribed",
+      "status": "transcribed_pending_supplier_confirmation",
       "source_pdf": "01  SQUARE CEILLING DIFFUSER .pdf",
       "transcription_coverage": {
-        "pdf_page": 17,
-        "printed_page": 15,
-        "variant": "one_way",
-        "size_count": 8,
-        "operating_point_count": 40
+        "pdf_pages": [
+          17,
+          18,
+          19
+        ],
+        "printed_pages": [
+          15,
+          16,
+          17
+        ],
+        "variants": {
+          "one_way": 40,
+          "two_way": 40,
+          "three_way": 40
+        },
+        "operating_point_count": 120
       }
     },
     {
