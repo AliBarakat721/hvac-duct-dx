@@ -204,16 +204,29 @@ def resolve_fitting_schedule(
     database: AshraeFittingDatabase,
     rules: Mapping[str, FittingResolutionRule],
     *,
-    air_density_kg_m3: float,
+    air_density_kg_m3: float | Mapping[str, float],
 ) -> tuple[AutomaticFittingResolution, ...]:
     """Resolve supported schedule entries and calculate their local pressure losses.
 
     Only entries with a proven segment assignment are calculated automatically.
     Junction fittings without a defensible run/branch flow path fail closed.
     """
-    density = _finite(air_density_kg_m3, "Air density")
-    if density <= 0:
-        raise AutomaticFittingResolutionError("Air density must be positive.")
+    if isinstance(air_density_kg_m3, Mapping):
+        density_by_network: dict[str, float] = {}
+        for network_id, raw_density in air_density_kg_m3.items():
+            key = str(network_id).strip()
+            if not key or key in density_by_network:
+                raise AutomaticFittingResolutionError("Air-density network identities must be unique and non-empty.")
+            density = _finite(raw_density, f"Air density for network {key}")
+            if density <= 0:
+                raise AutomaticFittingResolutionError(f"Air density for network {key} must be positive.")
+            density_by_network[key] = density
+        default_density = None
+    else:
+        default_density = _finite(air_density_kg_m3, "Air density")
+        if default_density <= 0:
+            raise AutomaticFittingResolutionError("Air density must be positive.")
+        density_by_network = {}
     if not isinstance(database, AshraeFittingDatabase):
         raise TypeError("database must be an AshraeFittingDatabase.")
     if not isinstance(rules, Mapping):
@@ -245,6 +258,14 @@ def resolve_fitting_schedule(
             results.append(AutomaticFittingResolution(
                 fitting_id, "UNMAPPED",
                 "No reviewed ASHRAE mapping exists for this topology fitting family.",
+            ))
+            continue
+        density = density_by_network.get(str(item.network_id)) if default_density is None else default_density
+        if density is None:
+            results.append(AutomaticFittingResolution(
+                fitting_id, "INSUFFICIENT_DATA",
+                f"No explicit air density was supplied for P4 network {item.network_id!r}.",
+                ashrae_key=rule.ashrae_key,
             ))
             continue
         if not isinstance(rule, FittingResolutionRule):
