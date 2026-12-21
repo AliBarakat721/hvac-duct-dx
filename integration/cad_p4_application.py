@@ -752,7 +752,8 @@ def recalculate_p4_system(
             "return_network_id": return_network.network_id,
             "supply_input_fingerprint": supply_result.outcome.input_fingerprint,
             "return_input_fingerprint": return_result.outcome.input_fingerprint,
-            "dependency_status": "CURRENT",
+            "dependency_status": fan_budget_dependency_status,
+            "stale_reason": fan_budget_block_reason,
             "fan_result": to_primitive(fan_result),
         }
     except Exception:
