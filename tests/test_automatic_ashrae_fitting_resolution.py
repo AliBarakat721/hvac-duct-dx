@@ -199,6 +199,26 @@ def test_resolver_evaluates_explicit_inputs_and_calculates_loss():
     assert result.fitting_input.coefficient.source_database_sha256 == _FakeDatabase().sha256
 
 
+def test_resolver_blocks_legacy_aggregate_fitting_k_to_prevent_double_counting():
+    network = SimpleNamespace(
+        network_id="N",
+        segments=(
+            SimpleNamespace(
+                segment_id="S", airflow_cfm=1500.0, width_in=12.0,
+                height_in=12.0, fitting_k=0.75,
+            ),
+        ),
+    )
+    result = resolve_fitting_schedule(
+        (_schedule(),), (network,), _FakeDatabase(),
+        {"N:S:ELBOW:1": reviewed_rectangular_90_elbow_rule(radius_in=18.0)},
+        air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "legacy aggregate fitting_k" in result.message
+    assert result.fitting_input is None
+
+
 def test_resolver_rejects_missing_required_database_input_instead_of_using_default():
     rule = _rule(input_bindings={
         "W": "inlet_width_in", "H": "inlet_height_in",
