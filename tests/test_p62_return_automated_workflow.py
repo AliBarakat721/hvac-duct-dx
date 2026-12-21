@@ -155,3 +155,53 @@ def test_automated_return_design_does_not_replace_missing_grille_loss_with_zero(
     assert result.fan_result is not None
     assert result.fan_result.status.value == "INCOMPLETE"
     assert result.fan_result.fan_total_pressure_inwg is None
+
+
+
+def test_qt_automated_duct_design_calculates_return_critical_path(qt_app):
+    """The actual Duct Design page must run the same RETURN engineering pipeline."""
+    import json
+    from dataclasses import asdict
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from duct_design.qt_page import DuctDesignTab
+
+    network = _return_network()
+    payload = {
+        "network": asdict(network),
+        "options": {
+            "max_velocity_fpm": 100_000,
+            "max_friction_inwg_100ft": 10,
+            "min_width_in": 8,
+            "max_width_in": 24,
+            "min_height_in": 8,
+            "max_height_in": 24,
+        },
+        "fan_boundary": {
+            "fan_id": "RETURN-FAN",
+            "air_density_kg_m3": 1.2,
+            "inlet_reference": "return fan inlet plane",
+            "outlet_reference": "return fan outlet plane",
+            "inlet_velocity_fpm": 0,
+            "outlet_velocity_fpm": 0,
+            "boundaries_defined": False,
+            "known_components_complete": False,
+        },
+        "fittings": [],
+    }
+    page = DuctDesignTab()
+    page.engineering_input.setPlainText(json.dumps(payload))
+    QTest.mouseClick(page.calculate_network_button, Qt.MouseButton.LeftButton)
+    qt_app.processEvents()
+
+    result = page._engineering_result
+    assert result is not None, page.engineering_status.text()
+    assert result.network_result.network_type is NetworkType.RETURN
+    assert result.critical_path is not None
+    assert result.critical_path.critical_terminal_id == "GRILLE-B"
+    assert result.fan_result is not None
+    assert result.fan_result.system_type.value == "RETURN"
+    assert "RETURN P62-RETURN: 1000 CFM" in page.engineering_status.text()
+    assert '"critical_terminal_id": "GRILLE-B"' in page.engineering_output.toPlainText()
+    page.close()
