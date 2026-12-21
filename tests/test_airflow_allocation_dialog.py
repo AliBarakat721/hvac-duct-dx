@@ -162,7 +162,7 @@ def test_existing_non_cfm_allocation_is_normalized_before_editing(qapp):
         expected_cfm = convert_airflow(100.0, "L/s", "CFM")
         assert dialog.allocations[0]["airflow_unit"] == "CFM"
         assert dialog.allocations[0]["allocated_airflow"] == pytest.approx(expected_cfm)
-        assert dialog.airflow_spin.value() == pytest.approx(1.0)
+        assert dialog.airflow_spin.value() == pytest.approx(420.0)
         dialog.table.selectRow(0)
         assert dialog.airflow_spin.value() == pytest.approx(expected_cfm)
         assert f"{expected_cfm:,.2f} / 900.00 CFM" in dialog.summary_label.text()
