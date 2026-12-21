@@ -265,6 +265,14 @@ def test_fallback_status_does_not_label_db_a_as_estimated_nc():
     assert "Estimated NC" not in html
 
 
+def test_throw_screening_ui_labels_legacy_proxy_basis():
+    from ui_shell import format_t50_screening
+    html = format_t50_screening(True, 0.5, 0.6, 0.4, 0.8)
+    assert "Legacy T50-proxy/L Screening" in html
+    assert "terminal-velocity basis unverified" in html
+    assert "ADPI not verified" in html
+
+
 def test_normal_compliant_layout_is_not_a_fallback():
     result = validate_diffuser_layout(_geometry(), [(ft_to_m(10), ft_to_m(10))])
     assert result.valid
