@@ -5437,13 +5437,14 @@
         {
           "parameter_name": "Throw",
           "printed_raw_value": "14-12",
-          "expected_engineering_value": "14-21",
+          "expected_engineering_value": null,
           "derivation_method": "Hypothesis from adjacent velocity trend; digit transposition suspected",
           "governing_formula": "Trend comparison only; no governing physical equation establishes the correction",
           "confidence_level": "MEDIUM (85%)",
           "is_published_by_manufacturer": false,
           "anomaly_classification": "POSSIBLE_SOURCE_LABEL_TYPO",
-          "notes": "14-21 is an unverified hypothesis, not a numeric throw range and not selectable."
+          "notes": "14-21 is an unverified hypothesis, not a numeric throw range and not selectable.",
+          "expected_engineering_str": "14-21"
         }
       ]
     },
