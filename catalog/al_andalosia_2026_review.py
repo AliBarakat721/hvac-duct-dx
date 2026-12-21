@@ -65,6 +65,11 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             if point.get("family") not in OWNER_REVIEWED_FAMILIES
         }),
         "source_pdf_count": len(manifest.get("source_documents", [])),
+        "source_definition_warnings": [
+            note for note in manifest.get("notes", [])
+            if "Round CCD Throw-basis source conflict" in note
+            or "Round CCD page-5 sound-level table" in note
+        ],
     }
     return rows, metadata
 
@@ -104,6 +109,12 @@ def create_review_dialog(parent=None):
     )
     summary.setWordWrap(True)
     layout.addWidget(summary)
+    if metadata["source_definition_warnings"]:
+        definition_warnings = QLabel(
+            "Source-definition warnings:\\n" + "\\n".join(metadata["source_definition_warnings"])
+        )
+        definition_warnings.setWordWrap(True)
+        layout.addWidget(definition_warnings)
 
     filters = QHBoxLayout()
     search = QLineEdit()
