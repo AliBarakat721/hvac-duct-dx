@@ -364,12 +364,18 @@ def run_room_diffuser_selection(
         if room_points:
             room_x = [point[0] for point in room_points]
             room_y = [point[1] for point in room_points]
-            mounting_height_m = canonical_room.ceiling_height_m
-            room_dimensions_m = (
-                max(room_x) - min(room_x),
-                max(room_y) - min(room_y),
-                mounting_height_m,
-            )
+            width_m = max(room_x) - min(room_x)
+            length_m = max(room_y) - min(room_y)
+            raw_height = canonical_room.ceiling_height_m
+            if raw_height is not None:
+                mounting_height_m = float(raw_height)
+                if not math.isfinite(mounting_height_m) or mounting_height_m <= 0:
+                    raise DuctNetworkIntegrationError(
+                        f"Canonical room {room_id!r} has an invalid ceiling height."
+                    )
+                room_dimensions_m = (width_m, length_m, mounting_height_m)
+            # Keep the full room dimensions unavailable when ceiling height is
+            # missing; never pass a tuple containing None to downstream engines.
 
     effective_qty = max(quantity, len(placement_ids)) if placement_ids else quantity
     request = request_from_equipment(
