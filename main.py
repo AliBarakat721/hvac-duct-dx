@@ -2457,7 +2457,12 @@ class App(QMainWindow):
 
 
     def _on_fan_boundary_input_changed(self) -> None:
-        """Mark canonical P4 results stale when the shared fan boundary is edited."""
+        """Invalidate fan-pressure results separately from duct-network results.
+
+        Only air-density changes affect the network's fitting-loss calculation;
+        fan planes, velocities, inventory and equipment contributions affect the
+        fan pressure result and complete system budget.
+        """
         from copy import deepcopy
         from duct_design.orchestrator import to_primitive
 
