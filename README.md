@@ -11,9 +11,12 @@ so an engineering output can be traced to a software release.
 
 ## Scope and engineering status
 
-The diffuser workflow is **ASHRAE-aligned screening; ADPI not verified**. It
-separates catalog selection, geometry-aware T50/L screening, and full design
-verification. Full occupied-zone ADPI, jet-interaction mapping,
+The diffuser workflow is **preliminary engineering screening; ADPI not verified**. It
+separates catalog selection, geometry-aware legacy T50-proxy/L screening, and
+full design verification. Al-Andalosia throw terminal-velocity definitions
+remain unresolved across available catalogue copies, so the legacy T50 output
+is not a manufacturer-verified T50 value. Full occupied-zone ADPI,
+jet-interaction mapping,
 overhead-heating verification, VAV operating-point verification, complete duct
 system pressure, and final room acoustic verification require additional
 validated inputs and are not silently inferred.
