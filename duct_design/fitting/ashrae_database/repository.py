@@ -102,8 +102,9 @@ class AshraeFittingDatabase:
                 "SELECT name FROM sqlite_master WHERE type='table'"
             )
         }
-        # Drawing is an optional source table: reduced but otherwise valid
-        # database exports and test fixtures may not include it.
+        # These are logical key relationships in the supplied source schema;
+        # they may not be declared as SQLite FOREIGN KEY constraints.
+        # Drawing is optional in reduced exports and test fixtures.
         menu_key_orphans = {
             table: int(self._one(
                 f"SELECT COUNT(*) FROM {table} child "
@@ -113,6 +114,20 @@ class AshraeFittingDatabase:
             for table in ("Input", "Output", "Equation", "Drawing", "TblFile", "TblBlock")
             if table in available_tables
         }
+        declared_fk_violations = [
+            {
+                "table": str(row["table"]),
+                "rowid": row["rowid"],
+                "parent": str(row["parent"]),
+                "fkid": int(row["fkid"]),
+            }
+            for row in self._all("PRAGMA foreign_key_check")
+        ]
+        menu_parent_orphans = int(self._one(
+            """SELECT COUNT(*) FROM Menu child
+               LEFT JOIN Menu parent ON parent.Key=child.Parent
+               WHERE child.Parent IS NOT NULL AND parent.Key IS NULL"""
+        )[0])
         return {
             "version": self.version,
             "tables_present": tuple(sorted(available_tables)),
@@ -123,6 +138,9 @@ class AshraeFittingDatabase:
             "incomplete_multi_axis_table_blocks": incomplete_multiaxis,
             "menu_key_orphans_by_table": menu_key_orphans,
             "menu_key_orphan_count": sum(menu_key_orphans.values()),
+            "menu_parent_orphans": menu_parent_orphans,
+            "declared_foreign_key_violations": len(declared_fk_violations),
+            "declared_foreign_key_violation_details": declared_fk_violations,
         }
 
     def close(self) -> None:
@@ -171,7 +189,10 @@ class AshraeFittingDatabase:
                 "SELECT Parent, Label FROM Menu WHERE Key=?", (parent_key,)
             )
             if ancestor is None:
-                break
+                raise AshraeDatabaseError(
+                    f"Broken ASHRAE Menu hierarchy for {key}: "
+                    f"parent key {parent_key!r} does not exist"
+                )
             path.append(str(ancestor["Label"]))
             parent_key = ancestor["Parent"]
         return AshraeFitting(
