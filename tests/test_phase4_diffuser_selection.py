@@ -412,3 +412,64 @@ def test_interpolation_requires_explicit_approval_of_both_curve_endpoints(
 
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
     assert any(expected in reason for reason in result.rejection_reasons)
+
+
+def test_al_andalosia_scd3_pressure_loss_is_not_relabelled_as_total_pressure():
+    from diffuser_selection.service import _al_andalosia_2026_selection_records
+
+    records = _al_andalosia_2026_selection_records()
+    point = next(record for record in records if record.get("family") == "square_scd3")
+
+    assert point["pressure_basis"] == "pressure_loss"
+    assert point["pressure_loss_inwg"] == pytest.approx(4.8 * 0.0040146307866)
+    assert point["total_pressure_inwg"] is None
+
+
+def test_interpolation_never_crosses_catalog_variant_or_source_curve():
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="separate-curves", manufacturer="Vendor", version="1",
+        records=(
+            {
+                "model_id": "SAME", "family": "supply", "neck_size": "10 in",
+                "variant": "A", "source_table_id": "TABLE-A",
+                "airflow_basis": "per_diffuser_total", "pressure_basis": "total_pressure",
+                "airflow_cfm": 300, "total_pressure_inwg": 0.10,
+                "verification_status": "verified", "automatic_selection_approved": True,
+                "family_engine_approved": True,
+            },
+            {
+                "model_id": "SAME", "family": "supply", "neck_size": "10 in",
+                "variant": "B", "source_table_id": "TABLE-B",
+                "airflow_basis": "per_diffuser_total", "pressure_basis": "total_pressure",
+                "airflow_cfm": 350, "total_pressure_inwg": 0.80,
+                "verification_status": "verified", "automatic_selection_approved": True,
+                "family_engine_approved": True,
+            },
+            {
+                "model_id": "SAME", "family": "supply", "neck_size": "10 in",
+                "variant": "A", "source_table_id": "TABLE-A",
+                "airflow_basis": "per_diffuser_total", "pressure_basis": "total_pressure",
+                "airflow_cfm": 500, "total_pressure_inwg": 0.30,
+                "verification_status": "verified", "automatic_selection_approved": True,
+                "family_engine_approved": True,
+            },
+            {
+                "model_id": "SAME", "family": "supply", "neck_size": "10 in",
+                "variant": "B", "source_table_id": "TABLE-B",
+                "airflow_basis": "per_diffuser_total", "pressure_basis": "total_pressure",
+                "airflow_cfm": 450, "total_pressure_inwg": 0.90,
+                "verification_status": "verified", "automatic_selection_approved": True,
+                "family_engine_approved": True,
+            },
+        ),
+    ),))
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="R-1", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=600, catalog_id="separate-curves", family="supply",
+        max_pressure_drop_inwg=1.0, pressure_limit_mode="preference",
+    ))
+
+    assert result.status is DiffuserSelectionStatus.SELECTED
+    assert result.candidate["variant"] == "A"
+    assert result.candidate["curve_bracket_cfm"] == [300.0, 500.0]
+    assert result.pressure_drop_inwg == pytest.approx(0.20)
