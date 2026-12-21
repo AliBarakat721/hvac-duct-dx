@@ -198,7 +198,7 @@ def test_2026_adapter_path_is_separate_from_legacy_catalog_rows():
     )
 
     new_records = adapter.canonical_2026_records(context)
-    assert len(new_records) == 423
+    assert len(new_records) == 630
     assert len(adapter.catalog_rows()) == 348  # legacy source remains available
     assert new_records[0].extensions["al_andalosia:size_label"] == "6 x 6"
     assert new_records[0].extensions["al_andalosia:throw_label"] == "3-4-8"
@@ -227,7 +227,7 @@ def test_legacy_return_points_keep_signed_static_pressure_in_adapter_extensions(
     assert returned.extensions["al_andalosia:static_pressure_basis_verified"] is False
 
 
-def test_square_scd1_scd2_page_7_transcription_has_45_source_rows():
+def test_square_scd1_scd2_supply_pages_7_to_12_preserve_all_transcribed_rows():
     from catalog.al_andalosia_2026 import (
         load_packaged_catalog,
         selection_eligible_points,
@@ -239,11 +239,14 @@ def test_square_scd1_scd2_page_7_transcription_has_45_source_rows():
         point for point in dataset["operating_points"]
         if point["family"] == "square_scd1_scd2_supply"
     ]
-    assert len(points) == 45
+    assert len(points) == 252
     assert validate_dataset(dataset, manifest) == []
     assert selection_eligible_points(dataset) == []
-    assert {point["source"]["pdf_page"] for point in points} == {9}
-    assert {point["source"]["printed_page"] for point in points} == {7}
+    # The original page 7 remains intact; pages 8-12 add 207 rows.
+    assert sum(point["source"]["pdf_page"] == 9 for point in points) == 45
+    assert sum(point["source"]["pdf_page"] in {10, 11, 12, 13, 14} for point in points) == 207
+    assert {point["source"]["pdf_page"] for point in points} == {9, 10, 11, 12, 13, 14}
+    assert {point["source"]["printed_page"] for point in points} == {7, 8, 9, 10, 11, 12}
     assert {point["neck_velocity_value"] for point in points} == {
         200, 250, 300, 350, 400, 500, 600, 700, 800
     }
@@ -427,7 +430,7 @@ def test_2026_catalog_is_registered_pending_but_disabled_for_selection():
     assert entry.validation_status == VALIDATION_UNVERIFIED
     assert entry.record_count == 0  # no rows are stored in SQLite yet
     assert entry.metadata["stored_in_database"] is False
-    assert entry.metadata["source_operating_point_count"] == 423
+    assert entry.metadata["source_operating_point_count"] == 630
     assert entry.metadata["automatic_selection_approved"] is False
     assert entry not in registry.list(enabled=True)
 

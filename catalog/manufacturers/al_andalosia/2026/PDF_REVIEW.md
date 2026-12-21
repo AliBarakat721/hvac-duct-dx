@@ -15,7 +15,7 @@ The exact archive and each PDF are fingerprinted in `manifest.json`.
 
 | PDF | Pages | Identified content / usable app data | Review status | Next engineering action |
 |---|---:|---|---|---|
-| 01 Square Ceiling Diffuser | 22 | AND-GI-SCD1/SCD2 supply tables; SCD3 variants; An, AK, neck velocity, CFM, total pressure, throw, NC; Intertek test-certificate pages | partially_transcribed + visually_sampled (PDF p. 9 / printed p. 7: 45 SCD1/SCD2 supply points; 168 SCD1/SCD2 return points from PDF pp. 15–16 / printed pp. 13–14; PDF pp. 17–19 / printed pp. 15–17: 40 SCD3 one-way, 40 two-way and 40 three-way points) | Return pages 15–16 are now transcribed (168 points across 28 sizes and six velocities). Ps is stored as signed negative static pressure, NC retains the stated 10 dB room-attenuation basis, and the printed 9×9 / 300 FPM Ps value 1.060 is preserved as a source anomaly. Verify that anomaly and the non-monotonic three-way sound-power row with the supplier. Keep SCD1/SCD2 and SCD3 variants distinct; verify certificate scope and exact sample/model coverage. |
+| 01 Square Ceiling Diffuser | 22 | AND-GI-SCD1/SCD2 supply tables; SCD3 variants; An, AK, neck velocity, CFM, total pressure, throw, NC; Intertek test-certificate pages | partially_transcribed + visually_sampled (PDF pp. 9–14 / printed pp. 7–12: 252 SCD1/SCD2 supply points; PDF pp. 15–16 / printed pp. 13–14: 168 return points; PDF pp. 17–19 / printed pp. 15–17: 120 SCD3 points) | SCD1/SCD2 supply pages 9–14 now contain 252 points, including 207 new points from pages 10–14. The 207 additions are pending human/supplier review; no row is approved for automatic selection. Return pages 15–16 remain transcribed (168 points across 28 sizes and six velocities). Ps is stored as signed negative static pressure, NC retains the stated 10 dB room-attenuation basis, and the printed 9×9 / 300 FPM Ps value 1.060 is preserved as a source anomaly. Verify that anomaly and the non-monotonic three-way sound-power row with the supplier. Keep SCD1/SCD2 and SCD3 variants distinct; verify certificate scope and exact sample/model coverage. |
 | 02 Round Ceiling Diffuser | 11 | CCD supply performance: neck size/area, AK, velocity pressure, CFM, total pressure drop, throw, NC | partially_transcribed + visually_sampled (PDF p. 8 / printed p. 6: 90 operating points) | Compare every row with legacy CCD arrays; source NC/pressure differences and one inverted throw label are preserved as regression findings. |
 | 03 Swirl Diffuser | 27 | AND-GI-SW variants, square/round swirl, effective area, dimensions, plenum/spigot geometry, pressure-drop and sound-power curves | visually_sampled (selected geometry/performance pages) | Digitize graphs with traceable curve points; do not reuse CCD/4-way equations or assume plotted curves are table values. |
 | 04 Linear Slot Diffuser | 17 | AND-GI-SL80 tables; parallel/perpendicular discharge; 1/2, 3/4 and 1 inch slot widths; slot count, CFM, total pressure, throw, colour-coded sound bands | visually_sampled (PDF pp. 13–15) | Transcribe each table separately. Preserve pressure values exactly; flag non-monotonic printed pressure cells on PDF pp. 14–15 for supplier confirmation. |
@@ -65,3 +65,25 @@ The exact archive and each PDF are fingerprinted in `manifest.json`.
 6. A certificate applies only to the sample, model, size and test scope explicitly named in that certificate.
 7. OCR is a transcription aid only. Ambiguous cells must be checked against page images and/or confirmed by Al-Andalosia.
 8. The new 2026 dataset remains disabled for automatic selection until row-level transcription, source verification and family-engine approval are complete.
+
+
+## SCD1/SCD2 supply pages 10–14: transcription audit notes
+
+The 207 additional points from PDF pages 10–14 (printed pages 8–12) were transcribed from the user-provided multi-pass audited tables. Their status is `transcribed_pending_review`; `family_engine_approved=false`; dataset-level automatic selection remains disabled.
+
+| PDF page | Size | Cell / condition | Verbatim value | Required handling |
+|---:|---|---|---|---|
+| 11 | 15 x 15 | Vn 300 FPM, Th | `12.17-30` | Preserve punctuation exactly; review against page image/supplier. |
+| 12 | 15 x 12 | Vn 250 FPM, Th | `19-13-23` | Preserve non-monotonic string; do not reorder or correct. |
+| 13 | 21 x 15 | Vn 300 FPM, Th | `13-12-31` | Preserve non-monotonic string. |
+| 13 | 18 x 18 | Vn 700 FPM, Th | `31-38--54` | Preserve double hyphen. |
+| 13 | 24 x 15 | Vn 300 FPM, Th | `14-12-36` | Preserve non-monotonic string. |
+| 13 | 21 x 18 | AK (all velocities) | `b` | Raw value retained; normalized numeric AK omitted rather than guessed. |
+| 13 | 21 x 18 | Vn 300 FPM, Th | `14-12-35` | Preserve non-monotonic string. |
+| 13 | 24 x 18 | Vn 400 FPM, Th | `33-32-47` | Preserve non-monotonic string. |
+| 14 | 21 x 21 | Vn 600 FPM, Pt | `0.036` | Preserve printed pressure; supplier confirmation required. |
+| 14 | 24 x 24 | Vn 600 FPM, Pt | `0.038` | Preserve printed pressure; supplier confirmation required. |
+| 14 | 24 x 24 | Vn 700 FPM, Th | `41-51--72` | Preserve double hyphen. |
+| 10–14 | All sizes | NC at low neck velocities | `<15` where printed | Retain as literal NC upper-bound string; never coerce to 0 or 15. |
+
+No interpolation, extrapolation, throw parsing, endpoint reordering, pressure smoothing, or inferred AK correction is applied. The supplied transcription was not independently re-rendered from PDF bytes in this PR; the manifest SHA-256 identifies the source PDF already present in the uploaded bundle, not a newly recalculated digest in this change.
