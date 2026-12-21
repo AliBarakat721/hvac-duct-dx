@@ -127,7 +127,15 @@ def test_project_route_resize_workflow_converges_and_keeps_pressure_gate_separat
     from duct_design.routing.obstacles import route_obstacles_from_snapshot
     from duct_design.routing.workflow import route_and_size_project
 
+    from dataclasses import replace
+
     snapshot = _snapshot(round_duct=True)
+    network = snapshot.networks[0]
+    undersized_seed = replace(network.segments[0], diameter_in=4.0)
+    snapshot = replace(
+        snapshot,
+        networks=(replace(network, segments=(undersized_seed,)),),
+    )
     obstacles = route_obstacles_from_snapshot(snapshot, obstacle_layers=("A-WALL",))
     result = route_and_size_project(snapshot=snapshot, obstacles=obstacles)
 
