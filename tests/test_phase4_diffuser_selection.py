@@ -2,7 +2,6 @@ import sqlite3
 
 import pytest
 
-from catalog.approval import CatalogApprovalLedger, dataset_fingerprint
 
 from diffuser_selection import (
     DiffuserCatalogRegistry,
