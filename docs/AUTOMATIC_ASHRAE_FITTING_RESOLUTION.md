@@ -19,8 +19,9 @@ output, reference-velocity convention, and explicit input/geometry bindings.
 - For the currently supported rectangular 90-degree elbow, the resolver requires
   an explicit integer `turning_vane_count` and checks it against the selected
   ASHRAE record's construction description. A record marked "Without Vanes"
-  accepts only zero vanes; a record marked "With Vanes" requires a positive
-  count. Missing or ambiguous source construction wording is unresolved.
+  accepts only zero vanes; a record marked "With N Vanes" requires exactly N.
+  A generic "With Vanes" label without an exact count is unresolved. Missing
+  or ambiguous source construction wording is never guessed.
 - `flow_direction` is not an elbow attribute in this resolver. Direction values
   are meaningful only for separately reviewed junction-path rules; the elbow
   resolver rejects them even when they are valid enum strings. The engine's
