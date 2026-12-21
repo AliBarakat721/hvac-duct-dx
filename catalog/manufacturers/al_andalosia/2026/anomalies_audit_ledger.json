@@ -1,0 +1,170 @@
+{
+  "audit_version": "1.0.0",
+  "project": "Al-Andalosia Catalog Verification",
+  "data_provenance_rule": "Strict Source Verbatim Isolation",
+  "automatic_selection_global_lock": true,
+  "confidence_note": "Confidence labels are diagnostic reviewer estimates, not statistical probabilities, manufacturer claims, or approval evidence.",
+  "records": [
+    {
+      "model": "AND-GI-SCD1-SCD2",
+      "family": "square_scd1_scd2_supply",
+      "size": "21 x 21",
+      "operating_point": 600,
+      "operating_point_unit": "FPM",
+      "parameter": "Pt",
+      "source_printed_value": "0.036",
+      "expected_engineering_value": 0.137,
+      "derivation_method": "Quadratic extrapolation from 500 FPM baseline",
+      "governing_formula": "Pt_600 = Pt_500 * (600/500)^2",
+      "confidence": "HIGH (95%)",
+      "manufacturer_published": false,
+      "selection_engine_eligibility": "BLOCKED_PENDING_ENGINEER_APPROVAL",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 14,
+        "printed_page": 12,
+        "table_id": "SCD1_SCD2_SUPPLY",
+        "row_id": "21x21_600FPM"
+      }
+    },
+    {
+      "model": "AND-GI-SCD1-SCD2",
+      "family": "square_scd1_scd2_supply",
+      "size": "24 x 24",
+      "operating_point": 600,
+      "operating_point_unit": "FPM",
+      "parameter": "Pt",
+      "source_printed_value": "0.038",
+      "expected_engineering_value": 0.138,
+      "derivation_method": "Quadratic extrapolation from 500 FPM baseline",
+      "governing_formula": "Pt_600 = Pt_500 * (600/500)^2",
+      "confidence": "HIGH (95%)",
+      "manufacturer_published": false,
+      "selection_engine_eligibility": "BLOCKED_PENDING_ENGINEER_APPROVAL",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 14,
+        "printed_page": 12,
+        "table_id": "SCD1_SCD2_SUPPLY",
+        "row_id": "24x24_600FPM"
+      }
+    },
+    {
+      "model": "CCD-12",
+      "family": "round_ccd_supply",
+      "size": "12 in",
+      "operating_point": 300,
+      "operating_point_unit": "FPM",
+      "parameter": "Airflow",
+      "source_printed_value": "225",
+      "expected_engineering_value": 235.6,
+      "derivation_method": "Continuity diagnostic using neck area and velocity",
+      "governing_formula": "Q = An * Vn = 0.7854 ft2 * 300 FPM",
+      "confidence": "HIGH (99%)",
+      "manufacturer_published": false,
+      "selection_engine_eligibility": "BLOCKED_PENDING_ENGINEER_APPROVAL",
+      "source": {
+        "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
+        "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
+        "pdf_page": 8,
+        "printed_page": 6,
+        "table_id": "ROUND_CCD_SUPPLY",
+        "row_id": "12IN_300FPM"
+      }
+    },
+    {
+      "model": "CCD-18",
+      "family": "round_ccd_supply",
+      "size": "18 in",
+      "operating_point": 700,
+      "operating_point_unit": "FPM",
+      "parameter": "Throw",
+      "source_printed_value": "14-12",
+      "expected_engineering_value": "14-21",
+      "derivation_method": "Hypothesis from adjacent velocity trend; digit transposition suspected",
+      "governing_formula": "Trend comparison only; no governing physical equation establishes the correction",
+      "confidence": "MEDIUM (85%)",
+      "manufacturer_published": false,
+      "selection_engine_eligibility": "BLOCKED_PENDING_ENGINEER_APPROVAL",
+      "source": {
+        "pdf_filename": "02  ROUND CEILLING DIFFUSER.pdf",
+        "pdf_sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
+        "pdf_page": 8,
+        "printed_page": 6,
+        "table_id": "ROUND_CCD_SUPPLY",
+        "row_id": "18IN_700FPM"
+      }
+    },
+    {
+      "model": "AND-GI-SCD1-SCD2",
+      "family": "square_scd1_scd2_supply",
+      "size": "21 x 18",
+      "operating_point": 300,
+      "operating_point_unit": "FPM",
+      "parameter": "AK",
+      "source_printed_value": "b",
+      "expected_engineering_value": 0.95,
+      "derivation_method": "Approximate ratio from adjacent sizes",
+      "governing_formula": "AK_est = An * (AK/An)_adjacent ~= 2.625 * 0.362",
+      "confidence": "MEDIUM (80%)",
+      "manufacturer_published": false,
+      "selection_engine_eligibility": "BLOCKED_PENDING_ENGINEER_APPROVAL",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 13,
+        "printed_page": 11,
+        "table_id": "SCD1_SCD2_SUPPLY",
+        "row_id": "21x18_300FPM"
+      }
+    },
+    {
+      "model": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "size": "200 x 200 mm",
+      "operating_point": 260,
+      "operating_point_unit": "m3/h",
+      "parameter": "Sound Power",
+      "source_printed_value": "37",
+      "expected_engineering_value": 29,
+      "derivation_method": "Hypothesis based on proposed row transposition with adjacent 310 m3/h point",
+      "governing_formula": "No physical equation; proposed swap only",
+      "confidence": "MEDIUM (75%)",
+      "manufacturer_published": false,
+      "selection_engine_eligibility": "BLOCKED_PENDING_ENGINEER_APPROVAL",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_200x200_260M3H"
+      }
+    },
+    {
+      "model": "AND-GI-SCD3",
+      "family": "square_scd3",
+      "size": "200 x 200 mm",
+      "operating_point": 310,
+      "operating_point_unit": "m3/h",
+      "parameter": "Sound Power",
+      "source_printed_value": "28",
+      "expected_engineering_value": 33,
+      "derivation_method": "Hypothesis based on proposed row transposition with adjacent 260 m3/h point",
+      "governing_formula": "No physical equation; proposed swap only",
+      "confidence": "MEDIUM (75%)",
+      "manufacturer_published": false,
+      "selection_engine_eligibility": "BLOCKED_PENDING_ENGINEER_APPROVAL",
+      "source": {
+        "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+        "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+        "pdf_page": 19,
+        "printed_page": 17,
+        "table_id": "SCD3_THREE_WAY",
+        "row_id": "three_way_200x200_310M3H"
+      }
+    }
+  ]
+}
