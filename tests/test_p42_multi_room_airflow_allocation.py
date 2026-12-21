@@ -612,3 +612,62 @@ def test_allocations_save_reopen_and_legacy_project_compatibility(tmp_path):
     legacy_doc = create_project_document({}, settings, systems=[], project_name="Legacy")
     legacy_cart, _, _, _ = restore_project_state(legacy_doc)
     assert legacy_cart == {}
+
+
+
+def test_removing_last_equipment_allocation_clears_cart_and_keeps_downstream_stale():
+    service, ctx, room_a, room_b, _ = _setup_rooms()
+    confirm_equipment_selection(
+        ctx,
+        _selection(room_a.room_id, "SYS-1", sel_id="SEL-1", eq_id="EQ-1", cfm=992.0),
+        indoor_unit_id="IDU-1",
+        served_room_ids=(room_a.room_id, room_b.room_id),
+    )
+    cart_item = ctx.cart.setdefault("SYS-1", {})
+    cart_item.update({
+        "equipment_id": "EQ-1",
+        "equipment_served_systems": [room_a.room_id, room_b.room_id],
+        "room_airflow_allocations": {room_a.room_id: 396.0, room_b.room_id: 500.0},
+        "room_allocation_records": [
+            {"equipment_id": "EQ-1", "project_room_id": room_a.room_id, "system_id": "SYS-1"},
+            {"equipment_id": "EQ-1", "project_room_id": room_b.room_id, "system_id": "SYS-1"},
+        ],
+        "room_airflow_allocation_cfm": 396.0,
+        "allocated_airflow_cfm": 396.0,
+        "diffuser_design_airflow_cfm": 396.0,
+    })
+    previous = [
+        AirflowAllocationRecord(
+            "EQ-1", room_a.room_id, 396.0, "CFM", system_id="SYS-1",
+        ),
+        AirflowAllocationRecord(
+            "EQ-1", room_b.room_id, 500.0, "CFM", system_id="SYS-1",
+        ),
+    ]
+    applied = apply_room_airflow_allocations(ctx, previous)
+    assert applied.valid is True
+
+    removed = apply_room_airflow_allocations(
+        ctx, [], previous_allocations=previous,
+    )
+
+    assert removed.valid is True
+    assert cart_item["equipment_served_systems"] == []
+    assert cart_item["room_airflow_allocations"] == {}
+    assert cart_item["room_allocation_records"] == []
+    for field_name in (
+        "room_airflow_allocation_cfm",
+        "allocated_airflow_cfm",
+        "diffuser_design_airflow_cfm",
+    ):
+        assert field_name not in cart_item
+
+    graph = ctx.unified_dependencies
+    assert graph["equipment"]["status"] == "CURRENT"
+    for kind in ("diffuser", "duct", "report"):
+        assert graph[kind]["status"] == "STALE"
+        assert graph[kind]["reason"] == "Multi-room airflow allocation changed."
+    for room in (room_a, room_b):
+        room_graph = service.dependency_state(room.room_id)
+        assert room_graph["diffuser"]["status"] == "STALE"
+        assert room_graph["duct"]["status"] == "STALE"

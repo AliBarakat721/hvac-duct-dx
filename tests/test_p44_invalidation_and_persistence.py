@@ -1204,3 +1204,52 @@ def test_stale_network_snapshot_remains_blocked_after_save_reopen(tmp_path):
         for row in rows
     )
 
+
+
+def test_removing_final_room_allocation_clears_cart_projection_and_stales_dependents():
+    service, ctx, p4_state, (r1, r2, r3), _, _ = _build_full_project()
+    previous = [
+        AirflowAllocationRecord(
+            "EQ-1", r1.room_id, 396.0, "CFM",
+            system_id="SYS-1", indoor_unit_id="IDU-1",
+        ),
+        AirflowAllocationRecord(
+            "EQ-1", r2.room_id, 500.0, "CFM",
+            system_id="SYS-1", indoor_unit_id="IDU-1",
+        ),
+        AirflowAllocationRecord(
+            "EQ-2", r3.room_id, 500.0, "CFM",
+            system_id="SYS-2", indoor_unit_id="IDU-2",
+        ),
+    ]
+    sys1 = ctx.cart["SYS-1"]
+    assert sys1["room_airflow_allocations"] == {
+        r1.room_id: 396.0,
+        r2.room_id: 500.0,
+    }
+
+    # Keep the other system's allocation while removing every SYS-1 allocation.
+    apply_room_airflow_allocations(
+        ctx,
+        (previous[2],),
+        previous_allocations=previous,
+    )
+
+    assert sys1["equipment_served_systems"] == []
+    assert sys1["room_airflow_allocations"] == {}
+    assert sys1["room_allocation_records"] == []
+    for stale_field in (
+        "room_airflow_allocation_cfm",
+        "allocated_airflow_cfm",
+        "diffuser_design_airflow_cfm",
+    ):
+        assert stale_field not in sys1
+
+    # The unrelated system remains populated and current.
+    assert ctx.cart["SYS-2"]["room_airflow_allocations"] == {r3.room_id: 500.0}
+    assert service.dependency_state(r1.room_id)["diffuser"]["status"] == "STALE"
+    assert service.dependency_state(r2.room_id)["diffuser"]["status"] == "STALE"
+    assert service.dependency_state(r1.room_id)["duct"]["status"] == "STALE"
+    assert service.dependency_state(r2.room_id)["duct"]["status"] == "STALE"
+    assert service.dependency_state(r3.room_id)["diffuser"]["status"] == "CURRENT"
+    assert service.dependency_state(r3.room_id)["duct"]["status"] == "CURRENT"
