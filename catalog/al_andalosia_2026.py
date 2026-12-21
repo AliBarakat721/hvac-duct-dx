@@ -319,19 +319,29 @@ def compare_round_ccd_with_legacy(
 
         throw_label = point.get("throw_label")
         if throw_label is not None:
-            match = re.fullmatch(r"(\d+)-(\d+)", throw_label)
+            # A syntactically numeric pair is not necessarily a valid range.
+            # Keep inverted manufacturer labels (e.g. "14-12") as raw source
+            # text and report them as unparsed instead of normalizing/reversing
+            # the endpoints or comparing them as a valid engineering throw.
+            match = re.fullmatch(r"(\d+)-(\d+)", str(throw_label).strip())
             if not match:
                 add("throw_label_unparsed", throw_label, (
                     legacy.throw_min_ft, legacy.throw_max_ft
                 ))
             else:
-                source_throw = (float(match.group(1)), float(match.group(2)))
-                legacy_throw = (legacy.throw_min_ft, legacy.throw_max_ft)
-                if (
-                    legacy.throw_min_ft is not None
-                    and legacy.throw_max_ft is not None
-                    and source_throw != legacy_throw
-                ):
-                    add("throw_range_ft", source_throw, legacy_throw)
+                first_ft, second_ft = (float(match.group(1)), float(match.group(2)))
+                if first_ft > second_ft:
+                    add("throw_label_unparsed", throw_label, (
+                        legacy.throw_min_ft, legacy.throw_max_ft
+                    ))
+                else:
+                    source_throw = (first_ft, second_ft)
+                    legacy_throw = (legacy.throw_min_ft, legacy.throw_max_ft)
+                    if (
+                        legacy.throw_min_ft is not None
+                        and legacy.throw_max_ft is not None
+                        and source_throw != legacy_throw
+                    ):
+                        add("throw_range_ft", source_throw, legacy_throw)
 
     return differences
