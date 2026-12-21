@@ -59,6 +59,7 @@ from integration.p4_dependency_coordinator import (
     set_p4_allocations,
     set_p4_return_terminals,
     update_p4_return_terminal_airflow,
+    update_p4_return_terminal_pressure_loss,
 )
 from integration.project_relationships import (
     AirTerminalKind,
@@ -1204,6 +1205,128 @@ def test_stale_network_snapshot_remains_blocked_after_save_reopen(tmp_path):
         for row in rows
     )
 
+
+
+def test_return_terminal_pressure_evidence_update_stales_network_and_invalidates_system_budget():
+    _, _, p4_state, _, _, _ = _build_full_project()
+    p4_state["system_fan_budgets"] = {"SYS-1": {"dependency_status": "CURRENT"}}
+
+    network_id = update_p4_return_terminal_pressure_loss(
+        p4_state,
+        system_id="SYS-1",
+        return_grille_id="RG-1",
+        pressure_loss_inwg=0.12,
+        data_source="MANUFACTURER",
+        source_reference="Return grille catalog page 14",
+        source_revision="rev-2",
+    )
+
+    assert network_id == "RET-1"
+    record = p4_state["return_terminals"][0]
+    assert record["pressure_loss_inwg"] == pytest.approx(0.12)
+    assert record["pressure_loss_provenance"] == {
+        "source": "MANUFACTURER",
+        "reference": "Return grille catalog page 14",
+        "revision": "rev-2",
+    }
+    assert p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert "SYS-1" not in p4_state["system_fan_budgets"]
+
+
+def test_main_return_pressure_handler_persists_evidence_and_invalidates_system_budget():
+    import main
+    from types import SimpleNamespace
+
+    _, ctx, p4_state, _, _, _ = _build_full_project()
+    p4_state["system_fan_budgets"] = {"SYS-1": {"dependency_status": "CURRENT"}}
+    app = SimpleNamespace()
+    app._p4_state = p4_state
+    app._unified_dependencies = ctx.unified_dependencies
+    app.project_relationships = ctx.project_relationships
+    app._equipment_context = lambda: ctx
+    app._mark_project_dirty = lambda: setattr(app, "project_dirty", True)
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+    app.duct_design_page = SimpleNamespace(
+        set_project_network_state=lambda state, _relationships=None: setattr(
+            app, "rendered_p4_state", state
+        )
+    )
+
+    assert main.App._on_p4_return_pressure_edit_requested(
+        app,
+        "SYS-1",
+        "RG-1",
+        0.12,
+        "MANUFACTURER",
+        "Return grille catalog page 14",
+        "rev-2",
+    )
+    record = app._p4_state["return_terminals"][0]
+    assert record["pressure_loss_inwg"] == pytest.approx(0.12)
+    assert record["pressure_loss_provenance"]["source"] == "MANUFACTURER"
+    assert app._p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert "SYS-1" not in app._p4_state["system_fan_budgets"]
+    assert app.project_dirty is True
+    assert "stale" in app.status_text.lower()
+
+
+def test_dependency_invalidation_marks_composed_system_fan_budget_stale():
+    _, ctx, p4_state, (room_a, _, _), _, _ = _build_full_project()
+    p4_state["system_fan_budgets"] = {"SYS-1": {"dependency_status": "CURRENT"}}
+
+    invalidate_for_return_change(
+        ctx,
+        p4_state,
+        room_id=room_a.room_id,
+        reason="Return terminal pressure evidence changed.",
+        network_ids=("RET-1",),
+        source_value={"return_grille_id": "RG-1"},
+    )
+
+    assert p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert p4_state["system_fan_budgets"]["SYS-1"]["dependency_status"] == "STALE"
+    assert "pressure evidence changed" in p4_state["system_fan_budgets"]["SYS-1"]["stale_reason"]
+
+
+def test_main_fan_boundary_edit_marks_p4_network_and_system_budget_stale():
+    import main
+    from types import SimpleNamespace
+    from duct_design.orchestrator import FanBoundaryInput
+
+    _, ctx, _, _, _, _ = _build_full_project()
+    app = SimpleNamespace()
+    app._p4_state = {
+        "networks": {
+            "SUP-1": {
+                "system_id": "SYS-1",
+                "result_snapshot": {
+                    "dependency_status": "CURRENT",
+                    "provenance": {
+                        "calculation_inputs": {
+                            "fan_boundary": {"fan_id": "FAN-OLD"},
+                        },
+                    },
+                },
+            },
+        },
+        "system_fan_budgets": {"SYS-1": {"dependency_status": "CURRENT"}},
+    }
+    app.duct_design_page = SimpleNamespace(
+        fan_boundary_model=lambda: FanBoundaryInput(fan_id="FAN-NEW"),
+        set_project_network_state=lambda state, _relationships=None: setattr(
+            app, "rendered_state", state
+        ),
+    )
+    app.project_relationships = ctx.project_relationships
+    app._mark_project_dirty = lambda: setattr(app, "project_dirty", True)
+    app.status = SimpleNamespace(setText=lambda value: setattr(app, "status_text", value))
+
+    main.App._on_fan_boundary_input_changed(app)
+
+    assert app._p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
+    assert app._p4_state["system_fan_budgets"]["SYS-1"]["dependency_status"] == "STALE"
+    assert app.project_dirty is True
+    assert "STALE" in app.status_text
 
 
 def test_removing_final_room_allocation_clears_cart_projection_and_stales_dependents():
