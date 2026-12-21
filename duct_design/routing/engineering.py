@@ -183,10 +183,11 @@ def assess_routed_network_engineering(
             )
             continue
         valid_fitting_evidence[segment_id] = float(coefficient)
-    fitting_losses_fully_selected = (
-        set(valid_fitting_evidence) == set(source_segments)
-        and not (set(fitting_evidence) - set(source_segments))
-    )
+    # A numeric aggregate K plus free-text provenance cannot prove each fitting's
+    # ReferenceVelocity (INLET/OUTLET/BRANCH/STRAIGHT_THROUGH). P6 must not mark
+    # this pressure budget accepted; typed FittingInput records are resolved and
+    # calculated by the P4 EngineeringOrchestrator path.
+    fitting_losses_fully_selected = False
     if diagnostics:
         return RoutedEngineeringAssessment(None, None, (), tuple(diagnostics))
 
@@ -312,7 +313,10 @@ def assess_routed_network_engineering(
             segment_id=segment_id, start_node_id=source.start_node_id,
             end_node_id=source.end_node_id, length_ft=length_ft,
             airflow_cfm=source.airflow_cfm, width_in=None, height_in=None,
-            fitting_k=valid_fitting_evidence.get(segment_id, source.fitting_k),
+            # P6's aggregate segment-K metadata has no typed per-fitting velocity basis.
+            # Keep it out of the pressure calculation; the authoritative typed fitting
+            # engine is applied through the P4 recalculation workflow after schedule review.
+            fitting_k=0.0,
             duct_shape=DuctShape(source.duct_shape),
             diameter_in=None,
         ))
@@ -377,10 +381,16 @@ def assess_routed_network_engineering(
         "Selected dimensions are provisional until the network is routed again using the new widths "
         "and all duct/obstacle clearances are revalidated.",
     ))
-    if not fitting_losses_fully_selected:
+    if fitting_evidence:
         diagnostics.append(
-            "Verified aggregate fitting K selections with source/reference provenance are required "
-            "for every P4 segment; generated fitting losses are otherwise incomplete."
+            "Aggregate per-segment K metadata is provisional and cannot satisfy pressure acceptance "
+            "without typed per-fitting ReferenceVelocity and geometry evidence; resolve the routed "
+            "fitting schedule and apply it through the P4 calculation workflow."
+        )
+    else:
+        diagnostics.append(
+            "Typed per-fitting ReferenceVelocity, geometry, and source evidence are required "
+            "before the routed pressure budget can be accepted through P4 recalculation."
         )
     terminal_losses_complete = True
     for terminal in terminals:
