@@ -93,7 +93,20 @@ def test_round_options_reject_invalid_ranges():
         )
 
 
-def test_round_turbulent_case_matches_independent_darcy_reference_values():
+def test_round_turbulent_case_matches_independent_darcy_reference_values(monkeypatch):
+    from duct_design import round as round_module
+
+    class FallbackCatalog:
+        def get_conversion_factor(self, _name):
+            return None
+
+    monkeypatch.setattr(round_module, "_DUCT_CATALOG", FallbackCatalog())
+    monkeypatch.setattr(
+        round_module, "air_properties",
+        lambda _temperature_c, _absolute_pressure_kpa: (
+            1.2041183163746156, 1.8134624959591882
+        ),
+    )
     result = evaluate_round_duct(
         RoundDuctInput("REF-12", airflow_cfm=500, length_ft=100, fitting_k=2.0),
         diameter_in=12,
@@ -119,3 +132,22 @@ def test_round_transitional_reynolds_case_is_explicitly_flagged():
     )
     assert 2300 < result.reynolds_number < 4000
     assert any("Transitional Reynolds number" in warning for warning in result.warnings)
+
+
+def test_round_flow_uses_catalog_cfm_conversion_when_available(monkeypatch):
+    from duct_design import round as round_module
+
+    class Catalog:
+        def get_conversion_factor(self, name):
+            assert name == "L/s per cfm"
+            return 0.50
+
+    monkeypatch.setattr(round_module, "_DUCT_CATALOG", Catalog())
+    result = evaluate_round_duct(
+        RoundDuctInput("CATALOG-CFM", airflow_cfm=100, length_ft=10),
+        diameter_in=12,
+        options=RoundDuctOptions(),
+    )
+    expected_area_m2 = math.pi * (12 * 0.0254) ** 2 / 4
+    expected_velocity_fpm = (100 * 0.50 / 1000 / expected_area_m2) * 196.850394
+    assert result.velocity_fpm == pytest.approx(expected_velocity_fpm)
