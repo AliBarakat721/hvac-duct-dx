@@ -394,7 +394,7 @@ class EquipmentSelectionEngine:
             row = (ok, score, model, klass, cap, sens_cap, flow, power, indoor,
                    outdoor_model, indoor_dims, outdoor_dims, sound, fan_to_use,
                    heat_cap, "; ".join(reasons), label, eer, metadata)
-            results.append(self._result(row, mid, model, request))
+            results.append(self._result(row, mid, model, request, operating_point_evidence))
         return results
 
     @staticmethod
