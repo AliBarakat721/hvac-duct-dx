@@ -17,7 +17,8 @@
     "No operating point is approved solely because it appears in this uploaded bundle.",
     "Each transcribed point must preserve PDF filename, SHA-256, PDF page, printed page, table ID, row ID, source units and raw source text.",
     "Keep An, AK and Aeff separate; keep NC, LwA and sound power dB(A) separate; keep static, total and pressure-loss values separate.",
-    "Legacy diffuser tables remain untouched for regression comparison."
+    "Legacy diffuser tables remain untouched for regression comparison.",
+    "PDF pages 10–14 (printed pages 8–12): 207 additional SCD1/SCD2 supply operating points added from the user-provided multi-pass audited transcription. Every new row remains transcribed_pending_review; automatic selection remains disabled. The page transcription was supplied in chat; no independent PDF byte re-hash was performed in this change."
   ],
   "source_documents": [
     {
@@ -27,9 +28,14 @@
       "page_count": 22,
       "text_layer_pages": 0,
       "text_layer_chars": 0,
-      "transcription_status": "partial_row_level_transcription",
+      "transcription_status": "partial_row_level_transcription_with_pages_9_to_19_transcribed",
       "transcribed_pdf_pages": [
         9,
+        10,
+        11,
+        12,
+        13,
+        14,
         15,
         16,
         17,
@@ -38,13 +44,18 @@
       ],
       "transcribed_printed_pages": [
         7,
+        8,
+        9,
+        10,
+        11,
+        12,
         13,
         14,
         15,
         16,
         17
       ],
-      "transcribed_operating_points": 333
+      "transcribed_operating_points": 540
     },
     {
       "filename": "02  ROUND CEILLING DIFFUSER.pdf",
