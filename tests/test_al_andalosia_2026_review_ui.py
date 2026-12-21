@@ -57,3 +57,13 @@ def test_round_ccd_rows_match_source_corrections_and_remain_pending():
     assert all(row["pdf"] == "02  ROUND CEILLING DIFFUSER.pdf" for row in round_rows)
     flagged = next(row for row in round_rows if row["size"] == "12 in" and row["neck_velocity"] == "300")
     assert "235.5" in flagged["notes"]
+
+
+def test_engineering_diagnostics_are_visible_but_separate_from_source_values():
+    rows, metadata = load_review_rows()
+    row = next(row for row in rows if row["family"] == "square_scd1_scd2_supply"
+               and row["size"] == "21 x 21" and row["neck_velocity"] == "600")
+    assert row["pressure"] == "0.036"
+    assert "0.137" in row["engineering_diagnostics"]
+    assert "HIGH (95%)" in row["engineering_diagnostics"]
+    assert metadata["automatic_selection_approved"] is False
