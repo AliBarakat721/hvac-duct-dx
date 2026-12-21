@@ -17,12 +17,12 @@ The 540 Square rows remain the user's reviewed source data. The checks below are
 ## Square diffuser source anomalies confirmed against the 2026 PDF
 
 1. **SCD1/SCD2 supply pressure inversions — source PDF page 14 / printed page 12.** The 21×21 table prints Pt=0.095 in.w.g. at 500 FPM and 0.036 at 600 FPM. The 24×24 table prints 0.095 at 500 FPM and 0.038 at 600 FPM. Airflow and velocity increase while printed total pressure drops. The repository values match the page image; this is a printed-source anomaly, not a transcription error. Do not smooth or auto-correct.
-2. **SCD1/SCD2 return static-pressure discontinuity — source PDF page 15 / printed page 13.** The 9×9 row prints Ps=1.06 in.w.g. at 300 FPM and 0.1 at 400 FPM. The normalized values are signed negative static pressure (−1.06 and −0.1). Both printed values are visible on the source page. Preserve them; do not infer a missing decimal or treat Ps as supply Pt.
+2. **SCD1/SCD2 return static-pressure discontinuity — source PDF page 15 / printed page 13.** The 9×9 row is confirmed by the user's detailed source review as Ps=0.060 in.w.g. at 300 FPM and 0.103 in.w.g. at 400 FPM. Store signed gauge values −0.060 and −0.103 while preserving the positive printed magnitudes in raw_values. This supersedes the prior repository transcription (1.06 and 0.1).
 3. **SCD3 three-way acoustic inversion — source PDF page 19 / printed page 17.** For 200×200 mm, the source prints sound power 37 dB(A) at 260 m³/h and 28 dB(A) at 310 m³/h while pressure loss rises. This is a non-monotonic sound-power point, not NC. The transcription matches the page image; keep it flagged.
 4. **AK and throw typography — source PDF page 13 / printed page 11.** The 21×18 row prints AK as literal `b`; the 21×18 / 300-FPM throw prints `14-12-35`; and the 18×18 / 700-FPM throw preserves the unusual multi-part source string. These must not be coerced into numeric AK or reordered throw endpoints.
 5. **SCD3 directionality.** Keep each published throw tied to its terminal velocity. Do not invent missing directional airflow or map dB(A) sound power to NC.
 
-No Square operating-point values were changed in this update. These are confirmed anomalies in the printed source, not evidence that the transcription is wrong. Square selection remains blocked by the existing approval gate.
+No Square operating-point values were changed in this update. These are confirmed source anomalies, not values to be silently corrected. Square three-part Throw labels map to terminal velocities 150/100/50 FPM; pattern factors relative to 4-Way are 3-Way +10–20%, 2-Way +20–30%, and 1-Way +40–50%. These are source-specific rules and remain subject to the exact model/table scope. All affected records remain pending review and blocked from automatic selection.
 
 ## Round CCD source reconciliation
 
