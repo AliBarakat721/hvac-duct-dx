@@ -23,6 +23,7 @@ from equipment_selection.persistence import ConfirmedSelection
 from integration.airflow_allocation import (
     AirflowAllocationRecord,
     apply_room_airflow_allocations,
+    resolve_room_allocation_records,
 )
 from integration.dependency_invalidation import default_dependency_graph
 from integration.duct_network_integration import (
@@ -776,3 +777,79 @@ def test_stale_room_stale_equipment_and_cad_change_block_network_calculation():
     service.update_geometry("SYS-1", room_a.room_id, ((0.0, 0.0), (6.0, 0.0), (6.0, 5.0), (0.0, 5.0)))
     with pytest.raises(DuctNetworkIntegrationError, match="Cannot run diffuser selection"):
         _run_room_diffuser_selection(ctx, allocs[0], all_allocations=allocs, family="CCD-supply")
+
+
+def test_authoritative_cart_allocations_drive_diffuser_selection_and_supply_network_airflow():
+    _, ctx, room_a, room_b, original_allocations = _setup()
+    edited_records = [
+        AirflowAllocationRecord(
+            "EQ-1", room_a.room_id, 400.0, "CFM", system_id="SYS-1",
+            indoor_unit_id="IDU-1", room_required_airflow_cfm=380.0,
+            allocation_revision=3,
+        ).to_dict(),
+        AirflowAllocationRecord(
+            "EQ-1", room_b.room_id, 496.0, "CFM", system_id="SYS-1",
+            indoor_unit_id="IDU-1", room_required_airflow_cfm=450.0,
+            allocation_revision=3,
+        ).to_dict(),
+    ]
+    stale_mirror = [item.to_dict() for item in original_allocations]
+    resolved_rows = resolve_room_allocation_records(
+        {"SYS-1": {"room_allocation_records": edited_records}},
+        {"airflow_allocations": stale_mirror},
+        "SYS-1",
+    )
+    allocations = tuple(AirflowAllocationRecord.from_dict(row) for row in resolved_rows)
+
+    assert {
+        item.project_room_id: item.allocated_airflow_cfm for item in allocations
+    } == {
+        room_a.room_id: pytest.approx(400.0),
+        room_b.room_id: pytest.approx(496.0),
+    }
+
+    diff_a = _run_room_diffuser_selection(
+        ctx, allocations[0], all_allocations=allocations,
+        room_required_airflow_cfm=380.0,
+        diffuser_placements=[{"id": "DIFF-A-EDIT", "canonical_room_id": room_a.room_id,
+                             "geometry_revision": room_a.geometry_revision}],
+        family="CCD-supply", max_pressure_drop_inwg=0.1,
+    )
+    diff_b = _run_room_diffuser_selection(
+        ctx, allocations[1], all_allocations=allocations,
+        room_required_airflow_cfm=450.0,
+        diffuser_placements=[{"id": "DIFF-B-EDIT", "canonical_room_id": room_b.room_id,
+                             "geometry_revision": room_b.geometry_revision}],
+        family="CCD-supply", max_pressure_drop_inwg=0.1,
+    )
+    assert diff_a.allocated_room_airflow_cfm == pytest.approx(400.0)
+    assert diff_b.allocated_room_airflow_cfm == pytest.approx(496.0)
+    assert diff_a.diffuser_design_airflow_cfm == pytest.approx(400.0)
+    assert diff_b.diffuser_design_airflow_cfm == pytest.approx(496.0)
+
+    network = _supply_network(room_a.room_id, room_b.room_id, flow_a=400.0, flow_b=496.0)
+    map_terminal_to_network(
+        ctx, air_terminal_id="DIFF-A-EDIT", air_terminal_kind=AirTerminalKind.DIFFUSER,
+        project_room_id=room_a.room_id, system_id="SYS-1", terminal_id="TERM-SUP-A",
+        network=network, node_id="NA",
+    )
+    map_terminal_to_network(
+        ctx, air_terminal_id="DIFF-B-EDIT", air_terminal_kind=AirTerminalKind.DIFFUSER,
+        project_room_id=room_b.room_id, system_id="SYS-1", terminal_id="TERM-SUP-B",
+        network=network, node_id="NB",
+    )
+    result = run_integrated_duct_network(
+        ctx, network, _options(), system_id="SYS-1",
+        allocations=allocations,
+        diffuser_results_by_room={room_a.room_id: diff_a, room_b.room_id: diff_b},
+        all_networks=(network,),
+        network_system_ids={network.network_id: "SYS-1"},
+    )
+    assert result.engineering_result.network_result.calculated_airflow_cfm == pytest.approx(896.0)
+    assert {
+        terminal.terminal_id: terminal.required_airflow_cfm
+        for terminal in result.engineering_result.network.terminals
+    } == {
+        "TERM-SUP-A": pytest.approx(400.0),
+        "TERM-SUP-B": pytest.approx(496.0),
+    }

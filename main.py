@@ -6823,12 +6823,21 @@ class App(QMainWindow):
         Return ``(handled, result)`` so the legacy cart/geometry selector is
         retained only as a compatibility path for systems with no P4 allocations.
         """
-        raw_allocations = (getattr(self, "_p4_state", {}) or {}).get(
-            "airflow_allocations", [])
+        from integration.airflow_allocation import (
+            AirflowAllocationRecord,
+            resolve_room_allocation_records,
+        )
+        try:
+            raw_allocations = resolve_room_allocation_records(
+                getattr(self, "cart", {}) or {},
+                getattr(self, "_p4_state", {}) or {},
+                str(sys_name),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            self._show_p4_diffuser_error(sys_name, str(exc))
+            return True, None
         if not raw_allocations:
             return False, None
-
-        from integration.airflow_allocation import AirflowAllocationRecord
 
         confirmed = tuple((getattr(self, "_confirmed_selections", {}) or {}).values())
         equipment_ids = {
