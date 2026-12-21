@@ -385,3 +385,59 @@ def test_production_room_paths_cannot_bypass_synchronization_adapters():
     assert "synchronize_hap_rooms" in hap_import_path
     assert "synchronize_hap_rooms" in hap_mapping_path
     assert "confirm_source_mapping(" not in hap_mapping_path
+
+def test_phase3_room_records_resolve_canonical_id_from_hap_source_identity(
+    qapp, monkeypatch,
+):
+    import main
+    from integration.hap_room_synchronization import (
+        HapRoomMapping, HapRoomSynchronizationRequest, synchronize_hap_rooms,
+    )
+    from integration.project_room_service import RoomCandidate
+    from room_engineering import RoomEngineering, RoomEngineeringResult
+
+    window = _app_with_system(main)
+    try:
+        hap_room = RoomEngineering(
+            room_id="report-row-17",
+            room_name="Office",
+            system_id="SYS-1",
+            extraction_metadata={"hap_source_identity": "HAP-SPACE-STABLE-17"},
+        )
+        hap_result = RoomEngineeringResult(
+            rooms=(hap_room,),
+            source_report="design.rtf#sha256",
+            validation_status="passed",
+        )
+        window.room_engineering_result = hap_result.to_dict()
+        canonical = window.project_room_service.accept(
+            "SYS-1",
+            [RoomCandidate(
+                "cad-office-17",
+                "Office",
+                ((0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)),
+                source_drawing="floor-1.dxf",
+            )],
+        ).accepted[0]
+        synchronize_hap_rooms(
+            window.project_room_service,
+            HapRoomSynchronizationRequest(
+                rooms=(hap_room,),
+                mappings=(HapRoomMapping(
+                    source_room_id="HAP-SPACE-STABLE-17",
+                    project_room_id=canonical.project_room_id,
+                    source_revision=1,
+                    actor="test",
+                    reason="Verify stable HAP source identity mapping",
+                ),),
+                source_identity="design.rtf#sha256",
+                source_revision=1,
+            ),
+        )
+
+        record = window._p3_room_records()[0]
+        assert record["room_id"] == canonical.project_room_id
+        assert record["hap_room_id"] == "report-row-17"
+        assert record["system_id"] == "SYS-1"
+    finally:
+        _close_window(window)
