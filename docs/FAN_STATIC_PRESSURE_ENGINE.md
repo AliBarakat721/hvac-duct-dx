@@ -73,9 +73,14 @@ When typed fitting coefficients are provisional, unverified, applicability
 incomplete, or close-coupling interaction unresolved, the orchestrator
 downgrades an otherwise complete fan budget to `PRELIMINARY` and includes a
 diagnostic. Catalog maximum ESP is not substituted for ESP at the selected
-airflow: equipment ESP verification requires persisted
-`VERIFIED_CATALOG_OPERATING_POINT` evidence whose value matches the selected
-operating-point record. Legacy numeric ESP values without evidence remain
+airflow. A catalog SHA-256 proves file integrity; it does not prove that the
+manufacturer operating point was reviewed or approved. Equipment ESP may be
+promoted to `VERIFIED_CATALOG_OPERATING_POINT` only when the selected airflow
+row has explicit verified source provenance, explicit manufacturer operating-
+point approval, and traceable catalog ID/version/hash evidence. A merely
+traceable but unapproved catalog row may support a preliminary equipment
+selection, but its available ESP remains unavailable to the fan-pressure
+acceptance engine. Legacy numeric ESP values without this evidence remain
 unverified.
 
 ## Data quality and statuses
