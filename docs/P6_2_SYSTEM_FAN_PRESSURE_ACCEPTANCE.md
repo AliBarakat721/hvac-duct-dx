@@ -82,10 +82,12 @@ source reference and revision in the calculation trace.
 The follow-on integration now exposes a dedicated Qt Fan Boundary JSON
 editor, persists/restores its content with project data, and passes its typed
 inventory plus source-backed equipment contributions through the
-`EngineeringWorkflowController` into the orchestrator. The orchestrator
-validates the inventory against the selected fan ID, reference planes, and
-actual pressure-path contributions. Missing or invalid inventory produces an
-`INCOMPLETE` Fan Pressure status and suppresses external-static output.
+`EngineeringWorkflowController` into the orchestrator and the fan-pressure
+engine. The fan-pressure engine independently validates the inventory against
+the selected fan ID, reference planes, and actual pressure-path contributions;
+direct engine callers cannot bypass this gate. Missing or invalid inventory
+produces an `INCOMPLETE` Fan Pressure status and suppresses total/external-static
+pressure outputs.
 The legacy caller-supplied `known_components_complete` Boolean is ignored
 when parsing workflow JSON and cannot authorize Fan Pressure. A focused
 integration test proves that setting the legacy Boolean to true without a
