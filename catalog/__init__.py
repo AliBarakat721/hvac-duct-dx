@@ -21,7 +21,12 @@ from .adapters import (
     MiracoAdapter,
     default_adapter_registry,
 )
-from .approval import CatalogApprovalError, CatalogApprovalLedger, dataset_fingerprint, source_bytes_sha256
+from .approval import (
+    CatalogApprovalError,
+    CatalogApprovalLedger,
+    dataset_fingerprint,
+    source_bytes_sha256,
+)
 from .errors import (
     CatalogError,
     CatalogImportError,
