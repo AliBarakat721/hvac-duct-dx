@@ -205,8 +205,20 @@ def bootstrap_registry(
             metadata={
                 "legacy": False,
                 "stored_in_database": False,
-                "source_data_user_reviewed": True,
-                "review_scope": "source transcription values checked by repository owner",
+                "source_data_user_reviewed": False,
+                "source_data_user_reviewed_families": [
+                    "square_scd1_scd2_supply", "square_scd3", "square_scd1_scd2_return",
+                ],
+                "source_data_user_reviewed_record_count": sum(
+                    point.get("family") in {
+                        "square_scd1_scd2_supply", "square_scd3", "square_scd1_scd2_return",
+                    } for point in dataset["operating_points"]
+                ),
+                "source_data_review_pending_families": ["round_ccd_supply"],
+                "review_scope": (
+                    "repository owner reviewed square diffuser source values; "
+                    "round_ccd_supply is outside this review scope"
+                ),
                 "engineering_selection_approved": False,
                 "source_dataset_path": (
                     "catalog/manufacturers/al_andalosia/2026/operating_points.json"
@@ -217,7 +229,7 @@ def bootstrap_registry(
                 "source_pdf_count": len(manifest["source_documents"]),
                 "source_operating_point_count": len(dataset["operating_points"]),
                 "automatic_selection_approved": False,
-                "transcription_status": "user_reviewed_source_values",
+                "transcription_status": "partial_owner_review_by_family",
                 "structural_validation_errors": validation_issues,
             },
         )
