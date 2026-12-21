@@ -2453,6 +2453,27 @@ def _build_diffuser_page(app):
     app.diffuser_catalog_notice.setStyleSheet("QLabel#diffuserCatalogProvenanceNotice {background: rgba(245,158,11,0.12); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45); border-radius: 6px; padding: 8px;}")
     v.addWidget(app.diffuser_catalog_notice)
 
+    # The 2026 source bundle is staged for review but is deliberately not a
+    # live selector source. Keep this visible so users can distinguish the
+    # pending manufacturer dataset from the legacy operating points below.
+    app.diffuser_2026_status = QLabel(
+        "AL-ANDALOSIA 2026 DATASET — 423 source-transcribed operating points "
+        "are staged across SCD1/SCD2 supply and return, SCD3 variants, and "
+        "Round CCD. They are NOT connected to automatic selection: the original "
+        "archive checksum, remaining table transcription, supplier discrepancy "
+        "resolution, and family-specific engineering approval are still pending. "
+        "Current calculations continue to use the legacy catalog."
+    )
+    app.diffuser_2026_status.setObjectName("diffuser2026CatalogStatus")
+    app.diffuser_2026_status.setWordWrap(True)
+    app.diffuser_2026_status.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    app.diffuser_2026_status.setStyleSheet(
+        "QLabel#diffuser2026CatalogStatus {background: rgba(59,130,246,0.10); "
+        "color: #bfdbfe; border: 1px solid rgba(59,130,246,0.35); "
+        "border-radius: 6px; padding: 8px;}"
+    )
+    v.addWidget(app.diffuser_2026_status)
+
     # System selector strip
     top = QHBoxLayout()
     app.diff_sys_combo = QComboBox()
