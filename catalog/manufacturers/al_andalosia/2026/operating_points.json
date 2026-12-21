@@ -3568,7 +3568,17 @@
       "diffuser_type": "Round Ceiling Diffuser",
       "units": "Imperial",
       "automatic_selection_approved": false,
-      "family_engine_approved": false
+      "family_engine_approved": false,
+      "source_anomaly_flags": [
+        "airflow_area_velocity_continuity_discrepancy"
+      ],
+      "engineering_assessment": {
+        "status": "engineering_calculation_not_source_value",
+        "source_value_cfm": 225,
+        "expected_value_cfm": 235.6,
+        "formula": "Q = An * Vn = 0.7854 ft2 * 300 FPM",
+        "note": "Do not replace printed 225 CFM without manufacturer confirmation."
+      }
     },
     {
       "model_id": "CCD-12",
@@ -5400,7 +5410,16 @@
       "diffuser_type": "Round Ceiling Diffuser",
       "units": "Imperial",
       "automatic_selection_approved": false,
-      "family_engine_approved": false
+      "family_engine_approved": false,
+      "source_anomaly_flags": [
+        "inverted_throw_label"
+      ],
+      "engineering_assessment": {
+        "status": "suspected_digit_transposition_not_verified",
+        "source_value": "14-12",
+        "suspected_intended_value": "14-21",
+        "note": "Keep source string 14-12; suspected 14-21 is not a corrected catalog value."
+      }
     },
     {
       "model_id": "CCD-18",
@@ -13088,14 +13107,14 @@
       "airflow_value": 168,
       "airflow_unit": "CFM",
       "airflow_basis": "per_diffuser_total",
-      "pressure_value": -1.06,
+      "pressure_value": -0.06,
       "pressure_unit": "in.wg",
       "pressure_basis": "static_pressure",
       "pressure_sign_convention": "negative_gauge_magnitude",
       "sound_value": "<15",
       "sound_metric": "NC",
       "sound_basis": "10dB_room_attenuation",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
         "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
@@ -13109,10 +13128,20 @@
         "An (ft2)": "0.563",
         "Vn (FPM)": "300",
         "CFM": "168",
-        "Ps (in.wg)": "1.06",
+        "Ps (in.wg)": "0.060",
         "NC": "<15"
       },
-      "notes": "Source prints Ps as 1.060 in.w.g at this point, unlike the neighbouring pressure sequence; retained verbatim as a source anomaly pending manufacturer confirmation."
+      "notes": "Source value confirmed by user's detailed review: Ps=0.060 in.w.g.; stored as negative gauge pressure -0.060 in.w.g. Preserve raw source string.",
+      "automatic_selection_approved": false,
+      "source_anomaly_flags": [
+        "return_static_pressure_source_value_reconciled"
+      ],
+      "engineering_assessment": {
+        "status": "source_transcription_confirmed_user_review",
+        "source_value": "0.060",
+        "normalized_gauge_value_inwg": -0.06,
+        "note": "Negative gauge sign is a semantic normalization; raw printed magnitude remains unchanged."
+      }
     },
     {
       "model_id": "AND-GI-SCD1-SCD2",
@@ -13126,14 +13155,14 @@
       "airflow_value": 224,
       "airflow_unit": "CFM",
       "airflow_basis": "per_diffuser_total",
-      "pressure_value": -0.1,
+      "pressure_value": -0.103,
       "pressure_unit": "in.wg",
       "pressure_basis": "static_pressure",
       "pressure_sign_convention": "negative_gauge_magnitude",
       "sound_value": "22",
       "sound_metric": "NC",
       "sound_basis": "10dB_room_attenuation",
-      "verification_status": "visually_transcribed_pending_supplier_confirmation",
+      "verification_status": "transcribed_pending_review",
       "source": {
         "pdf_filename": "01  SQUARE CEILLING DIFFUSER .pdf",
         "pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
@@ -13147,10 +13176,11 @@
         "An (ft2)": "0.563",
         "Vn (FPM)": "400",
         "CFM": "224",
-        "Ps (in.wg)": "0.1",
+        "Ps (in.wg)": "0.103",
         "NC": "22"
       },
-      "notes": "Return table defines Ps as negative static pressure; NC basis is 10 dB room attenuation."
+      "notes": "Source value confirmed by user's detailed review: Ps=0.103 in.w.g.; stored as negative gauge pressure -0.103 in.w.g. Preserve raw source string.",
+      "automatic_selection_approved": false
     },
     {
       "model_id": "AND-GI-SCD1-SCD2",
@@ -25783,7 +25813,17 @@
         "Th": "8-14-26",
         "NC": "<15"
       },
-      "notes": "Printed AK value is the literal character 'b'; preserved in raw_values.AK for this entire size row. No numeric AK value inferred; manual supplier confirmation required."
+      "notes": "Printed AK value is the literal character 'b'; preserved in raw_values.AK for this entire size row. No numeric AK value inferred; manual supplier confirmation required.",
+      "source_anomaly_flags": [
+        "non_numeric_AK_source_character"
+      ],
+      "engineering_assessment": {
+        "status": "engineering_estimate_not_source_value",
+        "source_value": "b",
+        "estimated_ak_ft2": 0.95,
+        "basis": "approximate AK/An ratio from adjacent sizes (~0.36); not a normalized catalog value and not usable in selection"
+      },
+      "automatic_selection_approved": false
     },
     {
       "model_id": "AND-GI-SCD1-SCD2",
@@ -26815,7 +26855,18 @@
         "Th": "32-41-59",
         "NC": "47"
       },
-      "notes": "Printed total-pressure anomaly 0.036 preserved verbatim; supplier confirmation required."
+      "notes": "Printed total-pressure anomaly 0.036 preserved verbatim; supplier confirmation required.",
+      "source_anomaly_flags": [
+        "severe_total_pressure_inversion"
+      ],
+      "engineering_assessment": {
+        "status": "engineering_inference_not_source_value",
+        "source_value": "0.036",
+        "expected_value_inwg": 0.137,
+        "formula": "Pt_expected = Pt_500 * (Vn_600 / Vn_500)^2",
+        "basis": "quadratic velocity-pressure trend; not manufacturer-confirmed; never substitute for source value"
+      },
+      "automatic_selection_approved": false
     },
     {
       "model_id": "AND-GI-SCD1-SCD2",
@@ -27589,7 +27640,18 @@
         "Th": "37-47-67",
         "NC": "50"
       },
-      "notes": "Printed total-pressure anomaly 0.038 preserved verbatim; supplier confirmation required."
+      "notes": "Printed total-pressure anomaly 0.038 preserved verbatim; supplier confirmation required.",
+      "source_anomaly_flags": [
+        "severe_total_pressure_inversion"
+      ],
+      "engineering_assessment": {
+        "status": "engineering_inference_not_source_value",
+        "source_value": "0.038",
+        "expected_value_inwg": 0.138,
+        "formula": "Pt_expected = Pt_500 * (Vn_600 / Vn_500)^2",
+        "basis": "quadratic velocity-pressure trend; not manufacturer-confirmed; never substitute for source value"
+      },
+      "automatic_selection_approved": false
     },
     {
       "model_id": "AND-GI-SCD1-SCD2",
