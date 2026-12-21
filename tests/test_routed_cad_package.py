@@ -394,7 +394,7 @@ def test_fitting_schedule_csv_is_traceable_and_refuses_overwrite(tmp_path):
     destination = tmp_path / "fittings.csv"
     written = write_fitting_schedule_csv(package, destination)
     content = written.read_text(encoding="utf-8-sig")
-    assert "fitting_id,network_id,fitting_type" in content
+    assert "project_status,fitting_id,network_id,fitting_type" in content
     assert "project_status" in content.splitlines()[0]
     assert "PRELIMINARY - NOT FOR CONSTRUCTION" in content
     assert "inlet_segment_id" in content.splitlines()[0]
