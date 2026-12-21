@@ -87,7 +87,9 @@ class DuctDesignTab(QWidget):
             "an explicit manual-network path (its template is not project data). "
             "Per segment, use duct_shape='ROUND' with diameter_in, or "
             "duct_shape='RECTANGULAR' with width_in and height_in; omitted dimensions "
-            "are automatically sized from calculated downstream airflow."
+            "are automatically sized from calculated downstream airflow. For P6 CAD routing, "
+            "a round segment also needs an initial diameter_in as a conservative route seed; "
+            "the iterative workflow then reselects its final diameter and reroutes."
         )
         network_help.setWordWrap(True)
         network_layout.addWidget(network_help)
