@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from duct_design.fitting.ashrae_database.auto_resolver import (
     FittingResolutionRule,
     resolve_fitting_schedule,
