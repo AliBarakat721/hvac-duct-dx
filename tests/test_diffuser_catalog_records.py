@@ -79,6 +79,19 @@ def test_ceiling_limits_are_source_traced_and_match_the_calculator_table():
     assert rows[-1].max_supply_delta_t_f == 30
 
 
+def test_15_in_4scd_500_fpm_side_flow_ocr_conflict_is_disclosed():
+    row = next(
+        item for item in operating_points()
+        if item.model_id == "4SCD-15"
+        and item.throw_direction == "each-of-4-sides"
+        and item.neck_velocity_fpm == 500
+    )
+    assert row.airflow_cfm == 780
+    assert row.directional_flow_cfm_each == 195
+    assert "text extraction reads 159 CFM per side" in row.notes
+    assert "not visually confirmed" in row.notes
+
+
 def test_18_in_square_ak_anomaly_is_withheld_from_numeric_records():
     row = next(
         item for item in operating_points()
