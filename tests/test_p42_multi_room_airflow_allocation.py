@@ -411,7 +411,9 @@ def test_allocations_save_reopen_and_legacy_project_compatibility(tmp_path):
     save_project(path, doc)
     loaded = load_project(path)
     restored_cart, _, _, _ = restore_project_state(loaded)
-    restored_rooms = restore_room_registry(loaded)
+    restored_registry_payload = restore_room_registry(loaded)
+    restored_rooms = ProjectRoomService()
+    restored_rooms.restore_dict(restored_registry_payload, project_key="PROJ-1")
     restored_relationships = restore_project_relationships(loaded)
     assert restored_rooms.get("SYS-1", room_a.room_id) is not None
     assert restored_rooms.get("SYS-1", room_b.room_id) is not None
