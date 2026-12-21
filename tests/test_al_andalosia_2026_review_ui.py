@@ -42,6 +42,9 @@ def test_round_ccd_rows_match_source_corrections_and_remain_pending():
     assert len(round_rows) == 90
     assert all(row["owner_review_status"] == "PENDING_OWNER_REVIEW" for row in round_rows)
     assert metadata["automatic_selection_approved"] is False
+    assert len(metadata["source_definition_warnings"]) == 2
+    assert any("700 -600" in note and "1600-1100" in note for note in metadata["source_definition_warnings"])
+    assert any("200 FPM" in note and "50 FPM" in note for note in metadata["source_definition_warnings"])
     assert any(row["size"] == "8 in" and row["neck_velocity"] == "1400"
                and row["sound"] == "47" for row in round_rows)
     assert any(row["size"] == "14 in" and row["neck_velocity"] == "1200"
