@@ -445,3 +445,26 @@ def test_operating_curves_do_not_interpolate_across_variants():
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
     assert any("extrapolation is not allowed" in reason
                for reason in result.rejection_reasons)
+
+
+def test_duplicate_airflow_points_in_one_curve_are_rejected_as_ambiguous():
+    point = {
+        "model_id": "DUPLICATE-CURVE", "family": "supply",
+        "neck_size": "10 in", "airflow_cfm": 400,
+        "total_pressure_inwg": 0.10,
+        "verification_status": "verified",
+        "automatic_selection_approved": True,
+        "family_engine_approved": True,
+    }
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="duplicate-points", manufacturer="Vendor", version="1",
+        records=(dict(point), dict(point, total_pressure_inwg=0.12)),
+    ),))
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=500, catalog_id="duplicate-points", family="supply",
+    ))
+
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("duplicate airflow operating points" in reason
+               for reason in result.rejection_reasons)
