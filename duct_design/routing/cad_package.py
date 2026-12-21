@@ -28,6 +28,10 @@ SUPPLY_OUTLINE_LAYER = "HVAC_DUCT_SUPPLY_OUTLINE"
 RETURN_OUTLINE_LAYER = "HVAC_DUCT_RETURN_OUTLINE"
 P6_PRELIMINARY_NOTE_LAYER = "P6_PRELIMINARY_NOTE"
 P6_DUCT_SIZE_LAYER = "P6_DUCT_SIZE_LABEL"
+P6_CLEARANCE_ENVELOPE_LAYER = "P6_CLEARANCE_ENVELOPE"
+P6_CLEARANCE_OBSTACLE_LAYER = "P6_CLEARANCE_OBSTACLE"
+P6_CLEARANCE_HOLE_LAYER = "P6_CLEARANCE_OBSTACLE_HOLE"
+P6_CLEARANCE_NOTE_LAYER = "P6_CLEARANCE_NOTE"
 
 
 @dataclass(frozen=True)
@@ -339,6 +343,8 @@ def build_routed_cad_package(
     ashrae_database: Any | None = None,
     fitting_resolution_rules: Mapping[str, Any] | None = None,
     air_density_kg_m3: float | None = None,
+    obstacles: Sequence[RouteObstacle] = (),
+    clearance_m: float = 0.05,
 ) -> RoutedCadPackage:
     """Build traceable centerlines, width envelopes, and a topology fitting schedule.
 
@@ -354,6 +360,13 @@ def build_routed_cad_package(
         raise TypeError("result must be a ProjectRoutingResult.")
     if not result.networks or not result.is_complete:
         raise ValueError("A complete, diagnostic-free routing result is required.")
+    if (
+        isinstance(clearance_m, bool)
+        or not isinstance(clearance_m, (int, float))
+        or not isfinite(clearance_m)
+        or clearance_m < 0
+    ):
+        raise ValueError("clearance_m must be finite and non-negative.")
     if isinstance(outline_resolution, bool) or not isinstance(outline_resolution, int) or outline_resolution < 1:
         raise ValueError("outline_resolution must be a positive integer.")
     network_map = {item.network_id: item for item in networks}
@@ -393,6 +406,40 @@ def build_routed_cad_package(
 
     entities: list[GeneratedCadGeometry] = []
     schedule: list[FittingScheduleEntry] = []
+    for obstacle in obstacles:
+        exterior = tuple((float(x), float(y)) for x, y in obstacle.exterior)
+        if len(exterior) > 1 and exterior[0] == exterior[-1]:
+            exterior = exterior[:-1]
+        if len(exterior) < 3:
+            raise ValueError(f"Clearance obstacle {obstacle.obstacle_id!r} has invalid exterior geometry.")
+        entities.append(GeneratedCadGeometry(
+            key=("clearance_obstacle", obstacle.obstacle_id, "exterior"),
+            geometry_kind="LWPOLYLINE",
+            layer=P6_CLEARANCE_OBSTACLE_LAYER,
+            points_m=exterior,
+            sources=(GeometrySourceReference(
+                "cad_obstacle", obstacle.obstacle_id, "approved_clearance_obstacle"
+            ),),
+            closed=True,
+        ))
+        for hole_index, hole in enumerate(obstacle.holes):
+            hole_points = tuple((float(x), float(y)) for x, y in hole)
+            if len(hole_points) > 1 and hole_points[0] == hole_points[-1]:
+                hole_points = hole_points[:-1]
+            if len(hole_points) < 3:
+                raise ValueError(
+                    f"Clearance obstacle {obstacle.obstacle_id!r} hole {hole_index} is invalid."
+                )
+            entities.append(GeneratedCadGeometry(
+                key=("clearance_obstacle_hole", obstacle.obstacle_id, str(hole_index)),
+                geometry_kind="LWPOLYLINE",
+                layer=P6_CLEARANCE_HOLE_LAYER,
+                points_m=hole_points,
+                sources=(GeometrySourceReference(
+                    "cad_obstacle", obstacle.obstacle_id, "approved_clearance_obstacle_hole"
+                ),),
+                closed=True,
+            ))
     for routed_network in result.networks:
         source_network = network_map[routed_network.network_id]
         source_segments = {item.segment_id: item for item in source_network.segments}
@@ -462,6 +509,38 @@ def build_routed_cad_package(
                 sources=source_refs,
                 closed=True,
             ))
+            clearance_envelope = line.buffer(
+                route.required_width_m / 2.0 + float(clearance_m),
+                cap_style="flat",
+                join_style="mitre",
+                mitre_limit=2.0,
+                quad_segs=outline_resolution,
+            )
+            clearance_polygons = (
+                tuple(clearance_envelope.geoms)
+                if hasattr(clearance_envelope, "geoms")
+                else (clearance_envelope,)
+            )
+            for envelope_index, clearance_polygon in enumerate(clearance_polygons):
+                if clearance_polygon.is_empty or not clearance_polygon.is_valid:
+                    raise ValueError(
+                        f"Could not create a valid clearance envelope for {route.segment_id!r}."
+                    )
+                clearance_points = tuple(
+                    (float(x), float(y))
+                    for x, y in list(clearance_polygon.exterior.coords)[:-1]
+                )
+                entities.append(GeneratedCadGeometry(
+                    key=(
+                        "clearance_envelope", routed_network.network_id,
+                        f"{route.segment_id}:{envelope_index}",
+                    ),
+                    geometry_kind="LWPOLYLINE",
+                    layer=P6_CLEARANCE_ENVELOPE_LAYER,
+                    points_m=clearance_points,
+                    sources=source_refs,
+                    closed=True,
+                ))
             width_in, height_in = _segment_dimensions(
                 source_segment, network_dimension_overrides.get(route.segment_id)
             )
@@ -692,6 +771,18 @@ def build_routed_cad_package(
         sources=note_sources,
         text="PRELIMINARY - NOT FOR CONSTRUCTION",
         text_height_m=0.20,
+    ))
+    entities.append(GeneratedCadGeometry(
+        key=("clearance_note", "P6", "ROUTE_CLEARANCE"),
+        geometry_kind="TEXT",
+        layer=P6_CLEARANCE_NOTE_LAYER,
+        points_m=((
+            min(point[0] for point in generated_points),
+            max(point[1] for point in generated_points) + 0.12,
+        ),),
+        sources=note_sources,
+        text=f"ROUTE CLEARANCE: {float(clearance_m) * 1000.0:g} mm",
+        text_height_m=0.08,
     ))
     geometry = ProjectCadGeometry(
         project_key=None,
