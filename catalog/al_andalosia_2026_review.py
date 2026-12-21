@@ -29,12 +29,13 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             "model": point.get("model_id", ""),
             "variant": point.get("variant", ""),
             "size": raw.get("SIZE", point.get("size_label", "")),
-            "an": raw.get("An", point.get("an_value", "")),
-            "ak": raw.get("AK", point.get("ak_value", "")),
-            "neck_velocity": raw.get("Vn", point.get("neck_velocity_value", "")),
-            "airflow": raw.get("CFM", point.get("airflow_value", "")),
-            "pressure": raw.get("Pt", point.get("pressure_value", "")),
-            "throw": raw.get("Th", point.get("throw_label", "")),
+            "an": raw.get("An", raw.get("An (ft2)", point.get("an_value", ""))),
+            "ak": raw.get("AK", raw.get("Ak (ft2)", point.get("ak_value", ""))),
+            "neck_velocity": raw.get("Vn", raw.get("Neck Velocity (FPM)", point.get("neck_velocity_value", ""))),
+            "airflow": raw.get("CFM", raw.get("Airflow (CFM)", point.get("airflow_value", ""))),
+            "velocity_pressure": raw.get("Pv", raw.get("Velocity Pressure (in. w.g.)", point.get("velocity_pressure_value", ""))),
+            "pressure": raw.get("Pt", raw.get("Total Pressure (in. w.g.)", point.get("pressure_value", ""))),
+            "throw": raw.get("Th", raw.get("Throw (FT)", point.get("throw_label", ""))),
             "sound": raw.get("NC", point.get("sound_value", "")),
             "pdf": source.get("pdf_filename", ""),
             "pdf_page": source.get("pdf_page", ""),
@@ -63,7 +64,9 @@ def load_review_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
             point.get("family", "") for point in dataset.get("operating_points", [])
             if point.get("family") not in OWNER_REVIEWED_FAMILIES
         }),
-        "source_pdf_count": len(manifest.get("source_documents", [])),
+        "source_pdf_count": len(manifest.get("source_documents", [])) + len(manifest.get("transcription_sources", [])),
+        "archive_pdf_count": len(manifest.get("source_documents", [])),
+        "transcription_source_count": len(manifest.get("transcription_sources", [])),
     }
     return rows, metadata
 
@@ -116,8 +119,7 @@ def create_review_dialog(parent=None):
     layout.addLayout(filters)
 
     headers = [
-        "Family", "Model", "Size", "An", "AK", "Vn", "CFM", "Pt", "Th (raw)",
-        "NC (raw)", "PDF page", "Printed page", "Table", "Source row", "Owner review", "Status",
+        "Family", "Model", "Size", "An (ft²)", "AK (ft²)", "Vn (FPM)", "CFM", "Pv (in.w.g.)", "Pt (in.w.g.)", "Th (raw)", "NC (raw)", "PDF page", "Printed page", "Table", "Source row", "Owner review", "Status",
     ]
     table = QTableWidget(0, len(headers), dialog)
     table.setHorizontalHeaderLabels(headers)
@@ -141,7 +143,7 @@ def create_review_dialog(parent=None):
         table.setSortingEnabled(False)
         table.setRowCount(len(filtered))
         columns = (
-            "family", "model", "size", "an", "ak", "neck_velocity", "airflow", "pressure",
+            "family", "model", "size", "an", "ak", "neck_velocity", "airflow", "velocity_pressure", "pressure",
             "throw", "sound", "pdf_page", "printed_page", "table", "row", "owner_review_status", "verification_status",
         )
         for row_index, row in enumerate(filtered):
