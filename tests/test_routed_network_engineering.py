@@ -123,7 +123,7 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
         routed=routed,
         options=DuctDesignOptions(),
         fitting_loss_selections={
-            "SEG-1": (0.0, "manufacturer_submittal", "AHU-1 straight duct fitting schedule"),
+            "SEG-1": (2.0, "manufacturer_submittal", "AHU-1 straight duct fitting schedule"),
         },
     )
     assert assessment.network_result is not None
@@ -131,16 +131,20 @@ def test_route_dependent_sizing_uses_generated_centerline_lengths():
     segment_result = assessment.network_result.segments[0]
     assert segment_result.sizing_result.length_ft == 10.0 / 0.3048
     assert assessment.critical_path is not None
-    assert assessment.pressure_budget_complete
-    assert assessment.fitting_losses_fully_selected
-    assert assessment.fan_static_adequate
+    # Free-text aggregate K evidence does not identify each fitting's typed
+    # ReferenceVelocity and therefore cannot pass the P6 pressure gate.
+    assert not assessment.pressure_budget_complete
+    assert not assessment.fitting_losses_fully_selected
+    assert not assessment.fan_static_adequate
     assert assessment.fan_available_esp_inwg == 1.0
-    assert assessment.fan_static_margin_inwg is not None
+    assert assessment.fan_static_margin_inwg is None
+    assert segment_result.sizing_result.fitting_loss_inwg == pytest.approx(0.0)
+    assert any("typed per-fitting ReferenceVelocity" in item for item in assessment.diagnostics)
     assert assessment.duct_dimensions_reselected
     assert assessment.selected_dimensions_in
     assert not assessment.route_clearance_revalidated
     assert not assessment.is_final_design
-    assert len(assessment.diagnostics) == 1
+    assert len(assessment.diagnostics) == 2
 
     unverified_selection = replace(
         equipment.confirmed_selection,
