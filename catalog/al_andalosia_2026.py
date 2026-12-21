@@ -164,6 +164,15 @@ def validate_dataset(
             if point.get("velocity_pressure_unit") not in _PRESSURE_UNITS:
                 errors.append(f"{prefix}.velocity_pressure_unit must be Pa or in.wg")
 
+        terminal_velocity = point.get("throw_terminal_velocity_value")
+        if terminal_velocity is not None and (
+            isinstance(terminal_velocity, bool)
+            or not isinstance(terminal_velocity, (int, float))
+            or not math.isfinite(terminal_velocity)
+            or terminal_velocity <= 0
+        ):
+            errors.append(f"{prefix}.throw_terminal_velocity_value must be a finite positive number")
+
         if point.get("throw_min") is not None or point.get("throw_max") is not None:
             if point.get("throw_min") is None or point.get("throw_max") is None:
                 errors.append(f"{prefix}: throw_min and throw_max must be supplied together")
@@ -171,14 +180,8 @@ def validate_dataset(
                 errors.append(f"{prefix}: invalid throw range")
             if not point.get("throw_unit"):
                 errors.append(f"{prefix}.throw_unit is required for throw values")
-            terminal_velocity = point.get("throw_terminal_velocity_value")
-            if (
-                isinstance(terminal_velocity, bool)
-                or not isinstance(terminal_velocity, (int, float))
-                or not math.isfinite(terminal_velocity)
-                or terminal_velocity <= 0
-            ):
-                errors.append(f"{prefix}.throw_terminal_velocity_value must be a finite positive number")
+            if terminal_velocity is None:
+                errors.append(f"{prefix}.throw_terminal_velocity_value is required")
             if point.get("throw_terminal_velocity_unit") not in _VELOCITY_UNITS:
                 errors.append(f"{prefix}.throw_terminal_velocity_unit is invalid")
 
