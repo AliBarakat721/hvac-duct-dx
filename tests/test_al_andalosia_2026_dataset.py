@@ -198,7 +198,7 @@ def test_2026_adapter_path_is_separate_from_legacy_catalog_rows():
     )
 
     new_records = adapter.canonical_2026_records(context)
-    assert len(new_records) == 255
+    assert len(new_records) == 423
     assert len(adapter.catalog_rows()) == 348  # legacy source remains available
     assert new_records[0].extensions["al_andalosia:size_label"] == "6 x 6"
     assert new_records[0].extensions["al_andalosia:throw_label"] == "3-4-8"
@@ -427,6 +427,36 @@ def test_2026_catalog_is_registered_pending_but_disabled_for_selection():
     assert entry.validation_status == VALIDATION_UNVERIFIED
     assert entry.record_count == 0  # no rows are stored in SQLite yet
     assert entry.metadata["stored_in_database"] is False
-    assert entry.metadata["source_operating_point_count"] == 255
+    assert entry.metadata["source_operating_point_count"] == 423
     assert entry.metadata["automatic_selection_approved"] is False
     assert entry not in registry.list(enabled=True)
+
+
+def test_square_scd1_scd2_return_tables_preserve_signed_static_pressure():
+    from catalog.al_andalosia_2026 import load_packaged_catalog, validate_dataset
+
+    dataset, manifest = load_packaged_catalog()
+    points = [
+        point for point in dataset["operating_points"]
+        if point["family"] == "square_scd1_scd2_return"
+    ]
+    assert len(points) == 168
+    assert validate_dataset(dataset, manifest) == []
+    assert {point["source"]["pdf_page"] for point in points} == {15, 16}
+    assert {point["source"]["printed_page"] for point in points} == {13, 14}
+    assert all(point["pressure_basis"] == "static_pressure" for point in points)
+    assert all(point["pressure_value"] < 0 for point in points)
+    assert all(
+        point["pressure_sign_convention"] == "negative_gauge_magnitude"
+        for point in points
+    )
+    assert all(point["sound_metric"] == "NC" for point in points)
+    assert all(point["sound_basis"] == "10dB_room_attenuation" for point in points)
+    assert all("throw_min" not in point and "throw_points" not in point for point in points)
+
+    source_anomaly = next(
+        point for point in points
+        if point["size_label"] == "9 x 9" and point["neck_velocity_value"] == 300
+    )
+    assert source_anomaly["pressure_value"] == -1.06
+    assert "source anomaly" in source_anomaly["notes"].lower()
