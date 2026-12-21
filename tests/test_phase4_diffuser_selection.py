@@ -499,9 +499,8 @@ def test_al_andalosia_2026_selection_requires_live_ledger_approval_for_exact_sou
     )
     approved = service.select(request)
     assert approved.status is DiffuserSelectionStatus.SELECTED
-    assert approved.provenance["source_sha256"] is None or (
-        approved.provenance["source_sha256"]
-        == __import__("hashlib").sha256(source_bytes).hexdigest()
+    assert approved.provenance["source_sha256"] == (
+        __import__("hashlib").sha256(source_bytes).hexdigest()
     )
 
     ledger.register_source_revision(
