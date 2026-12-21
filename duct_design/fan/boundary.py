@@ -83,6 +83,8 @@ def validate_fan_boundary_inventory(
     paths: tuple[FanPressurePath, ...],
     *,
     expected_fan_id: str | None = None,
+    expected_inlet_reference: str | None = None,
+    expected_outlet_reference: str | None = None,
 ) -> FanBoundaryInventoryValidation:
     """Validate declared equipment components against traceable path contributions.
 
@@ -110,6 +112,10 @@ def validate_fan_boundary_inventory(
         add("missing_inlet_reference", "Fan inlet reference plane must be declared.")
     if not isinstance(inventory.outlet_reference, str) or not inventory.outlet_reference.strip():
         add("missing_outlet_reference", "Fan outlet reference plane must be declared.")
+    if expected_inlet_reference is not None and inventory.inlet_reference != expected_inlet_reference:
+        add("fan_inlet_reference_mismatch", "Inventory inlet reference plane does not match the selected Fan Boundary.")
+    if expected_outlet_reference is not None and inventory.outlet_reference != expected_outlet_reference:
+        add("fan_outlet_reference_mismatch", "Inventory outlet reference plane does not match the selected Fan Boundary.")
     if arrangement is FanEquipmentArrangement.CUSTOM and not (
         isinstance(inventory.arrangement_description, str)
         and inventory.arrangement_description.strip()
