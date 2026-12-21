@@ -137,8 +137,13 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
             "airflow_cfm": airflow_cfm,
             "airflow_basis": point.get("airflow_basis"),
             "total_pressure_inwg": pressure_inwg
-                if point.get("pressure_basis") in {"total_pressure", "pressure_loss"}
-                else None,
+                if point.get("pressure_basis") == "total_pressure" else None,
+            "static_pressure_inwg": pressure_inwg
+                if point.get("pressure_basis") == "static_pressure" else None,
+            "pressure_loss_inwg": pressure_inwg
+                if point.get("pressure_basis") == "pressure_loss" else None,
+            "source_table_id": source.get("table_id"),
+            "source_row_id": source.get("row_id"),
             "nc_numeric": nc_numeric,
             "nc_label": str(sound) if sound is not None else None,
             "throw_max_ft": None,
@@ -219,9 +224,12 @@ def _operating_point_quality_issues(
     flow = _number(record.get("airflow_cfm"))
     if flow is None or flow <= 0:
         issues.append("catalog airflow is missing or invalid")
-    pressure = _number(record.get("total_pressure_inwg"))
-    if pressure is None or pressure < 0:
-        issues.append("catalog pressure drop is missing or invalid")
+    from .pressure_policy import pressure_value_for_basis
+    pressure = pressure_value_for_basis(record, request.pressure_basis)
+    if pressure is None:
+        issues.append(
+            f"catalog {request.pressure_basis} pressure is missing, invalid, or unverified"
+        )
     if request.max_nc is not None:
         nc = _number(record.get("nc_numeric"))
         if nc is None:
@@ -271,9 +279,9 @@ def _operating_point_at_flow(
             fraction = (target_cfm - low_flow) / (high_flow - low_flow)
             point = dict(low)
             for field in (
-                "total_pressure_inwg", "throw_min_ft", "throw_max_ft",
-                "neck_velocity_fpm", "calculator_airflow_cfm",
-                "static_pressure_inwg",
+                "total_pressure_inwg", "static_pressure_inwg", "pressure_loss_inwg",
+                "throw_min_ft", "throw_max_ft", "neck_velocity_fpm",
+                "calculator_airflow_cfm",
             ):
                 low_value = _number(low.get(field))
                 high_value = _number(high.get(field))
@@ -414,7 +422,10 @@ class DiffuserSelectionService:
         quality_rejections: set[str] = set()
         max_quantity = max(request.quantity, request.max_quantity if request.allow_additional_diffusers else request.quantity)
         for catalog in catalogs:
-            curves: dict[tuple[str, str, str, str], list[Mapping[str, Any]]] = {}
+            # Interpolate only within one physical/catalog performance curve.
+            # Model/family/size alone are insufficient: variants, airflow basis,
+            # pressure basis and source table may describe different tests.
+            curves: dict[tuple[str, ...], list[Mapping[str, Any]]] = {}
             for record in catalog.records:
                 if request.family and str(record.get("family")) != request.family:
                     continue
@@ -429,6 +440,12 @@ class DiffuserSelectionService:
                     str(record.get("family") or ""),
                     str(record.get("neck_size") or ""),
                     str(record.get("throw_direction") or ""),
+                    str(record.get("variant") or ""),
+                    str(record.get("airflow_basis") or ""),
+                    str(record.get("pressure_basis") or ""),
+                    str(record.get("source_table_id") or record.get("source_table") or ""),
+                    str(record.get("source_curve_id") or ""),
+                    str(record.get("orientation") or ""),
                 )
                 curves.setdefault(key, []).append(record)
             for curve in curves.values():
@@ -583,7 +600,11 @@ class DiffuserSelectionService:
             "catalog_airflow_cfm": catalog_capacity,
             "interpolated_performance": bool(record.get("curve_bracket_cfm")),
             "curve_bracket_cfm": record.get("curve_bracket_cfm"),
-            "pressure_drop_inwg": _number(record.get("total_pressure_inwg")),
+            "pressure_value_inwg": _number(record.get({
+                "total": "total_pressure_inwg",
+                "static": "static_pressure_inwg",
+                "pressure_loss": "pressure_loss_inwg",
+            }[request.pressure_basis])),
             "pressure_assessment": record.get("pressure_assessment"),
             "throw_max_ft": _number(record.get("throw_max_ft")),
             "nc_numeric": _number(record.get("nc_numeric")),
@@ -598,7 +619,11 @@ class DiffuserSelectionService:
             airflow_per_diffuser_cfm=request.room_airflow_cfm / quantity,
             catalog_airflow_cfm=catalog_capacity,
             neck_size=record.get("neck_size"), throw_max_ft=_number(record.get("throw_max_ft")),
-            pressure_drop_inwg=_number(record.get("total_pressure_inwg")),
+            pressure_drop_inwg=_number(record.get({
+                "total": "total_pressure_inwg",
+                "static": "static_pressure_inwg",
+                "pressure_loss": "pressure_loss_inwg",
+            }[request.pressure_basis])),
             nc_numeric=_number(record.get("nc_numeric")),
             warnings=(
                 tuple(self._warnings(record))
@@ -616,8 +641,12 @@ class DiffuserSelectionService:
                 "source_sha256": catalog.source_sha256,
                 "printed_page": record.get("printed_page"),
                 "verification_status": record.get("verification_status"),
-                "pressure_value_basis": "total",
-                "pressure_source_field": "total_pressure_inwg",
+                "pressure_value_basis": request.pressure_basis,
+                "pressure_source_field": {
+                    "total": "total_pressure_inwg",
+                    "static": "static_pressure_inwg",
+                    "pressure_loss": "pressure_loss_inwg",
+                }[request.pressure_basis],
                 "pressure_constraint_basis": request.pressure_basis,
                 "pressure_limit_mode": pressure_mode,
             },
