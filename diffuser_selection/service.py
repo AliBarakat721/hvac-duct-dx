@@ -207,8 +207,28 @@ def _neck_number(value: Any) -> float | None:
     return float(match.group()) if match else None
 
 
+def _catalog_pressure_basis(record: Mapping[str, Any]) -> str | None:
+    """Resolve the pressure field from the catalog's declared source basis."""
+    source_basis = str(record.get("pressure_basis") or "").strip().casefold()
+    mapping = {
+        "total_pressure": PressureBasis.TOTAL.value,
+        "total": PressureBasis.TOTAL.value,
+        "static_pressure": PressureBasis.STATIC.value,
+        "static": PressureBasis.STATIC.value,
+        "pressure_loss": PressureBasis.PRESSURE_LOSS.value,
+    }
+    if source_basis in mapping:
+        return mapping[source_basis]
+    # Legacy records predate the typed source-basis field. Their explicit
+    # total_pressure_inwg field remains a total-pressure value.
+    if not source_basis and record.get("total_pressure_inwg") is not None:
+        return PressureBasis.TOTAL.value
+    return None
+
+
 def _operating_point_quality_issues(
     record: Mapping[str, Any], request: DiffuserSelectionRequest,
+    *, pressure_basis: str | None = None,
 ) -> tuple[str, ...]:
     """Return fail-closed quality blockers for an automatically used point."""
     issues: list[str] = []
@@ -225,10 +245,12 @@ def _operating_point_quality_issues(
     if flow is None or flow <= 0:
         issues.append("catalog airflow is missing or invalid")
     from .pressure_policy import pressure_value_for_basis
-    pressure = pressure_value_for_basis(record, request.pressure_basis)
-    if pressure is None:
+    resolved_pressure_basis = pressure_basis or _catalog_pressure_basis(record)
+    if resolved_pressure_basis is None:
+        issues.append("catalog pressure basis is missing or unsupported")
+    elif pressure_value_for_basis(record, resolved_pressure_basis) is None:
         issues.append(
-            f"catalog {request.pressure_basis} pressure is missing, invalid, or unverified"
+            f"catalog {resolved_pressure_basis} pressure is missing, invalid, or unverified"
         )
     if request.max_nc is not None:
         nc = _number(record.get("nc_numeric"))
@@ -456,16 +478,29 @@ class DiffuserSelectionService:
                         outside_curve = True
                         continue
                     record, catalog_capacity, low_flow, high_flow, source_points = operating_point
-                    # Validate both the resolved operating point and every
-                    # source point used to build it. For interpolation, the
-                    # resolved point carries the AND-combined approval flags;
-                    # checking it prevents a missing/incorrect bracket list from
-                    # accidentally inheriting approval from one endpoint.
+                    # Without a pressure constraint, preserve each catalog
+                    # record's own declared pressure basis. A user-supplied
+                    # limit is compared only in the explicitly requested basis.
+                    assessment_basis = (
+                        request.pressure_basis
+                        if pressure_mode != PressureLimitMode.UNSPECIFIED.value
+                        else _catalog_pressure_basis(record)
+                    )
+                    # Validate both the resolved point and every source point
+                    # used to interpolate it; never inherit a basis or approval
+                    # from only one endpoint.
                     quality_records = (record, *source_points)
                     quality_issues = tuple(dict.fromkeys(
                         issue
                         for quality_record in quality_records
-                        for issue in _operating_point_quality_issues(quality_record, request)
+                        for issue in _operating_point_quality_issues(
+                            quality_record, request,
+                            pressure_basis=(
+                                request.pressure_basis
+                                if pressure_mode != PressureLimitMode.UNSPECIFIED.value
+                                else _catalog_pressure_basis(quality_record)
+                            ),
+                        )
                     ))
                     if quality_issues:
                         model = str(record.get("model_id") or "unknown model")
@@ -476,7 +511,7 @@ class DiffuserSelectionService:
                         continue
                     pressure_assessment = assess_pressure(
                         record,
-                        basis=request.pressure_basis,
+                        basis=assessment_basis or request.pressure_basis,
                         mode=pressure_mode,
                         limit_inwg=request.max_pressure_drop_inwg,
                     )
@@ -600,11 +635,8 @@ class DiffuserSelectionService:
             "catalog_airflow_cfm": catalog_capacity,
             "interpolated_performance": bool(record.get("curve_bracket_cfm")),
             "curve_bracket_cfm": record.get("curve_bracket_cfm"),
-            "pressure_value_inwg": _number(record.get({
-                "total": "total_pressure_inwg",
-                "static": "static_pressure_inwg",
-                "pressure_loss": "pressure_loss_inwg",
-            }[request.pressure_basis])),
+            "pressure_value_inwg": pressure_assessment.value_inwg,
+            "pressure_value_basis": pressure_assessment.basis.value,
             "pressure_assessment": record.get("pressure_assessment"),
             "throw_max_ft": _number(record.get("throw_max_ft")),
             "nc_numeric": _number(record.get("nc_numeric")),
@@ -619,11 +651,7 @@ class DiffuserSelectionService:
             airflow_per_diffuser_cfm=request.room_airflow_cfm / quantity,
             catalog_airflow_cfm=catalog_capacity,
             neck_size=record.get("neck_size"), throw_max_ft=_number(record.get("throw_max_ft")),
-            pressure_drop_inwg=_number(record.get({
-                "total": "total_pressure_inwg",
-                "static": "static_pressure_inwg",
-                "pressure_loss": "pressure_loss_inwg",
-            }[request.pressure_basis])),
+            pressure_drop_inwg=pressure_assessment.value_inwg,
             nc_numeric=_number(record.get("nc_numeric")),
             warnings=(
                 tuple(self._warnings(record))
@@ -641,13 +669,16 @@ class DiffuserSelectionService:
                 "source_sha256": catalog.source_sha256,
                 "printed_page": record.get("printed_page"),
                 "verification_status": record.get("verification_status"),
-                "pressure_value_basis": request.pressure_basis,
+                "pressure_value_basis": pressure_assessment.basis.value,
                 "pressure_source_field": {
                     "total": "total_pressure_inwg",
                     "static": "static_pressure_inwg",
                     "pressure_loss": "pressure_loss_inwg",
-                }[request.pressure_basis],
-                "pressure_constraint_basis": request.pressure_basis,
+                }[pressure_assessment.basis.value],
+                "pressure_constraint_basis": (
+                    request.pressure_basis
+                    if pressure_mode != PressureLimitMode.UNSPECIFIED.value else None
+                ),
                 "pressure_limit_mode": pressure_mode,
             },
             candidate={
