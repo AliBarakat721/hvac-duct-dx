@@ -110,6 +110,14 @@ class ProjectNetworkWorkspace(QWidget):
         self.complete_fan_status.setWordWrap(True)
         complete_layout.addWidget(self.complete_fan_status, 1)
         root.addWidget(complete_group)
+        self.complete_fan_output = QPlainTextEdit()
+        self.complete_fan_output.setObjectName("completeFanCircuitResult")
+        self.complete_fan_output.setReadOnly(True)
+        self.complete_fan_output.setMaximumHeight(190)
+        self.complete_fan_output.setPlaceholderText(
+            "Paired Supply + Return fan pressure result will appear here."
+        )
+        root.addWidget(self.complete_fan_output)
 
         content = QHBoxLayout()
         content.setSpacing(12)
