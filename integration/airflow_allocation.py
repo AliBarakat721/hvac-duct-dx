@@ -372,8 +372,6 @@ def validate_multi_room_allocations(
                     rel.room_id for rel in all_room_links
                     if rel.room_id and (not meta.get("system_id") or rel.system_id == meta.get("system_id"))
                 ]
-        if not linked_rooms:
-            linked_rooms = list(meta.get("served_room_ids") or ())
         if linked_rooms:
             derived_expected_rooms[eq_id] = tuple(dict.fromkeys(str(r) for r in linked_rooms))
     for eq_id, supplied_rooms in (expected_rooms_by_equipment or {}).items():
@@ -386,7 +384,11 @@ def validate_multi_room_allocations(
                 "Use the confirmed ROOM_INDOOR_UNIT relationships as the source of truth.",
             )
         elif not authoritative and supplied:
-            derived_expected_rooms[eq_id] = tuple(sorted(supplied))
+            add_diag(
+                "missing_confirmed_room_relationship", eq_id, None, sorted(supplied),
+                "Caller-supplied expected rooms cannot replace missing confirmed Indoor Unit relationships.",
+                "Create and resolve the canonical ROOM_INDOOR_UNIT relationships before airflow allocation.",
+            )
     raw_items = list(allocations or ())
     if not raw_items and (expected_rooms_by_equipment or expected_served_rooms):
         add_diag(
