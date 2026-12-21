@@ -268,3 +268,108 @@ def test_route_engineering_rejects_missing_independent_source_manifest():
     )
     assert assessment.network_result is None
     assert any("Independent P4 source-segment manifest" in item for item in assessment.diagnostics)
+
+
+
+def test_route_dependent_assessment_reselects_round_diameter_from_routed_length():
+    from duct_design.round import RoundDuctResult
+
+    network = DuctNetworkExportSnapshot(
+        network_id="SUP-ROUND",
+        network_type="SUPPLY",
+        source_node_id="SRC",
+        system_id="SYS-1",
+        mapped_room_ids=("ROOM-1",),
+        source_airflow_cfm=500.0,
+        dependency_status="CURRENT",
+        nodes=(
+            DuctNodeSnapshot("SRC", "SOURCE"),
+            DuctNodeSnapshot("TERM", "TERMINAL"),
+        ),
+        segments=(
+            DuctSegmentSnapshot(
+                segment_id="ROUND-1",
+                start_node_id="SRC",
+                end_node_id="TERM",
+                length_ft=10.0,
+                airflow_cfm=500.0,
+                duct_shape="ROUND",
+                diameter_in=14.0,
+            ),
+        ),
+    )
+    terminal = TerminalPlacementSnapshot(
+        air_terminal_id="DIFF-ROUND",
+        identity_availability=DataAvailability.AVAILABLE,
+        air_terminal_kind="diffuser",
+        project_room_id="ROOM-1",
+        system_id="SYS-1",
+        terminal_id="T-ROUND",
+        network_id="SUP-ROUND",
+        node_id="TERM",
+        airflow_cfm=500.0,
+        placement=SpatialPlacement(DataAvailability.AVAILABLE, x_m=10.0, y_m=0.0),
+        dependency_status="CURRENT",
+    )
+    snapshot = ProjectCadExportSnapshot(
+        dependency_status="CURRENT",
+        terminals=(terminal,),
+        relationships=(
+            RelationshipExportSnapshot(
+                relationship_id="ROOM-TERM-ROUND",
+                relationship_type="room_terminal",
+                status="resolved",
+                source="manual",
+                room_id="ROOM-1",
+                system_id="SYS-1",
+                terminal_id="T-ROUND",
+                air_terminal_id="DIFF-ROUND",
+                air_terminal_kind="diffuser",
+            ),
+            RelationshipExportSnapshot(
+                relationship_id="TERM-NET-ROUND",
+                relationship_type="terminal_network",
+                status="resolved",
+                source="manual",
+                system_id="SYS-1",
+                terminal_id="T-ROUND",
+                network_id="SUP-ROUND",
+                node_id="TERM",
+            ),
+        ),
+        networks=(network,),
+    )
+    routed = RoutedNetwork(
+        "SUP-ROUND",
+        "SUPPLY",
+        (
+            RoutedSegment(
+                "ROUND-1",
+                ((0.0, 0.0), (10.0, 0.0)),
+                10.0,
+                0,
+                14.0 * 0.0254,
+            ),
+        ),
+        (),
+        expected_source_segment_ids=("ROUND-1",),
+    )
+
+    assessment = assess_routed_network_engineering(
+        snapshot=snapshot,
+        network=network,
+        routed=routed,
+        options=DuctDesignOptions(),
+        fitting_loss_selections={
+            "ROUND-1": (0.0, "manufacturer_submittal", "verified straight run"),
+        },
+    )
+
+    assert assessment.network_result is not None
+    sizing = assessment.network_result.segments[0].sizing_result
+    assert isinstance(sizing, RoundDuctResult)
+    assert sizing.diameter_in > 0
+    assert assessment.selected_dimensions_in == (
+        ("ROUND-1", sizing.diameter_in, sizing.diameter_in),
+    )
+    assert assessment.duct_dimensions_reselected
