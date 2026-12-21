@@ -332,7 +332,7 @@ class CatalogApprovalLedger:
             self._audit(
                 catalog_id=catalog_id, family=family,
                 event_type="supplier_verified", actor=actor,
-                source_revision=source_revision, source_bytes=source_bytes,
+                source_revision=source_revision, source_sha256=source_sha256,
                 fingerprint=fingerprint,
                 detail={
                     "approval_id": approval_id, "supplier_name": supplier_name,
@@ -389,7 +389,7 @@ class CatalogApprovalLedger:
             self._audit(
                 catalog_id=catalog_id, family=family,
                 event_type="family_engineering_approved", actor=approver,
-                source_revision=source_revision, source_bytes=source_bytes,
+                source_revision=source_revision, source_sha256=source_sha256,
                 fingerprint=fingerprint,
                 detail={
                     "approval_id": row["approval_id"], "rationale": rationale,
