@@ -16,6 +16,14 @@ def test_4scd_ak_is_not_ashrae_ao_and_unverified_value_is_not_used():
     assert evidence.catalog_reported_area_m2 is None
     assert not evidence.compatible_with_ashrae_ao
 
+def test_4scd_21_ak_is_catalog_evidence_not_ashrae_ao():
+    evidence = catalog_area_evidence("4SCD-21")
+    assert evidence.area_kind == "catalog_ak"
+    assert evidence.catalog_reported_area_m2 == pytest.approx(1.54 * 0.09290304)
+    assert not evidence.compatible_with_ashrae_ao
+    assert evidence.ashrae_ao_m2 is None
+
+
 def test_3scd_does_not_borrow_4scd_ak():
     evidence = catalog_area_evidence("3SCD-12")
     assert evidence.catalog_reported_area_m2 is None
