@@ -460,3 +460,37 @@ def test_square_scd1_scd2_return_tables_preserve_signed_static_pressure():
     )
     assert source_anomaly["pressure_value"] == -1.06
     assert "source anomaly" in source_anomaly["notes"].lower()
+
+
+def test_round_legacy_comparison_reports_known_nc_pressure_and_throw_deltas():
+    from catalog.al_andalosia_2026 import (
+        compare_round_ccd_with_legacy,
+        load_packaged_catalog,
+    )
+
+    dataset, _ = load_packaged_catalog()
+    differences = compare_round_ccd_with_legacy(dataset)
+
+    assert any(
+        item["model_id"] == "CCD-6"
+        and item["neck_velocity"] == 800
+        and item["field"] == "nc_label"
+        and item["source_value"] == "30"
+        and item["legacy_value"] == "25"
+        for item in differences
+    )
+    assert any(
+        item["model_id"] == "CCD-18"
+        and item["neck_velocity"] == 300
+        and item["field"] == "total_pressure_drop_inwg"
+        and item["source_value"] == 0.05
+        and item["legacy_value"] == 0.033
+        for item in differences
+    )
+    assert any(
+        item["model_id"] == "CCD-18"
+        and item["neck_velocity"] == 700
+        and item["field"] == "throw_label_unparsed"
+        and item["source_value"] == "14-12"
+        for item in differences
+    )
