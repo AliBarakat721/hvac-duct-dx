@@ -424,11 +424,18 @@ class DiffuserSelectionService:
                     continue
                 if request.neck_size and str(record.get("neck_size")) != request.neck_size:
                     continue
+                source = record.get("source") or {}
                 key = (
                     str(record.get("model_id") or ""),
                     str(record.get("family") or ""),
+                    str(record.get("variant") or ""),
                     str(record.get("neck_size") or ""),
                     str(record.get("throw_direction") or ""),
+                    str(record.get("pressure_basis") or ""),
+                    str(record.get("airflow_basis") or ""),
+                    str(record.get("operating_condition") or ""),
+                    str(source.get("table_id") or record.get("source_table_id") or ""),
+                    str(source.get("pdf_sha256") or record.get("source_pdf_sha256") or ""),
                 )
                 curves.setdefault(key, []).append(record)
             for curve in curves.values():
