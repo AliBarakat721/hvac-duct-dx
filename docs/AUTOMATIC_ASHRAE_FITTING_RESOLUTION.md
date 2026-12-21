@@ -92,7 +92,7 @@ The preview distinguishes topology status from ASHRAE resolver status and
 shows the source key, K, local pressure loss, and resolution explanation.
 Unsupported tees, transitions, and other fitting families remain visible as
 unresolved. Any unresolved item blocks applying the fitting set for its
-network; no partial fitting set is sent to P4. A successful application
+network; no partial fitting set is sent to P4. If saved typed fitting inputs already exist, the application asks for explicit confirmation before replacing them. A successful application
 recalculates the canonical P4 network through the application service and
 invalidates the derived route package so it must be regenerated from a fresh
 snapshot before further use.
