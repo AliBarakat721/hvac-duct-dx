@@ -251,3 +251,87 @@ def sha256_file(path: str | Path) -> str:
         for block in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def compare_round_ccd_with_legacy(
+    dataset: Mapping[str, Any],
+    legacy_points: Any = None,
+    *,
+    pressure_tolerance_inwg: float = 0.005,
+    airflow_tolerance_cfm: float = 1.0,
+) -> list[dict[str, Any]]:
+    """Report source-vs-legacy Round CCD deltas without modifying either dataset."""
+    if legacy_points is None:
+        from diffuser_catalog_records import operating_points
+
+        legacy_points = operating_points()
+
+    legacy_by_key = {
+        (point.model_id, point.neck_velocity_fpm): point
+        for point in legacy_points
+    }
+    differences: list[dict[str, Any]] = []
+    for point in dataset.get("operating_points", []):
+        if point.get("family") != "round_ccd_supply":
+            continue
+        key = (point["model_id"], point["neck_velocity_value"])
+        legacy = legacy_by_key.get(key)
+        if legacy is None:
+            differences.append({
+                "model_id": key[0],
+                "neck_velocity": key[1],
+                "field": "legacy_match",
+                "source_value": point.get("airflow_value"),
+                "legacy_value": None,
+                "source": point["source"],
+            })
+            continue
+
+        def add(field: str, source_value: Any, legacy_value: Any) -> None:
+            differences.append({
+                "model_id": key[0],
+                "neck_velocity": key[1],
+                "field": field,
+                "source_value": source_value,
+                "legacy_value": legacy_value,
+                "source": point["source"],
+            })
+
+        source_airflow = point.get("airflow_value")
+        if (
+            source_airflow is not None
+            and legacy.airflow_cfm is not None
+            and abs(source_airflow - legacy.airflow_cfm) > airflow_tolerance_cfm
+        ):
+            add("airflow_cfm", source_airflow, legacy.airflow_cfm)
+
+        source_pressure = point.get("pressure_value")
+        if (
+            source_pressure is not None
+            and legacy.total_pressure_inwg is not None
+            and abs(source_pressure - legacy.total_pressure_inwg) > pressure_tolerance_inwg
+        ):
+            add("total_pressure_drop_inwg", source_pressure, legacy.total_pressure_inwg)
+
+        source_nc = point.get("sound_value")
+        if source_nc is not None and str(source_nc) != str(legacy.nc_label):
+            add("nc_label", source_nc, legacy.nc_label)
+
+        throw_label = point.get("throw_label")
+        if throw_label is not None:
+            match = re.fullmatch(r"(\\d+)-(\\d+)", throw_label)
+            if not match:
+                add("throw_label_unparsed", throw_label, (
+                    legacy.throw_min_ft, legacy.throw_max_ft
+                ))
+            else:
+                source_throw = (float(match.group(1)), float(match.group(2)))
+                legacy_throw = (legacy.throw_min_ft, legacy.throw_max_ft)
+                if (
+                    legacy.throw_min_ft is not None
+                    and legacy.throw_max_ft is not None
+                    and source_throw != legacy_throw
+                ):
+                    add("throw_range_ft", source_throw, legacy_throw)
+
+    return differences
