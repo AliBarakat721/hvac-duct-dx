@@ -132,5 +132,9 @@ def test_hap_and_selected_cad_room_feed_same_canonical_equipment_requirement():
     assert requirement.system_id == canonical.system_id
     assert requirement.required_total_capacity_btuh > 0
     assert requirement.required_airflow_cfm > 0
-    assert requirement.provenance["room_id"] == hap_room.room_id
+    assert requirement.provenance["room_id"] == canonical.project_room_id
+    assert (
+        requirement.provenance["extraction_metadata"]["hap_source_identity"]
+        == source_room_id
+    )
     assert requirement.provenance["source_report"] == hap_result.source_report
