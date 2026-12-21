@@ -137,3 +137,27 @@ def test_pressure_assessment_requires_limit_for_enforced_modes():
             basis="total",
             mode="hard_limit",
         )
+
+
+
+def test_pressure_loss_basis_reads_only_pressure_loss_field():
+    from diffuser_selection.pressure_policy import pressure_value_for_basis
+
+    record = {
+        "total_pressure_inwg": 0.40,
+        "pressure_loss_inwg": 0.08,
+    }
+    assert pressure_value_for_basis(record, PressureBasis.PRESSURE_LOSS) == pytest.approx(0.08)
+    assert pressure_value_for_basis({"total_pressure_inwg": 0.08}, PressureBasis.PRESSURE_LOSS) is None
+
+
+def test_pressure_loss_hard_limit_is_not_compared_to_total_pressure():
+    result = _service({
+        "pressure_loss_inwg": 0.30,
+        "total_pressure_inwg": 0.05,
+    }).select(_request(
+        pressure_basis=PressureBasis.PRESSURE_LOSS.value,
+        max_pressure_drop_inwg=0.20,
+    ))
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("pressure_loss pressure" in reason for reason in result.rejection_reasons)
