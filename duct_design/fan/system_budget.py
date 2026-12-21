@@ -11,7 +11,7 @@ from dataclasses import replace
 
 from ..network.models import NetworkType
 from ..network.pressure_analysis import CriticalPathAnalysisResult, PressureAnalysisStatus
-from .boundary import FanBoundaryInventory
+from .boundary import EQUIPMENT_BOUNDARY_COMPONENT_TYPES, FanBoundaryInventory
 from .engine import calculate_fan_pressure, pressure_path_from_critical_path
 from .models import (
     BoundaryClassification,
@@ -126,6 +126,13 @@ def calculate_complete_system_pressure_budget(
         not isinstance(item, PressureContribution) for item in equipment_contributions
     ):
         raise TypeError("equipment_contributions must be a tuple of PressureContribution.")
+    if any(
+        item.component_type not in EQUIPMENT_BOUNDARY_COMPONENT_TYPES
+        for item in equipment_contributions
+    ):
+        raise ValueError(
+            "equipment_contributions may contain only equipment-boundary component types."
+        )
     supply_fan_path = replace(
         supply_fan_path,
         contributions=(*supply_fan_path.contributions, *equipment_contributions),
