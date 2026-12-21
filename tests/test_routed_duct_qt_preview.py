@@ -54,7 +54,7 @@ def test_qt_preview_renders_generated_geometry_and_fitting_schedule():
     assert widget.schedule.rowCount() == len(package.fitting_schedule)
     assert widget.schedule.columnCount() == 14
     if package.fitting_schedule:
-        assert widget.schedule.item(0, 6).text() == "NOT_RUN"
+        assert widget.schedule.item(0, 9).text() == "NOT_RUN"
         assert "has not been run" in widget.schedule.item(0, 13).text().lower()
     assert "read-only plan preview" in widget.status.text().lower()
     widget.close()
