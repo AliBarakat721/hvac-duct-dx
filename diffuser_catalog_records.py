@@ -257,8 +257,9 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                         note += (
                             " Side-A per-side CFM is printed in the 3SCD table; "
                             "side-B per-side CFM is not published. The separate "
-                            "SCD3/AND-GI-SCD3 dB(A) copy is a different source/model "
-                            "and is not mapped to this 3SCD table or to NC."
+                            "SCD3/AND-GI-SCD3 dB(A) source has no established "
+                            "product-code/revision crosswalk to this 3SCD table "
+                            "and is not mapped to NC."
                         )
                     if family == "4SCD" and size == 15 and velocity == 500:
                         note += (
