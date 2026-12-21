@@ -41,15 +41,17 @@ The database must contain the `Version`, `Menu`, `Input`, `Output`, `Equation`,
 
 The read-only audit reports three different relationship checks separately:
 - `menu_key_orphans_by_table` counts rows in the ASHRAE child/source tables whose
-  `Key` has no matching `Menu.Key`. This is a logical relationship audit;
-  the source schema does not necessarily declare these links as SQLite foreign
-  keys. Do not describe this count as `PRAGMA foreign_key_check` output.
+  `Key` has no matching `Menu.Key`. This is a logical relationship audit
+  grouped by source table. It is useful even when a reduced fixture omits
+  declared constraints, but it is not a substitute for the SQLite check.
 - `menu_parent_orphans` counts broken `Menu.Parent` links. Looking up a fitting
   with a broken ancestor now fails explicitly instead of returning a truncated
   hierarchy.
 - `declared_foreign_key_violations` and
   `declared_foreign_key_violation_details` report actual SQLite
-  `PRAGMA foreign_key_check` results for constraints that are declared.
+  `PRAGMA foreign_key_check` results for constraints that are declared. The
+  packaged v4.0.0 snapshot declares these relationships and currently reports
+  163 violations: Drawing 38, Equation 50, Input 22, Output 30, and TblFile 23.
 
 These diagnostics do not rewrite or delete source records and do not make
 unrelated source anomalies silently usable. The evaluator still fails closed
