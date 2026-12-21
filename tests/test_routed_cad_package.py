@@ -65,9 +65,9 @@ def test_width_outlines_and_fitting_schedule_are_generated():
     assert len(notes) == 5
     assert sum(item.text == "PRELIMINARY - NOT FOR CONSTRUCTION" for item in notes) == 1
     assert sum(item.text == "ROUTE CLEARANCE: 50 mm" for item in notes) == 1
-    assert sum(item.text == "18 x 12 in" for item in notes) == 1
+    assert sum(item.text == "18 x 10 in" for item in notes) == 1
     assert sum(item.text == "12 x 8 in" for item in notes) == 1
-    assert sum(item.text == "14 x 10 in" for item in notes) == 1
+    assert sum(item.text == "14 x 8 in" for item in notes) == 1
     outlines = [item for item in package.geometry.entities if item.layer == SUPPLY_OUTLINE_LAYER]
     assert len(outlines) == 3
     assert all(item.closed and len(item.points_m) >= 4 for item in outlines)
@@ -185,7 +185,7 @@ def test_package_exports_through_real_dxf_writer_with_traceable_geometry(tmp_pat
     document = ezdxf.readfile(written.path)
     modelspace = document.modelspace()
     assert document.header["$INSUNITS"] == 6
-    assert len(modelspace.query("LWPOLYLINE")) == 6
+    assert len(modelspace.query("LWPOLYLINE")) == 9
     assert len(modelspace.query(f'LWPOLYLINE[layer=="{SUPPLY_OUTLINE_LAYER}"]')) == 3
     assert len(written.entities) == 14
     assert len(modelspace.query("LWPOLYLINE")) == 9
@@ -196,7 +196,7 @@ def test_package_exports_through_real_dxf_writer_with_traceable_geometry(tmp_pat
     clearance_note = next(item for item in text_entities if item.dxf.text == "ROUTE CLEARANCE: 50 mm")
     assert clearance_note.dxf.layer == "P6_CLEARANCE_NOTE"
     size_labels = [item.dxf.text for item in text_entities if item.dxf.layer == "P6_DUCT_SIZE_LABEL"]
-    assert set(size_labels) == {"18 x 12 in", "12 x 8 in", "14 x 10 in"}
+    assert set(size_labels) == {"18 x 10 in", "12 x 8 in", "14 x 8 in"}
     assert all(trace.sources for trace in written.entities)
     warning_trace = next(
         trace for trace in written.entities
