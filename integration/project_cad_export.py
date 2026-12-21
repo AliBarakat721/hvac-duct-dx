@@ -2379,9 +2379,17 @@ def build_project_cad_export_snapshot(
             catalog_airflow_cfm=selection.catalog_airflow_cfm,
             available_esp_inwg=(
                 selection.available_esp_inwg
-                if available_esp_evidence_is_valid(
-                    getattr(selection, "available_esp_inwg", None),
-                    getattr(selection, "available_esp_provenance", {}),
+                if (
+                    available_esp_evidence_is_valid(
+                        getattr(selection, "available_esp_inwg", None),
+                        getattr(selection, "available_esp_provenance", {}),
+                    )
+                    and isinstance(getattr(selection, "available_esp_provenance", {}), Mapping)
+                    and all(
+                        isinstance(getattr(selection, "available_esp_provenance", {}).get(key), str)
+                        and bool(getattr(selection, "available_esp_provenance", {}).get(key, "").strip())
+                        for key in ("source", "catalog_id", "catalog_version", "catalog_sha256")
+                    )
                 )
                 else None
             ),
