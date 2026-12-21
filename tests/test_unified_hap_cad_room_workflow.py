@@ -130,8 +130,18 @@ def test_hap_and_selected_cad_room_feed_same_canonical_equipment_requirement():
     )
     assert requirement.room_id == canonical.project_room_id
     assert requirement.system_id == canonical.system_id
-    assert requirement.required_total_capacity_btuh > 0
-    assert requirement.required_airflow_cfm > 0
+    # G01.RTF provides sensible space load and supply airflow, but its
+    # space-level total cooling load is explicitly missing. Preserve that
+    # source limitation: the equipment requirement must remain incomplete
+    # instead of inventing a total capacity from the system-level coil load.
+    assert requirement.required_total_capacity_btuh == 0
+    assert requirement.required_sensible_capacity_btuh == pytest.approx(21300.0)
+    assert requirement.required_airflow_cfm == pytest.approx(995.0)
+    assert requirement.status.value == "incomplete"
+    assert any(
+        issue.field == "required_total_capacity_btuh"
+        for issue in requirement.issues
+    )
     assert requirement.provenance["room_id"] == canonical.project_room_id
     assert (
         requirement.provenance["extraction_metadata"]["hap_source_identity"]
