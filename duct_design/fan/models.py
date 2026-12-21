@@ -99,6 +99,7 @@ class FanPressureInput:
     # COMPLETE circuits must retain independent airside design flows.
     supply_design_airflow_cfm: float | None = None
     return_design_airflow_cfm: float | None = None
+    system_id: str | None = None
 
 
 @dataclass(frozen=True)
