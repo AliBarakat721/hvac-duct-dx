@@ -416,6 +416,7 @@ class CadIntegrationPage(QWidget):
         self._system_id_provider = None
         self._p6_snapshot: ProjectCadExportSnapshot | None = None
         self._p6_snapshot_provider = None
+        self._p6_fan_boundary_density_provider = None
         self._p6_package: RoutedCadPackage | None = None
         self._p6_routing_result = None
         self._p6_obstacles = ()
@@ -1179,7 +1180,18 @@ class CadIntegrationPage(QWidget):
         from PySide6.QtWidgets import QDialog
         from duct_design.routing.ashrae_resolution_dialog import AshraeFittingResolutionDialog
 
-        dialog = AshraeFittingResolutionDialog(self._p6_package, self._p6_snapshot.networks, self)
+        try:
+            densities = (
+                self._p6_fan_boundary_density_provider()
+                if callable(self._p6_fan_boundary_density_provider) else {}
+            )
+        except (TypeError, ValueError, RuntimeError) as exc:
+            self.p6_status.setText(f"Could not read saved P4 Fan Boundary density: {exc}")
+            return False
+        dialog = AshraeFittingResolutionDialog(
+            self._p6_package, self._p6_snapshot.networks, self,
+            air_density_by_network=densities,
+        )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return False
         self._p6_package = dialog.package
@@ -1266,6 +1278,12 @@ class CadIntegrationPage(QWidget):
         self.p6_status.setText(
             "P6 routes invalidated because project inputs changed; regenerate from a fresh snapshot."
         )
+
+    def set_p4_fan_boundary_density_provider(self, provider) -> None:
+        """Register a provider for the canonical saved fan-boundary densities."""
+        if not callable(provider):
+            raise TypeError("provider must be callable.")
+        self._p6_fan_boundary_density_provider = provider
 
     def set_spatial_routing_snapshot_provider(self, provider) -> None:
         """Register the application-owned provider for a fresh P6 project snapshot."""
