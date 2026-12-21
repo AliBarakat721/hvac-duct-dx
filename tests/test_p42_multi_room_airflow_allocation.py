@@ -483,8 +483,20 @@ def test_hap_cad_equipment_allocation_save_reopen_end_to_end(tmp_path):
         ],
     )
 
+    settings = {
+        "diffuser_application": "Office (Private)",
+        "diffuser_type": "Circular (CCD)",
+        "diffuser_max_nc": 35.0,
+        "diffuser_max_dp_inwg": 0.20,
+        "energy_hours_per_year": 2000,
+        "energy_tariff": "0.20",
+        "energy_currency": "USD",
+        "diffuser_room_width_ft": 20.0,
+        "diffuser_room_length_ft": 20.0,
+        "diffuser_ceiling_height_ft": 10.0,
+    }
     document = create_project_document(
-        ctx.cart, {}, systems=[{"system_id": "SYS-E2E", "name": "Office"}],
+        ctx.cart, settings, systems=[{"system_id": "SYS-E2E", "name": "Office"}],
         selections=list(ctx.confirmed_selections.values()),
         engineering_data={
             "unified_room_registry": service.to_dict(),
