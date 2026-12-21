@@ -794,7 +794,7 @@ class DiffuserCandidateComparisonDialog(QDialog):
 
     HEADERS = (
         "Model", "Size", "Qty", "CFM / ea", "Neck FPM", "ΔP",
-        "NC", "T50/L", "Table 4", "Screening", "Reason",
+        "Acoustics", "Legacy proxy/L", "Table 4", "Screening", "Reason",
     )
 
     def __init__(self, candidates, selected_key=None, parent=None):
@@ -5510,7 +5510,7 @@ class App(QMainWindow):
             "Fan Speed",
             "Selection Status",
             "Diffuser Status",
-            "T50/L Screening Estimate",
+            "Legacy T50-proxy/L screening",
             "Diffuser ΔT (°F)",
             "Diffuser Warnings / Errors",
         ] + report_builder.SPEC_HEADERS
@@ -7869,13 +7869,17 @@ class App(QMainWindow):
                 f"<ul style='margin:6px 0 0 18px;color:#FDE68A'>"
                 f"{items}</ul></div>"
             )
+        acoustic_display = (
+            f"NC {sel.nc_estimated:.0f} dB"
+            if sel.nc_estimated is not None else sel.nc_label
+        )
         self.diff_metrics_lbl.setText(
             f"<b>CFM / unit:</b> {sel.cfm_per_unit:,.0f} CFM &nbsp;|&nbsp; "
             f"<b>Neck Velocity:</b> {sel.neck_velocity_fpm:,.0f} FPM &nbsp;|&nbsp; "
             f"<b>ΔP:</b> {sel.pressure_drop_inwg:.4f} in.wg &nbsp;|&nbsp; "
-            f"<b>Sound:</b> NC {sel.nc_estimated:.0f} dB<br>"
-            f"<b>Throw (T100-T50):</b> {sel.throw_t100_ft:.1f} – "
-            f"{sel.throw_t50_ft:.1f} ft &nbsp;|&nbsp; "
+            f"<b>Acoustic result:</b> {acoustic_display}<br>"
+            f"<b>Legacy throw proxy range:</b> {sel.throw_t100_ft:.1f} – "
+            f"{sel.throw_t50_ft:.1f} ft (terminal-velocity basis unverified) &nbsp;|&nbsp; "
             f"<b>ACH:</b> {room_ach:.1f} &nbsp;|&nbsp; "
             f"<b>ΔT:</b> {dt_html}<br>"
             f"<b>Air pattern:</b> "
@@ -8911,11 +8915,11 @@ class App(QMainWindow):
             "CFM/ea",
             "V (fpm)",
             "\u0394P (in.wg)",
-            "NC",
-            "T50 (ft)",
+            "Acoustic result",
+            "Legacy throw proxy (ft)",
             "ACH",
             "ΔT (°F)",
-            "T50/L Screen (not ADPI)",
+            "Legacy proxy/L screen (not ADPI)",
             "Status",
         ]
         self.diff_summary_table.setColumnCount(len(headers))
@@ -9040,10 +9044,10 @@ class App(QMainWindow):
             "CFM / EA",
             "NECK VEL (FPM)",
             "dP (in.wg)",
-            "NOISE",
-            "THROW T50 (ft)",
+            "ACOUSTIC RESULT",
+            "LEGACY THROW PROXY (ft)",
             "ACH",
-            "T50/L SCREENING (ADPI NOT VERIFIED)",
+            "LEGACY THROW PROXY/L SCREENING (ADPI NOT VERIFIED)",
             "ΔT (°F)",
             "TABLE 4 MAX ΔT (°F)",
             "STATUS / WARNINGS",
@@ -9071,7 +9075,8 @@ class App(QMainWindow):
                     f"{ds.get('cfm_each', 0):,.0f}" if is_valid else "---",
                     f"{ds.get('v_fpm', 0):,.0f}" if is_valid else "---",
                     f"{ds.get('dp_inwg', 0):.4f}" if is_valid else "---",
-                    f"NC {ds.get('nc', 0):.0f}" if is_valid else "---",
+                    (f"NC {ds['nc']:.0f}" if ds.get("nc") is not None
+                     else str(ds.get("nc_label") or "Not published")) if is_valid else "---",
                     f"{ds.get('t50_ft', 0):.1f}" if is_valid else "---",
                     f"{ds.get('ach', 0):.1f}" if is_valid else "---",
                     ("Within screening band" if ds.get("adpi_ok") else
