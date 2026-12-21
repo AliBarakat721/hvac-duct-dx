@@ -222,6 +222,12 @@ def verify_equipment_esp(
     """Compare modeled critical duct loss with the equipment ESP contract."""
     available = _finite(equipment.get("available_esp_inwg"))
     evidence = equipment.get("available_esp_provenance")
+    if not (
+        isinstance(evidence, Mapping)
+        and evidence.get("status") == "VERIFIED_CATALOG_OPERATING_POINT"
+        and _finite(evidence.get("value_inwg")) == available
+    ):
+        available = None
     critical = critical_path.critical_path_pressure_loss_inwg
     if tolerance_inwg < 0 or not math.isfinite(tolerance_inwg):
         raise ValueError("tolerance_inwg must be finite and non-negative")
