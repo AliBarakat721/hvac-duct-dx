@@ -81,7 +81,7 @@ From the CAD page:
 
 1. Generate routes from a current P4 snapshot and explicitly classified obstacle layers.
 2. Select **Review / resolve ASHRAE fittings**.
-3. Enter project air density and the measured centerline radius for each rectangular 90-degree elbow.
+3. Enter the air density separately for each P4 network, matching that network's saved Fan Boundary, and the measured centerline radius for each rectangular 90-degree elbow.
 4. Confirm that the radius was taken from the actual fitting detail, not inferred from a 2D route.
 5. Review the source key, resolver status, coefficient, pressure loss, and engineering explanation.
 6. Use the results to update the routed preview and CSV schedule.
