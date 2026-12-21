@@ -178,3 +178,19 @@ def test_installed_internal_equipment_loss_is_counted_once_but_excluded_from_ext
     assert result.component_pressure_loss_inwg == pytest.approx(0.89)
     assert result.fan_total_pressure_inwg == pytest.approx(0.89)
     assert result.fan_external_static_pressure_inwg == pytest.approx(0.79)
+
+
+def test_unreviewed_equipment_boundary_inventory_blocks_complete_budget():
+    incomplete_inventory = FanBoundaryInventory(
+        fan_id="AHU-1-FAN",
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        reviewed_component_types=(),
+        components=(),
+    )
+    result = _calculate(boundary_inventory=incomplete_inventory)
+
+    assert result.status is FanCalculationStatus.INCOMPLETE
+    assert result.fan_external_static_pressure_inwg is None
+    assert any(item.code.startswith("fan-boundary-") for item in result.diagnostics)
