@@ -62,9 +62,19 @@ def pressure_value_for_basis(
         number = float(value)
     except (TypeError, ValueError):
         return None
-    if not math.isfinite(number) or number < 0:
+    if not math.isfinite(number):
         return None
-    if resolved is PressureBasis.STATIC and record.get("static_pressure_basis_verified") is not True:
+    if resolved is PressureBasis.STATIC:
+        if record.get("static_pressure_basis_verified") is not True:
+            return None
+        if number < 0:
+            # Preserve the signed source value in the record. For a documented
+            # negative-gauge static pressure, compare its magnitude to a
+            # positive pressure-loss limit.
+            if record.get("pressure_sign_convention") != "negative_gauge_magnitude":
+                return None
+            number = abs(number)
+    elif number < 0:
         return None
     if resolved is PressureBasis.PRESSURE_LOSS and record.get("pressure_loss_basis_verified") is False:
         return None
