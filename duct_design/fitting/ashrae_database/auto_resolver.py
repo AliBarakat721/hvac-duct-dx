@@ -328,6 +328,12 @@ def resolve_fitting_schedule(
             ))
             continue
         try:
+            legacy_k = _finite(getattr(segment, "fitting_k", 0.0), "Legacy segment fitting_k")
+            if legacy_k != 0.0:
+                raise AutomaticFittingResolutionError(
+                    f"Reference segment {segment_id!r} has legacy aggregate fitting_k={legacy_k:g}; "
+                    "clear or reconcile legacy ΣK before applying typed fitting losses to avoid double counting."
+                )
             if not isinstance(rule.input_bindings, Mapping):
                 raise AutomaticFittingResolutionError("input_bindings must be a mapping.")
             if not isinstance(rule.geometry_bindings, Mapping):
