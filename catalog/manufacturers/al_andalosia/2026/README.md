@@ -11,6 +11,16 @@ Al-Andalosia PDF bundle dated 2026-12-21.
   their cited PDF pages. Other tables remain pending.
 - `../../../al_andalosia_2026.py`: dataset validation and strict selection gate.
 
+## Verify the source archive
+
+Run the committed verifier before re-importing or refreshing the PDFs:
+
+```bash
+python scripts/verify_al_andalosia_2026_archive.py "/path/to/ANDALOSIA DATA SHEET -20261221T015209Z-1-001.zip"
+```
+
+It checks the archive checksum, exact PDF filename set, each PDF SHA-256, byte size and page count against the committed manifest.
+
 ## Import policy
 
 1. Preserve each source value and its printed unit. Store canonical conversions
