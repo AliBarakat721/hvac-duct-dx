@@ -3042,7 +3042,7 @@ def format_report(sel: DiffuserSelection, room: RoomLayout, total_cfm: float,
         f"Room Dimensions      : {room.room_w_ft:.1f} × {room.room_l_ft:.1f} × {room.room_h_ft:.1f} ft ({room.floor_area_ft2:,.0f} ft²)",
         f"Air changes per hour : {ac:.1f} ACH",
         f"Layout               : {sel.rows} × {sel.cols}  (L = {sel.char_L_ft:.1f} ft)",
-        (f"T50/L screening     : {sel.adpi_ratio_min:.2f} – {sel.adpi_ratio:.2f}  "
+        (f"Legacy throw-proxy/L : {sel.adpi_ratio_min:.2f} – {sel.adpi_ratio:.2f}  "
         f"(screening band {tl_band[0]:.2f}–{tl_band[1]:.2f}, "
         f"{'within band' if sel.adpi_ok else 'review'}; ADPI not verified)"),
         "Supply ΔT            : "
@@ -3064,8 +3064,8 @@ def format_report(sel: DiffuserSelection, room: RoomLayout, total_cfm: float,
         f"Listener correction    : {sel.rationale.get('listener_distance_correction_db', 0.0):+.0f} dB "
         f"({sel.rationale.get('listener_distance_status', 'not_specified')})",
         f"Evaluated NC           : {('NC ' + sel.nc_label) if sel.nc_estimated is not None else sel.nc_label}",
-        f"Throw Range (T100-T50): {sel.throw_t100_ft:.1f} - {sel.throw_t50_ft:.1f} ft",
-        f"Max Spacing          : {sel.spacing_max_ft:.1f} ft",
+        f"Legacy throw range proxy: {sel.throw_t100_ft:.1f} - {sel.throw_t50_ft:.1f} ft (terminal-velocity basis unverified)",
+        f"Max Spacing (proxy)  : {sel.spacing_max_ft:.1f} ft",
     ]
     if orientations:
         pattern_text = "; ".join(
