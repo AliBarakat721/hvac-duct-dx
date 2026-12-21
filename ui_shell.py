@@ -112,6 +112,12 @@ def format_fallback_status(selection):
     size = escape(str(selection.get("size") or "Unknown size"))
     qty = int(selection.get("qty") or 0)
     failure_kind = selection.get("fallback_failure_kind")
+    nc_display = selection.get("nc_label")
+    if not nc_display:
+        nc_display = (
+            f"NC {float(selection.get('nc')):.0f}"
+            if selection.get("nc") is not None else "Not published"
+        )
     if selection.get("fallback_accepted"):
         headline = "Fallback Accepted — Review Required"
     elif selection.get("compliant_alternatives"):
@@ -129,7 +135,7 @@ def format_fallback_status(selection):
         f"<b>CFM / diffuser:</b> {float(selection.get('cfm_each') or 0):,.0f} &nbsp;|&nbsp; "
         f"<b>Neck velocity:</b> {float(selection.get('v_fpm') or 0):,.0f} FPM &nbsp;|&nbsp; "
         f"<b>Pressure drop:</b> {float(selection.get('dp_inwg') or 0):.4f} in.wg &nbsp;|&nbsp; "
-        f"<b>Estimated NC:</b> {escape(str(selection.get('nc_label') or (f\"NC {float(selection.get('nc')):.0f}\" if selection.get('nc') is not None else 'Not published')))} &nbsp;|&nbsp; "
+        f"<b>Estimated NC:</b> {escape(str(nc_display))} &nbsp;|&nbsp; "
         f"<b>T50:</b> {float(selection.get('t50_ft') or 0):.1f} ft",
     ]
     criteria = selection.get("fallback_criteria") or {}
