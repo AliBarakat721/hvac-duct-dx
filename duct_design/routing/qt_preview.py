@@ -114,7 +114,7 @@ class RoutedDuctPreviewWidget(QWidget):
             )
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(str(value))
-                if column == 10:
+                if column == 13:
                     cell.setToolTip(str(value))
                 self.schedule.setItem(row, column, cell)
         self.schedule.resizeRowsToContents()
