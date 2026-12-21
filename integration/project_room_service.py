@@ -475,7 +475,6 @@ class ProjectRoomService:
             "system_id": updated.system_id,
             "exterior_polygon_m": updated.exterior_polygon_m,
             "interior_holes_m": updated.interior_holes_m,
-            "ceiling_height_m": updated.ceiling_height_m,
         }
         graph = mark_current(
             graph_for_persistence(record.get("unified_dependencies")),
