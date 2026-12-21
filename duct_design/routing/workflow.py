@@ -171,8 +171,9 @@ def route_and_size_project(
                 completion_note = "Route sizing and clearance converged; pressure budget is complete but fan static is inadequate."
             else:
                 completion_note = (
-                    "Route sizing and clearance converged; pressure budget remains incomplete pending "
-                    "verified fitting K, terminal losses, and confirmed fan ESP."
+                    "Route sizing and clearance converged; P6 cannot accept pressure from aggregate K. "
+                    "Resolve typed per-fitting ReferenceVelocity/geometry, terminal losses, and fan "
+                    "boundary through the P4 system-pressure calculation."
                 )
             return ProjectRoutedEngineeringResult(
                 routing, accepted, iteration, (completion_note,),
