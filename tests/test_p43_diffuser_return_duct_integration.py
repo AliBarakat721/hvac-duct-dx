@@ -29,6 +29,7 @@ from integration.dependency_invalidation import default_dependency_graph
 from integration.duct_network_integration import (
     DuctNetworkIntegrationError,
     ReturnAirTerminalRecord,
+    _canonical_room_dimensions,
     map_terminal_to_network,
     run_integrated_duct_network,
     run_room_diffuser_selection as _run_room_diffuser_selection_impl,
@@ -57,6 +58,25 @@ from tests.diffuser_test_support import approved_test_diffuser_service
 def _run_room_diffuser_selection(*args, **kwargs):
     kwargs.setdefault("diffuser_service", approved_test_diffuser_service())
     return _run_room_diffuser_selection_impl(*args, **kwargs)
+
+
+def test_missing_canonical_ceiling_height_preserves_only_horizontal_dimensions():
+    room = SimpleNamespace(
+        exterior_polygon_m=((0.0, 0.0), (5.0, 0.0), (5.0, 4.0), (0.0, 4.0)),
+        ceiling_height_m=None,
+    )
+    dimensions, mounting_height = _canonical_room_dimensions(room, "ROOM-1")
+    assert dimensions == pytest.approx((5.0, 4.0))
+    assert mounting_height is None
+
+    room.ceiling_height_m = 3.1
+    dimensions, mounting_height = _canonical_room_dimensions(room, "ROOM-1")
+    assert dimensions == pytest.approx((5.0, 4.0, 3.1))
+    assert mounting_height == pytest.approx(3.1)
+
+    room.ceiling_height_m = float("nan")
+    with pytest.raises(DuctNetworkIntegrationError, match="invalid ceiling height"):
+        _canonical_room_dimensions(room, "ROOM-1")
 
 
 def _setup():

@@ -243,6 +243,7 @@ def _confirmed_equipment_index(
             "equipment_airflow_cfm": airflow,
             "confirmed": True,
             "indoor_unit_id": None,
+            "cart_present": False,
         }
         index[sel.equipment_id] = entry
 
@@ -267,6 +268,7 @@ def _confirmed_equipment_index(
             "equipment_airflow_cfm": airflow or existing.get("equipment_airflow_cfm"),
             "confirmed": True,
             "indoor_unit_id": item.get("indoor_unit_id") or existing.get("indoor_unit_id"),
+            "cart_present": True,
         }
         # Also allow lookup by indoor_unit_id when cart links one to the same selection
         iu_id = item.get("indoor_unit_id")
@@ -329,6 +331,97 @@ def validate_multi_room_allocations(
 
     equipment_index = _confirmed_equipment_index(confirmed_selections, cart)
     raw_items = list(allocations or ())
+    requested_equipment_ids = {
+        str(_raw_field(raw, "equipment_id") or "").strip()
+        for raw in raw_items
+        if str(_raw_field(raw, "equipment_id") or "").strip()
+    }
+    requested_equipment_ids.update(str(eq_id) for eq_id in (expected_rooms_by_equipment or {}))
+    requested_room_ids = {
+        str(_raw_field(raw, "project_room_id") or "").strip()
+        for raw in raw_items
+        if str(_raw_field(raw, "project_room_id") or "").strip()
+    }
+    requested_room_ids.update(str(room_id) for room_id in expected_served_rooms)
+    for room_ids in (expected_rooms_by_equipment or {}).values():
+        requested_room_ids.update(str(room_id) for room_id in room_ids)
+
+    # Scope relationship completeness to equipment participating in this
+    # allocation operation or confirmed to serve one of its requested rooms.
+    # Other systems in the same project must not block an unrelated operation.
+    derived_expected_rooms: dict[str, tuple[str, ...]] = {}
+    for eq_id, meta in equipment_index.items():
+        if eq_id != meta.get("equipment_id"):
+            continue  # Ignore the indoor_unit_id lookup alias.
+        indoor_id = meta.get("indoor_unit_id")
+        if not indoor_id:
+            if meta.get("cart_present") and eq_id in requested_equipment_ids:
+                add_diag(
+                    "missing_indoor_unit_identity", eq_id, None, None,
+                    "Confirmed equipment in the project cart has no indoor_unit_id and cannot be linked to canonical rooms.",
+                    "Restore or confirm the Indoor Unit identity and its ROOM_INDOOR_UNIT relationships before allocation.",
+                )
+            continue
+        all_room_links = (
+            [
+                rel for rel in project_relationships.for_indoor_unit(str(indoor_id))
+                if rel.relationship_type is RelationshipType.ROOM_INDOOR_UNIT
+            ]
+            if project_relationships is not None else []
+        )
+        link_room_ids = {str(rel.room_id) for rel in all_room_links if rel.room_id}
+        relevant = eq_id in requested_equipment_ids or bool(link_room_ids & requested_room_ids)
+        if not relevant:
+            continue
+        if project_relationships is None:
+            add_diag(
+                "missing_relationship_registry", eq_id, None, indoor_id,
+                "Cannot verify the confirmed rooms served by this Indoor Unit without the project relationship registry.",
+                "Pass the active ProjectRelationshipRegistry and validate its resolved ROOM_INDOOR_UNIT links.",
+            )
+            continue
+        if not all_room_links:
+            add_diag(
+                "missing_confirmed_room_relationship", eq_id, None, indoor_id,
+                "The confirmed Indoor Unit has no canonical ROOM_INDOOR_UNIT relationship.",
+                "Resolve the Indoor Unit to every canonical room it serves before airflow allocation.",
+            )
+            continue
+        for rel in all_room_links:
+            if rel.status is not RelationshipStatus.RESOLVED:
+                add_diag(
+                    "stale_equipment_relationship", eq_id, rel.room_id, rel.relationship_id,
+                    f"Confirmed room relationship {rel.relationship_id!r} is {rel.status.value}.",
+                    "Re-resolve every Indoor Unit to canonical room relationship before allocating airflow.",
+                )
+            if meta.get("system_id") and rel.system_id != meta.get("system_id"):
+                add_diag(
+                    "equipment_system_mismatch", eq_id, rel.room_id, rel.system_id,
+                    f"Indoor Unit relationship system {rel.system_id!r} does not match equipment system {meta.get('system_id')!r}.",
+                    "Correct the confirmed equipment-to-room system relationship.",
+                )
+        linked_rooms = [
+            rel.room_id for rel in all_room_links
+            if rel.room_id and (not meta.get("system_id") or rel.system_id == meta.get("system_id"))
+        ]
+        if linked_rooms:
+            derived_expected_rooms[eq_id] = tuple(dict.fromkeys(str(r) for r in linked_rooms))
+
+    for eq_id, supplied_rooms in (expected_rooms_by_equipment or {}).items():
+        authoritative = set(derived_expected_rooms.get(eq_id, ()))
+        supplied = set(str(r) for r in supplied_rooms)
+        if authoritative and supplied != authoritative:
+            add_diag(
+                "expected_served_room_mismatch", eq_id, None, sorted(supplied),
+                f"Caller-supplied expected rooms do not match confirmed relationships: {sorted(authoritative)!r}.",
+                "Use the confirmed ROOM_INDOOR_UNIT relationships as the source of truth.",
+            )
+        elif not authoritative and supplied:
+            add_diag(
+                "missing_confirmed_room_relationship", eq_id, None, sorted(supplied),
+                "Caller-supplied expected rooms cannot replace missing confirmed Indoor Unit relationships.",
+                "Create and resolve the canonical ROOM_INDOOR_UNIT relationships before airflow allocation.",
+            )
     if not raw_items and (expected_rooms_by_equipment or expected_served_rooms):
         add_diag(
             "missing_room_allocation",
@@ -547,7 +640,24 @@ def validate_multi_room_allocations(
 
         req_cfm = _raw_field(raw, "room_required_airflow_cfm")
         if req_cfm is not None:
-            req_cfm = float(req_cfm)
+            if isinstance(req_cfm, bool):
+                add_diag(
+                    "invalid_required_airflow", eq_id, room_id, req_cfm,
+                    "Room required airflow must be a finite, non-negative CFM value.",
+                    "Provide the single validated room-required airflow in CFM.",
+                )
+                continue
+            try:
+                req_cfm = float(req_cfm)
+            except (TypeError, ValueError):
+                req_cfm = math.nan
+            if not math.isfinite(req_cfm) or req_cfm < 0:
+                add_diag(
+                    "invalid_required_airflow", eq_id, room_id, _raw_field(raw, "room_required_airflow_cfm"),
+                    "Room required airflow must be a finite, non-negative CFM value.",
+                    "Provide the single validated room-required airflow in CFM.",
+                )
+                continue
         revision = int(_raw_field(raw, "allocation_revision", 1) or 1)
         record = AirflowAllocationRecord(
             equipment_id=eq_id,
@@ -579,8 +689,8 @@ def validate_multi_room_allocations(
         by_equipment[eq_id].append(record)
         by_room[room_id].append(record)
 
-    # 1. Missing room allocation checks against expected served rooms
-    for eq_id, expected_rooms in (expected_rooms_by_equipment or {}).items():
+    # 1. Missing room allocation checks against relationship-derived served rooms
+    for eq_id, expected_rooms in derived_expected_rooms.items():
         present_rooms = {rec.project_room_id for rec in by_equipment.get(eq_id, ())}
         for rid in expected_rooms:
             if rid not in present_rooms:
@@ -643,6 +753,19 @@ def validate_multi_room_allocations(
         total_room_cfm = math.fsum(contributions.values())
         req_values = [rec.room_required_airflow_cfm for rec in recs if rec.room_required_airflow_cfm is not None]
         room_req = req_values[0] if req_values else None
+        required_conflict = bool(req_values) and any(
+            not math.isclose(value, room_req, rel_tol=1e-9, abs_tol=1e-6)
+            for value in req_values[1:]
+        )
+        if required_conflict:
+            add_diag(
+                "conflicting_room_required_airflow", None, room_id, req_values,
+                "Equipment allocation records disagree on the required airflow for this canonical room.",
+                "Use one validated HAP/room-engineering required airflow value for every equipment contribution to this room.",
+            )
+            # Do not expose an arbitrary first-record value as the room's
+            # required airflow when the source records conflict.
+            room_req = None
         delta = (total_room_cfm - room_req) if room_req is not None else None
         room_summaries[room_id] = RoomAllocationSummary(
             project_room_id=room_id,

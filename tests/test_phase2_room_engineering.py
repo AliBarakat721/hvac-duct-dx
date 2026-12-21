@@ -3,7 +3,10 @@ from pathlib import Path
 import pytest
 
 from extractors import RTFNativeText
+from hap.models import SourceValue
 from hap.normalization import convert, parse_number
+from room_engineering.integration import _value
+from room_engineering.calculations import CalculationError, aggregate_loads
 from project_persistence import create_project_document, load_project, restore_engineering_data, save_project
 from room_engineering import (
     MatchStatus,
@@ -39,6 +42,24 @@ def test_numeric_and_unit_normalization_distinguishes_missing_and_invalid():
     assert convert(100, "ft²", "area") == pytest.approx(9.290304)
     assert convert(1000, "CFM", "airflow") == pytest.approx(0.47194745)
     assert convert(10, "MBH", "load") == pytest.approx(2930.7107)
+
+
+
+def test_unsupported_hap_unit_is_not_relabelled_as_canonical_si():
+    source = SourceValue(
+        value="12000", unit="BTU/hr", normalized_value=12000.0,
+        normalized_unit="unsupported-load-unit", source_section="Cooling",
+        source_line=42,
+    )
+    normalized = _value(source, "load", "W", "report#sha256")
+    assert normalized is not None
+    assert normalized.value is None
+    assert normalized.unit == "W"
+    assert normalized.state == "invalid_unit"
+    assert normalized.raw_value == "12000"
+    assert normalized.raw_unit == "BTU/hr"
+    with pytest.raises(CalculationError, match="valid, normalized"):
+        aggregate_loads(normalized)
 
 
 def test_room_calculations_have_explicit_units_and_validate_inputs():

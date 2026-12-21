@@ -18,7 +18,7 @@ class RoomRegistryDialog(QDialog):
 
     HEADERS = (
         "System", "English name", "Canonical ID", "Source", "Geometry revision",
-        "Validation", "Approval", "Stale",
+        "Validation", "Ceiling Height", "Approval", "Stale",
     )
 
     def __init__(self, parent, service, hap_rooms=(), *, project_key=None,
@@ -94,7 +94,7 @@ class RoomRegistryDialog(QDialog):
     def refresh(self):
         rooms = self.service.list_all_rooms()
         self.table.setRowCount(len(rooms))
-        pending = stale = invalid = 0
+        pending = stale = invalid = missing_height = 0
         for row_index, room in enumerate(rooms):
             relation = self.service.relationship(room.room_id)
             mappings = relation.get("source_mappings") or {}
@@ -105,12 +105,18 @@ class RoomRegistryDialog(QDialog):
                 and hap.get("geometry_revision") != room.geometry_revision)
             is_invalid = room.validation_status not in {"valid", "passed"}
             is_pending = hap.get("status") != "confirmed"
+            is_missing_height = room.ceiling_height_m is None
             stale += int(is_stale)
             invalid += int(is_invalid)
             pending += int(is_pending)
+            missing_height += int(is_missing_height)
+            height_label = (
+                "Missing" if is_missing_height
+                else f"{float(room.ceiling_height_m):.2f} m"
+            )
             values = (
                 room.system_id, room.name, room.room_id, room.source,
-                str(room.geometry_revision), room.validation_status,
+                str(room.geometry_revision), room.validation_status, height_label,
                 approval.get("state", "IMPORTED"), "Yes" if is_stale else "No",
             )
             for column, value in enumerate(values):
@@ -124,8 +130,9 @@ class RoomRegistryDialog(QDialog):
                          if not self._mapped_hap_id(self._hap_source_id(room))]
         self.counts.setText(
             f"Canonical rooms: {len(rooms)} | Pending HAP mapping: {pending} | "
-            f"Invalid canonical validation: {invalid} | Stale: {stale} | "
-            f"Invalid HAP names: {len(invalid_hap)} | Unmatched HAP rooms: {len(unmatched_hap)}. "
+            f"Invalid canonical validation: {invalid} | Missing ceiling height: {missing_height} | "
+            f"Stale: {stale} | Invalid HAP names: {len(invalid_hap)} | "
+            f"Unmatched HAP rooms: {len(unmatched_hap)}. "
             "Duplicate geometry is rejected during CAD acceptance; duplicate HAP source IDs "
             "are flagged by the matching service.")
         if rooms:

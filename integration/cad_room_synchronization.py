@@ -20,6 +20,27 @@ class CadRoomSynchronizationError(ValueError):
     """Raised when an explicit CAD room synchronization is unsafe."""
 
 
+def ceiling_height_from_cad_row(row: Mapping[str, Any]) -> float | None:
+    """Read a CAD-provided ceiling height without inventing a default."""
+    raw = row.get("height_m")
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        raise CadRoomSynchronizationError("CAD ceiling height must be a positive finite number in metres.")
+    try:
+        value = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise CadRoomSynchronizationError(
+            f"Invalid CAD ceiling height {raw!r}; expected metres."
+        ) from exc
+    import math
+    if not math.isfinite(value) or value <= 0:
+        raise CadRoomSynchronizationError(
+            f"Invalid CAD ceiling height {raw!r}; expected a positive finite value in metres."
+        )
+    return value
+
+
 @dataclass(frozen=True)
 class CadRoomMapping:
     """One explicit CAD source-room to canonical-room mapping."""
@@ -185,6 +206,8 @@ def synchronize_cad_rooms(
                 service.update_geometry(
                     request.system_id, mapping.project_room_id,
                     candidate.exterior_polygon_m, candidate.interior_holes_m,
+                    ceiling_height_m=candidate.ceiling_height_m,
+                    metadata=candidate.metadata,
                 )
             room = service.get(request.system_id, mapping.project_room_id)
             assert room is not None

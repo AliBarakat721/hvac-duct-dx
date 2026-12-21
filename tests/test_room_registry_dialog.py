@@ -93,6 +93,8 @@ def test_registry_dialog_exposes_provenance_and_requires_explicit_actions():
     try:
         assert dialog.table.rowCount() == 1
         assert dialog.table.columnCount() == len(dialog.HEADERS)
+        assert dialog.table.item(0, 6).text() == "Missing"
+        assert "Missing ceiling height: 1" in dialog.counts.text()
         assert room.room_id in dialog.details.toPlainText()
         assert "plan.dxf" in dialog.details.toPlainText()
 

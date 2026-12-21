@@ -11,6 +11,7 @@ from integration import (
     synchronize_cad_rooms,
 )
 from integration.cad_relationship_adapters import CadDrawingIdentity
+from integration.cad_room_synchronization import ceiling_height_from_cad_row
 
 
 SQUARE = ((0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0))
@@ -52,6 +53,15 @@ def mapping(
     )
 
 
+def test_missing_cad_ceiling_height_remains_missing_and_invalid_values_reject():
+    assert ceiling_height_from_cad_row({}) is None
+    assert ceiling_height_from_cad_row({"height_m": None}) is None
+    assert ceiling_height_from_cad_row({"height_m": 3.2}) == pytest.approx(3.2)
+    for value in (0, -1, float("nan"), float("inf"), True, "not-a-height"):
+        with pytest.raises(ValueError):
+            ceiling_height_from_cad_row({"height_m": value})
+
+
 def test_explicit_mapping_preserves_canonical_identity_and_provenance():
     service = ProjectRoomService()
     result = synchronize_cad_rooms(request(mapping()), service)
@@ -64,6 +74,48 @@ def test_explicit_mapping_preserves_canonical_identity_and_provenance():
     assert cad["source_id"] == "CAD-ROOM-1"
     assert cad["source_revision"] == "REV-1"
     assert cad["source_entity_handles"] == ["WALL-1"]
+
+
+def test_cad_room_sync_preserves_missing_ceiling_height():
+    service = ProjectRoomService()
+    no_height = replace(mapping(), metadata={"ceiling_height_status": "missing"})
+    synchronize_cad_rooms(request(no_height), service)
+    room = service.get("SYS-1", "ROOM-CANONICAL-1")
+    assert room is not None
+    assert room.ceiling_height_m is None
+    assert room.metadata["ceiling_height_status"] == "missing"
+
+
+def test_cad_resynchronization_updates_existing_room_height_and_invalidates_revision():
+    service = ProjectRoomService()
+    synchronize_cad_rooms(
+        request(replace(mapping(), metadata={
+            "ceiling_height_status": "missing",
+            "missing_engineering_fields": ["ceiling_height_m"],
+        })),
+        service,
+    )
+    initial = service.get("SYS-1", "ROOM-CANONICAL-1")
+    assert initial is not None
+    assert initial.ceiling_height_m is None
+    assert initial.geometry_revision == 0
+
+    synchronize_cad_rooms(
+        request(replace(
+            mapping(), ceiling_height_m=3.2,
+            metadata={
+                "ceiling_height_status": "source_provided",
+                "missing_engineering_fields": [],
+            },
+        )),
+        service,
+    )
+    updated = service.get("SYS-1", "ROOM-CANONICAL-1")
+    assert updated is not None
+    assert updated.ceiling_height_m == pytest.approx(3.2)
+    assert updated.geometry_revision == 1
+    assert updated.metadata["ceiling_height_status"] == "source_provided"
+    assert service.relationship(updated.room_id)["approval"]["state"] == "STALE"
 
 
 def test_missing_entity_is_rejected_without_mutating_registry():
@@ -342,14 +394,14 @@ def test_cad_synchronization_failure_injection_across_mutation_points(
     geom_calls = 0
     rel_calls = 0
 
-    def wrapped_update_geometry(system_id, room_id, exterior, holes=()):
+    def wrapped_update_geometry(system_id, room_id, exterior, holes=(), **kwargs):
         nonlocal geom_calls
         geom_calls += 1
         if failure_point == "before_first_room" and geom_calls == 1:
             raise RuntimeError("injected before_first_room")
         if failure_point == "during_second_room" and geom_calls == 2:
             raise RuntimeError("injected during_second_room")
-        result = orig_update_geometry(system_id, room_id, exterior, holes)
+        result = orig_update_geometry(system_id, room_id, exterior, holes, **kwargs)
         if failure_point == "after_fingerprint_update" and geom_calls == 1:
             raise RuntimeError("injected after_fingerprint_update")
         return result

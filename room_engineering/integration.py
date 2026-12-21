@@ -21,10 +21,12 @@ def _value(item: SourceValue | None, quantity: str, unit: str, report_id: str | 
     try:
         canonical = convert(item.normalized_value, item.normalized_unit, quantity)
     except UnitNormalizationError:
-        # Existing structured parser values are already canonical in their own
-        # imperial units; this branch keeps unsupported fields visible rather
-        # than inventing a conversion.
-        return EngineeringValue(float(item.normalized_value), unit, "hap_report", item.source_section, item.source_line, report_id, "extracted", item.value, item.unit)
+        # Preserve the source exactly, but never relabel an unconverted value
+        # as SI. A null canonical value makes the field unusable downstream.
+        return EngineeringValue(
+            None, unit, "hap_report", item.source_section, item.source_line,
+            report_id, "invalid_unit", item.value, item.unit,
+        )
     return EngineeringValue(canonical, unit, "hap_report", item.source_section, item.source_line, report_id, item.state, item.value, item.unit)
 
 
@@ -32,7 +34,11 @@ def _room_from_space(space, system: AirSystem, report_id: str | None) -> RoomEng
     total = _value(space.cooling_load.total, "load", "W", report_id)
     sensible = _value(space.cooling_load.sensible, "load", "W", report_id)
     latent = None
-    if total is not None and sensible is not None:
+    if (
+        total is not None and sensible is not None
+        and total.value is not None and sensible.value is not None
+        and total.state == "extracted" and sensible.state == "extracted"
+    ):
         try:
             latent = latent_from_total_and_sensible(total, sensible)
         except ValueError:
@@ -43,7 +49,7 @@ def _room_from_space(space, system: AirSystem, report_id: str | None) -> RoomEng
     outdoor = _value(space.ventilation.outdoor_airflow, "airflow", "m³/s", report_id)
     sections = tuple(dict.fromkeys(filter(None, (getattr(item, "source_section", None) for item in (
         space.area, space.cooling_load.total, space.cooling_load.sensible, space.cooling_load.airflow, space.heating_load.total)))))
-    return RoomEngineering(
+    room = RoomEngineering(
         room_id=space.space_id, room_name=space.space_name, system_id=system.system_id,
         zone_id=space.zone_id, area_m2=area,
         loads=RoomLoads(sensible_cooling_w=sensible, latent_cooling_w=latent, total_cooling_w=total, heating_w=heating),
@@ -55,6 +61,27 @@ def _room_from_space(space, system: AirSystem, report_id: str | None) -> RoomEng
             "original_room_name": space.space_name,
         },
     )
+    invalid_values = [
+        (space.area, "area"), (space.cooling_load.total, "load"),
+        (space.cooling_load.sensible, "load"), (space.cooling_load.airflow, "airflow"),
+        (space.heating_load.total, "load"), (space.ventilation.outdoor_airflow, "airflow"),
+    ]
+    for value, quantity in invalid_values:
+        if value is not None and value.normalized_value is not None and _is_unsupported_unit(value, quantity):
+            room.validation_status = "error"
+            room.validation_messages.append(
+                f"Unsupported HAP unit {value.normalized_unit!r}; source value {value.value!r} "
+                "was preserved but excluded from canonical SI calculations."
+            )
+    return room
+
+
+def _is_unsupported_unit(item: SourceValue, quantity: str) -> bool:
+    try:
+        convert(item.normalized_value, item.normalized_unit, quantity)
+    except UnitNormalizationError:
+        return True
+    return False
 
 
 def _room_from_zone(zone, system: AirSystem, report_id: str | None) -> RoomEngineering:
@@ -63,13 +90,25 @@ def _room_from_zone(zone, system: AirSystem, report_id: str | None) -> RoomEngin
     supply = _value(zone.cooling_load.airflow, "airflow", "m³/s", report_id)
     heating = _value(zone.heating_load.total, "load", "W", report_id)
     area = _value(zone.area, "area", "m²", report_id)
-    return RoomEngineering(room_id=zone.zone_id, room_name=zone.zone_name, system_id=system.system_id,
+    room = RoomEngineering(room_id=zone.zone_id, room_name=zone.zone_name, system_id=system.system_id,
         zone_id=zone.zone_id, area_m2=area,
         loads=RoomLoads(total_cooling_w=total, sensible_cooling_w=sensible, heating_w=heating),
         airflow=RoomAirflow(supply_m3_s=supply), source_report=report_id,
         source_sections=tuple(filter(None, (getattr(zone.area, "source_section", None), getattr(zone.cooling_load.total, "source_section", None), getattr(zone.cooling_load.sensible, "source_section", None)))),
         extraction_metadata={"hap_zone_id": zone.zone_id,
             "original_room_name": zone.zone_name})
+    for value, quantity in (
+        (zone.area, "area"), (zone.cooling_load.total, "load"),
+        (zone.cooling_load.sensible, "load"), (zone.cooling_load.airflow, "airflow"),
+        (zone.heating_load.total, "load"),
+    ):
+        if value is not None and value.normalized_value is not None and _is_unsupported_unit(value, quantity):
+            room.validation_status = "error"
+            room.validation_messages.append(
+                f"Unsupported HAP unit {value.normalized_unit!r}; source value {value.value!r} "
+                "was preserved but excluded from canonical SI calculations."
+            )
+    return room
 
 
 def report_identity(path: str | Path) -> str:
@@ -109,11 +148,20 @@ def import_hap_text(text: str, *, report_id: str | None = None) -> tuple[Any, Ro
     rooms = tuple(room for item in parsed_results for room in rooms_from_hap_result(item, report_id))
     issues = validate_rooms(rooms)
     parser_messages = tuple(issue.message for item in parsed_results for issue in item.validation.issues)
-    status = "error" if any(item.severity == "ERROR" for item in issues) else "warning" if issues or parser_messages else "passed"
+    status = "error" if any(item.severity == "ERROR" for item in issues) or any(room.validation_status == "error" for room in rooms) else "warning" if issues or parser_messages else "passed"
     for room in rooms:
-        room.validation_status = "error" if any(item.room_id == room.room_id and item.severity == "ERROR" for item in issues) else "warning" if any(item.room_id == room.room_id for item in issues) else "passed"
-        room.validation_messages = [item.message for item in issues if item.room_id == room.room_id]
-    return parsed, RoomEngineeringResult(tuple(rooms), report_id, status, tuple(item.message for item in issues) + parser_messages)
+        validation_messages = [item.message for item in issues if item.room_id == room.room_id]
+        room.validation_messages = list(dict.fromkeys(room.validation_messages + validation_messages))
+        if any(item.room_id == room.room_id and item.severity == "ERROR" for item in issues) or room.validation_status == "error":
+            room.validation_status = "error"
+        elif validation_messages or room.validation_status == "warning":
+            room.validation_status = "warning"
+        else:
+            room.validation_status = "passed"
+    messages = tuple(item.message for item in issues) + parser_messages + tuple(
+        message for room in rooms for message in room.validation_messages
+    )
+    return parsed, RoomEngineeringResult(tuple(rooms), report_id, status, tuple(dict.fromkeys(messages)))
 
 
 def import_hap_report(path: str | Path) -> tuple[Any, RoomEngineeringResult]:
@@ -121,8 +169,17 @@ def import_hap_report(path: str | Path) -> tuple[Any, RoomEngineeringResult]:
     parsed = StructuredHAPParser().parse(path)
     rooms = rooms_from_hap_result(parsed, report_id)
     issues = validate_rooms(rooms)
-    status = "error" if any(item.severity == "ERROR" for item in issues) else "warning" if issues or parsed.validation.status == "warning" else "passed"
+    status = "error" if any(item.severity == "ERROR" for item in issues) or any(room.validation_status == "error" for room in rooms) else "warning" if issues or parsed.validation.status == "warning" else "passed"
     for room in rooms:
-        room.validation_status = "error" if any(item.room_id == room.room_id and item.severity == "ERROR" for item in issues) else "warning" if any(item.room_id == room.room_id for item in issues) else "passed"
-        room.validation_messages = [item.message for item in issues if item.room_id == room.room_id]
-    return parsed, RoomEngineeringResult(tuple(rooms), report_id, status, tuple(item.message for item in issues))
+        validation_messages = [item.message for item in issues if item.room_id == room.room_id]
+        room.validation_messages = list(dict.fromkeys(room.validation_messages + validation_messages))
+        if any(item.room_id == room.room_id and item.severity == "ERROR" for item in issues) or room.validation_status == "error":
+            room.validation_status = "error"
+        elif validation_messages or room.validation_status == "warning":
+            room.validation_status = "warning"
+        else:
+            room.validation_status = "passed"
+    messages = tuple(item.message for item in issues) + tuple(
+        message for room in rooms for message in room.validation_messages
+    )
+    return parsed, RoomEngineeringResult(tuple(rooms), report_id, status, tuple(dict.fromkeys(messages)))
