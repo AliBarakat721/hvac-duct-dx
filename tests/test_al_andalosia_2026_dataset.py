@@ -750,3 +750,40 @@ def test_engineering_diagnostic_schema_rejects_manufacturer_published_estimates(
     }]
     assert any("is_published_by_manufacturer must be false" in issue
                for issue in validate_dataset(dataset, _manifest()))
+
+
+def test_round_throw_hypothesis_remains_text_not_numeric_engineering_value():
+    from catalog.al_andalosia_2026 import load_packaged_catalog
+
+    dataset, manifest = load_packaged_catalog()
+    point = next(
+        p for p in dataset["operating_points"]
+        if p["family"] == "round_ccd_supply"
+        and p["size_label"] == "18 in"
+        and p["neck_velocity_value"] == 700
+    )
+    diagnostic = point["engineering_diagnostics"][0]
+    assert point["raw_values"]["Throw (ft)"] == "14-12"
+    assert diagnostic["printed_raw_value"] == "14-12"
+    assert diagnostic["expected_engineering_value"] is None
+    assert diagnostic["expected_engineering_str"] == "14-21"
+    assert validate_dataset(dataset, manifest) == []
+
+
+def test_diagnostic_validator_rejects_text_hypothesis_in_numeric_field():
+    dataset = _dataset()
+    point = dataset["operating_points"][0]
+    point["engineering_diagnostics"] = [{
+        "parameter_name": "Throw",
+        "printed_raw_value": "14-12",
+        "expected_engineering_value": "14-21",
+        "derivation_method": "Trend hypothesis only",
+        "confidence_level": "MEDIUM (85%)",
+        "is_published_by_manufacturer": False,
+        "anomaly_classification": "POSSIBLE_SOURCE_LABEL_TYPO",
+        "notes": "Textual hypothesis must not be stored in numeric field.",
+    }]
+    assert any(
+        "expected_engineering_value must be finite numeric or null" in issue
+        for issue in validate_dataset(dataset, _manifest())
+    )
