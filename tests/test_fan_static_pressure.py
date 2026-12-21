@@ -404,6 +404,8 @@ def test_complete_uses_independent_supply_and_return_design_airflows():
     ))
     assert result.status is FanCalculationStatus.COMPLETE_MODELLED
     assert result.component_pressure_loss_inwg == pytest.approx(0.7)
+    assert result.supply_design_airflow_cfm == pytest.approx(900)
+    assert result.return_design_airflow_cfm == pytest.approx(700)
 
 
 def test_complete_fails_closed_for_missing_or_mismatched_canonical_identity():
