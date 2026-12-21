@@ -340,12 +340,6 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
             if not math.isclose(path_airflow_total, expected_airflow, rel_tol=1e-3, abs_tol=1.0):
                 diagnostics.append(_component_diagnostic(
                     "path_airflow_mismatch",
-        "invalid_side_design_airflow",
-        "missing_system_identity",
-        "missing_room_identity",
-        "system_identity_mismatch",
-        "fan_identity_mismatch",
-        "no_complete_room_circuit",
                     f"Sum of {path_type.value} path airflows ({path_airflow_total:g} CFM) "
                     f"does not match its declared design airflow ({expected_airflow:g} CFM).",
                 ))
@@ -426,6 +420,12 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         "duplicate_or_invalid_path_id",
         "invalid_path_airflow",
         "path_airflow_mismatch",
+        "invalid_side_design_airflow",
+        "missing_system_identity",
+        "missing_room_identity",
+        "system_identity_mismatch",
+        "fan_identity_mismatch",
+        "no_complete_room_circuit",
 
         "invalid_component_id",
         "invalid_pressure_loss",
