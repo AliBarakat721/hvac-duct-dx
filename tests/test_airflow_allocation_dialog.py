@@ -59,6 +59,8 @@ def test_allocation_dialog_adds_explicit_cfm_with_hap_requirement(qapp):
         assert record["provenance"]["hap_source"] == "HAP-ROOM-1"
         assert record["provenance"]["hap_source_report"] == "office.RTF"
         assert record["provenance"]["hap_airflow"]["raw_value"] == pytest.approx(0.198)
+        assert "400.00 / 900.00 CFM" in dialog.summary_label.text()
+        assert "variance -20.00 CFM" in dialog.summary_label.text()
     finally:
         dialog.close()
 
@@ -138,3 +140,60 @@ def test_duplicate_canonical_room_options_reject_conflicting_hap_requirements(qa
     })
     with pytest.raises(ValueError, match="Conflicting HAP airflow requirements"):
         AirflowAllocationDialog(equipment, rooms)
+
+
+
+def test_existing_non_cfm_allocation_is_normalized_before_editing(qapp):
+    from airflow_utils import convert_airflow
+    from duct_design.airflow_allocation_dialog import AirflowAllocationDialog
+
+    equipment, rooms = _options()
+    existing = [{
+        "equipment_id": "EQ-1",
+        "project_room_id": "ROOM-1",
+        "allocated_airflow": 100.0,
+        "airflow_unit": "L/s",
+        "system_id": "SYS-1",
+        "allocation_revision": 1,
+        "room_required_airflow_cfm": 420.0,
+    }]
+    dialog = AirflowAllocationDialog(equipment, rooms, existing)
+    try:
+        expected_cfm = convert_airflow(100.0, "L/s", "CFM")
+        assert dialog.allocations[0]["airflow_unit"] == "CFM"
+        assert dialog.allocations[0]["allocated_airflow"] == pytest.approx(expected_cfm)
+        assert dialog.airflow_spin.value() == pytest.approx(1.0)
+        dialog.table.selectRow(0)
+        assert dialog.airflow_spin.value() == pytest.approx(expected_cfm)
+        assert f"{expected_cfm:,.2f} / 900.00 CFM" in dialog.summary_label.text()
+    finally:
+        dialog.close()
+
+
+def test_allocation_dialog_displays_over_capacity_without_adjusting_airflow(qapp):
+    from duct_design.airflow_allocation_dialog import AirflowAllocationDialog
+
+    equipment, rooms = _options()
+    dialog = AirflowAllocationDialog(equipment, rooms)
+    try:
+        dialog.airflow_spin.setValue(910.0)
+        dialog.add_button.click()
+        assert dialog.allocations[0]["allocated_airflow"] == pytest.approx(910.0)
+        assert "OVER CAPACITY" in dialog.summary_label.text()
+    finally:
+        dialog.close()
+
+
+def test_allocation_dialog_does_not_infer_missing_hap_requirement(qapp):
+    from duct_design.airflow_allocation_dialog import AirflowAllocationDialog
+
+    equipment, rooms = _options()
+    rooms[0]["required_airflow_cfm"] = None
+    rooms[0]["hap_source"] = None
+    dialog = AirflowAllocationDialog(equipment, rooms)
+    try:
+        dialog.airflow_spin.setValue(300.0)
+        dialog.add_button.click()
+        assert "HAP requirement unavailable (not inferred)." in dialog.summary_label.text()
+    finally:
+        dialog.close()
