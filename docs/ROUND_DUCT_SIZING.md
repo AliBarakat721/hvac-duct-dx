@@ -32,6 +32,28 @@ diameter tolerance. The conversion is a geometric/equal-friction approximation,
 not proof of equal acoustic behavior, fitting losses, construction, or
 commercial availability.
 
-This extension does not itself claim network balancing, CAD route convergence,
-fabrication readiness, or SMACNA compliance. Network/UI/CAD integration must
-consume these typed results in a subsequent integration step.
+## Network, UI, and CAD integration
+
+`DuctNetworkSegment` now carries an explicit `duct_shape` (`ROUND` or
+`RECTANGULAR`) and a shape-specific dimension. The network engine uses
+calculated downstream terminal demand for either shape and returns the
+matching typed sizing result. Mixed round/rectangular branches share the same
+airflow-conservation and network-validation path.
+
+The connected-network JSON editor exposes the shape contract:
+- Round: `duct_shape: "ROUND"` and optional `diameter_in` (auto-size when omitted).
+- Rectangular: `duct_shape: "RECTANGULAR"` and optional `width_in` / `height_in`.
+
+The P6 route-dependent sizing assessment also accepts round segments. A round
+segment needs an initial `diameter_in` in the project CAD snapshot to seed
+the first clearance route; each iteration then recalculates the required
+diameter from actual routed length, reroutes using the selected diameter as
+the plan envelope, and checks clearance again. The DXF plan envelope uses the
+outside diameter, while the preliminary fitting schedule labels round elbows,
+round transitions, and round tees separately from rectangular fittings.
+
+These remain preliminary plan-view outputs. A route envelope is not a
+fabrication-grade 3D duct, fitting geometry, or proof of SMACNA compliance.
+Verified fitting losses, terminal losses, fan ESP, elevations, insulation,
+access clearances, and manufacturer-specific construction details remain
+separate engineering acceptance requirements.
