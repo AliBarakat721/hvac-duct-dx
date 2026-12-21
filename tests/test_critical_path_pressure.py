@@ -69,7 +69,7 @@ def branch_network(*, reverse=False, network_type=NetworkType.SUPPLY):
         DuctNetworkSegment("LOW", "J", "T1N", 40, width_in=12, height_in=12, fitting_k=0.1),
         DuctNetworkSegment("HIGH", "J", "T2N", 10, width_in=8, height_in=8, fitting_k=3.0),
     )
-    terminals = (DuctTerminal("T1", "T1N", 400, pressure_loss_inwg=0.0), DuctTerminal("T2", "T2N", 400, pressure_loss_inwg=0.0))
+    terminals = (DuctTerminal("T1", "T1N", 400, pressure_loss_inwg=0.0, pressure_loss_data_source="USER_PROVIDED", pressure_loss_source_reference="critical-path test fixture", pressure_loss_source_revision="fixture-1"), DuctTerminal("T2", "T2N", 400, pressure_loss_inwg=0.0, pressure_loss_data_source="USER_PROVIDED", pressure_loss_source_reference="critical-path test fixture", pressure_loss_source_revision="fixture-1"))
     if reverse:
         nodes, segments, terminals = tuple(reversed(nodes)), tuple(reversed(segments)), tuple(reversed(terminals))
     return DuctNetwork("PRESSURE", network_type, nodes, segments, terminals, "SRC")
@@ -85,7 +85,7 @@ def test_single_path_sums_straight_fitting_and_total_without_double_counting():
         "ONE", NetworkType.SUPPLY,
         (DuctNode("SRC", NodeType.SOURCE), DuctNode("T", NodeType.TERMINAL)),
         (DuctNetworkSegment("S1", "SRC", "T", 30, width_in=12, height_in=12, fitting_k=1.0),),
-        (DuctTerminal("TERM", "T", 500, pressure_loss_inwg=0.0),), "SRC",
+        (DuctTerminal("TERM", "T", 500, pressure_loss_inwg=0.0, pressure_loss_data_source="USER_PROVIDED", pressure_loss_source_reference="critical-path test fixture", pressure_loss_source_revision="fixture-1"),), "SRC",
     )
     network, sized = calculate(network)
     result = analyze_critical_path(network, sized)
