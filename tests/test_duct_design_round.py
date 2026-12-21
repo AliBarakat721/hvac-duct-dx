@@ -29,6 +29,59 @@ def test_round_velocity_uses_actual_circular_area():
     assert result.velocity_fpm == pytest.approx(expected_velocity_fpm, rel=1e-9)
 
 
+
+def test_round_network_sizing_uses_the_project_catalog_roughness(monkeypatch):
+    from duct_design import round as round_module
+    from duct_design.engine import DuctDesignOptions
+    from duct_design.network.models import DuctShape
+    from duct_design.network.network_engine import _size_segment
+
+    class Catalog:
+        def __init__(self):
+            self.roughness_calls = []
+
+        def get_conversion_factor(self, name):
+            assert name == "L/s per cfm"
+            return 0.47195
+
+        def get_duct_roughness(self, material, condition):
+            self.roughness_calls.append((material, condition))
+            return {"roughness_mm": 0.8}
+
+    catalog = Catalog()
+    monkeypatch.setattr(round_module, "_DUCT_CATALOG", catalog)
+    options = DuctDesignOptions(
+        roughness_material="Galvanized Steel",
+        roughness_condition="New",
+    )
+
+    result = _size_segment(
+        "ROUND-CATALOG", 500, 30, 0.0, None, None,
+        options, DuctShape.ROUND,
+    )
+
+    assert catalog.roughness_calls == [("Galvanized Steel", "New")]
+    reference = evaluate_round_duct(
+        RoundDuctInput("ROUND-CATALOG", 500, 30),
+        result.diameter_in,
+        RoundDuctOptions(
+            roughness_material="Galvanized Steel",
+            roughness_condition="New",
+        ),
+    )
+    assert result.darcy_friction_factor == pytest.approx(reference.darcy_friction_factor)
+    assert result.friction_rate_inwg_100ft == pytest.approx(reference.friction_rate_inwg_100ft)
+
+
+def test_round_options_require_roughness_material_and_condition_together():
+    with pytest.raises(DuctDesignCalculationError, match="Select both"):
+        evaluate_round_duct(
+            RoundDuctInput("ROUND-ROUGHNESS", 500, 30),
+            12,
+            RoundDuctOptions(roughness_material="Galvanized Steel"),
+        )
+
+
 def test_round_fitting_loss_is_separate_from_straight_friction():
     plain = evaluate_round_duct(RoundDuctInput("R1", 800, 30), 10, RoundDuctOptions())
     fitted = evaluate_round_duct(
