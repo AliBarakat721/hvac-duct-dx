@@ -285,7 +285,6 @@ def analyze_critical_path(
             # Preserve the duct analysis, but do not claim a complete terminal
             # pressure budget. The Fan Engine emits the actionable provenance diagnostic.
             pressure_budget_complete = False
-            total = None
         if total is not None and terminal_loss is not None:
             combined_total = _sum_losses((total, float(terminal_loss)))
             if combined_total is None:
