@@ -356,8 +356,14 @@ def build_routed_cad_package(
                         fitting_id=f"{routed_network.network_id}:{node_id}:TRANSITION",
                         network_id=routed_network.network_id,
                         fitting_type=(
-                            f"{source_segments[inlet_id].duct_shape}_TO_"
-                            f"{source_segments[outlet_id].duct_shape}_TRANSITION"
+                            "RECTANGULAR_TRANSITION"
+                            if source_segments[inlet_id].duct_shape == source_segments[outlet_id].duct_shape == "RECTANGULAR"
+                            else "ROUND_TRANSITION"
+                            if source_segments[inlet_id].duct_shape == source_segments[outlet_id].duct_shape == "ROUND"
+                            else (
+                                f"{source_segments[inlet_id].duct_shape}_TO_"
+                                f"{source_segments[outlet_id].duct_shape}_TRANSITION"
+                            )
                         ),
                         node_id=node_id,
                         segment_id=None,
