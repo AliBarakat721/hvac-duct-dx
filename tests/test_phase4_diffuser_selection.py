@@ -457,7 +457,7 @@ def test_interpolation_never_crosses_catalog_variant_or_source_curve():
                 "model_id": "SAME", "family": "supply", "neck_size": "10 in",
                 "variant": "B", "source_table_id": "TABLE-B",
                 "airflow_basis": "per_diffuser_total", "pressure_basis": "total_pressure",
-                "airflow_cfm": 450, "total_pressure_inwg": 0.90,
+                "airflow_cfm": 500, "total_pressure_inwg": 0.90,
                 "verification_status": "verified", "automatic_selection_approved": True,
                 "family_engine_approved": True,
             },
