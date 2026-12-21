@@ -158,7 +158,10 @@ def import_hap_text(text: str, *, report_id: str | None = None) -> tuple[Any, Ro
             room.validation_status = "warning"
         else:
             room.validation_status = "passed"
-    return parsed, RoomEngineeringResult(tuple(rooms), report_id, status, tuple(item.message for item in issues) + parser_messages)
+    messages = tuple(item.message for item in issues) + parser_messages + tuple(
+        message for room in rooms for message in room.validation_messages
+    )
+    return parsed, RoomEngineeringResult(tuple(rooms), report_id, status, tuple(dict.fromkeys(messages)))
 
 
 def import_hap_report(path: str | Path) -> tuple[Any, RoomEngineeringResult]:
