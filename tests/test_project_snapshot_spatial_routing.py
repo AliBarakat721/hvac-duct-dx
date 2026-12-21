@@ -897,7 +897,7 @@ def test_project_workflow_resizes_then_reroutes_until_widths_converge():
     assert assessment.route_clearance_revalidated
     assert not result.pressure_budget_complete
     assert not result.is_final_design
-    assert "remains incomplete" in result.diagnostics[0]
+    assert "P6 cannot accept pressure from aggregate K" in result.diagnostics[0]
     assert not any(
         "routed again" in diagnostic
         for _, assessment in result.assessments
