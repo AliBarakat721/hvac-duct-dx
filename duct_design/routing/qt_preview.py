@@ -15,6 +15,9 @@ from PySide6.QtWidgets import (
 )
 
 from duct_design.routing.cad_package import (
+    P6_CLEARANCE_ENVELOPE_LAYER,
+    P6_CLEARANCE_HOLE_LAYER,
+    P6_CLEARANCE_OBSTACLE_LAYER,
     RETURN_OUTLINE_LAYER,
     SUPPLY_OUTLINE_LAYER,
     RoutedCadPackage,
@@ -79,7 +82,16 @@ class RoutedDuctPreviewWidget(QWidget):
                 path.lineTo(x, -y)
             if entity.closed:
                 path.closeSubpath()
-            if entity.layer == SUPPLY_OUTLINE_LAYER:
+            if entity.layer == P6_CLEARANCE_OBSTACLE_LAYER:
+                pen = QPen(QColor("#c0392b"), 0.02, Qt.PenStyle.DashLine)
+                brush = QBrush(QColor(192, 57, 43, 28))
+            elif entity.layer == P6_CLEARANCE_HOLE_LAYER:
+                pen = QPen(QColor("#c0392b"), 0.015, Qt.PenStyle.DotLine)
+                brush = QBrush(Qt.BrushStyle.NoBrush)
+            elif entity.layer == P6_CLEARANCE_ENVELOPE_LAYER:
+                pen = QPen(QColor("#d39e00"), 0.015, Qt.PenStyle.DashLine)
+                brush = QBrush(Qt.BrushStyle.NoBrush)
+            elif entity.layer == SUPPLY_OUTLINE_LAYER:
                 pen = QPen(QColor("#238b57"), 0.015)
                 brush = QBrush(QColor(35, 139, 87, 45))
             elif entity.layer == RETURN_OUTLINE_LAYER:
@@ -124,7 +136,8 @@ class RoutedDuctPreviewWidget(QWidget):
             self.view.fitInView(self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
         resolved = sum(item.fitting_input is not None for item in package.fitting_resolutions)
         self.status.setText(
-            f"PRELIMINARY - NOT FOR CONSTRUCTION. Read-only plan preview: "
+            f"PRELIMINARY - NOT FOR CONSTRUCTION. Read-only plan preview with "
+            f"duct width/clearance envelopes and registered obstacles: "
             f"{len(package.geometry.entities)} CAD entities; "
             f"{len(package.fitting_schedule)} fitting schedule entries; "
             f"{resolved}/{len(package.fitting_schedule)} fitting loss result(s) resolved. "
