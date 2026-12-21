@@ -119,8 +119,8 @@ _SQUARE_VENDOR_CFM = {
 
 # Evidence-B transcription of the 4SCD table's printed AK values. The 18x18
 # entry is anomalous (0.13 ft²) and is deliberately withheld from the numeric
-# record. Values 0.977/1.13 seen elsewhere belong to 4CCD round-neck tables
-# whose "fits on square neck" column is not a 4SCD square-neck AK.
+# record. Values 0.977/1.13 belong to 16-inch 4CCD round-neck rows on pp.24-25;
+# their "fits on square neck" values (18x18 / 21x21) are not 4SCD model sizes.
 # No AK value in this third-party catalogue copy is manufacturer-confirmed.
 _SQUARE_AK_RAW_FT2: dict[int, float] = {
     6: 0.13, 9: 0.28, 12: 0.50, 15: 0.79,
