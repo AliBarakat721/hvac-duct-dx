@@ -111,10 +111,9 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
     assert recalculated_snapshot["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-ROUNDTRIP"
 
 
-def test_p4_recalculation_applies_routed_package_as_one_complete_fitting_set():
-    database_path = __import__("pathlib").Path("tests/fixtures/ashrae/ashrae_duct.sqlite")
-    if not database_path.exists():
-        pytest.skip("Packaged ASHRAE test fixture is not available in this test environment.")
+def test_p4_recalculation_applies_routed_package_as_one_complete_fitting_set(tmp_path):
+    database_path = tmp_path / "ashrae_duct.sqlite"
+    make_database(database_path)
     with AshraeFittingDatabase(database_path) as database:
         evaluation = database.evaluate("TST-1", {"X": 5.0, "Y": 5.0})
         fitting = fitting_input_from_evaluation(
