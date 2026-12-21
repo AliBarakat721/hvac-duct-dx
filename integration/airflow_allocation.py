@@ -716,6 +716,7 @@ def apply_room_airflow_allocations(
         if str(rec.system_id or "").strip()
     )
 
+    changed_rooms: set[str] = set()
     allocation_cart_fields = (
         "equipment_served_systems",
         "room_airflow_allocations",
