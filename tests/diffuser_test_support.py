@@ -1,6 +1,9 @@
 """Test fixtures for workflows that need a deliberately approved diffuser catalog."""
 from __future__ import annotations
 
+import hashlib
+import json
+
 from diffuser_catalog_records import operating_points
 from diffuser_selection.service import (
     DiffuserCatalog,
@@ -29,5 +32,9 @@ def approved_test_diffuser_service() -> DiffuserSelectionService:
         manufacturer="Test fixture only",
         version="1",
         records=tuple(records),
+        source_file="tests/diffuser_test_support.py",
+        source_sha256=hashlib.sha256(
+            json.dumps(records, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest(),
     )
     return DiffuserSelectionService(DiffuserCatalogRegistry((catalog,)))
