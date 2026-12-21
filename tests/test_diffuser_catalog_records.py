@@ -98,6 +98,7 @@ def test_scd3_acoustic_data_is_not_mapped_to_nc():
     assert row.nc_numeric is None
     assert "dB(A)" in row.nc_label
     assert "not NC" in row.acoustic_basis
+    assert row.airflow_basis == "units_unconfirmed"
     model = get_catalog("Square 3-way")[0]
     result = performance(model, model.cfm[2])
     assert result.nc is None

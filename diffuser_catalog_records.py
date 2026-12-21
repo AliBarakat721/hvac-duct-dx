@@ -241,6 +241,7 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                         throw_direction=direction,
                         airflow_cfm=total_cfm,
                         calculator_airflow_cfm=calculator_cfm,
+                        airflow_basis=("units_unconfirmed" if family == "3SCD" else "catalog_table_reported"),
                         neck_velocity_fpm=float(velocity),
                         total_pressure_inwg=float(_data.PT8[index]),
                         throw_min_ft=float(direction_throw[0]),
@@ -353,8 +354,18 @@ def validate_operating_points(
             issues.append(CatalogValidationIssue(point.model_id, "airflow_cfm", "must be positive"))
         if math.isfinite(float(point.neck_velocity_fpm)) and point.neck_velocity_fpm <= 0:
             issues.append(CatalogValidationIssue(point.model_id, "neck_velocity_fpm", "must be positive"))
-        if math.isfinite(float(point.total_pressure_inwg)) and point.total_pressure_inwg < 0:
+        if (point.total_pressure_inwg is not None
+                and math.isfinite(float(point.total_pressure_inwg))
+                and point.total_pressure_inwg < 0):
             issues.append(CatalogValidationIssue(point.model_id, "total_pressure_inwg", "must be non-negative"))
+        if point.static_pressure_signed_inwg is not None:
+            if not math.isfinite(float(point.static_pressure_signed_inwg)):
+                issues.append(CatalogValidationIssue(point.model_id, "static_pressure_signed_inwg", "must be finite"))
+            elif point.static_pressure_signed_inwg > 0:
+                issues.append(CatalogValidationIssue(point.model_id, "static_pressure_signed_inwg", "return static pressure must retain its negative gauge sign"))
+            if (point.static_pressure_magnitude_inwg is not None
+                    and not math.isclose(abs(point.static_pressure_signed_inwg), point.static_pressure_magnitude_inwg, rel_tol=0.0, abs_tol=1e-9)):
+                issues.append(CatalogValidationIssue(point.model_id, "static_pressure_signed_inwg", "signed static pressure and magnitude disagree"))
         if point.throw_min_ft is not None and point.throw_max_ft is not None:
             if (math.isfinite(float(point.throw_min_ft))
                     and math.isfinite(float(point.throw_max_ft))
