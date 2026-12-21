@@ -39,18 +39,21 @@ def _terminals():
             "D1", "G01", 30, diffuser_selection={
                 "status": "selected", "airflow_per_diffuser_cfm": 400, "quantity": 1,
                 "pressure_drop_inwg": 0.15,
+                "pressure_loss_provenance": {"source": "CALCULATED", "reference": "Verified test fixture pressure point", "revision": "fixture-v1"},
             }, width_in=12, height_in=12,
         ),
         NetworkTerminalInput(
             "D2", "G02", 25, diffuser_selection={
                 "status": "selected", "airflow_per_diffuser_cfm": 350, "quantity": 1,
                 "pressure_drop_inwg": 0.10,
+                "pressure_loss_provenance": {"source": "CALCULATED", "reference": "Verified test fixture pressure point", "revision": "fixture-v1"},
             }, width_in=12, height_in=12,
         ),
         NetworkTerminalInput(
             "D3", "G03", 20, diffuser_selection={
                 "status": "selected", "airflow_per_diffuser_cfm": 245, "quantity": 1,
                 "pressure_drop_inwg": 0.08,
+                "pressure_loss_provenance": {"source": "CALCULATED", "reference": "Verified test fixture pressure point", "revision": "fixture-v1"},
             }, width_in=10, height_in=10,
         ),
     )
