@@ -117,11 +117,15 @@ _SQUARE_VENDOR_CFM = {
     24: (800, 1200, 1600, 2000, 2400, 2800, 3200, 3600),
 }
 
-# AK values from the printed 4SCD table. The 18x18 entry visibly reads 0.13;
-# that anomalous raw value is preserved rather than silently changed to 1.13.
-# The available catalogue copy shows only integer-part AK transcription;
-# decimal values are not established. Do not expose guessed decimal AK values.
-_SQUARE_AK_RAW_FT2: dict[int, float] = {}
+# Evidence-B transcription of the 4SCD table's printed AK values. The 18x18
+# entry is anomalous (0.13 ft²) and is deliberately withheld from the numeric
+# record. Values 0.977/1.13 seen elsewhere belong to 4CCD round-neck tables
+# whose "fits on square neck" column is not a 4SCD square-neck AK.
+# No AK value in this third-party catalogue copy is manufacturer-confirmed.
+_SQUARE_AK_RAW_FT2: dict[int, float] = {
+    6: 0.13, 9: 0.28, 12: 0.50, 15: 0.79,
+    21: 1.54, 24: 2.00,
+}
 
 _THROW_NOTE = (
     "Vendor throw endpoint/terminal-velocity definitions are inconsistent; "
@@ -230,6 +234,13 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                         note += " Per-side airflow was not transcribed for this size."
                     if family == "3SCD":
                         note += " Directional airflow by side is not available in the current data model."
+                    if family == "4SCD" and size == 18:
+                        note += (
+                            " The available 4SCD table copy prints AK=0.13 ft² "
+                            "for 18x18, an anomalous value withheld from numeric "
+                            "catalog evidence. AK=0.977/1.13 values found in "
+                            "4CCD round-neck tables are not transferable to 4SCD."
+                        )
                     if family == "4SCD" and side_flow is not None:
                         delta = abs(side_flow * side_count - total_cfm)
                         if delta > 5:
@@ -262,10 +273,9 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                         catalog_ak_raw_ft2=(
                             _SQUARE_AK_RAW_FT2.get(size) if family == "4SCD" else None
                         ),
-                        calculator_ak_ft2=(
-                            float(row["AK"])
-                            if family == "4SCD" and row.get("AK") is not None else None
-                        ),
+                        # Legacy AK metadata was not source-traceable and has
+                        # been removed from catalog_data.py; never re-export it.
+                        calculator_ak_ft2=None,
                     ))
 
     return tuple(records)
