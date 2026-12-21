@@ -315,6 +315,11 @@ class AirflowAllocationDialog(QDialog):
         if room_index >= 0:
             self.room_combo.setCurrentIndex(room_index)
         self.airflow_spin.setValue(float(record.get("allocated_airflow") or 0.0))
+        provenance = record.get("provenance")
+        self._hap_proposal_applied = bool(
+            isinstance(provenance, Mapping)
+            and provenance.get("hap_airflow_used_as_proposal") is True
+        )
         self._editing_pair = (
             str(record.get("equipment_id")), str(record.get("project_room_id"))
         )
