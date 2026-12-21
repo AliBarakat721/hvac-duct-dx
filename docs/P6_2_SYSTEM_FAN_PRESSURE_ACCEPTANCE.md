@@ -64,6 +64,27 @@ fan selection unless all required source evidence and boundaries are present.
 5. Prevent double counting between network sizing losses, typed fitting losses,
    equipment-internal losses, and externally mounted accessories.
 
+### P6.2-B — Complete fan-boundary inventory
+
+**P6.2-B implementation increment (typed contract):** `duct_design.fan.boundary`
+now defines immutable `FanBoundaryInventory`, `FanBoundaryInventoryItem`,
+`FanEquipmentArrangement`, and explicit `INSTALLED` / `NOT_INSTALLED` /
+`UNKNOWN` dispositions. Every equipment-side component class must be reviewed
+explicitly; an empty component list is valid only when all classes are explicitly
+declared reviewed and absent.
+
+Installed components must map to exactly one pressure contribution and match
+its component type, internal/external classification, airflow, source reference,
+and source revision. Missing, duplicated, unknown, undeclared, or mismatched
+items fail closed. `PressureContribution` and `PressureBudgetLine` now preserve
+source reference and revision in the calculation trace.
+
+This increment adds the typed validation contract and focused tests. It does
+**not yet wire the inventory into the Qt Fan Boundary editor or make it the
+authoritative status gate inside the orchestrator**; that integration is the
+next P6.2-B step. The legacy caller-supplied completeness flag is not upgraded
+by this change and must not be represented as verified inventory evidence.
+
 ### P6.2-C — Fan pressure calculation semantics
 
 1. Establish reviewed equations and reference planes for fan total pressure,
