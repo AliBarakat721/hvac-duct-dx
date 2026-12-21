@@ -752,7 +752,10 @@ def build_routed_cad_package(
                 ))
 
     generated_points = tuple(
-        point for entity in entities for point in entity.points_m
+        point
+        for entity in entities
+        if entity.layer not in {P6_CLEARANCE_OBSTACLE_LAYER, P6_CLEARANCE_HOLE_LAYER}
+        for point in entity.points_m
     )
     if not generated_points:
         raise ValueError("A routed CAD package requires at least one generated route point.")
