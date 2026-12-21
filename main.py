@@ -7170,6 +7170,7 @@ class App(QMainWindow):
                     family=family,
                     max_nc=max_nc,
                     max_pressure_drop_inwg=float(self.diff_max_dp.value()),
+                    pressure_limit_mode="hard_limit",
                 ))
         except (KeyError, TypeError, ValueError, IndexError, RuntimeError) as exc:
             self._show_p4_diffuser_error(sys_name, str(exc))
