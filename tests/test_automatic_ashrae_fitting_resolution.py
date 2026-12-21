@@ -425,6 +425,26 @@ def test_resolver_rejects_engine_fitting_type_mismatch():
     assert result.fitting_input is None
 
 
+def test_resolver_rejects_invalid_rule_object_without_crashing():
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": {"not": "a rule"}}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "RULE_INVALID"
+    assert result.fitting_input is None
+
+
+def test_resolver_rejects_non_mapping_rule_bindings_without_crashing():
+    rule = _rule(input_bindings=None)
+    result = resolve_fitting_schedule(
+        (_schedule(),), (_network(),), _FakeDatabase(),
+        {"ELBOW_90_RECTANGULAR": rule}, air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "INSUFFICIENT_DATA"
+    assert "input_bindings must be a mapping" in result.message
+    assert result.fitting_input is None
+
+
 def test_resolver_requires_exact_source_checksum_pin():
     rule = _rule(source_sha256=None)
     result = resolve_fitting_schedule(
