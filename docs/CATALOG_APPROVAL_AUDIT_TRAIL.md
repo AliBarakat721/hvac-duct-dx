@@ -15,7 +15,7 @@ A source row being present, structurally valid, or owner-reviewed is not an appr
 Every approval is bound to all three identifiers:
 
 - `source_revision`: controlled revision identifier supplied/confirmed by the manufacturer.
-- `source_sha256`: SHA-256 of the exact source archive/document bytes.
+- `source_sha256`: SHA-256 computed inside the ledger from the exact source archive/document bytes. A caller-provided digest is not accepted.
 - `dataset_fingerprint`: deterministic SHA-256 of the normalized dataset content.
 
 The archive digest and normalized dataset fingerprint are intentionally separate. A changed archive or a changed transcription invalidates the previous approval.
@@ -26,7 +26,7 @@ The archive digest and normalized dataset fingerprint are intentionally separate
 
 For each `(catalog_id, family)`:
 
-1. Register the current source identity with `CatalogApprovalLedger.register_source_revision(...)`.
+1. Register the current source identity with `CatalogApprovalLedger.register_source_revision(..., source_bytes=...)`. The ledger hashes the exact non-empty source archive/document bytes itself; callers cannot supply a claimed archive digest.
 2. Record written supplier confirmation with `record_supplier_verification(...)`. The record requires a supplier reference, confirmed supplier revision, performance test basis, definitions confirmed, and at least one evidence reference.
 3. Record the independent engineering decision with `approve_family(...)`. This is rejected unless supplier verification exists for the exact family and exact source identity.
 4. Query `is_approved_for_selection(...)` at the selection boundary. It returns true only when both stages match the currently registered source identity and the approval record is active.
@@ -51,6 +51,6 @@ The existing automatic-selection gate from PR #147 remains fail-closed: each ope
 
 ## Persistence and integration
 
-The ledger accepts an application-owned SQLite connection and creates additive approval/audit tables. It does not open, select, or mutate an application database path implicitly. The application integration must pass the same writable database connection used for catalog governance, rather than writing to a packaged read-only database or creating a second registry.
+The ledger accepts an application-owned writable SQLite connection and creates additive approval/audit tables. Supplier verification and family engineering approval must use distinct stable actor identities; case and surrounding whitespace do not create a distinct identity. The archive SHA-256 is computed from the exact source bytes passed at ingestion, separately from the normalized dataset fingerprint. It does not open, select, or mutate an application database path implicitly. The application integration must pass the same writable database connection used for catalog governance, rather than writing to a packaged read-only database or creating a second registry.
 
 The API and tests in this change establish the backend contract. UI workflows, database-connection wiring, per-family approval status presentation, and runtime projection of the ledger into selection eligibility remain follow-up integration work; until that wiring is complete, the 2026 catalog stays disabled.
