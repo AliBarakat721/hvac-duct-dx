@@ -412,3 +412,36 @@ def test_interpolation_requires_explicit_approval_of_both_curve_endpoints(
 
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
     assert any(expected in reason for reason in result.rejection_reasons)
+
+
+def test_operating_curves_do_not_interpolate_across_variants():
+    """Different diffuser variants are separate performance curves."""
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="variant-curves", manufacturer="Vendor", version="1",
+        records=(
+            {
+                "model_id": "SCD-COMMON", "family": "supply",
+                "variant": "one_way", "neck_size": "10 in",
+                "airflow_cfm": 300, "total_pressure_inwg": 0.10,
+                "verification_status": "verified",
+                "automatic_selection_approved": True,
+                "family_engine_approved": True,
+            },
+            {
+                "model_id": "SCD-COMMON", "family": "supply",
+                "variant": "two_way", "neck_size": "10 in",
+                "airflow_cfm": 500, "total_pressure_inwg": 0.20,
+                "verification_status": "verified",
+                "automatic_selection_approved": True,
+                "family_engine_approved": True,
+            },
+        ),
+    ),))
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=500, catalog_id="variant-curves", family="supply",
+    ))
+
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("extrapolation is not allowed" in reason
+               for reason in result.rejection_reasons)
