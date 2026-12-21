@@ -69,6 +69,31 @@ class DuctNetworkIntegrationError(ValueError):
     """Raised when P4.3 diffuser, return, terminal, or network integration fails."""
 
 
+def _canonical_room_dimensions(
+    canonical_room: Any,
+    room_id: str,
+) -> tuple[tuple[float, float, float] | None, float | None]:
+    """Return usable 3D room dimensions only when a verified height exists."""
+    if canonical_room is None:
+        return None, None
+    room_points = tuple(canonical_room.exterior_polygon_m)
+    if not room_points:
+        return None, None
+    room_x = [point[0] for point in room_points]
+    room_y = [point[1] for point in room_points]
+    width_m = max(room_x) - min(room_x)
+    length_m = max(room_y) - min(room_y)
+    raw_height = canonical_room.ceiling_height_m
+    if raw_height is None:
+        return None, None
+    height_m = float(raw_height)
+    if not math.isfinite(height_m) or height_m <= 0:
+        raise DuctNetworkIntegrationError(
+            f"Canonical room {room_id!r} has an invalid ceiling height."
+        )
+    return (width_m, length_m, height_m), height_m
+
+
 @dataclass(frozen=True)
 class RoomDiffuserIntegrationResult:
     """Explicit diffuser result preserving every distinct airflow quantity and provenance."""
@@ -357,25 +382,9 @@ def run_room_diffuser_selection(
         }
         confirmed_selection_id = allocation.confirmed_selection_id
 
-    room_dimensions_m = None
-    mounting_height_m = None
-    if canonical_room is not None:
-        room_points = tuple(canonical_room.exterior_polygon_m)
-        if room_points:
-            room_x = [point[0] for point in room_points]
-            room_y = [point[1] for point in room_points]
-            width_m = max(room_x) - min(room_x)
-            length_m = max(room_y) - min(room_y)
-            raw_height = canonical_room.ceiling_height_m
-            if raw_height is not None:
-                mounting_height_m = float(raw_height)
-                if not math.isfinite(mounting_height_m) or mounting_height_m <= 0:
-                    raise DuctNetworkIntegrationError(
-                        f"Canonical room {room_id!r} has an invalid ceiling height."
-                    )
-                room_dimensions_m = (width_m, length_m, mounting_height_m)
-            # Keep the full room dimensions unavailable when ceiling height is
-            # missing; never pass a tuple containing None to downstream engines.
+    room_dimensions_m, mounting_height_m = _canonical_room_dimensions(
+        canonical_room, room_id
+    )
 
     effective_qty = max(quantity, len(placement_ids)) if placement_ids else quantity
     request = request_from_equipment(
