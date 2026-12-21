@@ -341,12 +341,15 @@ class EngineeringOrchestrator:
                 elif inventory_validation is None:
                     fan_result = replace(
                         fan_result,
+                        status=FanCalculationStatus.INCOMPLETE,
+                        fan_external_static_pressure_inwg=None,
+                        fesp_is_authoritative=False,
                         diagnostics=(
                             *fan_result.diagnostics,
                             FanPressureDiagnostic(
                                 code="fan-boundary-inventory-missing",
                                 message=(
-                                    "Fan pressure is preliminary: provide a typed Fan Boundary "
+                                    "Fan Pressure is not eligible: provide a typed Fan Boundary "
                                     "Inventory and traceable equipment pressure contributions."
                                 ),
                             ),
