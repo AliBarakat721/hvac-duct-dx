@@ -77,6 +77,11 @@ _REQUIRED_GEOMETRY_BY_FAMILY = {
 
 _ALLOWED_FLOW_DIRECTIONS = {"CONVERGING", "DIVERGING", "STRAIGHT", "BRANCH"}
 
+# The ASHRAE IP database's Po output is on its standard-air basis (0.075 lb/ft³).
+# Convert that published reference basis to SI once, then scale Po linearly to
+# the project's explicitly supplied density before comparing with the engine.
+ASHRAE_IP_STANDARD_AIR_DENSITY_KG_M3 = 1.2013
+
 
 def _validate_construction_compatibility(
     evaluation: Any, geometry: FittingGeometry, fitting_family: str,
@@ -461,13 +466,23 @@ def resolve_fitting_schedule(
                 pressure_unit = str(evaluation.units.get("Po") or "").lower().replace(" ", "")
                 if "wg" in pressure_unit and evaluation.pressure_loss_value is not None:
                     source_pressure = _finite(evaluation.pressure_loss_value, "ASHRAE pressure-loss output")
-                    if not isclose(loss.pressure_loss_inwg, source_pressure, rel_tol=1e-5, abs_tol=1e-6):
+                    # ASHRAE's IP Po is tabulated on its standard-air density
+                    # basis, whereas the engine uses the project's actual density.
+                    # Pressure loss scales linearly with density at fixed K and Vref.
+                    project_basis_po = source_pressure * (
+                        density / ASHRAE_IP_STANDARD_AIR_DENSITY_KG_M3
+                    )
+                    if not isclose(
+                        loss.pressure_loss_inwg, project_basis_po,
+                        rel_tol=1e-5, abs_tol=1e-6,
+                    ):
                         raise AutomaticFittingResolutionError(
-                            "Calculated loss does not reproduce the ASHRAE Po output: "
-                            f"source Po={source_pressure:g} {evaluation.units.get('Po') or 'unknown unit'}, "
+                            "Calculated loss does not reproduce the density-normalized ASHRAE Po output: "
+                            f"source Po={source_pressure:g} {evaluation.units.get('Po') or 'unknown unit'} "
+                            f"at rho={ASHRAE_IP_STANDARD_AIR_DENSITY_KG_M3:g} kg/m3, "
+                            f"project-basis Po={project_basis_po:g} in.w.g., "
                             f"engine ΔP={loss.pressure_loss_inwg:g} in.w.g., K={loss.k:g}, "
-                            f"reference velocity={loss.reference_velocity_fpm:g} fpm, "
-                            f"dynamic pressure={loss.dynamic_pressure_pa:g} Pa. "
+                            f"reference velocity={loss.reference_velocity_fpm:g} fpm. "
                             "Reference velocity, geometry, or coefficient mapping is inconsistent."
                         )
             results.append(AutomaticFittingResolution(
