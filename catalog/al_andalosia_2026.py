@@ -319,7 +319,7 @@ def compare_round_ccd_with_legacy(
 
         throw_label = point.get("throw_label")
         if throw_label is not None:
-            match = re.fullmatch(r"(\\d+)-(\\d+)", throw_label)
+            match = re.fullmatch(r"(\d+)-(\d+)", throw_label)
             if not match:
                 add("throw_label_unparsed", throw_label, (
                     legacy.throw_min_ft, legacy.throw_max_ft
