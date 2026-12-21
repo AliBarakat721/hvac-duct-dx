@@ -145,6 +145,86 @@ def _write_entity(
     return dxf_entity
 
 
+def _verify_roundtrip(
+    document,
+    geometry: ProjectCadGeometry,
+    expected_chunks: tuple[tuple[str, ...], ...],
+) -> None:
+    """Verify serialized geometry and source XDATA, not only entity count."""
+    if document.header.get("$INSUNITS") != 6:
+        raise ValueError("Written DXF failed metre-unit verification.")
+    modelspace = list(document.modelspace())
+    if len(modelspace) != len(geometry.entities):
+        raise ValueError("Written DXF entity count does not match generated geometry.")
+
+    def close(actual: float, expected: float) -> bool:
+        return abs(float(actual) - float(expected)) <= 1e-9
+
+    for index, (actual, expected) in enumerate(zip(modelspace, geometry.entities)):
+        if actual.dxftype() != expected.geometry_kind:
+            raise ValueError(f"Written DXF entity {index} has an unexpected type.")
+        if actual.dxf.layer != expected.layer:
+            raise ValueError(f"Written DXF entity {index} has an unexpected layer.")
+
+        if expected.geometry_kind == "POINT":
+            actual_points = ((actual.dxf.location.x, actual.dxf.location.y),)
+        elif expected.geometry_kind == "LINE":
+            actual_points = (
+                (actual.dxf.start.x, actual.dxf.start.y),
+                (actual.dxf.end.x, actual.dxf.end.y),
+            )
+        elif expected.geometry_kind == "LWPOLYLINE":
+            actual_points = tuple(
+                (x, y) for x, y, _ in actual.get_points("xyb")
+            )
+            actual_bulges = tuple(
+                bulge for _, _, bulge in actual.get_points("xyb")
+            )
+            expected_bulges = expected.bulges or (0.0,) * len(expected.points_m)
+            if len(actual_bulges) != len(expected_bulges) or any(
+                not close(actual_value, expected_value)
+                for actual_value, expected_value in zip(actual_bulges, expected_bulges)
+            ):
+                raise ValueError(f"Written DXF entity {index} failed bulge verification.")
+            if bool(actual.closed) != expected.closed:
+                raise ValueError(f"Written DXF entity {index} failed closure verification.")
+        elif expected.geometry_kind == "TEXT":
+            actual_points = ((actual.dxf.insert.x, actual.dxf.insert.y),)
+            if actual.dxf.text != expected.text or not close(
+                actual.dxf.height, expected.text_height_m
+            ):
+                raise ValueError(f"Written DXF entity {index} failed text verification.")
+            if not close(actual.dxf.rotation, expected.rotation_deg or 0.0):
+                raise ValueError(f"Written DXF entity {index} failed text rotation verification.")
+        else:
+            raise ValueError(f"Unsupported round-trip geometry {expected.geometry_kind!r}.")
+
+        if len(actual_points) != len(expected.points_m) or any(
+            not close(actual_value, expected_value)
+            for actual_point, expected_point in zip(actual_points, expected.points_m)
+            for actual_value, expected_value in zip(actual_point, expected_point)
+        ):
+            raise ValueError(f"Written DXF entity {index} failed coordinate verification.")
+
+        try:
+            xdata = actual.get_xdata(_APP_ID)
+        except (DXFError, ValueError) as exc:
+            raise ValueError(f"Written DXF entity {index} is missing source XDATA.") from exc
+        if (
+            len(xdata) < 2
+            or xdata[0].code != 1000
+            or xdata[0].value != _XDATA_VERSION
+            or xdata[1].code != 1070
+            or xdata[1].value != len(expected_chunks[index])
+        ):
+            raise ValueError(f"Written DXF entity {index} has invalid source XDATA headers.")
+        actual_chunks = tuple(
+            item.value for item in xdata[2:] if item.code == 1000
+        )
+        if actual_chunks != expected_chunks[index]:
+            raise ValueError(f"Written DXF entity {index} failed source XDATA verification.")
+
+
 def write_project_cad_dxf(
     geometry: ProjectCadGeometry,
     request: ProjectCadExportRequest,
@@ -201,10 +281,11 @@ def write_project_cad_dxf(
             ))
         doc.saveas(temporary)
         verified = ezdxf.readfile(temporary)
-        if verified.header.get("$INSUNITS") != 6:
-            raise ValueError("Written DXF failed metre-unit verification.")
-        if len(verified.modelspace()) != len(geometry.entities):
-            raise ValueError("Written DXF entity count does not match generated geometry.")
+        _verify_roundtrip(
+            verified,
+            geometry,
+            tuple(_xdata_chunks(entity) for entity in geometry.entities),
+        )
         if request.overwrite:
             os.replace(temporary, destination)
         else:
