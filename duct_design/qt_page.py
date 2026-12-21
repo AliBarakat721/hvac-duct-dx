@@ -1038,6 +1038,7 @@ class DuctDesignTab(QWidget):
             "input_json": self.engineering_input.toPlainText(),
             "result_snapshot": to_primitive(self._engineering_result) if self._engineering_result else None,
             "cart_result_snapshot": self._cart_result_snapshot,
+            "complete_fan_result_snapshot": self._complete_fan_result_snapshot,
             "roughness_selection": {
                 "material": (
                     None if self.roughness_material_combo.currentIndex() == 0
@@ -1060,6 +1061,16 @@ class DuctDesignTab(QWidget):
         if not isinstance(source, str):
             raise ValueError("Saved engineering input_json must be a string.")
         self.engineering_input.setPlainText(source)
+        saved_complete_fan = payload.get("complete_fan_result_snapshot")
+        if isinstance(saved_complete_fan, dict):
+            self._complete_fan_result_snapshot = deepcopy(saved_complete_fan)
+            self._complete_fan_result_snapshot["status"] = "HISTORICAL_UNVERIFIED"
+            self.complete_fan_output.setPlainText(
+                json.dumps(self._complete_fan_result_snapshot, indent=2, ensure_ascii=False)
+            )
+            self.complete_fan_status.setText(
+                "Restored paired fan snapshot is historical/unverified. Recalculate against current P4 networks and relationships."
+            )
         roughness_selection = payload.get("roughness_selection")
         if isinstance(roughness_selection, dict):
             roughness_mm = roughness_selection.get("roughness_mm", 0.09)
