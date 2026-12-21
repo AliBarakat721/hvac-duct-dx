@@ -227,7 +227,7 @@ def test_orchestrator_exposes_complete_supply_return_system_workflow():
 def test_orchestrator_resolves_canonical_room_from_project_relationship_registry():
     from integration.project_relationships import (
         AirTerminalKind, ProjectRelationship, ProjectRelationshipRegistry,
-        RelationshipSource, RelationshipStatus, RelationshipType,
+        RelationshipSource, RelationshipType,
     )
 
     def make_analysis(network_id, side, terminal_id, node_id, segment_id):
