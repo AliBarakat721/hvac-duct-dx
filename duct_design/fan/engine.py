@@ -542,6 +542,7 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         "fan_identity_mismatch",
         "no_complete_room_circuit",
         "unpaired_room_circuit",
+        "duplicate_component_id",
         "invalid_component_id",
         "invalid_pressure_loss",
         "invalid_component_airflow",
