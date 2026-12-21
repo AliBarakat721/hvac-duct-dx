@@ -272,7 +272,10 @@ def test_critical_path_adapter_includes_terminal_pressure_loss():
         "N-TERMINAL", NetworkType.SUPPLY,
         (DuctNode("SRC", NodeType.SOURCE), DuctNode("TERM", NodeType.TERMINAL)),
         (DuctNetworkSegment("S1", "SRC", "TERM", 30, width_in=12, height_in=12),),
-        (DuctTerminal("T1", "TERM", 1000, pressure_loss_inwg=0.15),), "SRC",
+        (DuctTerminal("T1", "TERM", 1000, pressure_loss_inwg=0.15,
+            pressure_loss_data_source="MANUFACTURER",
+            pressure_loss_source_reference="Diffuser manufacturer catalog",
+            pressure_loss_source_revision="rev-1"),), "SRC",
     )
     options = DuctDesignOptions(max_velocity_fpm=100000, max_friction_inwg_100ft=10, min_width_in=8, max_width_in=12, min_height_in=8, max_height_in=12)
     sized = calculate_duct_network(network, options)
