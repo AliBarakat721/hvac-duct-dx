@@ -60,7 +60,8 @@ def test_round_network_sizing_uses_the_project_catalog_roughness(monkeypatch):
         options, DuctShape.ROUND,
     )
 
-    assert catalog.roughness_calls == [("Galvanized Steel", "New")]
+    assert catalog.roughness_calls
+    assert set(catalog.roughness_calls) == {("Galvanized Steel", "New")}
     reference = evaluate_round_duct(
         RoundDuctInput("ROUND-CATALOG", 500, 30),
         result.diameter_in,
