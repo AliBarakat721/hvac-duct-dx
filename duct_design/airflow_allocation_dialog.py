@@ -209,6 +209,8 @@ class AirflowAllocationDialog(QDialog):
             ),
             "provenance": {
                 "hap_source": room.get("hap_source"),
+                "hap_source_report": room.get("hap_source_report"),
+                "hap_airflow": dict(room.get("hap_airflow_provenance") or {"present": False}),
                 "room_source": room.get("room_source"),
                 "user_confirmed": True,
             },
