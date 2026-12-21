@@ -129,6 +129,33 @@ def validate_dataset(
                 errors.append(
                     f"{diagnostic_prefix}.expected_engineering_str must be a non-empty string or null"
                 )
+
+            # Engineering diagnostics have a strict scalar-vs-range contract.
+            # Throw/range hypotheses are text only; scalar physics parameters
+            # (pressure, airflow, area, sound) use the numeric field only.
+            parameter = str(diagnostic.get("parameter_name", "")).strip().lower()
+            is_text_range = "throw" in parameter or "range" in parameter
+            if expected is not None and expected_text is not None:
+                errors.append(
+                    f"{diagnostic_prefix}: expected_engineering_value and "
+                    "expected_engineering_str are mutually exclusive"
+                )
+            if is_text_range:
+                if expected is not None:
+                    errors.append(
+                        f"{diagnostic_prefix}: Throw/range hypotheses must keep "
+                        "expected_engineering_value null"
+                    )
+                if expected_text is None:
+                    errors.append(
+                        f"{diagnostic_prefix}: Throw/range hypotheses require "
+                        "expected_engineering_str"
+                    )
+            elif expected_text is not None:
+                errors.append(
+                    f"{diagnostic_prefix}: scalar engineering diagnostics must "
+                    "use expected_engineering_value, not expected_engineering_str"
+                )
             if point.get("automatic_selection_approved") is True:
                 errors.append(f"{diagnostic_prefix}: records with engineering diagnostics cannot be automatically approved")
 
