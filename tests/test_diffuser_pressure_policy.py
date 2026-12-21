@@ -172,3 +172,18 @@ def test_p4_room_diffuser_selection_does_not_invent_a_default_pressure_cap():
         "max_pressure_drop_inwg"
     ].default
     assert default is None
+
+
+
+def test_negative_static_pressure_uses_absolute_magnitude_only_when_sign_is_documented():
+    from diffuser_selection.pressure_policy import pressure_value_for_basis
+
+    source_record = {
+        "static_pressure_inwg": -0.05,
+        "static_pressure_basis_verified": True,
+        "pressure_sign_convention": "negative_gauge_magnitude",
+    }
+    assert pressure_value_for_basis(source_record, PressureBasis.STATIC) == pytest.approx(0.05)
+    assert pressure_value_for_basis({
+        **source_record, "pressure_sign_convention": "unknown",
+    }, PressureBasis.STATIC) is None
