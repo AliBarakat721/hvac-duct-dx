@@ -37,6 +37,8 @@ from duct_design.fan.boundary import (
     FanEquipmentArrangement,
     InventoryDisposition,
 )
+
+
 def _inventory_for_paths(paths, fan_id, inlet_reference, outlet_reference):
     components = []
     installed_types = set()
