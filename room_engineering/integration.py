@@ -166,8 +166,17 @@ def import_hap_report(path: str | Path) -> tuple[Any, RoomEngineeringResult]:
     parsed = StructuredHAPParser().parse(path)
     rooms = rooms_from_hap_result(parsed, report_id)
     issues = validate_rooms(rooms)
-    status = "error" if any(item.severity == "ERROR" for item in issues) else "warning" if issues or parsed.validation.status == "warning" else "passed"
+    status = "error" if any(item.severity == "ERROR" for item in issues) or any(room.validation_status == "error" for room in rooms) else "warning" if issues or parsed.validation.status == "warning" else "passed"
     for room in rooms:
-        room.validation_status = "error" if any(item.room_id == room.room_id and item.severity == "ERROR" for item in issues) else "warning" if any(item.room_id == room.room_id for item in issues) else "passed"
-        room.validation_messages = [item.message for item in issues if item.room_id == room.room_id]
-    return parsed, RoomEngineeringResult(tuple(rooms), report_id, status, tuple(item.message for item in issues))
+        validation_messages = [item.message for item in issues if item.room_id == room.room_id]
+        room.validation_messages = list(dict.fromkeys(room.validation_messages + validation_messages))
+        if any(item.room_id == room.room_id and item.severity == "ERROR" for item in issues) or room.validation_status == "error":
+            room.validation_status = "error"
+        elif validation_messages or room.validation_status == "warning":
+            room.validation_status = "warning"
+        else:
+            room.validation_status = "passed"
+    messages = tuple(item.message for item in issues) + tuple(
+        message for room in rooms for message in room.validation_messages
+    )
+    return parsed, RoomEngineeringResult(tuple(rooms), report_id, status, tuple(dict.fromkeys(messages)))
