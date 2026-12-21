@@ -139,6 +139,38 @@ def test_three_axis_table_uses_ashrae_fcn_argument_order(fitting_db):
     assert result.coefficient_value == pytest.approx(825)
 
 
+def test_audit_summary_separates_declared_fk_violations_from_logical_orphans(fitting_db):
+    connection = sqlite3.connect(fitting_db.path)
+    connection.execute(
+        "CREATE TABLE FKProbe (ParentKey TEXT REFERENCES Menu(Key))"
+    )
+    connection.execute("INSERT INTO FKProbe VALUES ('MISSING-PARENT')")
+    connection.execute(
+        "INSERT INTO Menu VALUES ('ORPHAN-CHILD','MISSING-PARENT','Orphan','Orphan',NULL,2)"
+    )
+    connection.commit()
+    connection.close()
+
+    audit = fitting_db.audit_summary()
+    assert audit["declared_foreign_key_violations"] == 1
+    assert audit["declared_foreign_key_violation_details"][0]["table"] == "FKProbe"
+    assert audit["menu_parent_orphans"] == 1
+    # The existing source-key audit is distinct from SQLite's declared FK check.
+    assert audit["menu_key_orphan_count"] == 0
+
+
+def test_get_fitting_rejects_broken_menu_parent_instead_of_returning_partial_path(fitting_db):
+    connection = sqlite3.connect(fitting_db.path)
+    connection.execute(
+        "UPDATE Menu SET Parent='MISSING-PARENT' WHERE Key='TST-1'"
+    )
+    connection.commit()
+    connection.close()
+
+    with pytest.raises(AshraeDatabaseError, match="Broken ASHRAE Menu hierarchy"):
+        fitting_db.get_fitting("TST-1")
+
+
 def test_audit_summary_reports_catalog_completeness(fitting_db):
     audit = fitting_db.audit_summary()
     assert audit["version"] == "test-1"
