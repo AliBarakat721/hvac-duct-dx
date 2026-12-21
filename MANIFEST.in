@@ -2,3 +2,5 @@
 # runtime wheel (see tool.setuptools.exclude-package-data in pyproject.toml).
 recursive-include CADViewer_Enhanced_Final/tests *.py
 prune CADViewer_Enhanced_Final/screenshots
+
+include data/units/sources/ucum-source.xml

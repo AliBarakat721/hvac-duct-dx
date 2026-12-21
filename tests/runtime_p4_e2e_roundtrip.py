@@ -53,6 +53,39 @@ from project_reporting import export_project_report, project_report_table
 from room_engineering.models import RoomEngineering
 
 
+
+
+def _approved_test_engineering(room):
+    """Use explicit, manually verified loads for downstream approval fixtures.
+
+    G01.RTF contains sensible-only space data; it must remain incomplete as an
+    HAP extraction. The P4 workflow fixture supplies a separate documented
+    design assumption rather than pretending HAP contained a total load.
+    """
+    engineering = room.to_dict()
+    loads = dict(engineering.get("loads") or {})
+    for key, btuh in (("total_cooling_w", 25300.0), ("sensible_cooling_w", 22800.0)):
+        loads[key] = {
+            "value": btuh * 0.29307107,
+            "unit": "W",
+            "source": "user",
+            "source_section": "P4 test fixture — manually verified design assumption",
+            "source_line": None,
+            "source_report": engineering.get("source_report"),
+            "state": "manually_verified",
+            "raw_value": btuh,
+            "raw_unit": "Btu/hr",
+        }
+    engineering["loads"] = loads
+    engineering["validation_status"] = "passed"
+    engineering["validation_messages"] = []
+    engineering.setdefault("extraction_metadata", {})["test_fixture_load_override"] = {
+        "source": "explicit_test_assumption",
+        "note": "Not extracted from the HAP sensible-only space table.",
+    }
+    return engineering
+
+
 def _options() -> DuctDesignOptions:
     return DuctDesignOptions(
         max_velocity_fpm=1500.0,
@@ -99,7 +132,7 @@ def main(mode: str, prefix: Path) -> None:
         window.project_room_service.confirm_source_mapping(
             room_a.room_id, "hap", hap_rooms[0].room_id, source_name=hap_rooms[0].room_name,
             source_system_id="G01", actor="Reviewer", reason="RT01 primary",
-            engineering=hap_rooms[0].to_dict(),
+            engineering=_approved_test_engineering(hap_rooms[0]),
         )
         window.project_room_service.confirm_source_mapping(
             room_b.room_id, "hap", "G01:zone-1:space-sub", source_name="Room 596",

@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 import sys
+from PySide6.QtWidgets import QMessageBox
 from .project_room_service import RoomCandidate
 
 def _resolve_cad_root() -> Path:
@@ -61,6 +62,8 @@ class CadViewerAdapter:
         self.parent = parent
         self._cad_module = _load_cadviewer_main()
         self.viewer = self._cad_module.Main()
+        self._import_generation = 0
+        self._closed = False
         self.source_units: str | None = None
         self.resolved_units: str | None = None
         self.source_path = ""
@@ -75,6 +78,8 @@ class CadViewerAdapter:
             return None
 
     def import_dxf(self, path: str | Path, explicit_units: str | None = None) -> str:
+        if self._closed:
+            raise ValueError("CADViewer adapter is closed")
         path = str(path)
         drawing = self._cad_module.open_drawing(path)
         source_units = self._units_from_scale(drawing.unit_scale)
@@ -125,7 +130,11 @@ class CadViewerAdapter:
                          explicit_units: str | None,
                          on_done, on_error=None) -> None:
         """Load and parse once in CADViewer's worker, then update the GUI."""
+        if self._closed:
+            raise ValueError("CADViewer adapter is closed")
         path = str(path)
+        self._import_generation += 1
+        generation = self._import_generation
 
         def load():
             drawing = self._cad_module.open_drawing(path)
@@ -147,6 +156,11 @@ class CadViewerAdapter:
             return drawing, source_units, resolved, prepared
 
         def apply(result):
+            # Closing/cancelling the adapter invalidates queued worker results.
+            # The worker is allowed to finish so QThread teardown remains safe,
+            # but its result must never replace the current document afterwards.
+            if self._closed or generation != self._import_generation:
+                return
             drawing, source_units, resolved, prepared = result
             # Resolve units before room measurement begins.  The viewer's
             # completion callback is the point at which the scene and room
@@ -156,6 +170,10 @@ class CadViewerAdapter:
             self.viewer.unit_scale = UNIT_SCALES[resolved]
 
             def rendered():
+                # A new import or close can supersede this document while
+                # incremental scene batches are still pending.
+                if self._closed or generation != self._import_generation:
+                    return
                 self._apply_units(path, source_units, resolved)
                 on_done(resolved)
 
@@ -164,7 +182,15 @@ class CadViewerAdapter:
                 incremental=True,
             )
 
-        self.viewer._run_bg("Importing DXF…", load, apply, on_error)
+        def failed(message):
+            if self._closed or generation != self._import_generation:
+                return
+            if on_error is not None:
+                on_error(message)
+            else:
+                QMessageBox.critical(self.viewer, "Error", message)
+
+        self.viewer._run_bg("Importing DXF…", load, apply, failed)
 
     def candidates(self) -> tuple[RoomCandidate, ...]:
         if not self.resolved_units or not self.source_path:
@@ -196,6 +222,8 @@ class CadViewerAdapter:
         return tuple(result)
 
     def close(self):
+        self._closed = True
+        self._import_generation += 1
         worker = getattr(self.viewer, "_worker", None)
         if worker is not None and worker.isRunning():
             worker.requestInterruption()

@@ -1,0 +1,354 @@
+{
+  "schema_version": 1,
+  "catalog_id": "al_andalosia_air_outlets_2026",
+  "manufacturer": "Al-Andalosia",
+  "catalog_version": "2026-12-21-uploaded-datasheet-bundle",
+  "source_archive": {
+    "filename": "ANDALOSIA DATA SHEET -20261221T015209Z-1-001.zip",
+    "sha256": "858c8a4f281d0862ec2045d876f8a7d3578d9b0ff2143851ba70c336a8a1e6a7",
+    "size_bytes": 52552430,
+    "pdf_count": 34
+  },
+  "revision_status": "uploaded_bundle_revision_unconfirmed_by_manufacturer",
+  "automatic_selection_enabled": false,
+  "notes": [
+    "Inventory generated from the user-provided 2026-12-21 ZIP archive.",
+    "Most PDFs are image-only scans; a missing PDF text layer does not mean the page is blank.",
+    "No operating point is approved solely because it appears in this uploaded bundle.",
+    "Each transcribed point must preserve PDF filename, SHA-256, PDF page, printed page, table ID, row ID, source units and raw source text.",
+    "Keep An, AK and Aeff separate; keep NC, LwA and sound power dB(A) separate; keep static, total and pressure-loss values separate.",
+    "Legacy diffuser tables remain untouched for regression comparison."
+  ],
+  "source_documents": [
+    {
+      "filename": "01  SQUARE CEILLING DIFFUSER .pdf",
+      "sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+      "size_bytes": 2805924,
+      "page_count": 22,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "partial_row_level_transcription",
+      "transcribed_pdf_pages": [
+        9,
+        15,
+        16,
+        17,
+        18,
+        19
+      ],
+      "transcribed_printed_pages": [
+        7,
+        13,
+        14,
+        15,
+        16,
+        17
+      ],
+      "transcribed_operating_points": 333
+    },
+    {
+      "filename": "02  ROUND CEILLING DIFFUSER.pdf",
+      "sha256": "fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4",
+      "size_bytes": 1510902,
+      "page_count": 11,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "partial_row_level_transcription",
+      "transcribed_pdf_pages": [
+        8
+      ],
+      "transcribed_printed_pages": [
+        6
+      ],
+      "transcribed_operating_points": 90
+    },
+    {
+      "filename": "03 SWIRL DIFFUSER _compressed.pdf",
+      "sha256": "7d0c5b01f8e54bd2a06885f10ad640b0c823f88fc28fe52183c34af8a7d85452",
+      "size_bytes": 2766845,
+      "page_count": 27,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "04  LINEAR SLOT DIFFUSER _compressed.pdf",
+      "sha256": "f152230dc773270d68c138155a788939b7753c1c7dfcf692ab5fdb0c9b360bed",
+      "size_bytes": 2514750,
+      "page_count": 17,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "05 linear ceilling diffuser.pdf",
+      "sha256": "47974c4697c1a7afb299969dae355e66a157f30ece3db537e9df7812a93ab2e4",
+      "size_bytes": 985732,
+      "page_count": 10,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "06 linear bar grill.pdf",
+      "sha256": "afb3d256ffa431bdd83590c574b19c451972445cde59d1bcaa34e98cdf2ff9dc",
+      "size_bytes": 1332809,
+      "page_count": 13,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "07 register ( single & double deflection grill ).pdf",
+      "sha256": "b2d1489c92ca0fb3f5e829be03705d3e7b7bf1ca48e863b760f5a678aea31828",
+      "size_bytes": 2336022,
+      "page_count": 16,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "08 floor and perforated floor grill.pdf",
+      "sha256": "5ed9bb4cf4e72ed9e4d99a8ae7f8c02cfe9b3162056115dbaf13880c98cab029",
+      "size_bytes": 1100600,
+      "page_count": 10,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "08 steel floor grill.pdf",
+      "sha256": "3c769aa613321efb1110815d35a56720f857f79f71e278e10a885b7de007392a",
+      "size_bytes": 1019905,
+      "page_count": 20,
+      "text_layer_pages": 16,
+      "text_layer_chars": 14387,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "09 access panel.pdf",
+      "sha256": "a6d44a00116d77d4bf5114e2404be57e6bb2b4a9d69f3f926be8b85ab5195047",
+      "size_bytes": 866789,
+      "page_count": 8,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "10 louver.pdf",
+      "sha256": "704dba7a5bbd38ab16d434cf0160dbcae6455b5b80ae2a2b4138c36a614c04fb",
+      "size_bytes": 1646781,
+      "page_count": 16,
+      "text_layer_pages": 1,
+      "text_layer_chars": 1901,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "11 sand trap louver.pdf",
+      "sha256": "c64cc58b626ed94810f403a9892638ca71982fea3e13598989f204c5ecd41e26",
+      "size_bytes": 1230667,
+      "page_count": 12,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "12 jet nozzel.pdf",
+      "sha256": "ab23fc81c3176d05e9c39c0ecea8ff59577f5f991a7f76297594913b368e0b3e",
+      "size_bytes": 1369126,
+      "page_count": 11,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "13 ball jet nozzel.pdf",
+      "sha256": "c48174ae58bb17a0472fbf8c9a3ed1526428f6b15c2424afd92e9152b0a957fe",
+      "size_bytes": 1214320,
+      "page_count": 9,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "14 eye ball jet nozzel.pdf",
+      "sha256": "c23244958439eeef08a9673b1a47078a533a4f8035b73755d7db21d3eb6dc5d2",
+      "size_bytes": 789923,
+      "page_count": 8,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "15 drum jet nozzel.pdf",
+      "sha256": "919b6401969891bba627cad9c2bfcfc288a96adbeba9c8901269278d340137fa",
+      "size_bytes": 839305,
+      "page_count": 7,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "16 disc valve.pdf",
+      "sha256": "bdb37f4a10924f7f8c385da55bf752eeec7590bb5fd4c8830c6003469c242a32",
+      "size_bytes": 928100,
+      "page_count": 8,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "17 nun return damper shutter.pdf",
+      "sha256": "8d1a07cce525960f14ba71ea86173ddc0cde8bd9489812577da7d90c9e07a6b8",
+      "size_bytes": 1022117,
+      "page_count": 11,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "18 volume damper.pdf",
+      "sha256": "b2ec5393e1361caeb906b2ebf4cc53ac483272ec6e3a9962ed2ad1c58c170a46",
+      "size_bytes": 2448148,
+      "page_count": 23,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "19 fire damper.pdf",
+      "sha256": "a5dd098fed9eefc3e02a8db6bfb3437f1c4cd51abffe58949102b629c1fc8e83",
+      "size_bytes": 1634005,
+      "page_count": 15,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "20 motorized fire smoke damper.pdf",
+      "sha256": "ad385702c0f275f5c53c50ff9c1cbb81a3f1c0e75570a6434687745c5f03a519",
+      "size_bytes": 1500722,
+      "page_count": 16,
+      "text_layer_pages": 14,
+      "text_layer_chars": 22133,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "20 smoke damper.pdf",
+      "sha256": "4400a9e54d7f9c07331fb1b538564609b7a29d47615f06fc2f86b1825daf7148",
+      "size_bytes": 831022,
+      "page_count": 7,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "21 pressure relief damper.pdf",
+      "sha256": "25aee8804911f4b23ef4a41cad9755a85936047af9be73b42e6f6a504332bfbc",
+      "size_bytes": 1097073,
+      "page_count": 10,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "22 duct access door.pdf",
+      "sha256": "392cb12ac1f5bd61b523e85d75962fd680dcd2f2723bdb23f14b30dad1346747",
+      "size_bytes": 1151088,
+      "page_count": 11,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "23 acoustic louver.pdf",
+      "sha256": "54f864f1c9b80856fce31bf07fca975c2b580948fc34a40abbe2e5eaaa481ae5",
+      "size_bytes": 633454,
+      "page_count": 6,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "24 displacement diffuser.pdf",
+      "sha256": "288126ebc4ec2a85bd91e2dc18ba377271fc5b4adb870132fc54b8aff8c75b2b",
+      "size_bytes": 801833,
+      "page_count": 7,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "25 operating theater plenum.pdf",
+      "sha256": "7811a11f3c274fd82e166bbe87280c3dd409d04040e5ad721255230127c77adb",
+      "size_bytes": 1374238,
+      "page_count": 11,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "26 duct heater.pdf",
+      "sha256": "fa7425e459eb6616f0ead6489860ed4dce72eba76c1acb1419e042c5eb745fda",
+      "size_bytes": 1142029,
+      "page_count": 10,
+      "text_layer_pages": 0,
+      "text_layer_chars": 0,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "27 vav box.pdf",
+      "sha256": "9a7c6e899edfb6ab5e6d956cef84196ac3b19aa0563aa84cee9b4a518565c515",
+      "size_bytes": 2865003,
+      "page_count": 65,
+      "text_layer_pages": 59,
+      "text_layer_chars": 96231,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "28 protective grill.pdf",
+      "sha256": "b6bed97954632d92c03e75c80922af8395fd08cc0e54dec2a0b57c530ab22f3c",
+      "size_bytes": 530378,
+      "page_count": 4,
+      "text_layer_pages": 3,
+      "text_layer_chars": 1190,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "29 plenum box.pdf",
+      "sha256": "55f7fae60ef9d4309ef20169488d0997de05ed29f6501f8370bfab8609e363d7",
+      "size_bytes": 1069906,
+      "page_count": 5,
+      "text_layer_pages": 3,
+      "text_layer_chars": 1599,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "Duct work.pdf",
+      "sha256": "ffb6e4aa49e084e156bd5b7eb36038b10c9e691767d464c111fc24c41abf523b",
+      "size_bytes": 2058864,
+      "page_count": 36,
+      "text_layer_pages": 36,
+      "text_layer_chars": 1473,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "company profile.pdf",
+      "sha256": "e23485537fd2e31a02ea5c1f4f995cadf63fb2c61b169ef752755cf7b3519e30",
+      "size_bytes": 4982896,
+      "page_count": 34,
+      "text_layer_pages": 3,
+      "text_layer_chars": 2097,
+      "transcription_status": "pending_row_level_review"
+    },
+    {
+      "filename": "product list.pdf",
+      "sha256": "566a7ffff09b05035b6bd1899c7ee8e840e7d556a9c2127d0e4f120a6cdbcb45",
+      "size_bytes": 2497211,
+      "page_count": 14,
+      "text_layer_pages": 1,
+      "text_layer_chars": 33,
+      "transcription_status": "pending_row_level_review"
+    }
+  ]
+}

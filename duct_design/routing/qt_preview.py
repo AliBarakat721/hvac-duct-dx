@@ -38,9 +38,11 @@ class RoutedDuctPreviewWidget(QWidget):
         self.view.setMinimumHeight(280)
         self.status = QLabel("No routed duct package loaded.")
         self.status.setWordWrap(True)
-        self.schedule = QTableWidget(0, 6, self)
+        self.schedule = QTableWidget(0, 11, self)
         self.schedule.setHorizontalHeaderLabels((
-            "Fitting ID", "Type", "Node", "Segments", "Location (m)", "Status",
+            "Fitting ID", "Type", "Node", "Segments", "Location (m)",
+            "Topology status", "Resolver status", "ASHRAE key", "K",
+            "ΔP (Pa)", "Engineering explanation",
         ))
         self.schedule.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.schedule.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -87,8 +89,10 @@ class RoutedDuctPreviewWidget(QWidget):
                 pen = QPen(QColor("#2166ac"), 0.025)
                 brush = QBrush(Qt.BrushStyle.NoBrush)
             self.scene.addPath(path, pen, brush)
+        resolutions = {item.fitting_id: item for item in package.fitting_resolutions}
         self.schedule.setRowCount(len(package.fitting_schedule))
         for row, fitting in enumerate(package.fitting_schedule):
+            resolution = resolutions.get(fitting.fitting_id)
             values = (
                 fitting.fitting_id,
                 fitting.fitting_type,
@@ -96,18 +100,28 @@ class RoutedDuctPreviewWidget(QWidget):
                 ", ".join(fitting.connected_segment_ids),
                 f"({fitting.location_m[0]:.3f}, {fitting.location_m[1]:.3f})",
                 fitting.status,
+                resolution.status if resolution else "NOT_RUN",
+                (resolution.ashrae_key or "—") if resolution else "—",
+                f"{resolution.coefficient_k:.5g}" if resolution and resolution.coefficient_k is not None else "—",
+                f"{resolution.pressure_loss_pa:.4f}" if resolution and resolution.pressure_loss_pa is not None else "—",
+                resolution.message if resolution else "ASHRAE fitting resolution has not been run.",
             )
             for column, value in enumerate(values):
-                self.schedule.setItem(row, column, QTableWidgetItem(str(value)))
+                cell = QTableWidgetItem(str(value))
+                if column == 10:
+                    cell.setToolTip(str(value))
+                self.schedule.setItem(row, column, cell)
         self.schedule.resizeRowsToContents()
         bounds = self.scene.itemsBoundingRect()
         if not bounds.isNull():
             self.scene.setSceneRect(bounds.adjusted(-0.5, -0.5, 0.5, 0.5))
             self.view.fitInView(self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+        resolved = sum(item.fitting_input is not None for item in package.fitting_resolutions)
         self.status.setText(
             f"Read-only plan preview: {len(package.geometry.entities)} CAD entities; "
-            f"{len(package.fitting_schedule)} preliminary fitting schedule entries. "
-            "Not fabrication-ready; route editing and vertical/3D coordination are not provided."
+            f"{len(package.fitting_schedule)} fitting schedule entries; "
+            f"{resolved}/{len(package.fitting_schedule)} fitting loss result(s) resolved. "
+            "ASHRAE coefficients remain provisional; this view is not fabrication approval."
         )
 
 

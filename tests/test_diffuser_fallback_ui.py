@@ -108,6 +108,25 @@ def _candidate_selection():
     return selection
 
 
+def test_candidate_comparison_handles_missing_numeric_nc(qapp):
+    from main import DiffuserCandidateComparisonDialog
+
+    candidate = SimpleNamespace(
+        model="3SCD-18", size_label='18×18"', qty=2,
+        cfm_per_unit=450, neck_velocity_fpm=200,
+        pressure_drop_inwg=0.019, nc_estimated=None,
+        nc_label="Not published (dB(A), not NC)",
+        max_nc_limit=None, rationale={}, warnings=[],
+        delta_t_f=None, delta_t_limit_f=None,
+        adpi_ok=True, pressure_ok=True,
+        adpi_ratio_min=0.5, adpi_ratio=0.7,
+    )
+    dialog = DiffuserCandidateComparisonDialog([candidate])
+    assert "Not published" in dialog.table.item(0, 6).text()
+    assert dialog.table.item(0, 9).text() == "Review"
+    dialog.close()
+
+
 def test_initial_button_state_is_disabled_in_shell(qapp):
     from PySide6.QtWidgets import QPushButton
     button = QPushButton("Apply Fallback")
@@ -250,8 +269,29 @@ def test_repeated_acceptance_is_rejected():
 def test_fallback_status_includes_required_metrics():
     from ui_shell import format_fallback_status
     html = format_fallback_status(_candidate_selection())
-    for text in ("CFM / diffuser", "Neck velocity", "Pressure drop", "Estimated NC", "T50"):
+    for text in ("CFM / diffuser", "Neck velocity", "Pressure drop", "Acoustic result", "Legacy T50 proxy"):
         assert text in html
+
+
+def test_fallback_status_does_not_label_db_a_as_estimated_nc():
+    from ui_shell import format_fallback_status
+    selection = _candidate_selection()
+    selection["nc"] = None
+    selection["nc_label"] = "Not published (dB(A), not NC)"
+    html = format_fallback_status(selection)
+    assert "Acoustic result:" in html
+    assert "Not published (dB(A), not NC)" in html
+    assert "Estimated NC" not in html
+    assert "Numeric NC unavailable" in html
+    assert "Legacy proxy/L Screening" in html
+
+
+def test_throw_screening_ui_labels_legacy_proxy_basis():
+    from ui_shell import format_t50_screening
+    html = format_t50_screening(True, 0.5, 0.6, 0.4, 0.8)
+    assert "Legacy T50-proxy/L Screening" in html
+    assert "terminal-velocity basis unverified" in html
+    assert "ADPI not verified" in html
 
 
 def test_normal_compliant_layout_is_not_a_fallback():

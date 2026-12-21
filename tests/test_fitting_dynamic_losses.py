@@ -112,6 +112,16 @@ def test_invalid_or_zero_airflow_is_explicitly_handled(airflow):
             calculate_fitting_loss(fitting(airflow_cfm=airflow))
 
 
+def test_source_database_sha256_must_be_a_valid_hex_digest_when_supplied():
+    bad = coefficient(source_database_sha256="not-a-sha256")
+    with pytest.raises(FittingCalculationError, match="64-character hexadecimal digest"):
+        calculate_fitting_loss(fitting(coefficient=bad))
+
+    good = coefficient(source_database_sha256="a" * 64)
+    result = calculate_fitting_loss(fitting(coefficient=good))
+    assert result.fitting_id == "F1"
+
+
 @pytest.mark.parametrize("k", [-0.1, math.nan, math.inf])
 def test_invalid_k_is_rejected(k):
     with pytest.raises(FittingCalculationError, match="K"):
@@ -341,3 +351,49 @@ def test_typed_categories_are_metadata_only_without_fabricated_coefficients():
     result = calculate_fitting_loss(tee)
     assert result.fitting_type is FittingType.TEE_BRANCH
     assert result.coefficient_source is CoefficientSource.USER_SUPPLIED
+
+
+def test_calculation_rejects_insufficient_applicability_evidence():
+    limited = coefficient(
+        reference=ReferenceVelocity.INLET,
+        reynolds_min=10_000,
+        reynolds_max=100_000,
+    )
+    item = fitting(
+        coefficient=limited,
+        reference_velocity_fpm=None,
+        geometry=FittingGeometry(inlet_width_in=12, inlet_height_in=12),
+        air_dynamic_viscosity_pa_s=None,
+    )
+    with pytest.raises(FittingCalculationError, match="applicability cannot be established"):
+        calculate_fitting_loss(item)
+
+
+def test_provisional_catalog_coefficient_never_becomes_verified_by_calculation():
+    catalog = coefficient(
+        source=CoefficientSource.CATALOG_REFERENCE,
+        validity=CoefficientValidity.PROVISIONAL,
+        reference=ReferenceVelocity.USER_DEFINED,
+    )
+    result = calculate_fitting_loss(fitting(coefficient=catalog))
+    assert result.applicability_status is FittingApplicabilityStatus.PROVISIONAL
+    assert result.status is FittingCalculationStatus.COMPLETE
+
+
+def test_explicit_velocity_cannot_override_a_named_reference_basis():
+    item = fitting(
+        coefficient=coefficient(reference=ReferenceVelocity.INLET),
+        reference_velocity_fpm=900,
+        geometry=FittingGeometry(inlet_width_in=12, inlet_height_in=12),
+    )
+    with pytest.raises(FittingCalculationError, match="only valid when.*USER_DEFINED"):
+        calculate_fitting_loss(item)
+
+
+@pytest.mark.parametrize(
+    "density",
+    [0, -1, math.nan, math.inf, -math.inf, True],
+)
+def test_air_density_must_be_finite_and_positive(density):
+    with pytest.raises(FittingCalculationError, match="Air density"):
+        calculate_fitting_loss(fitting(air_density_kg_m3=density))

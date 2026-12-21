@@ -50,11 +50,19 @@ class NetworkTerminalInput:
 
 @dataclass(frozen=True)
 class EspVerification:
+    """ESP comparison result; PASS/FAIL applies to modeled duct path only."""
+
     status: EspVerificationStatus
     available_esp_inwg: float | None
     critical_path_pressure_inwg: float | None
     margin_inwg: float | None
     reasons: tuple[str, ...] = ()
+    scope_note: str = (
+        "DUCT-PATH SCREENING ONLY: compares available catalog ESP with modeled "
+        "critical duct-path loss. It does not verify complete system pressure, "
+        "fan external static pressure, equipment internals, construction, leakage, "
+        "or acoustic compliance; engineering review is required."
+    )
 
 
 @dataclass(frozen=True)

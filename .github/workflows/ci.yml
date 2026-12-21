@@ -27,6 +27,12 @@ jobs:
 
       - name: Install system dependencies
         run: |
+          # Hosted runners may include a Microsoft package feed that can
+          # return 403 in CI. These dependencies are available from Ubuntu's
+          # official repositories, so disable only that optional feed.
+          if sudo grep -RIl 'packages.microsoft.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | grep -q .; then
+            sudo grep -RIl 'packages.microsoft.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
+          fi
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libegl1 libgl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0 \
@@ -66,6 +72,11 @@ jobs:
       - name: Compile sources
         run: python -m compileall -q .
 
+      - name: Build and validate the unified internal database
+        run: |
+          python build_db.py
+          python build_db.py --validate-only
+
       - name: Run tests
         env:
           QT_QPA_PLATFORM: offscreen
@@ -86,6 +97,17 @@ jobs:
           python tests/benchmarks/benchmark_real_dxf_import.py \
             tests/fixtures/dxf/SchoolProjectEngineersHouse.dxf \
             --mode async --units m --timeout 300 --max-gui-gap 2.0
+
+      - name: Run CADViewer performance acceptance suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          for run in 1 2; do
+            echo "CADViewer acceptance run ${run}/2"
+            python tests/benchmarks/cadviewer_performance_acceptance.py \
+              --profile ci --timeout 300 --max-gui-gap 2.0 \
+              --max-rss-delta-mib 900 --max-live-rss-growth-mib 256
+          done
 
       - name: Ruff lint
         run: python -m ruff check .

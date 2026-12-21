@@ -10,12 +10,15 @@ import math
 from dataclasses import dataclass
 from typing import Iterable
 
+from .catalog import DuctCatalogRepository
+
 CFM_TO_M3_S = 0.0004719474432
 FT_TO_M = 0.3048
 IN_TO_M = 0.0254
 PA_PER_IN_WG = 249.08891
 PA_PER_100FT_TO_IN_WG = 30.48 / PA_PER_IN_WG
 AIR_GAS_CONSTANT = 287.05  # J/(kg K), dry air
+_DUCT_CATALOG = DuctCatalogRepository()
 
 
 class DuctDesignCalculationError(ValueError):
@@ -47,6 +50,8 @@ class DuctDesignOptions:
     air_temperature_c: float = 20.0
     absolute_pressure_kpa: float = 101.325
     roughness_mm: float = 0.09
+    roughness_material: str | None = None
+    roughness_condition: str | None = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +113,23 @@ def validate_design_inputs(
     return normalized_rows
 
 
+def _validate_roughness_selection(options: DuctDesignOptions) -> None:
+    """Require an exact material/condition pair whenever catalog roughness is selected."""
+    if (options.roughness_material is None) != (options.roughness_condition is None):
+        raise DuctDesignCalculationError(
+            "Select both a duct roughness material and condition, or leave both unset."
+        )
+    if options.roughness_material is not None and (
+        not isinstance(options.roughness_material, str)
+        or not isinstance(options.roughness_condition, str)
+        or not options.roughness_material.strip()
+        or not options.roughness_condition.strip()
+    ):
+        raise DuctDesignCalculationError(
+            "Duct roughness material and condition cannot be blank."
+        )
+
+
 def validate_design_options(options: DuctDesignOptions) -> None:
     """Validate shared design criteria independently of any segment airflow."""
     positive_fields = (
@@ -126,6 +148,7 @@ def validate_design_options(options: DuctDesignOptions) -> None:
     if not math.isfinite(options.air_temperature_c) or options.air_temperature_c <= -273.15:
         raise DuctDesignCalculationError("Air temperature must be above absolute zero.")
     _finite_positive("absolute roughness", options.roughness_mm, allow_zero=True)
+    _validate_roughness_selection(options)
     if options.max_height_in < options.min_height_in:
         raise DuctDesignCalculationError("Maximum height is below minimum height.")
     if options.max_width_in < options.min_width_in:
@@ -134,16 +157,23 @@ def validate_design_options(options: DuctDesignOptions) -> None:
         raise DuctDesignCalculationError("Maximum aspect ratio must be at least 1.0.")
 
 
-def air_properties(temperature_c: float, absolute_pressure_kpa: float) -> tuple[float, float]:
-    """Return dry-air density (kg/m³) and dynamic viscosity (Pa·s).
-
-    Density uses the ideal-gas relation. Viscosity uses Sutherland's formula.
-    """
+def air_properties(temperature_c: float, absolute_pressure_kpa: float, relative_humidity_pct: float | None = None) -> tuple[float, float]:
+    """Use an exact internal catalog state, falling back to the existing dry-air model."""
     _finite_positive("absolute pressure", absolute_pressure_kpa)
     if not math.isfinite(temperature_c) or temperature_c <= -273.15:
         raise DuctDesignCalculationError("Air temperature must be above absolute zero.")
+    if relative_humidity_pct is not None and (not math.isfinite(relative_humidity_pct) or not 0.0 <= relative_humidity_pct <= 100.0):
+        raise DuctDesignCalculationError("Relative humidity must be between 0 and 100%.")
+    catalog_values = _DUCT_CATALOG.get_air_properties(temperature_c, absolute_pressure_kpa=absolute_pressure_kpa, relative_humidity_pct=relative_humidity_pct)
+    if catalog_values is not None:
+        return catalog_values
+    catalog_viscosity = _DUCT_CATALOG.get_air_viscosity(
+        temperature_c, relative_humidity_pct
+    )
     temp_k = temperature_c + 273.15
     density = absolute_pressure_kpa * 1000.0 / (AIR_GAS_CONSTANT * temp_k)
+    if catalog_viscosity is not None:
+        return density, catalog_viscosity
     mu_ref = 1.716e-5
     sutherland_k = 111.0
     viscosity = mu_ref * (temp_k / 273.15) ** 1.5 * (273.15 + sutherland_k) / (temp_k + sutherland_k)
@@ -216,6 +246,7 @@ def evaluate_rectangular_duct(
     options: DuctDesignOptions,
 ) -> DuctSizingResult:
     """Evaluate one specified rectangular section using equivalent-round friction."""
+    _validate_roughness_selection(options)
     _finite_positive("duct width", width_in)
     _finite_positive("duct height", height_in)
     _finite_positive("airflow", segment.airflow_cfm)
@@ -224,7 +255,9 @@ def evaluate_rectangular_duct(
 
     width_m, height_m = width_in * IN_TO_M, height_in * IN_TO_M
     area_m2 = width_m * height_m
-    flow_m3_s = segment.airflow_cfm * CFM_TO_M3_S
+    lps_per_cfm = _DUCT_CATALOG.get_conversion_factor("L/s per cfm")
+    cfm_to_m3_s = (lps_per_cfm / 1000.0) if lps_per_cfm is not None else CFM_TO_M3_S
+    flow_m3_s = segment.airflow_cfm * cfm_to_m3_s
     velocity_m_s = flow_m3_s / area_m2
     eq_d_m = rectangular_equivalent_diameter_m(width_m, height_m)
     hydraulic_d_m = rectangular_hydraulic_diameter_m(width_m, height_m)
@@ -232,8 +265,18 @@ def evaluate_rectangular_duct(
     eq_velocity_m_s = flow_m3_s / eq_area_m2
     density, viscosity = air_properties(options.air_temperature_c, options.absolute_pressure_kpa)
     reynolds = density * eq_velocity_m_s * eq_d_m / viscosity
+    selected_roughness_mm = options.roughness_mm
+    if options.roughness_material is not None and options.roughness_condition is not None:
+        selected_roughness = _DUCT_CATALOG.get_duct_roughness(
+            options.roughness_material, options.roughness_condition
+        )
+        if selected_roughness is None:
+            raise DuctDesignCalculationError(
+                "The selected duct roughness material/condition is not present in the reference database."
+            )
+        selected_roughness_mm = float(selected_roughness["roughness_mm"])
     friction_factor, transitional = _friction_factor(
-        reynolds, eq_d_m, options.roughness_mm / 1000.0
+        reynolds, eq_d_m, selected_roughness_mm / 1000.0
     )
 
     dynamic_rect_pa = 0.5 * density * velocity_m_s**2

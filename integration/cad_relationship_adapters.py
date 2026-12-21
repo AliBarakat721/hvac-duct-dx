@@ -9,7 +9,7 @@ the complete import is valid.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from duct_design.cad.mapping import build_network_from_cad
@@ -189,6 +189,8 @@ def import_cad_relationships(
         raise CadRelationshipAdapterError("Generated network contains duplicate terminal IDs.")
 
     metadata = _metadata(request.identity)
+    if project_key is not None:
+        metadata["project_key"] = project_key
     relationship_rows: list[ProjectRelationship] = []
     for placement in sorted(request.placements, key=lambda item: item.placement_id):
         entity = entities.get(placement.entity_handle)
@@ -255,6 +257,29 @@ def import_cad_relationships(
             )
         )
 
+    # The P4 relationship contract also requires the canonical room-to-network
+    # edge. Emit one stable edge per room/network pair, not one per terminal.
+    room_network_pairs = sorted({
+        (placement.room_id, request.system_id)
+        for placement in request.placements
+    })
+    for room_id, mapped_system_id in room_network_pairs:
+        relationship_rows.append(
+            ProjectRelationship.create(
+                RelationshipType.ROOM_NETWORK,
+                status=RelationshipStatus.RESOLVED,
+                source=_relationship_source(
+                    f"{request.identity.drawing_id}:{room_id}:{network.network_id}",
+                    source,
+                ),
+                room_id=room_id,
+                system_id=mapped_system_id,
+                network_id=network.network_id,
+                import_fingerprint=request.identity.import_fingerprint,
+                metadata=metadata,
+            )
+        )
+
     for handle in sorted(set(request.mapping.segment_handles)):
         if handle not in entities:
             raise CadRelationshipAdapterError(
@@ -289,12 +314,22 @@ def import_cad_relationships(
             continue
         if old.to_dict() == row.to_dict():
             continue
-        candidate = candidate.with_replaced(row)
         changed_fields = []
         if old.geometry_signature != row.geometry_signature:
             changed_fields.append("source_entity_geometry_changed")
         if old.import_fingerprint != row.import_fingerprint:
             changed_fields.append("source_drawing_revision_changed")
+
+        # Keep the prior lifecycle state and audit chain while refreshing the
+        # imported CAD fields. The stale transition must be appended to that
+        # chain, not created on a fresh row with an empty history.
+        replacement = replace(
+            row,
+            status=old.status,
+            stale_reasons=old.stale_reasons,
+            status_history=old.status_history,
+        )
+        candidate = candidate.with_replaced(replacement)
         if changed_fields:
             candidate = candidate.with_status(
                 row.relationship_id,

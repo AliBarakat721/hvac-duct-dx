@@ -139,3 +139,23 @@ def test_context_cannot_be_mixed_with_registry_arguments():
             _payload(room.room_id), room_registry=service,
             calculation_context=CalculationContext.legacy(),
         )
+
+
+def test_explicit_empty_registry_fails_closed_for_equipment_requirement():
+    empty_registry = ProjectRoomService()
+    with pytest.raises(KeyError, match="Unknown canonical room ID"):
+        requirement_from_room(
+            _payload("UNREGISTERED"), room_registry=empty_registry)
+
+
+def test_explicit_empty_registry_fails_closed_for_multi_room_aggregation():
+    from equipment_selection.requirements import aggregate_system_requirement
+
+    empty_registry = ProjectRoomService()
+    legacy_requirement = requirement_from_room(_payload("UNREGISTERED"))
+    with pytest.raises(KeyError, match="Unknown canonical room ID"):
+        aggregate_system_requirement(
+            [legacy_requirement],
+            system_id="SYS-1",
+            room_registry=empty_registry,
+        )

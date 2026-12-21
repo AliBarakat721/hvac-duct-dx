@@ -19,6 +19,11 @@ from .models import (
     DiffuserSelectionResult,
     DiffuserSelectionStatus,
 )
+from .pressure_policy import (
+    PressureBasis,
+    PressureLimitMode,
+    assess_pressure,
+)
 
 
 @dataclass(frozen=True)
@@ -168,6 +173,7 @@ def _operating_point_at_flow(
             for field in (
                 "total_pressure_inwg", "throw_min_ft", "throw_max_ft",
                 "neck_velocity_fpm", "calculator_airflow_cfm",
+                "static_pressure_inwg",
             ):
                 low_value = _number(low.get(field))
                 high_value = _number(high.get(field))
@@ -187,6 +193,10 @@ def _operating_point_at_flow(
             )
             point["nc_label"] = high.get("nc_label", low.get("nc_label"))
             point["nc_interpolation_policy"] = "maximum_verified_bracket_endpoint"
+            point["static_pressure_basis_verified"] = (
+                low.get("static_pressure_basis_verified") is True
+                and high.get("static_pressure_basis_verified") is True
+            )
             point["nc_bracket_values"] = [low_nc, high_nc]
             point["curve_bracket_cfm"] = [low_flow, high_flow]
             point["interpolation_fraction"] = fraction
@@ -227,6 +237,21 @@ class DiffuserSelectionService:
         expected_system_id: str | None = None,
     ) -> DiffuserSelectionResult:
         """Select a diffuser only after canonical-room readiness validation."""
+        invalid = self._validate_request(request)
+        if invalid:
+            status = (
+                DiffuserSelectionStatus.AIRFLOW_MISMATCH
+                if any("room airflow allocation exceeds equipment airflow" in item
+                       for item in invalid)
+                else DiffuserSelectionStatus.INVALID_REQUEST
+            )
+            return self._rejected(request, status, invalid)
+
+        pressure_mode = request.pressure_limit_mode or (
+            PressureLimitMode.HARD_LIMIT.value
+            if request.max_pressure_drop_inwg is not None
+            else PressureLimitMode.UNSPECIFIED.value
+        )
         request_system_id = request.metadata.get("system_id")
         if expected_system_id is not None and (
                 str(request_system_id or "").strip() != str(expected_system_id).strip()):
@@ -239,18 +264,15 @@ class DiffuserSelectionService:
                 request.room_id,
                 expected_system_id=str(request_system_id) if request_system_id else None,
             )
-        elif room_registry is not None and getattr(room_registry, "has_rooms", False):
+        elif room_registry is not None:
+            # Supplying a registry is an explicit canonical-project boundary.
+            # An empty registry must fail closed rather than silently authorize
+            # a legacy/unregistered room calculation.
             room_registry.require_ready_for_calculation(
                 request.room_id,
                 expected_system_id=str(request_system_id) if request_system_id else None,
                 expected_project_key=project_key,
             )
-        invalid = self._validate_request(request)
-        if invalid:
-            status = (DiffuserSelectionStatus.AIRFLOW_MISMATCH
-                      if any("airflow" in item for item in invalid)
-                      else DiffuserSelectionStatus.INVALID_REQUEST)
-            return self._rejected(request, status, invalid)
         catalogs = self.registry.list()
         if request.catalog_id:
             catalogs = tuple(catalog for catalog in catalogs if catalog.catalog_id == request.catalog_id)
@@ -259,6 +281,7 @@ class DiffuserSelectionService:
                                   ["no enabled diffuser catalog matches the request"])
 
         rejected: list[str] = []
+        pressure_rejections: set[str] = set()
         candidates: list[
             tuple[tuple[float, ...], DiffuserCatalog, Mapping[str, Any], int, float]
         ] = []
@@ -303,12 +326,20 @@ class DiffuserSelectionService:
                             + "; ".join(dict.fromkeys(quality_issues))
                         )
                         continue
-                    pressure = _number(record.get("total_pressure_inwg"))
+                    pressure_assessment = assess_pressure(
+                        record,
+                        basis=request.pressure_basis,
+                        mode=pressure_mode,
+                        limit_inwg=request.max_pressure_drop_inwg,
+                    )
+                    if pressure_assessment.rejection_reason:
+                        pressure_rejections.add(
+                            f"{record.get('model_id', 'unknown model')} at "
+                            f"{per_diffuser:g} CFM: {pressure_assessment.rejection_reason}"
+                        )
+                        continue
                     nc = _number(record.get("nc_numeric"))
                     throw_max = _number(record.get("throw_max_ft"))
-                    if request.max_pressure_drop_inwg is not None and (
-                            pressure is None or pressure > request.max_pressure_drop_inwg):
-                        continue
                     if request.max_nc is not None and (nc is None or nc > request.max_nc):
                         continue
                     if request.required_throw_ft is not None and (
@@ -318,11 +349,20 @@ class DiffuserSelectionService:
                     score = (
                         float(quantity),
                         max(0.0, catalog_capacity - per_diffuser),
-                        pressure if pressure is not None else float("inf"),
+                        pressure_assessment.ranking_value,
                         nc if nc is not None else float("inf"),
                         neck if neck is not None else float("inf"),
                     )
                     record = dict(record)
+                    record["pressure_assessment"] = {
+                        "basis": pressure_assessment.basis.value,
+                        "mode": pressure_assessment.mode.value,
+                        "value_inwg": pressure_assessment.value_inwg,
+                        "limit_inwg": pressure_assessment.limit_inwg,
+                        "comparable": pressure_assessment.comparable,
+                        "compliant": pressure_assessment.compliant,
+                        "warning": pressure_assessment.warning,
+                    }
                     record["catalog_rated_airflow_cfm"] = catalog_capacity
                     if low_flow != high_flow:
                         record["curve_bracket_cfm"] = [low_flow, high_flow]
@@ -330,6 +370,7 @@ class DiffuserSelectionService:
                     break
         if not candidates:
             rejected.extend(sorted(quality_rejections)[:8])
+            rejected.extend(sorted(pressure_rejections)[:8])
             if outside_curve:
                 rejected.append(
                     "requested per-diffuser airflow is outside the available catalog curve; "
@@ -337,16 +378,46 @@ class DiffuserSelectionService:
                 )
             if request.max_nc is not None:
                 rejected.append("no candidate satisfies the requested NC limit")
-            if request.max_pressure_drop_inwg is not None:
-                rejected.append("no candidate satisfies the requested pressure-drop limit")
+            if (request.max_pressure_drop_inwg is not None
+                    and pressure_mode == PressureLimitMode.HARD_LIMIT.value
+                    and not pressure_rejections):
+                rejected.append("no candidate satisfies the requested pressure limit")
             if request.required_throw_ft is not None:
                 rejected.append("no candidate satisfies the requested throw")
             if not rejected:
                 rejected.append("no enabled diffuser operating point can carry the allocated room airflow")
             return self._rejected(request, DiffuserSelectionStatus.NO_CANDIDATE, rejected)
 
-        _, catalog, record, quantity, catalog_capacity = min(
-            candidates, key=lambda item: item[0])
+        ranked_candidates = sorted(candidates, key=lambda item: item[0])
+        _, catalog, record, quantity, catalog_capacity = ranked_candidates[0]
+        from air_distribution.selection import evaluate_selected_diffuser_screening
+
+        room_dimensions_m = request.metadata.get("room_dimensions_m")
+        mounting_height_m = request.metadata.get("mounting_height_m")
+        screening_alternatives = []
+        for _, alt_catalog, alt_record, alt_quantity, alt_capacity in ranked_candidates[:8]:
+            alt_flow = request.room_airflow_cfm / alt_quantity
+            alt_screening = evaluate_selected_diffuser_screening(
+                alt_record,
+                airflow_per_diffuser_cfm=alt_flow,
+                quantity=alt_quantity,
+                room_dimensions_m=room_dimensions_m,
+                mounting_height_m=mounting_height_m,
+            )
+            screening_alternatives.append({
+                "model_id": str(alt_record.get("model_id") or "unknown"),
+                "family": str(alt_record.get("family") or ""),
+                "catalog_id": alt_catalog.catalog_id,
+                "catalog_version": alt_catalog.version,
+                "quantity": alt_quantity,
+                "airflow_per_diffuser_cfm": alt_flow,
+                "catalog_rated_airflow_cfm": alt_capacity,
+                "screening": alt_screening,
+                "selection_rank_basis": (
+                    "existing catalog score (quantity, capacity margin, pressure, NC, neck); "
+                    "ASHRAE screening is informational and does not alter selection ranking"
+                ),
+            })
         in_fp = fingerprint({
             "room_id": request.room_id,
             "equipment_id": request.equipment_id,
@@ -358,6 +429,8 @@ class DiffuserSelectionService:
             "quantity": request.quantity,
             "max_nc": request.max_nc,
             "max_pressure_drop_inwg": request.max_pressure_drop_inwg,
+            "pressure_basis": request.pressure_basis,
+            "pressure_limit_mode": pressure_mode,
             "required_throw_ft": request.required_throw_ft,
             "neck_size": request.neck_size,
             "allow_additional_diffusers": request.allow_additional_diffusers,
@@ -368,6 +441,7 @@ class DiffuserSelectionService:
             "metadata": dict(request.metadata),
         })
         out_fp = fingerprint({
+            "air_distribution_screening_alternatives": screening_alternatives,
             "status": DiffuserSelectionStatus.SELECTED.value,
             "catalog_id": catalog.catalog_id,
             "catalog_version": catalog.version,
@@ -379,6 +453,7 @@ class DiffuserSelectionService:
             "interpolated_performance": bool(record.get("curve_bracket_cfm")),
             "curve_bracket_cfm": record.get("curve_bracket_cfm"),
             "pressure_drop_inwg": _number(record.get("total_pressure_inwg")),
+            "pressure_assessment": record.get("pressure_assessment"),
             "throw_max_ft": _number(record.get("throw_max_ft")),
             "nc_numeric": _number(record.get("nc_numeric")),
         })
@@ -401,6 +476,8 @@ class DiffuserSelectionService:
                 + (("NC screening uses the worse verified endpoint of the catalog airflow bracket; it is not linearly interpolated.",)
                    if record.get("nc_interpolation_policy")
                    == "maximum_verified_bracket_endpoint" else ())
+                + ((str(record["pressure_assessment"]["warning"]),)
+                   if record.get("pressure_assessment", {}).get("warning") else ())
             ),
             provenance={
                 "catalog_id": catalog.catalog_id, "catalog_version": catalog.version,
@@ -408,8 +485,15 @@ class DiffuserSelectionService:
                 "source_sha256": catalog.source_sha256,
                 "printed_page": record.get("printed_page"),
                 "verification_status": record.get("verification_status"),
+                "pressure_value_basis": "total",
+                "pressure_source_field": "total_pressure_inwg",
+                "pressure_constraint_basis": request.pressure_basis,
+                "pressure_limit_mode": pressure_mode,
             },
-            candidate=dict(record),
+            candidate={
+                **dict(record),
+                "air_distribution_screening_alternatives": screening_alternatives,
+            },
             input_fingerprint=in_fp,
             result_fingerprint=out_fp,
         )
@@ -417,17 +501,77 @@ class DiffuserSelectionService:
     @staticmethod
     def _validate_request(request: DiffuserSelectionRequest) -> list[str]:
         errors: list[str] = []
-        if not request.room_id.strip() or not request.equipment_id.strip():
-            errors.append("room_id and equipment_id are required")
-        if not math.isfinite(request.room_airflow_cfm) or request.room_airflow_cfm <= 0:
-            errors.append("room airflow must be positive")
-        if not math.isfinite(request.equipment_airflow_cfm) or request.equipment_airflow_cfm <= 0:
-            errors.append("equipment airflow must be positive")
-        tolerance = request.tolerance_cfm
-        if request.room_airflow_cfm > request.equipment_airflow_cfm + tolerance:
+
+        if not isinstance(request.room_id, str) or not request.room_id.strip():
+            errors.append("room_id is required")
+        if not isinstance(request.equipment_id, str) or not request.equipment_id.strip():
+            errors.append("equipment_id is required")
+
+        numeric_fields = (
+            ("room airflow", request.room_airflow_cfm, True),
+            ("equipment airflow", request.equipment_airflow_cfm, True),
+            ("airflow tolerance", request.tolerance_cfm, False),
+            ("maximum NC", request.max_nc, False),
+            ("maximum pressure drop", request.max_pressure_drop_inwg, False),
+            ("required throw", request.required_throw_ft, False),
+        )
+        normalized: dict[str, float] = {}
+        for label, value, strictly_positive in numeric_fields:
+            if value is None and label in {
+                    "maximum NC", "maximum pressure drop", "required throw"}:
+                continue
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                errors.append(f"{label} must be a finite number")
+                continue
+            number = float(value)
+            if not math.isfinite(number) or number < 0 or (
+                    strictly_positive and number <= 0):
+                qualifier = "positive" if strictly_positive else "finite and non-negative"
+                errors.append(f"{label} must be {qualifier}")
+                continue
+            normalized[label] = number
+
+        if ("room airflow" in normalized and "equipment airflow" in normalized
+                and "airflow tolerance" in normalized
+                and normalized["room airflow"] >
+                normalized["equipment airflow"] + normalized["airflow tolerance"]):
             errors.append("room airflow allocation exceeds equipment airflow")
-        if request.quantity < 1 or request.max_quantity < request.quantity:
+
+        if (isinstance(request.quantity, bool)
+                or not isinstance(request.quantity, int)
+                or isinstance(request.max_quantity, bool)
+                or not isinstance(request.max_quantity, int)
+                or request.quantity < 1
+                or request.max_quantity < request.quantity):
             errors.append("quantity bounds are invalid")
+        if not isinstance(request.allow_additional_diffusers, bool):
+            errors.append("allow_additional_diffusers must be boolean")
+        if (not isinstance(request.diffuser_type, str)
+                or request.diffuser_type not in {"supply", "return"}):
+            errors.append("diffuser_type must be 'supply' or 'return'")
+        try:
+            PressureBasis(request.pressure_basis)
+        except (TypeError, ValueError):
+            errors.append("pressure_basis must be 'total' or 'static'")
+        if request.pressure_limit_mode is not None:
+            try:
+                PressureLimitMode(request.pressure_limit_mode)
+            except (TypeError, ValueError):
+                errors.append(
+                    "pressure_limit_mode must be 'hard_limit', 'preference', or 'unspecified'"
+                )
+        if (request.pressure_limit_mode is not None
+                and request.pressure_limit_mode != PressureLimitMode.UNSPECIFIED.value
+                and request.max_pressure_drop_inwg is None):
+            errors.append("a pressure limit is required for hard_limit or preference mode")
+        if not isinstance(request.metadata, Mapping):
+            errors.append("metadata must be a mapping")
+        for label, value in (
+                ("catalog_id", request.catalog_id),
+                ("family", request.family),
+                ("neck_size", request.neck_size)):
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                errors.append(f"{label} must be a non-empty string when supplied")
         return errors
 
     @staticmethod

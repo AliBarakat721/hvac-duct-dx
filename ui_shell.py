@@ -97,12 +97,12 @@ def set_diffuser_rationale(label, rationale):
 
 
 def format_t50_screening(adpi_ok, ratio_min, ratio_max, lower, upper):
-    """Format the geometric T50/L estimate without claiming verified ADPI."""
+    """Format the legacy T50-proxy/L screen; terminal velocity is unverified."""
     status = "Within screening band" if adpi_ok else "Outside screening band"
     return (
-        f"<b>T50/L Screening Estimate:</b> {status} "
-        f"(T50/L {ratio_min:.2f}–{ratio_max:.2f}, screening band "
-        f"{lower}–{upper}; ADPI not verified)"
+        f"<b>Legacy T50-proxy/L Screening:</b> {status} "
+        f"(proxy/L {ratio_min:.2f}–{ratio_max:.2f}, screening band "
+        f"{lower}–{upper}; terminal-velocity basis unverified; ADPI not verified)"
     )
 
 
@@ -112,6 +112,12 @@ def format_fallback_status(selection):
     size = escape(str(selection.get("size") or "Unknown size"))
     qty = int(selection.get("qty") or 0)
     failure_kind = selection.get("fallback_failure_kind")
+    nc_display = selection.get("nc_label")
+    if not nc_display:
+        nc_display = (
+            f"NC {float(selection.get('nc')):.0f}"
+            if selection.get("nc") is not None else "Not published"
+        )
     if selection.get("fallback_accepted"):
         headline = "Fallback Accepted — Review Required"
     elif selection.get("compliant_alternatives"):
@@ -129,8 +135,8 @@ def format_fallback_status(selection):
         f"<b>CFM / diffuser:</b> {float(selection.get('cfm_each') or 0):,.0f} &nbsp;|&nbsp; "
         f"<b>Neck velocity:</b> {float(selection.get('v_fpm') or 0):,.0f} FPM &nbsp;|&nbsp; "
         f"<b>Pressure drop:</b> {float(selection.get('dp_inwg') or 0):.4f} in.wg &nbsp;|&nbsp; "
-        f"<b>Estimated NC:</b> {float(selection.get('nc') or 0):.0f} &nbsp;|&nbsp; "
-        f"<b>T50:</b> {float(selection.get('t50_ft') or 0):.1f} ft",
+        f"<b>Acoustic result:</b> {escape(str(nc_display))} &nbsp;|&nbsp; "
+        f"<b>Legacy T50 proxy:</b> {float(selection.get('t50_ft') or 0):.1f} ft",
     ]
     criteria = selection.get("fallback_criteria") or {}
     failed = []
@@ -140,15 +146,17 @@ def format_fallback_status(selection):
     else:
         failed.append("Neck velocity outside catalog validity range")
     if criteria.get("t50_l_ok"):
-        passed.append("T50/L screening band met")
+        passed.append("Legacy throw-proxy/L screening band met (basis unverified)")
     else:
-        failed.append("T50/L Screening out of range")
+        failed.append("Legacy throw-proxy/L screening out of range")
     if criteria.get("table4_ok"):
         passed.append("Table 4 CFM limit met")
     else:
         failed.append("Table 4 airflow limit not met")
     if criteria.get("nc_ok"):
-        passed.append("NC meets configured limit")
+        passed.append("Numeric NC meets configured limit")
+    elif selection.get("nc") is None:
+        failed.append("Numeric NC unavailable; acoustic compliance is not verified")
     else:
         failed.append("NC exceeds configured limit")
     if criteria.get("pressure_ok"):
@@ -170,8 +178,8 @@ def format_fallback_status(selection):
     else:
         ratio_text = "—"
     status.extend((
-        f"<b>T50/L Screening:</b> {ratio_text} "
-        f"(band {band_text}; ADPI not verified)",
+        f"<b>Legacy proxy/L Screening:</b> {ratio_text} "
+        f"(band {band_text}; terminal-velocity basis unverified; ADPI not verified)",
         f"<b>Failure Reason:</b> {escape(reason)}",
         f"<b>Passed Criteria:</b> {escape(passed_text)}",
     ))
@@ -223,7 +231,7 @@ def diffuser_summary_values(name, selection):
     is_p4 = selection.get("calculation_source") == "P4"
     screening = (
         "Not screened by P4" if is_p4 else
-        "Within band" if selection.get("adpi_pass") else "Review")
+        "Legacy proxy within band" if selection.get("adpi_pass") else "Review legacy proxy")
     ratio_min = selection.get("adpi_val_min")
     ratio_max = selection.get("adpi_val")
     if ratio_min is not None and ratio_max is not None:
@@ -234,7 +242,7 @@ def diffuser_summary_values(name, selection):
         "P4 catalogue only - layout review required" if is_p4 else
         "Fallback Accepted - Review Required" if selection.get("fallback_accepted")
         else "Fallback - Review Required" if not success
-        else "Valid")
+        else "Preliminary — catalog data not manufacturer-confirmed")
     return [
         name,
         selection.get("model", "—"),
@@ -244,7 +252,7 @@ def diffuser_summary_values(name, selection):
         f"{selection.get('cfm_each', 0):,.0f}",
         f"{selection.get('v_fpm', 0):,.0f}",
         f"{selection.get('dp_inwg', 0):.4f}",
-        f"{selection.get('nc', 0):.0f}",
+        (f"{selection.get('nc'):.0f}" if isinstance(selection.get('nc'), (int, float)) else (selection.get("nc_label") or "Not published")),
         f"{selection.get('t50_ft', 0):.1f}",
         f"{selection.get('ach', 0):.1f}",
         f"{delta_t:.1f}" if delta_t is not None else "Unverified",
@@ -536,6 +544,7 @@ def _page(title, subtitle):
 def _scroll(widget):
     """Wrap a page column in a vertical scroll area (no sideways scroll)."""
     sa = QScrollArea()
+    sa.setObjectName("contentScrollArea")
     sa.setWidgetResizable(True)
     sa.setFrameShape(QFrame.NoFrame)
     sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -584,10 +593,12 @@ def set_preview(app, path):
 
     if pix is not None and not pix.isNull():
         lab._pix = pix
+        lab.setMaximumHeight(16777215)
         lab.setText("")
         _fit_preview(lab)
         return
     lab._pix = None
+    lab.setMaximumHeight(280)
     if ext == ".rtf":
         lab.setText("📄 HAP Report (RTF)\n\nText-based report — read with the RTF text parser.\n"
                     "No image preview is needed.")
@@ -938,8 +949,10 @@ def go_page(app, idx):
 
 def build_shell(app):
     app.setWindowTitle("Duct DX Equipment Selector — HAP Analyzer")
-    app.setMinimumSize(1100, 620)
     _avail = QApplication.primaryScreen().availableGeometry()
+    # Respect the actual desktop geometry: the old fixed 1100 px minimum made
+    # the window impossible to fit on common 1024 px displays.
+    app.setMinimumSize(min(900, _avail.width()), min(560, _avail.height()))
     app.resize(min(1600, _avail.width()), min(950, _avail.height()))
 
     # status label must exist before pages (backend writes to it)
@@ -954,19 +967,25 @@ def build_shell(app):
     root.addWidget(_build_workflow(app))
 
     body = QSplitter(Qt.Horizontal)
-    body.setChildrenCollapsible(True)
+    body.setChildrenCollapsible(False)
+    body.setHandleWidth(7)
     app.sidebar_frame = _build_sidebar(app)
     body.addWidget(app.sidebar_frame)
 
     app.stack = QStackedWidget()
+    app.stack.setMinimumWidth(0)
     app.stack.addWidget(_scroll(_build_hap_page(app)))
-    app.stack.addWidget(_build_systems_page(app))
-    app.stack.addWidget(_build_equipment_page(app))
-    app.stack.addWidget(_build_cart_page(app))
-    app.stack.addWidget(_build_energy_page(app))
-    app.stack.addWidget(_build_diffuser_page(app))
+    app.stack.addWidget(_scroll(_build_systems_page(app)))
+    app.stack.addWidget(_scroll(_build_equipment_page(app)))
+    app.stack.addWidget(_scroll(_build_cart_page(app)))
+    app.stack.addWidget(_scroll(_build_energy_page(app)))
+    app.stack.addWidget(_scroll(_build_diffuser_page(app)))
     app.duct_design_page = build_duct_design_page()
     app.duct_design_page.project_changed.connect(app._mark_project_dirty)
+    app.duct_design_page.set_project_network_state(app._p4_state, app.project_relationships)
+    # Keep the DuctDesignTab as the stack page itself: integrations and tests
+    # rely on this stable widget identity. Its three internal workspaces each
+    # own their scroll area, so the engineering content remains reachable.
     app.stack.addWidget(app.duct_design_page)
     app.cad_page = CadIntegrationPage()
     app.cad_page.set_canonical_room_context(
@@ -976,19 +995,37 @@ def build_shell(app):
     app.cad_page.set_spatial_routing_snapshot_provider(
         app._build_p6_spatial_snapshot,
     )
+    app.cad_page.set_p4_fan_boundary_density_provider(
+        app._p6_fan_boundary_densities,
+    )
     if hasattr(app.cad_page, "project_changed"):
         app.cad_page.project_changed.connect(app._mark_project_dirty)
-    app.stack.addWidget(app.cad_page)
-    app.stack.addWidget(_build_reports_page(app))
+    if hasattr(app.cad_page, "network_calculated"):
+        app.cad_page.network_calculated.connect(app._integrate_cad_network_into_p4)
+    if hasattr(app.cad_page, "p6_fitting_package_apply_requested"):
+        app.cad_page.p6_fitting_package_apply_requested.connect(
+            app._on_p6_fitting_package_apply_requested
+        )
+    # Keep the CAD page reference for signals and persistence while making its
+    # stacked mapping/diagnostic/routing workflows scrollable on smaller displays.
+    app.stack.addWidget(_scroll(app.cad_page))
+    app.stack.addWidget(_scroll(_build_reports_page(app)))
     body.addWidget(app.stack)
     body.setStretchFactor(0, 0)
     body.setStretchFactor(1, 1)
     app._sidebar_width = _read_sidebar_width()
     app._sidebar_visible = _read_sidebar_visible(_avail.width() >= 1340)
-    body.setSizes([app._sidebar_width, 1300])
+    app._sidebar_preferred_visible = app._sidebar_visible
+    app._sidebar_auto_hidden = False
+    body.setSizes([min(max(app._sidebar_width, 240), 300), max(640, _avail.width() - app._sidebar_width)])
     if not app._sidebar_visible:
         app.sidebar_frame.hide()
     app.body_splitter = body
+    # Apply compact-mode sidebar collapse immediately as well as on later
+    # resize events (the first resize can happen before the splitter exists).
+    if app.width() < 1200 and app._sidebar_visible:
+        app._sidebar_auto_hidden = True
+        _set_sidebar_visible(app, False, persist=False)
     body.splitterMoved.connect(lambda *_: _remember_sidebar_width(app))
     root.addWidget(body, 1)
 
@@ -999,8 +1036,12 @@ def build_shell(app):
     # status bar
     sb = QStatusBar()
     sb.setSizeGripEnabled(True)
+    app.status.setMinimumWidth(0)
     sb.addWidget(app.status, 1)
     app.sb_counts = QLabel("")
+    app.sb_counts.setMinimumWidth(0)
+    app.sb_counts.setMaximumWidth(300)
+    app.sb_counts.setToolTip("Loaded systems, matched systems, and selection cart count.")
     sb.addPermanentWidget(app.sb_counts)
     app.setStatusBar(sb)
 
@@ -1144,6 +1185,7 @@ def _set_sidebar_visible(app, visible, persist=True):
         action.blockSignals(False)
 
     if persist:
+        app._sidebar_preferred_visible = visible
         settings = _sidebar_settings()
         settings.setValue("ui/sidebar_visible", visible)
         settings.setValue("ui/sidebar_width", int(getattr(app, "_sidebar_width", 300)))
@@ -1427,11 +1469,13 @@ def _build_workflow(app):
     scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
     scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     scroll.setWidgetResizable(False)
+    scroll.setFocusPolicy(Qt.NoFocus)
 
     content = QWidget()
     h = QHBoxLayout(content)
-    h.setContentsMargins(16, 0, 16, 0)
-    h.setSpacing(0)
+    h.setContentsMargins(12, 0, 12, 0)
+    h.setSpacing(3)
+    h.setSizeConstraint(QHBoxLayout.SetMinimumSize)
     app.step_btns = []
     for i, name in enumerate(PAGES):
         b = QPushButton(name)
@@ -1439,16 +1483,27 @@ def _build_workflow(app):
         b.setIconSize(QSize(18, 18))
         b.setObjectName("step")
         b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        # Reserve enough room for the complete label and icon. The workflow
+        # remains horizontally scrollable instead of compressing tab captions.
+        label_width = QFontMetrics(b.font()).horizontalAdvance(name)
+        b.setMinimumWidth(label_width + 76)
+        b.setMinimumHeight(42)
+        b.setToolTip(f"Open {name}")
+        b.setAccessibleName(f"Open {name} page")
         b.setCursor(Qt.PointingHandCursor)
         b.clicked.connect(lambda _=False, i=i: go_page(app, i))
         app.step_btns.append(b)
         h.addWidget(b)
         if i < len(PAGES) - 1:
-            h.addWidget(_label("›", "arrow"))
-    h.addStretch()
+            arrow = _label("›", "arrow")
+            arrow.setFixedWidth(14)
+            h.addWidget(arrow, 0, Qt.AlignCenter)
+    h.activate()
+    content.setMinimumWidth(h.sizeHint().width())
     content.adjustSize()
     scroll.setWidget(content)
-    scroll.setMinimumHeight(content.sizeHint().height())
+    scroll.setMinimumHeight(max(44, content.sizeHint().height()))
+    scroll.setMaximumHeight(58)
     return scroll
 
 
@@ -1544,7 +1599,9 @@ def _build_hap_page(app):
     app.preview = PreviewLabel("No report loaded")
     app.preview.setAlignment(Qt.AlignCenter)
     app.preview.setWordWrap(True)
-    app.preview.setMinimumHeight(240)
+    app.preview.setMinimumHeight(180)
+    app.preview.setMaximumHeight(280)
+    app.preview.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
     app.preview.setStyleSheet(f"border:1px dashed {C_BORDER};color:{C_MUTED};background:{C_BG2};")
     app.preview._pix = None
     split.addWidget(app.preview, 1)
@@ -1637,6 +1694,8 @@ def _build_equipment_page(app):
     v.addWidget(app.eq_title)
 
     split = QSplitter(Qt.Horizontal)
+    split.setChildrenCollapsible(False)
+    split.setHandleWidth(7)
 
     # ----- left: requirements & filters (all backend field names kept)
     left = QWidget()
@@ -1658,7 +1717,7 @@ def _build_equipment_page(app):
     app.esp = QLineEdit()
     app.esp.setPlaceholderText("Documented ESP")
     app.esp_source = QLineEdit()
-    app.esp_source.setPlaceholderText("Optional HAP report / schedule reference")
+    app.esp_source.setPlaceholderText("Required HAP report / schedule reference")
     app.esp_calc_btn = _btn("Calculator", "secondary", app.open_esp_calculator,
                             "The calculator produces a preliminary estimate, not a verified selection input.")
     esp_w = QWidget()
@@ -1672,7 +1731,7 @@ def _build_equipment_page(app):
         "Enter a documented system ESP in inches of water gauge.",
     ))
     t1l.addWidget(_row(
-        "ESP source / reference",
+        "ESP source / reference (required)",
         app.esp_source,
         "Capture the HAP report, schedule, or other source used for the required ESP.",
     ))
@@ -1752,7 +1811,10 @@ def _build_equipment_page(app):
     nav.addWidget(_btn("Next system ➡", "secondary", lambda: app._navigate_system(+1)))
     lv.addLayout(nav)
     lv.addStretch()
-    split.addWidget(_scroll(left))
+    left_scroll = _scroll(left)
+    left_scroll.setMinimumWidth(310)
+    left_scroll.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+    split.addWidget(left_scroll)
 
     # ----- right: best match + results, plus the Phase 3 engineering flow
     right = QWidget()
@@ -1820,15 +1882,23 @@ def _build_equipment_page(app):
     bar.addWidget(app.export)
     rv.addLayout(bar)
 
-    right_tabs.addTab(search_tab, "Catalog Search")
+    right_tabs.addTab(search_tab, "Catalog Search (Legacy)")
+    right_tabs.setTabToolTip(
+        0,
+        "Legacy catalogue lookup and cart workflow. Its results are not "
+        "automatically transferred or approved by Phase 3."
+    )
     right_tabs.addTab(_build_engineering_selection_panel(app),
                       "Engineering Selection (Phase 3)")
     rv.addWidget(right_tabs, 1)
 
+    right.setMinimumWidth(460)
     split.addWidget(right)
-    split.setStretchFactor(0, 0)
-    split.setStretchFactor(1, 1)
-    split.setSizes([430, 1000])
+    split.setStretchFactor(0, 4)
+    split.setStretchFactor(1, 7)
+    split.setSizes([420, 760])
+    split.setCollapsible(0, False)
+    split.setCollapsible(1, False)
     v.addWidget(split, 1)
     return page
 
@@ -1844,9 +1914,22 @@ def _build_engineering_selection_panel(app):
     v.setContentsMargins(0, 0, 0, 0)
 
     v.addWidget(_label("ROOM / SYSTEM REQUIREMENT", "section"))
-    picker = QHBoxLayout()
+    workflow_note = _label(
+        "Phase 3 is the engineering-validated selection workflow. Legacy "
+        "Catalog Search results are separate and are not treated as approved "
+        "Phase 3 candidates.",
+        "hint",
+        wrap=True,
+    )
+    v.addWidget(workflow_note)
+    picker = QGridLayout()
+    picker.setHorizontalSpacing(8)
+    picker.setVerticalSpacing(6)
     app.p3_system_combo = QComboBox()
     app.p3_system_combo.setMinimumWidth(240)
+    app.p3_system_combo.currentIndexChanged.connect(
+        app._p3_on_system_combo_changed
+    )
     app.p3_load_btn = _btn("Load Requirements", "secondary",
                            app._p3_load_requirement,
                            "Read the selected room/system engineering result.")
@@ -1854,15 +1937,29 @@ def _build_engineering_selection_panel(app):
                              app._p3_search_candidates,
                              "Evaluate catalog units against the loaded requirement.")
     app.p3_search_btn.setEnabled(False)
-    picker.addWidget(QLabel("Room / system:"))
-    picker.addWidget(app.p3_system_combo, 1)
-    picker.addWidget(QLabel("Application:"))
+    room_label = QLabel("Room / system:")
+    application_label = QLabel("Application:")
     app.p3_application = QComboBox()
     app.p3_application.addItems(["duct_split", "rooftop"])
-    picker.addWidget(app.p3_application)
-    picker.addWidget(app.p3_load_btn)
-    picker.addWidget(app.p3_search_btn)
+    picker.addWidget(room_label, 0, 0)
+    picker.addWidget(app.p3_system_combo, 0, 1)
+    picker.addWidget(app.p3_load_btn, 0, 2)
+    picker.addWidget(application_label, 1, 0)
+    picker.addWidget(app.p3_application, 1, 1)
+    picker.addWidget(app.p3_search_btn, 1, 2)
+    picker.setColumnStretch(1, 1)
     v.addLayout(picker)
+    app.p3_system_combo.currentIndexChanged.connect(app._p3_on_room_changed)
+    app.p3_application.currentTextChanged.connect(
+        app._p3_on_requirement_inputs_changed)
+    for input_widget, signal_name in (
+        (app.esp, "textChanged"),
+        (app.esp_source, "textChanged"),
+        (app.max_sound, "textChanged"),
+        (app.phase, "currentTextChanged"),
+    ):
+        getattr(input_widget, signal_name).connect(
+            app._p3_on_requirement_inputs_changed)
 
     app.p3_requirement = QLabel(
         "Select a room or system, then load its engineering requirement.")
@@ -1876,8 +1973,12 @@ def _build_engineering_selection_panel(app):
     app.p3_table = _configure_table(QTableWidget())
     app.p3_table.setSelectionBehavior(QTableWidget.SelectRows)
     app.p3_table.setSelectionMode(QTableWidget.SingleSelection)
+    app.p3_table.setMinimumHeight(110)
+    app.p3_table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+    app.p3_table.setToolTip(
+        "Candidate comparison appears here after Request Candidates completes.")
     app.p3_table.itemSelectionChanged.connect(app._p3_on_candidate_selected)
-    v.addWidget(app.p3_table, 1)
+    v.addWidget(app.p3_table, 3)
 
     app.p3_detail = QLabel("")
     app.p3_detail.setWordWrap(True)
@@ -1900,7 +2001,11 @@ def _build_engineering_selection_panel(app):
     v.addWidget(_label("CONFIRMED SELECTIONS", "section"))
     app.p3_saved_table = _configure_table(QTableWidget())
     app.p3_saved_table.setWordWrap(False)
-    v.addWidget(app.p3_saved_table, 1)
+    app.p3_saved_table.setMinimumHeight(90)
+    app.p3_saved_table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+    app.p3_saved_table.setToolTip(
+        "Confirmed equipment selections for the loaded project.")
+    v.addWidget(app.p3_saved_table, 2)
 
     app.p3_status = QLabel("")
     app.p3_status.setWordWrap(True)
@@ -2340,6 +2445,35 @@ def _build_diffuser_page(app):
         "Diffuser Selection",
         "Choose the air diffuser for every system \u2014 size, throw, layout and noise")
 
+    app.diffuser_catalog_notice = QLabel(
+        "CATALOG EVIDENCE WARNING — Al-Andalosia tables are transcribed from third-party copies; the current controlled revision and original Intertek reports are not verified. The 4SCD 18×18 table prints AK=0.13 ft², an anomalous value withheld from numeric selection. AK=0.977/1.13 ft² belongs to 16-inch 4CCD round-neck rows; 18×18/21×21 are fit dimensions, not 4SCD sizes. The 4SCD 21×21 table prints AK=1.54 ft². The 3SCD table reports CFM/FPM and side-A flow but no side-B flow or numeric NC; a separate SCD3 dB(A) source is not mapped to it. Throw terminal-velocity basis remains incomplete. CCD return automatic selection is disabled because its CFM/AK basis is not verified. Legacy T50/L is a proxy only; terminal-velocity definitions conflict across copies. All results are preliminary pending manufacturer confirmation."
+    )
+    app.diffuser_catalog_notice.setObjectName("diffuserCatalogProvenanceNotice")
+    app.diffuser_catalog_notice.setWordWrap(True)
+    app.diffuser_catalog_notice.setStyleSheet("QLabel#diffuserCatalogProvenanceNotice {background: rgba(245,158,11,0.12); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45); border-radius: 6px; padding: 8px;}")
+    v.addWidget(app.diffuser_catalog_notice)
+
+    # The 2026 source bundle is staged for review but is deliberately not a
+    # live selector source. Keep this visible so users can distinguish the
+    # pending manufacturer dataset from the legacy operating points below.
+    app.diffuser_2026_status = QLabel(
+        "AL-ANDALOSIA 2026 DATASET — 423 source-transcribed operating points "
+        "are staged across SCD1/SCD2 supply and return, SCD3 variants, and "
+        "Round CCD. They are NOT connected to automatic selection: the original "
+        "archive checksum, remaining table transcription, supplier discrepancy "
+        "resolution, and family-specific engineering approval are still pending. "
+        "Current calculations continue to use the legacy catalog."
+    )
+    app.diffuser_2026_status.setObjectName("diffuser2026CatalogStatus")
+    app.diffuser_2026_status.setWordWrap(True)
+    app.diffuser_2026_status.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    app.diffuser_2026_status.setStyleSheet(
+        "QLabel#diffuser2026CatalogStatus {background: rgba(59,130,246,0.10); "
+        "color: #bfdbfe; border: 1px solid rgba(59,130,246,0.35); "
+        "border-radius: 6px; padding: 8px;}"
+    )
+    v.addWidget(app.diffuser_2026_status)
+
     # System selector strip
     top = QHBoxLayout()
     app.diff_sys_combo = QComboBox()
@@ -2460,7 +2594,7 @@ def _build_diffuser_page(app):
     app.diff_compare_btn = _btn(
         "Compare Candidates", "secondary",
         app._compare_diffuser_candidates,
-        "Compare airflow, neck velocity, pressure, NC, T50/L and Table 4 screening.")
+        "Compare airflow, neck velocity, pressure, acoustic result, legacy throw-proxy/L and Table 4 screening.")
     al.addWidget(app.diff_compare_btn)
     lv.addWidget(grp_app)
 
@@ -2625,7 +2759,7 @@ def _build_diffuser_page(app):
         f"border-radius:6px;padding:8px 10px;color:{C_TEXT};")
     rv.addWidget(app.diff_rationale_lbl)
 
-    rv.addWidget(_label("FLOOR-PLAN LAYOUT (T50 coverage shown)", "section"))
+    rv.addWidget(_label("FLOOR-PLAN LAYOUT (legacy throw-proxy coverage shown)", "section"))
     app.diff_canvas = DiffuserCanvas()
     rv.addWidget(app.diff_canvas, 1)
 
@@ -2633,7 +2767,11 @@ def _build_diffuser_page(app):
     app.diff_summary_table = _configure_table(QTableWidget(), stretch_last=True)
     rv.addWidget(app.diff_summary_table)
 
-    split.addWidget(right)
+    right_scroll = _scroll(right)
+    right_scroll.setObjectName("diffuserResultsScroll")
+    right_scroll.setMinimumWidth(0)
+    split.addWidget(right_scroll)
+    split.setChildrenCollapsible(False)
     split.setStretchFactor(0, 0)
     split.setStretchFactor(1, 1)
     split.setSizes([380, 1000])
@@ -2789,6 +2927,15 @@ def _generate_project_report(app):
 # ═══════════════════════════════════════════════════════════════
 #  REFRESH — keeps all derived UI in sync with backend state
 # ═══════════════════════════════════════════════════════════════
+def _restore_combo_text(combo, previous_text):
+    """Restore a combo selection by its stable text key after rebuilding items."""
+    index = combo.findText(previous_text) if previous_text else -1
+    if index >= 0:
+        combo.setCurrentIndex(index)
+    elif combo.count() > 0:
+        combo.setCurrentIndex(0)
+
+
 def refresh_shell(app):
     if not hasattr(app, "stack"):
         return  # shell not built yet (backend called early)
@@ -2855,30 +3002,41 @@ def refresh_shell(app):
         app.eq_title.setText("MANUAL REQUIREMENTS")
     _refresh_best(app)
 
-    # diffuser page — keep combo + summary in sync with cart
+    # diffuser page — preserve the selected system by stable key, not list index.
     if hasattr(app, "diff_sys_combo"):
-        prev = app.diff_sys_combo.currentIndex()
-        app.diff_sys_combo.blockSignals(True)
-        app.diff_sys_combo.clear()
-        for k in app.cart:
-            app.diff_sys_combo.addItem(k)
-        if 0 <= prev < app.diff_sys_combo.count():
-            app.diff_sys_combo.setCurrentIndex(prev)
-        elif app.diff_sys_combo.count() > 0:
-            app.diff_sys_combo.setCurrentIndex(0)
-        app.diff_sys_combo.blockSignals(False)
+        previous_name = app.diff_sys_combo.currentText()
+        was_blocked = app.diff_sys_combo.blockSignals(True)
+        try:
+            app.diff_sys_combo.clear()
+            for system_key in app.cart:
+                app.diff_sys_combo.addItem(system_key)
+            _restore_combo_text(app.diff_sys_combo, previous_name)
+        finally:
+            app.diff_sys_combo.blockSignals(was_blocked)
 
         if (app.diff_sys_combo.count() > 0
                 and hasattr(app, "_on_diffuser_sys_changed")):
             project_loading = getattr(app, "_project_loading", False)
             app._on_diffuser_sys_changed(recalculate=False)
-            if not project_loading:
+            if (not project_loading
+                    and not getattr(app, "_diffuser_calculation_pending", False)):
                 current_name = app.diff_sys_combo.currentText()
                 item = app.cart.get(current_name, {})
                 selection = item.get("diffuser_selection") or {}
+                # A persisted, signature-valid selection is already the
+                # authoritative result for this system. Merely opening or
+                # refreshing the tab must not launch a replacement calculation
+                # just because the in-memory candidate list is not populated.
+                # Candidate controls remain disabled until an explicit
+                # recalculation; a real input mismatch still recalculates.
                 if (not selection
                         or not _diffuser_selection_matches_inputs(app, item)):
                     app._on_diffuser_sys_changed(recalculate=True)
+        else:
+            clear_candidates = getattr(
+                app, "_clear_diffuser_candidate_choices", None)
+            if clear_candidates is not None:
+                clear_candidates()
 
         if hasattr(app, "diff_progress"):
             app.diff_progress.setText(diffuser_progress_text(

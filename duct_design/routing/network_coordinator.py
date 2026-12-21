@@ -1,9 +1,9 @@
-"""Coordinate deterministic, reservation-aware routing of a complete duct network.
+"""Coordinate deterministic, bounded global backtracking for duct networks.
 
-All geometry is two-dimensional and expressed in metres. The coordinator
-routes the main trunk first, then branches in stable ID order. Accepted ducts
-remain reservations for every later route; a connected segment receives only
-a small, width-aware opening around its shared junction endpoint.
+All geometry is two-dimensional and expressed in metres. Main-trunk segments
+retain supplied priority; branch order is searched globally within a bounded
+state budget. Accepted ducts remain reservations, with only a local,
+width-aware opening around an explicitly shared junction endpoint.
 """
 from __future__ import annotations
 
@@ -31,12 +31,19 @@ class NetworkCoordinatorOptions:
 
     routing: RoutingOptions = RoutingOptions()
     reservation_epsilon_m: float = 1e-6
+    max_backtracking_states: int = 1000
 
     def __post_init__(self) -> None:
         if not isinstance(self.routing, RoutingOptions):
             raise TypeError("routing must be a RoutingOptions instance.")
         if not isfinite(self.reservation_epsilon_m) or self.reservation_epsilon_m <= 0:
             raise ValueError("reservation_epsilon_m must be positive and finite.")
+        if (
+            isinstance(self.max_backtracking_states, bool)
+            or not isinstance(self.max_backtracking_states, int)
+            or self.max_backtracking_states <= 0
+        ):
+            raise ValueError("max_backtracking_states must be a positive integer.")
 
 
 @dataclass(frozen=True)
@@ -45,6 +52,7 @@ class NetworkRoutingResult:
 
     routes: tuple[RoutedSegment, ...]
     diagnostics: tuple[RoutingDiagnostic, ...]
+    explored_states: int = 0
 
     @property
     def is_complete(self) -> bool:
@@ -52,10 +60,10 @@ class NetworkRoutingResult:
 
     @property
     def failed_segment_ids(self) -> tuple[str, ...]:
-        return tuple(
+        return tuple(dict.fromkeys(
             item.element_id for item in self.diagnostics
             if item.element_id is not None
-        )
+        ))
 
 
 def _shared_endpoint(first: RouteSegment, second: RouteSegment) -> str | None:
@@ -222,12 +230,13 @@ def coordinate_duct_network(
     additional_obstacles_by_segment: Mapping[str, Sequence[RouteObstacle]] | None = None,
     options: NetworkCoordinatorOptions = NetworkCoordinatorOptions(),
 ) -> NetworkRoutingResult:
-    """Route the trunk first and route each branch around all accepted ducts.
+    """Find a complete deterministic route using bounded global branch backtracking.
 
-    Trunk IDs retain the supplied order. Other segments are processed in
-    lexical ID order, so input collection order cannot affect the result.
-    Connected routes are still reserved: only a local disk around their
-    explicitly shared endpoint is opened for the junction fitting.
+    Trunk IDs retain their supplied order and are routed first. Remaining
+    branches are explored with depth-first search. If a later branch cannot
+    be routed, earlier branch choices are released and alternative branch
+    orders are explored. The search is bounded; partial networks are never
+    returned as successful results.
     """
     if not isinstance(options, NetworkCoordinatorOptions):
         raise TypeError("options must be a NetworkCoordinatorOptions instance.")
@@ -243,35 +252,30 @@ def coordinate_duct_network(
         raise ValueError("main_trunk_segment_ids must not contain duplicates.")
     unknown_trunks = set(trunk_ids).difference(segment_by_id)
     if unknown_trunks:
-        raise ValueError(
-            f"Unknown main-trunk segment IDs: {sorted(unknown_trunks)!r}"
+        raise ValueError(f"Unknown main-trunk segment IDs: {sorted(unknown_trunks)!r}")
+    missing_node_diagnostics = tuple(
+        RoutingDiagnostic(
+            "NETWORK_NODE_MISSING",
+            "Segment references a node absent from the supplied network.",
+            segment.segment_id,
         )
+        for segment in segments
+        if segment.start_node_id not in node_by_id or segment.end_node_id not in node_by_id
+    )
+    if missing_node_diagnostics:
+        return NetworkRoutingResult((), missing_node_diagnostics)
 
-    ordered_ids = trunk_ids + tuple(sorted(set(segment_by_id).difference(trunk_ids)))
-    accepted: list[RoutedSegment] = []
-    diagnostics: list[RoutingDiagnostic] = []
-
-    for segment_id in ordered_ids:
+    branch_ids = tuple(sorted(set(segment_by_id).difference(trunk_ids)))
+    accepted_trunk: list[RoutedSegment] = []
+    for segment_id in trunk_ids:
         segment = segment_by_id[segment_id]
-        if segment.start_node_id not in node_by_id or segment.end_node_id not in node_by_id:
-            diagnostics.append(RoutingDiagnostic(
-                "NETWORK_NODE_MISSING",
-                "Segment references a node absent from the supplied network.",
-                segment_id,
-            ))
-            continue
-
         reservations = _reservation_obstacles(
-            accepted,
-            candidate=segment,
-            segment_by_id=segment_by_id,
-            node_by_id=node_by_id,
-            options=options,
+            accepted_trunk, candidate=segment, segment_by_id=segment_by_id,
+            node_by_id=node_by_id, options=options,
         )
         try:
             routed = route_duct_network(
-                nodes=nodes,
-                segments=(segment,),
+                nodes=nodes, segments=(segment,),
                 obstacles=(
                     tuple(obstacles)
                     + tuple((additional_obstacles_by_segment or {}).get(segment_id, ()))
@@ -280,27 +284,88 @@ def coordinate_duct_network(
                 options=options.routing,
             )
         except (TypeError, ValueError) as exc:
-            diagnostics.append(RoutingDiagnostic(
-                "NETWORK_SEGMENT_INVALID", str(exc), segment_id
+            return NetworkRoutingResult((), (
+                RoutingDiagnostic("NETWORK_SEGMENT_INVALID", str(exc), segment_id),
             ))
-            continue
-        if routed.diagnostics or not routed.routes:
-            diagnostics.extend(routed.diagnostics or (RoutingDiagnostic(
-                "NETWORK_ROUTE_FAILED",
-                "The segment router returned no route and no diagnostic.",
-                segment_id,
-            ),))
-            continue
-        accepted.extend(routed.routes)
+        if routed.diagnostics or len(routed.routes) != 1:
+            return NetworkRoutingResult(
+                (), routed.diagnostics or (RoutingDiagnostic(
+                    "NETWORK_ROUTE_FAILED",
+                    "The trunk router returned no route and no diagnostic.",
+                    segment_id,
+                ),),
+            )
+        accepted_trunk.extend(routed.routes)
 
-    diagnostics.extend(_validate_accepted_routes(
-        accepted,
-        segment_by_id,
-        node_by_id,
-        options=options,
-    ))
-    return NetworkRoutingResult(tuple(accepted), tuple(diagnostics))
+    explored_states = 0
+    limit_reached = False
+    last_failed_id: str | None = None
+    solution: tuple[RoutedSegment, ...] | None = None
 
+    def search(remaining: tuple[str, ...], accepted: tuple[RoutedSegment, ...]) -> bool:
+        nonlocal explored_states, limit_reached, last_failed_id, solution
+        if not remaining:
+            conflicts = _validate_accepted_routes(
+                accepted, segment_by_id, node_by_id, options=options,
+            )
+            if not conflicts:
+                solution = accepted
+                return True
+            last_failed_id = conflicts[-1].element_id
+            return False
+
+        for segment_id in remaining:
+            if explored_states >= options.max_backtracking_states:
+                limit_reached = True
+                return False
+            explored_states += 1
+            segment = segment_by_id[segment_id]
+            reservations = _reservation_obstacles(
+                accepted, candidate=segment, segment_by_id=segment_by_id,
+                node_by_id=node_by_id, options=options,
+            )
+            try:
+                routed = route_duct_network(
+                    nodes=nodes, segments=(segment,),
+                    obstacles=(
+                        tuple(obstacles)
+                        + tuple((additional_obstacles_by_segment or {}).get(segment_id, ()))
+                        + reservations
+                    ),
+                    options=options.routing,
+                )
+            except (TypeError, ValueError):
+                last_failed_id = segment_id
+                continue
+            if routed.diagnostics or len(routed.routes) != 1:
+                last_failed_id = segment_id
+                continue
+            next_remaining = tuple(item for item in remaining if item != segment_id)
+            if search(next_remaining, accepted + routed.routes):
+                return True
+            if limit_reached:
+                return False
+        return False
+
+    if search(branch_ids, tuple(accepted_trunk)):
+        return NetworkRoutingResult(solution or (), (), explored_states)
+    if limit_reached:
+        diagnostic = RoutingDiagnostic(
+            "NETWORK_BACKTRACKING_LIMIT",
+            "Global backtracking reached max_backtracking_states "
+            f"({options.max_backtracking_states}) before finding a complete "
+            "collision-free network. No partial routes were accepted.",
+            last_failed_id,
+        )
+    else:
+        diagnostic = RoutingDiagnostic(
+            "NETWORK_NO_GLOBAL_SOLUTION",
+            "No complete collision-free branch ordering was found after "
+            f"exploring {explored_states} routing states. No partial routes "
+            "were accepted.",
+            last_failed_id,
+        )
+    return NetworkRoutingResult((), (diagnostic,), explored_states)
 
 __all__ = [
     "NetworkCoordinatorOptions",

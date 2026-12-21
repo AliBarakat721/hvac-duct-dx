@@ -42,7 +42,7 @@ def _room_from_space(space, system: AirSystem, report_id: str | None) -> RoomEng
     supply = _value(space.cooling_load.airflow, "airflow", "m³/s", report_id)
     outdoor = _value(space.ventilation.outdoor_airflow, "airflow", "m³/s", report_id)
     sections = tuple(dict.fromkeys(filter(None, (getattr(item, "source_section", None) for item in (
-        space.area, space.cooling_load.total, space.cooling_load.airflow, space.heating_load.total)))))
+        space.area, space.cooling_load.total, space.cooling_load.sensible, space.cooling_load.airflow, space.heating_load.total)))))
     return RoomEngineering(
         room_id=space.space_id, room_name=space.space_name, system_id=system.system_id,
         zone_id=space.zone_id, area_m2=area,
@@ -59,14 +59,15 @@ def _room_from_space(space, system: AirSystem, report_id: str | None) -> RoomEng
 
 def _room_from_zone(zone, system: AirSystem, report_id: str | None) -> RoomEngineering:
     total = _value(zone.cooling_load.total, "load", "W", report_id)
+    sensible = _value(zone.cooling_load.sensible, "load", "W", report_id)
     supply = _value(zone.cooling_load.airflow, "airflow", "m³/s", report_id)
     heating = _value(zone.heating_load.total, "load", "W", report_id)
     area = _value(zone.area, "area", "m²", report_id)
     return RoomEngineering(room_id=zone.zone_id, room_name=zone.zone_name, system_id=system.system_id,
         zone_id=zone.zone_id, area_m2=area,
-        loads=RoomLoads(total_cooling_w=total, heating_w=heating),
+        loads=RoomLoads(total_cooling_w=total, sensible_cooling_w=sensible, heating_w=heating),
         airflow=RoomAirflow(supply_m3_s=supply), source_report=report_id,
-        source_sections=tuple(filter(None, (getattr(zone.area, "source_section", None), getattr(zone.cooling_load.total, "source_section", None)))),
+        source_sections=tuple(filter(None, (getattr(zone.area, "source_section", None), getattr(zone.cooling_load.total, "source_section", None), getattr(zone.cooling_load.sensible, "source_section", None)))),
         extraction_metadata={"hap_zone_id": zone.zone_id,
             "original_room_name": zone.zone_name})
 

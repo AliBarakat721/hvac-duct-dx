@@ -37,6 +37,7 @@ from duct_design.orchestrator import (
     EngineeringCalculationResult,
     EngineeringOrchestrator,
     FanBoundaryInput,
+    to_primitive,
 )
 from integration.airflow_allocation import (
     AirflowAllocationRecord,
@@ -356,6 +357,20 @@ def run_room_diffuser_selection(
         }
         confirmed_selection_id = allocation.confirmed_selection_id
 
+    room_dimensions_m = None
+    mounting_height_m = None
+    if canonical_room is not None:
+        room_points = tuple(canonical_room.exterior_polygon_m)
+        if room_points:
+            room_x = [point[0] for point in room_points]
+            room_y = [point[1] for point in room_points]
+            mounting_height_m = canonical_room.ceiling_height_m
+            room_dimensions_m = (
+                max(room_x) - min(room_x),
+                max(room_y) - min(room_y),
+                mounting_height_m,
+            )
+
     effective_qty = max(quantity, len(placement_ids)) if placement_ids else quantity
     request = request_from_equipment(
         room_id=room_id,
@@ -380,6 +395,11 @@ def run_room_diffuser_selection(
             "allocated_room_airflow_cfm": allocated_cfm,
             "airflow_source": allocation.allocation_source,
             "placement_ids": list(placement_ids),
+            "room_dimensions_m": list(room_dimensions_m) if room_dimensions_m else None,
+            "mounting_height_m": mounting_height_m,
+            "room_geometry_revision": (
+                canonical_room.geometry_revision if canonical_room is not None else None
+            ),
         },
     )
     service = diffuser_service or DiffuserSelectionService()
@@ -389,6 +409,26 @@ def run_room_diffuser_selection(
         project_key=ctx.project_key,
         expected_system_id=system_id,
     )
+    if result.selected:
+        from air_distribution.selection import evaluate_selected_diffuser_screening
+
+        screening = evaluate_selected_diffuser_screening(
+            result.candidate,
+            airflow_per_diffuser_cfm=float(result.airflow_per_diffuser_cfm or 0.0),
+            quantity=result.quantity,
+            room_dimensions_m=room_dimensions_m,
+            mounting_height_m=mounting_height_m,
+        )
+        candidate = dict(result.candidate)
+        candidate["air_distribution_screening"] = screening
+        result = replace(
+            result,
+            candidate=candidate,
+            result_fingerprint=fingerprint({
+                "catalog_result_fingerprint": result.result_fingerprint,
+                "air_distribution_screening": screening,
+            }),
+        )
     if not result.selected:
         raise DuctNetworkIntegrationError(
             f"Diffuser selection failed for room {room_id!r}: "
@@ -705,6 +745,7 @@ def run_integrated_duct_network(
     *,
     system_id: str,
     fittings: tuple[FittingInput, ...] = (),
+    routed_cad_package: Any | None = None,
     fan_boundary: FanBoundaryInput = FanBoundaryInput(),
     allocations: Sequence[AirflowAllocationRecord] = (),
     diffuser_results_by_room: Mapping[str, RoomDiffuserIntegrationResult] = (),
@@ -717,6 +758,28 @@ def run_integrated_duct_network(
     """Validate project relationships, domain ownership, and run authoritative engines."""
     if not isinstance(network, DuctNetwork):
         raise DuctNetworkIntegrationError("A typed DuctNetwork is required.")
+
+    if routed_cad_package is not None:
+        if fittings:
+            raise DuctNetworkIntegrationError(
+                "Pass either explicit fittings or routed_cad_package, not both; refusing duplicate fitting inputs."
+            )
+        try:
+            network_resolver = getattr(routed_cad_package, "fitting_inputs_for_network", None)
+            resolved_fittings = (
+                network_resolver(network.network_id)
+                if callable(network_resolver)
+                else routed_cad_package.fitting_inputs
+            )
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise DuctNetworkIntegrationError(
+                f"Routed CAD fitting schedule is not fully resolved: {exc}"
+            ) from exc
+        if not isinstance(resolved_fittings, tuple):
+            raise DuctNetworkIntegrationError(
+                "Routed CAD package fitting_inputs must provide an immutable tuple."
+            )
+        fittings = resolved_fittings
 
     net_type = NetworkType(network.network_type)
     topo_report = validate_network(network)
@@ -811,6 +874,13 @@ def run_integrated_duct_network(
         "system_id": system_id,
         "mapped_room_ids": list(mapped_rooms_tuple),
         "terminal_mappings": terminal_mapping_records,
+        # Persist the exact engineering inputs so a later P4 recalculation is
+        # reproducible and cannot silently fall back to defaults or lose fittings.
+        "calculation_inputs": {
+            "options": to_primitive(options),
+            "fittings": to_primitive(fittings),
+            "fan_boundary": to_primitive(fan_boundary),
+        },
     }
 
     if net_type is NetworkType.SUPPLY:

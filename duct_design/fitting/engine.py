@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from dataclasses import replace
 
 from ..engine import CFM_TO_M3_S, IN_TO_M, PA_PER_IN_WG
+from ..air_density import validate_air_density
 from .models import (
     CoefficientSource,
     CoefficientValidity,
@@ -112,6 +113,12 @@ def _reference_velocity_fpm(fitting: FittingInput) -> float:
         if not _nonnegative(fitting.reference_velocity_fpm):
             raise FittingCalculationError(
                 "Explicit reference velocity must be finite and non-negative."
+            )
+        if reference is not ReferenceVelocity.USER_DEFINED:
+            raise FittingCalculationError(
+                "Explicit reference_velocity_fpm is only valid when the coefficient "
+                "reference basis is USER_DEFINED; INLET/OUTLET/BRANCH bases must be "
+                "derived from their matching geometry and airflow."
             )
         return float(fitting.reference_velocity_fpm)
     if reference is ReferenceVelocity.USER_DEFINED:
@@ -229,6 +236,52 @@ def validate_coefficient(coefficient: FittingCoefficient) -> None:
         CoefficientValidity(coefficient.validity)
     except (TypeError, ValueError) as exc:
         raise FittingCalculationError("Fitting coefficient metadata is invalid.") from exc
+    if coefficient.source_version is not None and (
+        not isinstance(coefficient.source_version, str)
+        or not coefficient.source_version.strip()
+    ):
+        raise FittingCalculationError("Coefficient source_version must be non-empty when supplied.")
+    if coefficient.source_database_sha256 is not None:
+        digest = coefficient.source_database_sha256
+        if (
+            not isinstance(digest, str)
+            or len(digest) != 64
+            or any(character not in "0123456789abcdefABCDEF" for character in digest)
+        ):
+            raise FittingCalculationError(
+                "Coefficient source_database_sha256 must be a 64-character hexadecimal digest."
+            )
+    if coefficient.evaluation_unit_system not in (None, "IP", "SI"):
+        raise FittingCalculationError("Coefficient evaluation_unit_system must be IP or SI.")
+    for field_name, numeric_values in (
+        ("evaluation_inputs", True),
+        ("evaluation_outputs", True),
+        ("evaluation_input_units", False),
+        ("evaluation_output_units", False),
+    ):
+        records = getattr(coefficient, field_name)
+        if not isinstance(records, (tuple, list)):
+            raise FittingCalculationError(f"Coefficient {field_name} must be a sequence of pairs.")
+        seen_names: set[str] = set()
+        for pair in records:
+            if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+                raise FittingCalculationError(
+                    f"Coefficient {field_name} must contain name/value pairs."
+                )
+            name, value = pair
+            if not isinstance(name, str) or not name.strip() or name in seen_names:
+                raise FittingCalculationError(
+                    f"Coefficient {field_name} contains an invalid or duplicate variable name."
+                )
+            seen_names.add(name)
+            if numeric_values and not _number(value):
+                raise FittingCalculationError(
+                    f"Coefficient {field_name} values must be finite numbers."
+                )
+            if not numeric_values and value is not None and not isinstance(value, str):
+                raise FittingCalculationError(
+                    f"Coefficient {field_name} units must be strings or None."
+                )
     for label, value in (
         ("minimum Reynolds number", coefficient.reynolds_min),
         ("maximum Reynolds number", coefficient.reynolds_max),
@@ -568,11 +621,13 @@ def calculate_fitting_loss(fitting: FittingInput) -> FittingLossResult:
         raise FittingCalculationError("Fitting segment ID must be non-empty.")
     if not _nonnegative(fitting.airflow_cfm):
         raise FittingCalculationError("Fitting airflow must be finite and non-negative.")
-    if not _positive(fitting.air_density_kg_m3):
-        raise FittingCalculationError("Air density must be finite and positive.")
+    try:
+        canonical_density = validate_air_density(fitting.air_density_kg_m3, fitting.air_density_unit)
+    except ValueError as exc:
+        raise FittingCalculationError(f"Invalid air density: {exc}") from exc
+    fitting = replace(fitting, air_density_kg_m3=canonical_density, air_density_unit="kg/m3")
     expected_units = {
         "airflow_unit": "CFM",
-        "air_density_unit": "kg/m3",
         "geometry_unit": "in",
         "reference_velocity_unit": "FPM",
         "air_dynamic_viscosity_unit": "Pa.s",
@@ -597,6 +652,11 @@ def calculate_fitting_loss(fitting: FittingInput) -> FittingLossResult:
     )
     if applicability.status is FittingApplicabilityStatus.NOT_APPLICABLE:
         raise FittingCalculationError("; ".join(applicability.reasons))
+    if applicability.status is FittingApplicabilityStatus.INSUFFICIENT_DATA:
+        raise FittingCalculationError(
+            "Fitting coefficient applicability cannot be established with the supplied "
+            "engineering inputs: " + "; ".join(applicability.reasons)
+        )
     velocity_m_s = velocity_fpm * FPM_TO_M_S
     dynamic_pa = 0.5 * fitting.air_density_kg_m3 * velocity_m_s**2
     pressure_pa = fitting.coefficient.k * dynamic_pa

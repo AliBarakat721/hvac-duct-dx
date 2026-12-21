@@ -58,3 +58,13 @@ ruff check duct_design/routing duct_design/cad/qt_page.py integration/project_ca
 ```
 
 Run the full GitHub Actions matrix on the exact final PR head before any merge. The package-level validation regressions cover width mismatch, stale length metadata, disconnected shared-node endpoints, and non-orthogonal geometry.
+
+
+## Additional capabilities retained from current main
+
+- An ASHRAE fitting review dialog for the source-pinned CR3-1 no-turning-vane rectangular 90° elbow rule. It requires project air density, per-fitting measured centerline radius, and explicit confirmation that radius comes from the actual fitting detail; the resolver calculates RR from measured radius and routed inlet width.
+- A resolver-aware preview showing topology status separately from ASHRAE status, source key, K, local pressure loss, and the reason a fitting remains unresolved. The fitting-schedule CSV carries the same resolution evidence.
+- A network-scoped **Apply fitting losses to P4** action. It is enabled only when every fitting in the selected network has a resolved input; it recalculates through the canonical P4 application service. Applying results invalidates the route package so a fresh snapshot/routing cycle is required before further use.
+- Bounded global branch-order backtracking within each P4 network: if a later branch cannot be routed, accepted branch reservations are released and alternative branch orders are explored deterministically. The default budget is 1,000 routing states; exhaustion and no-solution outcomes are explicit diagnostics, and partial route sets are not accepted.
+
+The tee schedule deliberately does not infer run/branch orientation from airflow magnitude. Tee dimensions remain unresolved until physical port roles are explicit. The limited CR3-1 elbow workflow does not generalize to tees, transitions, reducers, dampers, or other fitting families.

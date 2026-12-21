@@ -1,10 +1,15 @@
-"""Al-Andalosia catalog tables from diffuser.pdf.
+"""Al-Andalosia catalog tables transcribed from public catalogue reproductions.
 Circular supply/return performance is on printed pp.6-7, 4SCD on p.11,
 and 3SCD on p.14. The calculator arrays remain a legacy representation;
 see diffuser_catalog_records.py for source-traceable normalized records.
-Square diffusers: band 0=<=20, 1=<=30, 2=<=40, 3=>40 NC (catalog colour code, 8 dB room attenuation).
-The printed 18x18 square AK differs from the stored metadata value; AK is not
-used in diffuser calculations, which use geometric face area."""
+Square 4SCD NC colour bands are transcribed from a catalogue copy; the
+room-attenuation note appears to specify 10 dB, but provenance is unconfirmed.
+The 4SCD and 3SCD tables print AK=0.13 ft² for 18x18, an anomalous value
+withheld from normalized numeric records. 0.977/1.13 ft² belong to 16-inch
+4CCD round-neck rows; 18×18/21×21 are fit dimensions, not square diffuser sizes.
+The 3SCD table (p.14) reports CFM/FPM and side-A CFM, but no side-B CFM or
+numeric NC. A separate SCD3/AND-GI-SCD3 source has a dB(A) column and is not
+mapped to this 3SCD table. Throw terminal-velocity definitions remain unresolved."""
 CEILING_TABLE = {8: (800, 20), 10: (2000, 26), 12: (3000, 30),
                  14: (5000, 30), 16: (6400, 30)}
 VEL8=[200, 300, 400, 500, 600, 700, 800, 900]
@@ -39,7 +44,6 @@ SQUARE={6: {'area': 0.25,
       'tha': [(3, 6), (4, 8), (6, 11), (7, 13), (8, 16), (10, 19), (11, 21), (13, 25)],
       'thb': [(3, 5), (4, 7), (5, 9), (6, 11), (7, 14), (8, 16), (10, 19), (11, 21)]},
  18: {'area': 2.25,
-      'AK': 1.13,
       'band3': [0, 1, 1, 2, 2, 3, 3, 3],
       'band4': [0, 1, 1, 2, 2, 3, 3, 3],
       'cfm': [450, 675, 900, 1125, 1350, 1575, 1800, 2025],
@@ -142,8 +146,10 @@ CCD={6: {'area': 0.196,
              (46, 52),
              (51, 58)]}}
 
-# Return round ceiling diffuser catalogue (p.7). The "<20" catalogue entries
-# are represented as 19 for numeric limit checks and formatted as "<20".
+# Return round ceiling diffuser catalogue (p.7). The "<20" values are encoded
+# as 19 only for legacy compatibility; 19 is a sentinel, not a measured NC 19.
+# The normalized audit records map this sentinel to nc_numeric=None. Do not use
+# the legacy sentinel as an exact acoustic value in new selection logic.
 RETURN_VELOCITY_FPM = [300, 400, 500, 600, 700, 800, 1000, 1200, 1400, 1600]
 RETURN_CCD = {
     6: {

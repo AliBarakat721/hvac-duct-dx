@@ -162,6 +162,8 @@ def test_export_dxf_report_rebuilds_known_blocks_in_target_units(
         1.7 * metres_to_units, abs=0.001)
     assert sum(d.code == "symbol_block_recreated" for d in result.diagnostics) == 3
     assert not any(d.code == "block_reference_only" for d in result.diagnostics)
+    assert any(entity.dxftype() == "TEXT" and "PRELIMINARY" in entity.dxf.text
+               for entity in doc.modelspace())
 
 
 def test_known_symbol_name_catalog_is_constrained():

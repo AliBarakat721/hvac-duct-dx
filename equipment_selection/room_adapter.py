@@ -146,6 +146,21 @@ def room_engineering_to_input(
         design_outdoor_db_c=outdoor_db_c,
         application=application,
         source=source,
+        value_states={
+            "total": "extracted" if total is not None else "missing",
+            "sensible": "extracted" if sensible is not None else "missing",
+            "heating": "extracted" if heating is not None else "missing",
+            "airflow": "extracted" if airflow is not None else "missing",
+        },
+        value_raw={
+            "total": getattr(_load_value(room, "total_cooling_w"), "raw_value", None),
+            "sensible": getattr(_load_value(room, "sensible_cooling_w"), "raw_value", None),
+            "heating": getattr(_load_value(room, "heating_w"), "raw_value", None),
+            "airflow": getattr(_airflow_value(room, "supply_m3_s"), "raw_value", None),
+        },
+        value_units={
+            "total": "W", "sensible": "W", "heating": "W", "airflow": "m³/s",
+        },
     )
 
 

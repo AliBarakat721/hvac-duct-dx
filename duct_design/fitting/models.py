@@ -8,6 +8,7 @@ from enum import StrEnum
 class FittingType(StrEnum):
     ELBOW_90_RECTANGULAR = "ELBOW_90_RECTANGULAR"
     ELBOW_45_RECTANGULAR = "ELBOW_45_RECTANGULAR"
+    ELBOW_45_ROUND = "ELBOW_45_ROUND"
     ELBOW_RECTANGULAR_TURNING_VANES = "ELBOW_RECTANGULAR_TURNING_VANES"
     ELBOW_RECTANGULAR_NO_TURNING_VANES = "ELBOW_RECTANGULAR_NO_TURNING_VANES"
     ELBOW_ROUND = "ELBOW_ROUND"
@@ -45,6 +46,7 @@ class CoefficientSource(StrEnum):
     MANUFACTURER = "MANUFACTURER"
     VERIFIED_REFERENCE = "VERIFIED_REFERENCE"
     ESTIMATE = "ESTIMATE"
+    CATALOG_REFERENCE = "CATALOG_REFERENCE"
 
 
 class CoefficientValidity(StrEnum):
@@ -81,7 +83,7 @@ class FittingInteractionStatus(StrEnum):
 
 @dataclass(frozen=True)
 class FittingGeometry:
-    """Optional geometry used to derive the selected reference velocity."""
+    """Optional fitting geometry; all dimensions are inches and angles are degrees."""
 
     inlet_width_in: float | None = None
     inlet_height_in: float | None = None
@@ -101,7 +103,11 @@ class FittingGeometry:
 
 @dataclass(frozen=True)
 class FittingCoefficient:
-    """A coefficient with explicit provenance and applicability metadata."""
+    """A coefficient with provenance, applicability limits, and source evaluation evidence.
+
+    ASHRAE-backed coefficients retain their source version, evaluated inputs/outputs,
+    unit system, and units so the coefficient can be audited after project reload.
+    """
 
     coefficient_id: str
     fitting_type: FittingType
@@ -139,10 +145,24 @@ class FittingCoefficient:
     reference_height_max_in: float | None = None
     reference_diameter_min_in: float | None = None
     reference_diameter_max_in: float | None = None
+    source_version: str | None = None
+    source_database_sha256: str | None = None
+    evaluation_unit_system: str | None = None
+    evaluation_inputs: tuple[tuple[str, float], ...] = ()
+    evaluation_input_units: tuple[tuple[str, str | None], ...] = ()
+    evaluation_outputs: tuple[tuple[str, float], ...] = ()
+    evaluation_output_units: tuple[tuple[str, str | None], ...] = ()
 
 
 @dataclass(frozen=True)
 class FittingInput:
+    """One typed fitting assigned to a canonical network segment.
+
+    Airflow is CFM, density is kg/m³, geometry is inches, and reference velocity
+    is FPM. The orchestrator replaces the stored airflow with the calculated
+    airflow of segment_id on every network calculation.
+    """
+
     fitting_id: str
     segment_id: str
     fitting_type: FittingType

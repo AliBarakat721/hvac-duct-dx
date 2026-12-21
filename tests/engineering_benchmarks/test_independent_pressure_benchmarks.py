@@ -7,6 +7,7 @@ not model or source-data uncertainty.
 """
 import pytest
 
+import duct_design.engine as duct_engine
 from duct_design import (
     BoundaryClassification,
     CoefficientSource,
@@ -29,7 +30,7 @@ from duct_design import (
 )
 
 
-def test_rectangular_duct_darcy_weisbach_benchmark():
+def test_rectangular_duct_darcy_weisbach_benchmark(monkeypatch):
     """B-DUCT-01: 800 CFM through 12x8 in, 100 ft, K=0.5.
 
     Source basis: ideal-gas density and Sutherland viscosity at 20 C and
@@ -38,6 +39,20 @@ def test_rectangular_duct_darcy_weisbach_benchmark():
     An independent Newton solve of Colebrook gives f=0.019149559879 and
     straight/fitting losses of 0.224414320790/0.044910169670 in.w.g.
     """
+    class FormulaOnlyCatalog:
+        def get_air_properties(self, *_args, **_kwargs):
+            return None
+
+        def get_air_viscosity(self, *_args, **_kwargs):
+            return None
+
+        def get_conversion_factor(self, _name):
+            return None
+
+    # Keep this independent arithmetic benchmark isolated from the runtime
+    # reference catalog so it continues to verify the formula fallback.
+    monkeypatch.setattr(duct_engine, "_DUCT_CATALOG", FormulaOnlyCatalog())
+
     result = evaluate_rectangular_duct(
         DuctSegmentInput("B-DUCT-01", airflow_cfm=800, length_ft=100, fitting_k=0.5),
         width_in=12,

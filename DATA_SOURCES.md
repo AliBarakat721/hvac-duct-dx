@@ -21,6 +21,12 @@ to those sources.
 - `extracted/smacna_duct_design.txt` and `extracted/catalog_diffuser.txt` are
   cited by engineering documentation. `extracted/slices/ashrae_ch57.txt` is
   named as the source for catalog data in `catalog_data.py`.
+- The user-supplied ASHRAE Duct Fitting Database v4.0.0 (`ashrae_duct.sqlite`,
+  accompanying `.TBL`/drawing archive, and exported CSV tables) is accessed
+  through `duct_design.fitting.database`. It is installed locally by
+  `scripts/install_ashrae_fitting_db.py` and is not committed until its source
+  redistribution rights are confirmed. The normalized SQLite file is the
+  runtime input; exported CSV files are not separately loaded.
 
 Unreferenced extracted text files and unused CADViewer screenshot assets were
 removed after checking tracked code, tests, package configuration, manifests,

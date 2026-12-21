@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "nist-sp811-b9",
+      "title": "NIST Guide to the SI, Appendix B.9",
+      "url": "https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b9",
+      "purpose": "Published mass-density conversion factors; displayed precision is retained.",
+      "retrieved": "2026-12-11",
+      "license_note": "Minimal factual conversion table with attribution; not a copied NIST page."
+    },
+    {
+      "id": "ucum-2.2",
+      "title": "Unified Code for Units of Measure (UCUM)",
+      "url": "https://github.com/ucum-org/ucum/blob/main/ucum-source.xml",
+      "version": "2.2",
+      "published": "2024-06-17",
+      "purpose": "Unmodified source reference for unit codes and semantics.",
+      "license_note": "Redistribution permitted without charge only if source file is not modified. See https://ucum.org/license."
+    },
+    {
+      "id": "coolprop-humid-air",
+      "title": "CoolProp Humid Air Properties",
+      "url": "https://coolprop.org/fluid_properties/HumidAir.html",
+      "purpose": "Optional psychrometric property calculations; not a unit-conversion source.",
+      "license": "MIT",
+      "license_url": "https://github.com/CoolProp/CoolProp/blob/master/LICENSE"
+    }
+  ]
+}

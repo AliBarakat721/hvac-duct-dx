@@ -62,3 +62,15 @@ def test_legacy_parser_marks_warning_only_imports_without_invalidating_them():
 
     assert result["validation_status"] == "VALID_WITH_WARNINGS"
     assert not result["critical_errors"]
+
+
+def test_legacy_adapter_keeps_missing_measurements_as_none():
+    from hap.models import AirSystem
+
+    system = AirSystem(system_id="MISSING", system_name="MISSING")
+    legacy = to_legacy_system(system)
+    assert legacy["total_btu"] is None
+    assert legacy["sensible_btu"] is None
+    assert legacy["cfm"] is None
+    assert legacy["heating_btu"] is None
+    assert legacy["floor_area_ft2"] is None

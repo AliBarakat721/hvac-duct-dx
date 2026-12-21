@@ -37,6 +37,9 @@ Thumbs.db
 *.sqlite-shm
 *.sqlite-wal
 *.db
+# User-supplied ASHRAE reference database: keep local until redistribution rights are confirmed.
+/data/ashrae_duct.sqlite
+*.installing
 _archive/
 # Unreferenced extracted source text removed after repository-wide reference audit.
 /extracted/ashrae_applications.txt

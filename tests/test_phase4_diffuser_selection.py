@@ -202,3 +202,41 @@ def test_interpolated_nc_uses_worse_verified_bracket_endpoint_for_limit():
     ))
     assert accepted.status is DiffuserSelectionStatus.SELECTED
     assert accepted.nc_numeric == pytest.approx(25.0)
+
+
+def test_explicit_empty_project_room_registry_fails_closed():
+    from integration.project_room_service import ProjectRoomService
+
+    registry = ProjectRoomService()
+    request = DiffuserSelectionRequest(
+        room_id="UNREGISTERED",
+        equipment_id="AHU-1",
+        room_airflow_cfm=400.0,
+        equipment_airflow_cfm=995.0,
+        family="CCD-supply",
+    )
+
+    with pytest.raises(KeyError, match="Unknown canonical room ID"):
+        DiffuserSelectionService().select(request, room_registry=registry)
+
+
+@pytest.mark.parametrize("overrides, expected", [
+    ({"tolerance_cfm": float("nan")}, "airflow tolerance"),
+    ({"max_nc": float("inf")}, "maximum NC"),
+    ({"max_pressure_drop_inwg": -0.1}, "maximum pressure drop"),
+    ({"required_throw_ft": float("nan")}, "required throw"),
+    ({"quantity": True}, "quantity bounds"),
+    ({"quantity": 1.5}, "quantity bounds"),
+    ({"max_quantity": 0}, "quantity bounds"),
+    ({"diffuser_type": "supply/return"}, "diffuser_type"),
+    ({"metadata": None}, "metadata"),
+])
+def test_invalid_request_fields_are_rejected_without_raising(overrides, expected):
+    request = DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=995, **overrides,
+    )
+    result = DiffuserSelectionService().select(request)
+
+    assert result.status is DiffuserSelectionStatus.INVALID_REQUEST
+    assert any(expected in reason for reason in result.rejection_reasons)

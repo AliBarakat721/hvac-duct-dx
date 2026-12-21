@@ -8,6 +8,7 @@ status. It deliberately does not treat absent vendor values as measured data.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Iterable
 
 import catalog_data as _data
@@ -24,10 +25,10 @@ class DiffuserOperatingPoint:
     neck_shape: str
     neck_size: str
     throw_direction: str
-    airflow_cfm: float
+    airflow_cfm: float | None
     calculator_airflow_cfm: float | None
     neck_velocity_fpm: float
-    total_pressure_inwg: float
+    total_pressure_inwg: float | None
     throw_min_ft: float | None
     throw_max_ft: float | None
     nc_label: str
@@ -40,6 +41,12 @@ class DiffuserOperatingPoint:
     directional_flow_cfm_each: float | None = None
     catalog_ak_raw_ft2: float | None = None
     calculator_ak_ft2: float | None = None
+    airflow_basis: str = "catalog_table_reported"
+    pressure_basis: str = "total"
+    static_pressure_signed_inwg: float | None = None
+    static_pressure_magnitude_inwg: float | None = None
+    static_pressure_sign_convention: str | None = None
+    static_pressure_basis_verified: bool = False
 
 
 @dataclass(frozen=True)
@@ -85,8 +92,10 @@ class CeilingSelectionLimit:
     notes: str
 
 
-# Page 11's 4SCD table explicitly lists airflow per outlet side. These are
-# transcribed values; total-vs-side flow has small catalog rounding differences.
+# Page 11's 4SCD table lists airflow per outlet side. The 15x15/500-FPM
+# text extraction reads 159 CFM, while the 780-CFM total divided by four sides
+# gives 195 CFM. The stored 195 is a reconciliation candidate, not visually
+# confirmed from the source page; the operating-point note preserves this issue.
 _4SCD_SIDE_CFM = {
     6: (13, 19, 25, 32, 38, 44, 50, 57),
     9: (28, 42, 56, 70, 84, 98, 112, 126),
@@ -110,10 +119,29 @@ _SQUARE_VENDOR_CFM = {
     24: (800, 1200, 1600, 2000, 2400, 2800, 3200, 3600),
 }
 
-# AK values from the printed 4SCD table. The 18x18 entry visibly reads 0.13;
-# that anomalous raw value is preserved rather than silently changed to 1.13.
-_SQUARE_AK_RAW_FT2 = {6: 0.13, 9: 0.28, 12: 0.50, 15: 0.79,
-                      18: 0.13, 21: 1.54, 24: 2.00}
+# Evidence-B transcriptions from the independent 4SCD (p.11) and 3SCD (p.14)
+# square-diffuser tables. Both print the same size AK sequence. The 18x18
+# entry (0.13 ft²) is anomalous and is withheld from numeric records.
+# Values 0.977/1.13 belong to 16-inch 4CCD round-neck rows on pp.24-25; their
+# "fits on square neck" values are not 4SCD/3SCD square diffuser sizes.
+# No AK value in these third-party reproductions is manufacturer-confirmed.
+_SQUARE_AK_RAW_FT2: dict[int, float] = {
+    6: 0.13, 9: 0.28, 12: 0.50, 15: 0.79,
+    21: 1.54, 24: 2.00,
+}
+_3SCD_AK_RAW_FT2: dict[int, float] = {
+    6: 0.13, 9: 0.28, 12: 0.50, 15: 0.79,
+    21: 1.54, 24: 2.00,
+}
+_3SCD_SIDE_A_CFM = {
+    6: (19, 28, 38, 47, 56, 66, 75, 85),
+    9: (42, 63, 84, 105, 126, 147, 168, 189),
+    12: (75, 113, 150, 188, 225, 263, 300, 338),
+    15: (117, 175, 235, 293, 350, 410, 469, 527),
+    18: (169, 253, 338, 422, 506, 591, 675, 760),
+    21: (230, 345, 459, 574, 689, 804, 919, 1033),
+    24: (300, 450, 600, 750, 900, 1050, 1200, 1350),
+}
 
 _THROW_NOTE = (
     "Vendor throw endpoint/terminal-velocity definitions are inconsistent; "
@@ -170,16 +198,25 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                 face_shape="circular", face_size=f'{size} in diameter',
                 neck_shape="circular", neck_size=f'{size} in diameter',
                 throw_direction="return-no-throw-data",
-                airflow_cfm=float(_data.CCD[size]["cfm"][index]),
-                calculator_airflow_cfm=float(_data.CCD[size]["cfm"][index]),
+                # p.7 has no CFM or verified AK column. Neck area is not AK;
+                # do not derive airflow from gross area × velocity.
+                airflow_cfm=None,
+                calculator_airflow_cfm=None,
                 neck_velocity_fpm=float(velocity),
-                total_pressure_inwg=float(row["pt"][index]),
+                total_pressure_inwg=None,
                 throw_min_ft=None, throw_max_ft=None,
                 nc_label=nc_label, nc_numeric=nc_numeric,
                 sound_power_lwa_db_a=None,
-                acoustic_basis="Catalog NC column; room attenuation basis unresolved",
+                acoustic_basis="Return NC table; room attenuation basis requires source confirmation",
+                pressure_basis="static",
+                static_pressure_signed_inwg=-float(row["pt"][index]),
+                static_pressure_magnitude_inwg=float(row["pt"][index]),
+                static_pressure_sign_convention="negative_gauge_magnitude",
+                static_pressure_basis_verified=False,
                 printed_page=7, verification_status="transcribed_needs_vendor_confirmation",
-                notes="Return table does not provide throw. Airflow is calculated from tabulated neck area and velocity.",
+                notes=("Return table provides no throw or printed CFM column. Airflow is unavailable "
+                       "because the required effective-area/AK basis is not established."),
+                airflow_basis="not_published_no_verified_ak",
             ))
 
     # Square/rectangular ceiling-diffuser performance tables use shared velocity
@@ -204,15 +241,39 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                     side_flow = (
                         float(_4SCD_SIDE_CFM[size][index])
                         if family == "4SCD" and size in _4SCD_SIDE_CFM
+                        else float(_3SCD_SIDE_A_CFM[size][index])
+                        if family == "3SCD" and direction == "a" and size in _3SCD_SIDE_A_CFM
                         else None
                     )
                     band = int(row[band_key][index])
-                    nc_label = ("≤20", "≤30", "≤40", ">40")[band]
+                    nc_label = (
+                        "Not published (no numeric NC in this 3SCD table)"
+                        if family == "3SCD" else ("≤20", "≤30", "≤40", ">40")[band]
+                    )
                     note = _SQUARE_ACOUSTIC_NOTE + " " + _THROW_NOTE
                     if side_flow is None and family == "4SCD":
                         note += " Per-side airflow was not transcribed for this size."
                     if family == "3SCD":
-                        note += " Directional airflow by side is not available in the current data model."
+                        note += (
+                            " Side-A per-side CFM is printed in the 3SCD table; "
+                            "side-B per-side CFM is not published. The separate "
+                            "SCD3/AND-GI-SCD3 dB(A) source has no established "
+                            "product-code/revision crosswalk to this 3SCD table "
+                            "and is not mapped to NC."
+                        )
+                    if family == "4SCD" and size == 15 and velocity == 500:
+                        note += (
+                            " The available text extraction reads 159 CFM per side "
+                            "at 500 FPM, while 780 CFM total / 4 sides implies 195; "
+                            "the stored 195 is reconciled but not visually confirmed."
+                        )
+                    if family in {"3SCD", "4SCD"} and size == 18:
+                        note += (
+                            f" The available {family} table copy prints AK=0.13 ft² "
+                            "for 18x18, an anomalous value withheld from numeric "
+                            "catalog evidence. 4CCD round-neck AK values are not "
+                            "transferable to square diffuser models."
+                        )
                     if family == "4SCD" and side_flow is not None:
                         delta = abs(side_flow * side_count - total_cfm)
                         if delta > 5:
@@ -224,13 +285,14 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                         throw_direction=direction,
                         airflow_cfm=total_cfm,
                         calculator_airflow_cfm=calculator_cfm,
+                        airflow_basis="catalog_table_reported",
                         neck_velocity_fpm=float(velocity),
                         total_pressure_inwg=float(_data.PT8[index]),
                         throw_min_ft=float(direction_throw[0]),
                         throw_max_ft=float(direction_throw[1]),
                         nc_label=nc_label, nc_numeric=None,
                         sound_power_lwa_db_a=None,
-                        acoustic_basis="Vendor colour-coded NC band; not a numeric sound-power value",
+                        acoustic_basis=("No numeric NC is printed in this 3SCD table; a separate SCD3 dB(A) source is not mapped." if family == "3SCD" else "Vendor colour-coded NC band; numeric NC and test basis unavailable"),
                         printed_page=page,
                         verification_status=(
                             "transcribed_needs_vendor_confirmation"
@@ -242,12 +304,12 @@ def operating_points() -> tuple[DiffuserOperatingPoint, ...]:
                             if calculator_cfm != total_cfm else "")),
                         directional_flow_cfm_each=side_flow,
                         catalog_ak_raw_ft2=(
-                            _SQUARE_AK_RAW_FT2[size] if family == "4SCD" else None
+                            _SQUARE_AK_RAW_FT2.get(size) if family == "4SCD"
+                            else _3SCD_AK_RAW_FT2.get(size)
                         ),
-                        calculator_ak_ft2=(
-                            float(row["AK"])
-                            if family == "4SCD" and row.get("AK") is not None else None
-                        ),
+                        # Legacy AK metadata was not source-traceable and has
+                        # been removed from catalog_data.py; never re-export it.
+                        calculator_ak_ft2=None,
                     ))
 
     return tuple(records)
@@ -312,14 +374,46 @@ def validate_operating_points(
         if point_id in ids:
             issues.append(CatalogValidationIssue(point.model_id, "velocity", "duplicate operating point"))
         ids.add(point_id)
-        if point.airflow_cfm <= 0:
+        for field_name, value in (
+            ("neck_velocity_fpm", point.neck_velocity_fpm),
+            ("total_pressure_inwg", point.total_pressure_inwg),
+            ("static_pressure_magnitude_inwg", point.static_pressure_magnitude_inwg),
+            ("calculator_airflow_cfm", point.calculator_airflow_cfm),
+            ("throw_min_ft", point.throw_min_ft),
+            ("throw_max_ft", point.throw_max_ft),
+            ("catalog_ak_raw_ft2", point.catalog_ak_raw_ft2),
+            ("calculator_ak_ft2", point.calculator_ak_ft2),
+            ("nc_numeric", point.nc_numeric),
+        ):
+            if value is not None and not math.isfinite(float(value)):
+                issues.append(CatalogValidationIssue(point.model_id, field_name, "must be finite"))
+        if point.airflow_cfm is None:
+            if point.airflow_basis != "not_published_no_verified_ak":
+                issues.append(CatalogValidationIssue(
+                    point.model_id, "airflow_cfm",
+                    "missing airflow must have an explicit unsupported-basis status"))
+        elif not math.isfinite(float(point.airflow_cfm)):
+            issues.append(CatalogValidationIssue(point.model_id, "airflow_cfm", "must be finite"))
+        elif point.airflow_cfm <= 0:
             issues.append(CatalogValidationIssue(point.model_id, "airflow_cfm", "must be positive"))
-        if point.neck_velocity_fpm <= 0:
+        if math.isfinite(float(point.neck_velocity_fpm)) and point.neck_velocity_fpm <= 0:
             issues.append(CatalogValidationIssue(point.model_id, "neck_velocity_fpm", "must be positive"))
-        if point.total_pressure_inwg < 0:
+        if (point.total_pressure_inwg is not None
+                and math.isfinite(float(point.total_pressure_inwg))
+                and point.total_pressure_inwg < 0):
             issues.append(CatalogValidationIssue(point.model_id, "total_pressure_inwg", "must be non-negative"))
+        if point.static_pressure_signed_inwg is not None:
+            if not math.isfinite(float(point.static_pressure_signed_inwg)):
+                issues.append(CatalogValidationIssue(point.model_id, "static_pressure_signed_inwg", "must be finite"))
+            elif point.static_pressure_signed_inwg > 0:
+                issues.append(CatalogValidationIssue(point.model_id, "static_pressure_signed_inwg", "return static pressure must retain its negative gauge sign"))
+            if (point.static_pressure_magnitude_inwg is not None
+                    and not math.isclose(abs(point.static_pressure_signed_inwg), point.static_pressure_magnitude_inwg, rel_tol=0.0, abs_tol=1e-9)):
+                issues.append(CatalogValidationIssue(point.model_id, "static_pressure_signed_inwg", "signed static pressure and magnitude disagree"))
         if point.throw_min_ft is not None and point.throw_max_ft is not None:
-            if point.throw_min_ft < 0 or point.throw_max_ft < point.throw_min_ft:
+            if (math.isfinite(float(point.throw_min_ft))
+                    and math.isfinite(float(point.throw_max_ft))
+                    and (point.throw_min_ft < 0 or point.throw_max_ft < point.throw_min_ft)):
                 issues.append(CatalogValidationIssue(point.model_id, "throw", "invalid throw range"))
 
     for (model_id, _direction), group in groups.items():
@@ -328,13 +422,21 @@ def validate_operating_points(
         if any(right <= left for left, right in zip(velocities, velocities[1:])):
             issues.append(CatalogValidationIssue(model_id, "neck_velocity_fpm", "must be strictly increasing and unique"))
         flows = [item.airflow_cfm for item in ordered]
-        if any(right <= left for left, right in zip(flows, flows[1:])):
+        if any(value is None for value in flows):
+            if not all(value is None for value in flows):
+                issues.append(CatalogValidationIssue(
+                    model_id, "airflow_cfm",
+                    "airflow is missing for only part of this operating curve"))
+        elif any(right <= left for left, right in zip(flows, flows[1:])):
             issues.append(CatalogValidationIssue(model_id, "airflow_cfm", "must be strictly increasing"))
-        pressures = [item.total_pressure_inwg for item in ordered]
-        if any(right < left for left, right in zip(pressures, pressures[1:])):
-            issues.append(CatalogValidationIssue(model_id, "total_pressure_inwg", "decreases as velocity increases"))
+        pressures = [item.total_pressure_inwg if item.pressure_basis == "total" else item.static_pressure_magnitude_inwg for item in ordered]
+        if all(value is not None for value in pressures) and any(right < left for left, right in zip(pressures, pressures[1:])):
+            field_name = "total_pressure_inwg" if ordered[0].pressure_basis == "total" else "static_pressure_magnitude_inwg"
+            issues.append(CatalogValidationIssue(model_id, field_name, "pressure magnitude decreases as velocity increases"))
 
     for point in points:
+        if point.catalog_ak_raw_ft2 is None and point.calculator_ak_ft2 is not None:
+            issues.append(CatalogValidationIssue(point.model_id, "AK", "legacy AK metadata is not a verified decimal manufacturer value", severity="WARNING"))
         if (point.catalog_ak_raw_ft2 is not None
                 and point.calculator_ak_ft2 is not None
                 and point.catalog_ak_raw_ft2 != point.calculator_ak_ft2):
@@ -352,10 +454,39 @@ def validate_operating_points(
                 f"printed table value {point.airflow_cfm:g} CFM",
                 severity="WARNING",
             ))
+        if (point.family == "4SCD" and point.model_id == "4SCD-15"
+                and point.neck_velocity_fpm == 500
+                and point.directional_flow_cfm_each == 195):
+            issues.append(CatalogValidationIssue(
+                point.model_id, "directional_flow_cfm_each",
+                "text extraction reads 159 CFM per side; stored 195 reconciles to 780 total / four sides but is not visually confirmed",
+                severity="WARNING",
+            ))
+        if point.family == "3SCD":
+            if point.throw_direction == "a":
+                if (point.directional_flow_cfm_each is None
+                        or not math.isfinite(point.directional_flow_cfm_each)
+                        or point.directional_flow_cfm_each <= 0):
+                    issues.append(CatalogValidationIssue(
+                        point.model_id, "directional_flow_cfm_each",
+                        "3SCD side-A per-side CFM must be finite and positive",
+                    ))
+            elif point.directional_flow_cfm_each is None:
+                issues.append(CatalogValidationIssue(
+                    point.model_id, "directional_flow_cfm_each",
+                    "3SCD side-B per-side CFM is not published; automatic selection remains blocked",
+                    severity="WARNING",
+                ))
+            else:
+                issues.append(CatalogValidationIssue(
+                    point.model_id, "directional_flow_cfm_each",
+                    "3SCD side-B flow is not present in the source table",
+                ))
+            continue
         if point.directional_flow_cfm_each is None:
             continue
         if point.family != "4SCD":
-            issues.append(CatalogValidationIssue(point.model_id, "directional_flow_cfm_each", "unexpected directional flow for non-4SCD record"))
+            issues.append(CatalogValidationIssue(point.model_id, "directional_flow_cfm_each", "unexpected directional flow for non-square-diffuser record"))
             continue
         difference = abs(4 * point.directional_flow_cfm_each - point.airflow_cfm)
         if 0 < difference <= 5:
@@ -381,6 +512,11 @@ def cfm_balance_issue(
 ) -> str | None:
     """Return a diagnostic when available directional flow does not reconcile."""
     flows = tuple(float(value) for value in directional_flows_cfm)
+    if (not math.isfinite(float(total_cfm))
+            or not math.isfinite(float(tolerance_cfm))
+            or tolerance_cfm < 0
+            or any(not math.isfinite(value) for value in flows)):
+        return "total, directional flows, and tolerance must be finite; tolerance must be non-negative"
     if total_cfm <= 0 or not flows or any(value < 0 for value in flows):
         return "total and directional flows must be positive/non-negative values"
     delta = abs(sum(flows) - total_cfm)

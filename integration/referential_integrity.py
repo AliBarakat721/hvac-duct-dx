@@ -24,6 +24,7 @@ from integration.project_relationships import (
     RelationshipSeverity,
     RelationshipStatus,
     RelationshipType,
+    relationship_semantic_keys,
 )
 from integration.project_room_service import ProjectRoom, ProjectRoomService
 
@@ -205,6 +206,7 @@ def validate_project_relationships(
     # useful when validation is called directly with an iterable of records.
     seen_relationship_ids: dict[str, ProjectRelationship] = {}
     seen_semantics: dict[tuple[Any, ...], ProjectRelationship] = {}
+    indoor_unit_systems: dict[str, tuple[str, ProjectRelationship]] = {}
     for rel in rels:
         if rel.relationship_id in seen_relationship_ids:
             add(
@@ -219,7 +221,7 @@ def validate_project_relationships(
             )
         else:
             seen_relationship_ids[rel.relationship_id] = rel
-        for key in _semantic_keys(rel):
+        for key in relationship_semantic_keys(rel):
             previous = seen_semantics.get(key)
             if previous is not None:
                 add(
@@ -234,6 +236,27 @@ def validate_project_relationships(
                 )
             else:
                 seen_semantics[key] = rel
+        if rel.relationship_type is RelationshipType.ROOM_INDOOR_UNIT:
+            unit_id = rel.indoor_unit_id
+            system_id = rel.system_id
+            previous = indoor_unit_systems.get(unit_id)
+            if previous is not None and previous[0] != system_id:
+                add(
+                    "indoor_unit_system_conflict",
+                    RelationshipSeverity.ERROR,
+                    f"Indoor Unit {unit_id!r} is assigned to systems "
+                    f"{previous[0]!r} and {system_id!r}.",
+                    rel=rel,
+                    entity_type="indoor_unit",
+                    entity_id=unit_id,
+                    source_context="relationship collection",
+                    suggested_remediation=(
+                        "Keep all room associations for one Indoor Unit within its "
+                        "single owning system, or assign a distinct persisted unit ID."
+                    ),
+                )
+            else:
+                indoor_unit_systems[unit_id] = (system_id, rel)
 
     # Canonical room registry: the only authority for accepted room identity.
     room_values: tuple[Any, ...]
@@ -412,15 +435,22 @@ def validate_project_relationships(
                 suggested_remediation="Restore unique diffuser and return placement IDs project-wide.",
             )
     for unit_id, records in sorted(indoor_records.items()):
-        if len(records) > 1:
+        # One physical Indoor Unit may intentionally serve several canonical
+        # rooms in the same system. Its ID is therefore not globally exclusive
+        # across room layouts; only duplicate placement records within one room
+        # or reuse across different systems is ambiguous.
+        if len(records) != len(set(records)) or len({system for _, system in records}) > 1:
             add(
                 "duplicate_indoor_unit_id",
                 RelationshipSeverity.ERROR,
-                f"Indoor Unit ID {unit_id!r} occurs more than once in Room Designer layouts.",
+                f"Indoor Unit ID {unit_id!r} is duplicated within a room or assigned across systems.",
                 entity_type="indoor_unit",
                 entity_id=unit_id,
                 source_context="Room Designer layouts",
-                suggested_remediation="Assign a unique persisted indoor_unit_id to each Indoor Unit.",
+                suggested_remediation=(
+                    "Keep one placement record per room and use a consistent system "
+                    "for every room served by the Indoor Unit."
+                ),
             )
 
     # Outdoor Unit component IDs remain owned by project_components.
@@ -1247,31 +1277,6 @@ def validate_project_relationships(
         )
     )
     return IntegrityValidationReport(ordered)
-
-
-def _semantic_keys(rel: ProjectRelationship) -> tuple[tuple[Any, ...], ...]:
-    """Mirror the registry's semantic uniqueness contract for raw iterables."""
-    kind = rel.relationship_type
-    if kind is RelationshipType.ROOM_INDOOR_UNIT:
-        return ((kind, "indoor_unit_id", rel.indoor_unit_id),)
-    if kind is RelationshipType.OUTDOOR_INDOOR_UNIT:
-        return ((kind, "indoor_unit_id", rel.indoor_unit_id),)
-    if kind is RelationshipType.ROOM_TERMINAL:
-        return (
-            (kind, "air_terminal", rel.air_terminal_id, rel.air_terminal_kind),
-            (kind, "terminal_id", rel.terminal_id),
-        )
-    if kind is RelationshipType.TERMINAL_NETWORK:
-        return ((kind, "terminal_id", rel.terminal_id),)
-    if kind is RelationshipType.CAD_SEGMENT_NETWORK:
-        return tuple((kind, "segment_id", value) for value in rel.segment_ids) + (
-            (kind, "cad_handle", rel.cad_handle),
-        )
-    if kind is RelationshipType.ROOM_NETWORK:
-        return ((kind, "room_network", rel.room_id, rel.network_id),)
-    if kind is RelationshipType.CAD_ENTITY_ASSIGNMENT:
-        return ((kind, "cad_handle", rel.cad_handle),)
-    return ()
 
 
 def _value(source: Any, key: str, default: Any = None) -> Any:

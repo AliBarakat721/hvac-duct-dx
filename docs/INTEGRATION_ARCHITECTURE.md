@@ -39,8 +39,42 @@ The project-owned `ProjectRoomService` is the canonical registry for rooms accep
 
 The Diffuser Selection UI exposes **Open Project Room Registry**. Its dialog lists canonical IDs, English names, source/system, geometry revision, validation/approval/stale state, and details. HAP suggestions show confidence/reasons but do not establish a mapping; users must explicitly confirm or reject a candidate with actor and reason. Revalidation and approval likewise require a reason; approval is rejected unless the room has valid geometry, current confirmed HAP mapping, current passing engineering validation, and no stale reason. Invalid imported names remain invalid until an explicit English replacement is supplied; source values remain provenance.
 
-Equipment requirement creation in the registry-backed application path and the primary diffuser calculation/selection entry points require canonical-room readiness, expected system, and active project ownership. Aggregation accepts an optional registry context and enforces readiness and selected-system checks when registry-backed; the no-registry legacy path remains compatible. Registry-backed equipment processing does not fall back to a legacy system-level requirement when canonical rooms are present but not ready. These are the verified application/service boundaries; this does not prove that every lower-level calculation API, airflow distribution calculation, or external caller is gated.
+Equipment requirement creation in the registry-backed application path and the primary diffuser calculation/selection entry points require canonical-room readiness, expected system, and active project ownership. Aggregation accepts an optional registry context and enforces readiness and selected-system checks when registry-backed; the no-registry legacy path remains compatible. Registry-backed equipment processing does not fall back to a legacy system-level requirement when canonical rooms are present but not ready. An explicitly supplied but empty registry also fails closed for single-room requirements, multi-room aggregation, and diffuser selection; legacy authorization is retained only when no registry or canonical calculation context is supplied. These are the verified application/service boundaries; this does not prove that every lower-level calculation API, airflow distribution calculation, or external caller is gated.
 
 Room Designer launch requires explicit selection of a canonical room when associating a registry-backed layout. It stores the canonical room ID and geometry revision on the room and its diffuser records; it does not infer associations from names. Geometry changes stale the registry approval and linked layout/dependent diffuser state so readiness must be restored against current inputs. This does not implement an automatic general dependency graph for every derived calculation.
 
+Physical Indoor Unit placement changes (position or orientation) are treated as equipment-source changes for the associated canonical room. The project dependency coordinator invalidates room diffuser/duct/report results and marks every mapped SUPPLY and RETURN network snapshot for that room STALE; unrelated rooms and networks remain current. The Room Designer bridge ignores derived verification flags when detecting physical placement changes, so merely refreshing review metadata does not invalidate engineering results.
+
 Legacy projects with no canonical registry retain their existing project, equipment, and diffuser behavior. Registry workflows are covered by synthetic/unit integration tests and application persistence tests. No live CAD drawing and HAP report were jointly imported and matched, no hardware-specific GUI session was performed, and not every calculation surface has been demonstrated to reject stale/unapproved rooms; refer to the P3.1 continuation status for acceptance results and gaps.
+
+
+## Indoor Unit sharing and relationship integrity
+
+A single persisted Indoor Unit identity may be associated with multiple canonical
+rooms when those rooms are served by the same system. The room-to-unit relationship
+identity is therefore the tuple `(room_id, indoor_unit_id, system_id)`; uniqueness
+of `indoor_unit_id` alone applies to the Outdoor Unit ownership link, not to each
+served-room association. Referential-integrity validation of raw relationship
+iterables mirrors the registry contract. Room Designer records may repeat the same
+Indoor Unit ID across distinct room layouts in one system, but duplicate placement
+records within one room or cross-system reuse remain errors.
+
+## Gate 3 lifecycle regression coverage
+
+The Gate 3 regression suite distinguishes physical Indoor Unit placement edits from
+equipment identity/ownership changes. A placement edit invalidates the affected
+canonical room's downstream diffuser/duct results and its mapped SUPPLY and RETURN
+network snapshots, while preserving the existing ROOM_INDOOR_UNIT relationship.
+Replacing a confirmed Indoor Unit identity must replace the ownership relationship
+and stale dependent calculations.
+
+The cross-object persistence test saves and restores the canonical room registry,
+equipment cart, project components, relationship registry, and P4 state in one
+project document, then checks that their room/unit identities remain consistent.
+A separate stale-result roundtrip verifies that stale network snapshots remain
+quarantined in the project report after reopening the project.
+
+These tests complement the existing separate-process relationship restart test and
+the existing stale engineering-report export rejection test. They do not substitute
+for a GUI-driven Room Designer interaction test or hardware-specific GUI acceptance.
+

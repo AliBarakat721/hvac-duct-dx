@@ -35,12 +35,19 @@ def _select(geometry, cfm, type_label, application="office_priv"):
     return sel, placement.positions_m
 
 
+def test_automatic_return_selection_fails_closed_without_verified_ak_cfm():
+    with pytest.raises(ValueError, match="No return CCD selection"):
+        select_return_diffusers(995, "conference", floor_area_ft2=700)
+
+
 def test_returns_are_spread_away_from_supply_and_walls():
     geometry = _rect(10.2, 6.6)
     sel, supply = _select(geometry, 995, "Square 4-way", "conference")
-    ret = select_return_diffusers(
-        995, "conference",
-        floor_area_ft2=RoomLayout.from_geometry(geometry).floor_area_ft2)
+    with pytest.raises(ValueError, match="No return CCD selection"):
+        select_return_diffusers(
+            995, "conference",
+            floor_area_ft2=RoomLayout.from_geometry(geometry).floor_area_ft2)
+    ret = type("ManualReturnSpec", (), {"quantity": 2, "size_in": 12})()
     face = return_face_half_extent_m(ret.size_in)
     result = place_return_diffusers(
         geometry, ret.quantity, supply, face_half_extent_m=face,
@@ -181,18 +188,16 @@ def test_room_designer_places_returns_and_patterns(qapp):
     try:
         dlg.auto_distribute_diffusers()
         assert len(dlg.room.diffusers) == 2
-        assert [r.tag for r in dlg.room.returns] == ["R1", "R2"]
+        assert dlg.room.returns == []
+        assert any("Return diffuser specification could not be recalculated" in warning
+                   for warning in dlg.return_warnings)
         assert all(d.pattern in ("4-way", "3-way") for d in dlg.room.diffusers)
         data = dlg.get_result_data()
-        assert len(data["returns"]) == 2
+        assert data["returns"] == []
         restored = Room.from_dict(data["room_dict"])
-        assert [(r.x_m, r.y_m, r.size_in) for r in restored.returns] == [
-            (r.x_m, r.y_m, r.size_in) for r in dlg.room.returns]
+        assert restored.returns == []
         assert [d.pattern for d in restored.diffusers] == [
             d.pattern for d in dlg.room.diffusers]
-        ret = dlg.room.returns[0]
-        rejected = dlg.plan.add_diffuser_at(ret.x_m, ret.y_m)
-        assert not rejected.valid and "return R1" in rejected.reason
     finally:
         dlg.done(0)
 

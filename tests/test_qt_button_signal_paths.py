@@ -260,7 +260,7 @@ def test_duct_export_button_without_result_does_not_open_dialog(qapp, tmp_path, 
 
     assert spy.calls == []
     assert page.export_engineering_report() is False
-    assert "Calculate a connected network" in page.engineering_status.text()
+    assert "manual network" in page.engineering_status.text()
     page.close()
 
 

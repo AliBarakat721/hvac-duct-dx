@@ -794,7 +794,7 @@ class DiffuserCandidateComparisonDialog(QDialog):
 
     HEADERS = (
         "Model", "Size", "Qty", "CFM / ea", "Neck FPM", "ΔP",
-        "NC", "T50/L", "Table 4", "Screening", "Reason",
+        "Acoustics", "Legacy proxy/L", "Table 4", "Screening", "Reason",
     )
 
     def __init__(self, candidates, selected_key=None, parent=None):
@@ -824,9 +824,15 @@ class DiffuserCandidateComparisonDialog(QDialog):
             nc_limit = getattr(candidate, "max_nc_limit", None)
             if nc_limit is None:
                 nc_limit = rationale.get("room_nc_limit")
+            nc_value = candidate.nc_estimated
             nc_ok = (
-                nc_limit is None
-                or candidate.nc_estimated <= float(nc_limit) + 1e-9)
+                nc_value is not None
+                and (nc_limit is None
+                     or nc_value <= float(nc_limit) + 1e-9)
+            )
+            if nc_value is None:
+                warnings.append(
+                    "Numeric NC is not published; acoustic compliance cannot be verified.")
             table4_warnings = [
                 warning for warning in warnings
                 if "Table 4" in warning or warning.startswith("Supply ΔT ")
@@ -851,7 +857,9 @@ class DiffuserCandidateComparisonDialog(QDialog):
                 f"{candidate.cfm_per_unit:,.0f}",
                 f"{candidate.neck_velocity_fpm:,.0f}",
                 f"{candidate.pressure_drop_inwg:.3f} ({'Pass' if candidate.pressure_ok else 'Review'})",
-                f"{candidate.nc_estimated:.0f} ({'Pass' if nc_ok else 'Review'})",
+                (f"NC {nc_value:.0f} ({'Pass' if nc_ok else 'Review'})"
+                 if nc_value is not None
+                 else str(getattr(candidate, "nc_label", None) or "Not published (Review)")),
                 (f"{candidate.adpi_ratio_min:.2f}–{candidate.adpi_ratio:.2f} "
                  f"({'Pass' if candidate.adpi_ok else 'Review'}; band {band[0]}–{band[1]})"),
                 table4_status,
@@ -961,6 +969,19 @@ class App(QMainWindow):
     # Compatibility shape retained for the existing UI shell and reports.
     CATALOGS = tuple((spec.label, spec.prefix) for spec in SELECTION_CATALOGS)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if not hasattr(self, "body_splitter"):
+            return
+        width = self.width()
+        if width < 1200 and getattr(self, "_sidebar_visible", False):
+            self._sidebar_auto_hidden = True
+            ui_shell._set_sidebar_visible(self, False, persist=False)
+        elif width >= 1340 and getattr(self, "_sidebar_auto_hidden", False):
+            preferred = getattr(self, "_sidebar_preferred_visible", False)
+            ui_shell._set_sidebar_visible(self, preferred, persist=False)
+            self._sidebar_auto_hidden = False
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"{version_label()} - HAP Analyzer")
@@ -1010,6 +1031,7 @@ class App(QMainWindow):
         self.selection_service = EquipmentSelectionService(self.conn)
         self._confirmed_selections = {}  # (system_id, room_id) -> ConfirmedSelection
         self._p3_requirement = None
+        self._p3_requirement_room_id = None
         self._p3_outcome = None
         self._p3_rows = []
         self._p3_revalidations = {}
@@ -1044,6 +1066,24 @@ class App(QMainWindow):
         # consume the persisted canonical IDs and geometry revisions.
         self.project_room_service = ProjectRoomService()
         self.build()
+        self.duct_design_page.return_airflow_edit_requested.connect(
+            self._on_p4_return_airflow_edit_requested
+        )
+        self.duct_design_page.network_recalculation_requested.connect(
+            self._on_p4_network_recalculation_requested
+        )
+        self.duct_design_page.relationship_resolution_requested.connect(
+            self._on_p4_relationship_resolution_requested
+        )
+        self.duct_design_page.relationship_removal_requested.connect(
+            self._on_p4_relationship_removal_requested
+        )
+        self.duct_design_page.return_mapping_requested.connect(
+            self._on_p4_return_mapping_requested
+        )
+        self.duct_design_page.fitting_inputs_edit_requested.connect(
+            self._on_p4_fitting_inputs_edit_requested
+        )
         self.esp.textChanged.connect(self._on_esp_input_changed)
         self.esp_source.textChanged.connect(self._on_esp_source_changed)
         self._refresh_relationship_diagnostics()
@@ -1174,15 +1214,74 @@ class App(QMainWindow):
         }
 
     def _invalidate_project_dependency(self, kind, reason, *, source_value=None):
-        """Advance one source in the existing project dependency graph."""
-        graph = graph_for_persistence(self._unified_dependencies)
-        revision = int(graph[kind].get("revision", 0)) + 1
-        graph = mark_current(
-            graph, kind, revision=revision,
-            input_value=source_value, result_value=source_value,
-        )
-        self._unified_dependencies = invalidate_downstream(
-            graph, kind, source_revision=revision, reason=str(reason))
+        """Advance project dependencies and stale affected canonical P4 results."""
+        p4_invalidation_applied = False
+        room_invalidation_source = None
+        room_ids = []
+        if kind == "geometry":
+            room_invalidation_source = "geometry"
+            geometry_records = (
+                source_value if isinstance(source_value, list)
+                else [source_value] if isinstance(source_value, dict) else []
+            )
+            room_ids = sorted({
+                str(record.get("project_room_id") or "").strip()
+                for record in geometry_records
+                if isinstance(record, dict) and record.get("project_room_id")
+            })
+        elif kind == "hap" and isinstance(source_value, dict):
+            room_invalidation_source = "hap"
+            room_ids = sorted({
+                str(room_id).strip()
+                for room_id in source_value.get("invalidated_canonical_room_ids", [])
+                if room_id
+            })
+        if room_invalidation_source and room_ids and hasattr(self, "_p4_state"):
+            from integration.p4_dependency_coordinator import invalidate_for_room_change
+
+            context = self._equipment_context()
+            for room_id in room_ids:
+                invalidate_for_room_change(
+                    context,
+                    self._p4_state,
+                    room_id=room_id,
+                    source=room_invalidation_source,
+                    reason=str(reason),
+                )
+            self._unified_dependencies = context.unified_dependencies
+            p4_invalidation_applied = True
+        elif (
+            kind == "diffuser"
+            and isinstance(source_value, dict)
+            and source_value.get("canonical_room_id")
+            and hasattr(self, "_p4_state")
+        ):
+            from integration.p4_dependency_coordinator import invalidate_for_diffuser_change
+
+            context = self._equipment_context()
+            invalidate_for_diffuser_change(
+                context,
+                self._p4_state,
+                room_id=str(source_value["canonical_room_id"]),
+                reason=str(reason),
+                source_value=source_value,
+            )
+            self._unified_dependencies = context.unified_dependencies
+            p4_invalidation_applied = True
+
+        if not p4_invalidation_applied:
+            graph = graph_for_persistence(self._unified_dependencies)
+            revision = int(graph[kind].get("revision", 0)) + 1
+            graph = mark_current(
+                graph, kind, revision=revision,
+                input_value=source_value, result_value=source_value,
+            )
+            self._unified_dependencies = invalidate_downstream(
+                graph, kind, source_revision=revision, reason=str(reason))
+
+        duct_page = getattr(self, "duct_design_page", None)
+        if duct_page is not None and hasattr(duct_page, "set_project_network_state"):
+            duct_page.set_project_network_state(self._p4_state, self.project_relationships)
         return self._unified_dependencies
 
     # ══════════════════════════════════════════════════════════════════
@@ -1269,31 +1368,150 @@ class App(QMainWindow):
                 "source": "hap_room_engineering",
                 "phase2_room": None,
                 "esp_source_reference": (
-                    (getattr(self, "_hap_import_lifecycle", {}).get("current") or {})
+                    system.get("esp_source_reference")
+                    or (getattr(self, "_hap_import_lifecycle", {}).get("current") or {})
                     .get("source_filename")
                 ),
             })
         return records
 
+    def _p3_reset_active_selection(self, message=None):
+        """Invalidate candidates whenever the selected room/system changes."""
+        self._p3_requirement = None
+        self._p3_outcome = None
+        self._p3_rows = []
+        if hasattr(self, "p3_table"):
+            self.p3_table.setRowCount(0)
+            self.p3_table.setColumnCount(0)
+        if hasattr(self, "p3_detail"):
+            self.p3_detail.clear()
+        if hasattr(self, "p3_confirm_btn"):
+            self.p3_confirm_btn.setEnabled(False)
+        if hasattr(self, "p3_search_btn"):
+            self.p3_search_btn.setEnabled(False)
+        if message and hasattr(self, "p3_requirement"):
+            self.p3_requirement.setText(message)
+
+    def _p3_sync_system_combo(self, system_id=None):
+        """Keep the Phase 3 room picker aligned with the active HAP system."""
+        combo = getattr(self, "p3_system_combo", None)
+        if combo is None:
+            return False
+        records = self._p3_room_records()
+        previous_room_id = combo.currentData()
+        previous_record = next(
+            (item for item in records if item["room_id"] == previous_room_id),
+            None,
+        )
+        if system_id is None and 0 <= self._current_system_idx < len(self.systems):
+            system_id = str(self.systems[self._current_system_idx].get("name") or "")
+        system_id = str(system_id or "").strip()
+
+        target_index = -1
+        if previous_record and (
+            not system_id or str(previous_record.get("system_id") or "") == system_id
+        ):
+            target_index = next(
+                (
+                    index for index, record in enumerate(records)
+                    if record["room_id"] == previous_room_id
+                ),
+                -1,
+            )
+        if target_index < 0 and system_id:
+            target_index = next(
+                (
+                    index for index, record in enumerate(records)
+                    if str(record.get("system_id") or "").strip() == system_id
+                ),
+                -1,
+            )
+
+        previous_data = combo.currentData()
+        self._p3_syncing_system = True
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            for record in records:
+                label = record.get("room_name") or record.get("room_id")
+                combo.addItem(str(label), record["room_id"])
+            # QComboBox selects row zero automatically when items are added.
+            # Clear that implicit selection if no room belongs to the active system.
+            combo.setCurrentIndex(
+                target_index if 0 <= target_index < combo.count() else -1
+            )
+        finally:
+            combo.blockSignals(False)
+            self._p3_syncing_system = False
+        return previous_data != combo.currentData()
+
+    def _p3_on_system_combo_changed(self, *_):
+        """Selecting a Phase 3 room also selects its owning HAP system."""
+        if getattr(self, "_p3_syncing_system", False):
+            return
+        room = self._p3_selected_room()
+        if room is None:
+            self._p3_reset_active_selection(
+                "Select a valid room/system before loading requirements.")
+            return
+        system_id = str(room.get("system_id") or "").strip()
+        system_index = next(
+            (
+                index for index, system in enumerate(self.systems)
+                if str(system.get("name") or "").strip() == system_id
+            ),
+            -1,
+        )
+        if system_index < 0:
+            self._p3_reset_active_selection(
+                f"Selected room belongs to {system_id or 'an unknown system'}, "
+                "which is not present in the HAP systems list.")
+            return
+        if system_index != self._current_system_idx:
+            self._p3_reset_active_selection(
+                f"Active system changed to {system_id}. Loading its engineering "
+                "requirement; previous candidates have been discarded.")
+            self._load_system_into_fields(system_index, run_legacy_search=False)
+        else:
+            self._p3_reset_active_selection(
+                "Room/system changed. Loading the selected room requirement.")
+
+        # The room picker is the Phase 3 source of truth. Once its owning
+        # system has been synchronized into the legacy input fields, rebuild
+        # the requirement for this exact room. This also ensures that a
+        # previous room's candidate set can never remain actionable.
+        self._p3_load_requirement()
+
     def _p3_refresh_systems(self):
         if not hasattr(self, "p3_system_combo"):
             return
-        previous = self.p3_system_combo.currentData()
-        self.p3_system_combo.blockSignals(True)
-        try:
-            self.p3_system_combo.clear()
-            for record in self._p3_room_records():
-                self.p3_system_combo.addItem(record["room_name"], record["room_id"])
-            if previous is not None:
-                index = self.p3_system_combo.findData(previous)
-                if index >= 0:
-                    self.p3_system_combo.setCurrentIndex(index)
-        finally:
-            self.p3_system_combo.blockSignals(False)
+        system_id = None
+        if 0 <= self._current_system_idx < len(self.systems):
+            system_id = str(self.systems[self._current_system_idx].get("name") or "")
+
+        # A single legacy system and a single Phase 2 system are an
+        # unambiguous one-to-one context even when their display identifiers
+        # differ (for example, a legacy HAP label versus a canonical system ID).
+        # Do not apply this fallback when multiple legacy systems exist: in
+        # that case selecting a different Phase 2 system would be ambiguous.
+        records = self._p3_room_records()
+        phase2_system_ids = {
+            str(record.get("system_id") or "").strip()
+            for record in records
+            if str(record.get("system_id") or "").strip()
+        }
+        if (
+            len(self.systems) == 1
+            and len(phase2_system_ids) == 1
+            and system_id not in phase2_system_ids
+        ):
+            system_id = next(iter(phase2_system_ids))
+        self._p3_sync_system_combo(system_id=system_id)
 
     def _p3_after_project_load(self):
         self._p3_refresh_systems()
         self._p3_requirement = None
+        self._p3_requirement_room_id = None
         self._p3_outcome = None
         self._p3_rows = []
         self._p3_revalidations = {}
@@ -1304,9 +1522,49 @@ class App(QMainWindow):
             self.p3_detail.setText("")
         if hasattr(self, "p3_confirm_btn"):
             self.p3_confirm_btn.setEnabled(False)
+        if hasattr(self, "p3_search_btn"):
+            self.p3_search_btn.setEnabled(False)
+        if hasattr(self, "p3_detail"):
+            self.p3_detail.clear()
         self._p3_render_saved()
         if self._confirmed_selections:
             self._p3_revalidate_all()
+
+    def _p3_clear_requirement_state(self, message=None):
+        """Invalidate all candidates whenever their source inputs change."""
+        self._p3_requirement = None
+        self._p3_requirement_room_id = None
+        self._p3_outcome = None
+        self._p3_rows = []
+        if hasattr(self, "p3_table"):
+            self.p3_table.setRowCount(0)
+            self.p3_table.setColumnCount(0)
+        if hasattr(self, "p3_detail"):
+            self.p3_detail.clear()
+        if hasattr(self, "p3_confirm_btn"):
+            self.p3_confirm_btn.setEnabled(False)
+        if hasattr(self, "p3_search_btn"):
+            self.p3_search_btn.setEnabled(False)
+        if hasattr(self, "p3_requirement") and message:
+            self.p3_requirement.setText(message)
+        if hasattr(self, "p3_status"):
+            self.p3_status.clear()
+
+    def _p3_on_room_changed(self, *_):
+        """Load the newly selected room; never leave another room's results visible."""
+        if getattr(self, "_project_loading", False):
+            return
+        self._p3_clear_requirement_state(
+            "Room changed. Loading the selected room requirement…")
+        if self._p3_selected_room() is not None:
+            self._p3_load_requirement()
+
+    def _p3_on_requirement_inputs_changed(self, *_):
+        """Invalidate loaded requirements when ESP/application/phase/limits change."""
+        if getattr(self, "_project_loading", False):
+            return
+        self._p3_clear_requirement_state(
+            "Engineering inputs changed. Load Requirements again before requesting candidates.")
 
     def _p3_selected_room(self):
         if not hasattr(self, "p3_system_combo"):
@@ -1441,10 +1699,15 @@ class App(QMainWindow):
         return self._p3_requirement_for_room(room)
 
     def _p3_load_requirement(self):
+        if hasattr(self, "p3_detail"):
+            self.p3_detail.clear()
+        if hasattr(self, "p3_status"):
+            self.p3_status.clear()
         try:
             requirement = self._p3_build_requirement()
         except (KeyError, TypeError, ValueError) as exc:
             self._p3_requirement = None
+            self._p3_requirement_room_id = None
             self._p3_outcome = None
             self._p3_rows = []
             if hasattr(self, "p3_requirement"):
@@ -1458,6 +1721,11 @@ class App(QMainWindow):
                 self.p3_confirm_btn.setEnabled(False)
             return
         self._p3_requirement = requirement
+        selected_room = self._p3_selected_room()
+        self._p3_requirement_room_id = (
+            str(selected_room["room_id"]) if requirement is not None and selected_room
+            else None
+        )
         self._p3_outcome = None
         self._p3_rows = []
         if requirement is None:
@@ -1466,6 +1734,11 @@ class App(QMainWindow):
                     "No room/system is loaded. Import a HAP report first.")
             if hasattr(self, "p3_search_btn"):
                 self.p3_search_btn.setEnabled(False)
+            if hasattr(self, "p3_table"):
+                self.p3_table.setRowCount(0)
+                self.p3_table.setColumnCount(0)
+            if hasattr(self, "p3_confirm_btn"):
+                self.p3_confirm_btn.setEnabled(False)
             return
         self._p3_render_requirement()
         if hasattr(self, "p3_search_btn"):
@@ -1504,11 +1777,17 @@ class App(QMainWindow):
         self.p3_requirement.setText("<br>".join(lines))
 
     def _p3_search_candidates(self):
+        selected_room = self._p3_selected_room()
+        selected_room_id = (
+            str(selected_room["room_id"]) if selected_room is not None else None
+        )
         requirement = self._p3_requirement
-        if requirement is None:
+        if (requirement is None
+                or self._p3_requirement_room_id != selected_room_id):
             self._p3_load_requirement()
             requirement = self._p3_requirement
-        if requirement is None:
+        if (requirement is None or selected_room_id is None
+                or self._p3_requirement_room_id != selected_room_id):
             return
         if requirement.status is RequirementStatus.INVALID:
             self.p3_status.setText(
@@ -1580,6 +1859,15 @@ class App(QMainWindow):
                 f"Catalogs considered: {catalogs}.")
 
     def _p3_on_candidate_selected(self):
+        selected_room = self._p3_selected_room()
+        selected_room_id = (
+            str(selected_room["room_id"]) if selected_room is not None else None
+        )
+        if (self._p3_requirement is None
+                or self._p3_requirement_room_id != selected_room_id):
+            if hasattr(self, "p3_confirm_btn"):
+                self.p3_confirm_btn.setEnabled(False)
+            return
         row = self.p3_table.currentRow() if hasattr(self, "p3_table") else -1
         rows = self._p3_rows
         if not (0 <= row < len(rows)):
@@ -1617,19 +1905,775 @@ class App(QMainWindow):
             project_key=(
                 str(Path(self._project_path).resolve()) if self._project_path else None
             ),
+            cad_drawings=self._current_cad_drawing_contexts(),
         )
 
+    def _integrate_cad_network_into_p4(self, network, mapping, layer_mapping):
+        """Promote an accepted CAD network through canonical project P4."""
+        from integration.cad_p4_application import (
+            CadP4ApplicationError,
+            integrate_cad_network_into_p4,
+        )
+
+        cad_import = getattr(self.cad_page, "_cad", None)
+        identity_builder = getattr(self.cad_page, "_cad_identity", None)
+        system_provider = getattr(self.cad_page, "_system_id_provider", None)
+        if cad_import is None or not callable(identity_builder):
+            message = "CAD → P4 blocked: the accepted CAD drawing context is unavailable."
+            self.cad_page.set_p4_integration_status(False, message)
+            self.status.setText(message)
+            return False
+        replace_existing = False
+        existing_entry = (self._p4_state.get("networks") or {}).get(
+            getattr(network, "network_id", "")
+        )
+        if isinstance(existing_entry, dict) and isinstance(existing_entry.get("network"), dict):
+            from duct_design.orchestrator import to_primitive
+
+            if existing_entry["network"] != to_primitive(network):
+                answer = QMessageBox.question(
+                    self,
+                    "Replace Canonical Duct Network?",
+                    f"Network {network.network_id} already exists with different topology. "
+                    "Replace its saved topology and recalculate it using the current project "
+                    "relationships and engineering inputs?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if answer != QMessageBox.Yes:
+                    message = "CAD → P4 replacement cancelled; existing network was preserved."
+                    self.cad_page.set_p4_integration_status(False, message)
+                    self.status.setText(message)
+                    return False
+                replace_existing = True
+        try:
+            system_id = str(system_provider() or "").strip() if callable(system_provider) else ""
+            ctx = self._equipment_context()
+            result = integrate_cad_network_into_p4(
+                ctx,
+                self._p4_state,
+                cad_import=cad_import,
+                mapping=mapping,
+                layer_mapping=layer_mapping,
+                network=network,
+                identity=identity_builder(),
+                system_id=system_id,
+                options=self.duct_design_page._options(),
+                replace_existing=replace_existing,
+            )
+        except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+            if (
+                isinstance(exc, CadP4ApplicationError)
+                and exc.review_registry is not None
+                and exc.staged_p4_state is not None
+            ):
+                from copy import deepcopy
+                from integration.p4_dependency_coordinator import invalidate_for_cad_change
+
+                review_context = self._equipment_context()
+                previous_dependencies = deepcopy(review_context.unified_dependencies)
+                previous_registry = review_context.project_relationships
+                previous_room_snapshot = review_context.project_room_service.create_snapshot()
+                staged_state = deepcopy(exc.staged_p4_state)
+                try:
+                    review_context.project_relationships = exc.review_registry
+                    invalidate_for_cad_change(
+                        review_context,
+                        staged_state,
+                        affected_cad_handles=exc.affected_cad_handles,
+                        affected_room_ids=exc.affected_room_ids,
+                        reason=(
+                            "CAD mapping or topology changed. Review the stale source relationships "
+                            "before recalculating the staged network."
+                        ),
+                        actor="cad-sync",
+                    )
+                except (KeyError, TypeError, ValueError, RuntimeError) as stage_error:
+                    review_context.unified_dependencies.clear()
+                    review_context.unified_dependencies.update(previous_dependencies)
+                    review_context.project_relationships = previous_registry
+                    review_context.project_room_service.restore_snapshot(previous_room_snapshot)
+                    message = f"CAD revision could not be staged for review: {stage_error}"
+                    self.cad_page.set_p4_integration_status(False, message)
+                    self.status.setText(message)
+                    QMessageBox.warning(
+                        self, "CAD → P4 Review Staging Failed", self.status.text()
+                    )
+                    return False
+
+                self.project_relationships = review_context.project_relationships
+                self._p4_state = staged_state
+                self._unified_dependencies = review_context.unified_dependencies
+                self.duct_design_page.set_project_network_state(
+                    self._p4_state, self.project_relationships
+                )
+                self._mark_project_dirty()
+                self._refresh_relationship_diagnostics()
+                message = (
+                    "CAD network revision staged for review. Resolve the stale CAD mappings "
+                    "in Project Networks, then recalculate the affected network."
+                )
+                self.cad_page.set_p4_integration_status(False, message)
+                self.status.setText(message)
+                return False
+            message = f"CAD → P4 integration blocked: {exc}"
+            self.cad_page.set_p4_integration_status(False, message)
+            self.status.setText(message)
+            return False
+
+        self.project_relationships = result.relationships
+        self._p4_state = result.p4_state
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        message = (
+            f"CAD → P4 complete: {result.outcome.network_type} network "
+            f"{result.outcome.network_id}; "
+            f"{len(result.outcome.mapped_room_ids)} room(s); "
+            f"input fingerprint {result.outcome.input_fingerprint[:12]}."
+        )
+        self.cad_page.set_p4_integration_status(True, message)
+        self.status.setText(message)
+        return True
+
+
+    def _on_p4_return_airflow_edit_requested(
+        self, system_id: str, return_grille_id: str, airflow_cfm: float
+    ) -> bool:
+        """Apply an explicit return-grille edit through the canonical P4 services."""
+        from copy import deepcopy
+        from integration.p4_dependency_coordinator import (
+            invalidate_for_return_change,
+            update_p4_return_terminal_airflow,
+        )
+
+        next_state = deepcopy(self._p4_state)
+        ctx = self._equipment_context()
+        previous_dependencies = deepcopy(ctx.unified_dependencies)
+        previous_room_snapshot = ctx.project_room_service.create_snapshot()
+        previous_relationships = ctx.project_relationships
+        try:
+            network_id = update_p4_return_terminal_airflow(
+                next_state,
+                system_id=system_id,
+                return_grille_id=return_grille_id,
+                airflow_cfm=airflow_cfm,
+            )
+            record = next(
+                item for item in next_state.get("return_terminals", [])
+                if isinstance(item, dict)
+                and str(item.get("system_id") or "") == str(system_id)
+                and str(item.get("return_grille_id") or "") == str(return_grille_id)
+            )
+            room_id = str(record.get("project_room_id") or "").strip()
+            if not room_id:
+                raise ValueError(
+                    "The selected return grille has no canonical room mapping."
+                )
+            reason = (
+                f"Return airflow for grille {return_grille_id!r} changed to "
+                f"{float(airflow_cfm):g} CFM; recalculate its RETURN network."
+            )
+            invalidate_for_return_change(
+                ctx,
+                next_state,
+                room_id=room_id,
+                reason=reason,
+                network_ids=(network_id,),
+                source_value={
+                    "system_id": str(system_id),
+                    "return_grille_id": str(return_grille_id),
+                    "airflow_cfm": float(airflow_cfm),
+                },
+            )
+        except (StopIteration, KeyError, TypeError, ValueError, RuntimeError) as exc:
+            ctx.unified_dependencies.clear()
+            ctx.unified_dependencies.update(previous_dependencies)
+            ctx.project_relationships = previous_relationships
+            ctx.project_room_service.restore_snapshot(previous_room_snapshot)
+            self.status.setText(f"Return airflow update blocked: {exc}")
+            QMessageBox.warning(self, "Return Airflow Update Blocked", str(exc))
+            return False
+
+        self._p4_state = next_state
+        self._unified_dependencies = ctx.unified_dependencies
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
+        self._mark_project_dirty()
+        self.status.setText(
+            f"Return grille {return_grille_id} updated to {float(airflow_cfm):g} CFM. "
+            f"Network {network_id} is STALE; recalculate before relying on its results."
+        )
+        return True
+
+    def _on_p4_network_recalculation_requested(self, network_id: str) -> bool:
+        """Recalculate a persisted canonical network using the P4 orchestrator."""
+        from integration.cad_p4_application import (
+            CadP4ApplicationError,
+            recalculate_p4_network,
+        )
+
+        ctx = self._equipment_context()
+        try:
+            result = recalculate_p4_network(
+                ctx,
+                self._p4_state,
+                network_id=network_id,
+                cad_drawings=self._current_cad_drawing_contexts(),
+            )
+        except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+            self.status.setText(f"P4 network recalculation blocked: {exc}")
+            QMessageBox.warning(self, "Network Recalculation Blocked", str(exc))
+            return False
+
+        self.project_relationships = result.relationships
+        self._unified_dependencies = ctx.unified_dependencies
+        self._p4_state = result.p4_state
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        self.status.setText(
+            f"Canonical network {network_id} recalculated. "
+            f"Dependency status: {result.outcome.dependency_status}. "
+            "Review critical-path, fan-boundary, and ESP evidence before design release."
+        )
+        return True
+
+
+
+    def _on_p4_fitting_inputs_edit_requested(
+        self, network_id: str, fittings: tuple
+    ) -> bool:
+        """Persist typed fitting inputs by recalculating the canonical P4 network."""
+        from duct_design.fitting.models import FittingInput
+        from integration.cad_p4_application import (
+            CadP4ApplicationError,
+            recalculate_p4_network,
+        )
+
+        selected = tuple(fittings or ())
+        if any(not isinstance(item, FittingInput) for item in selected):
+            message = "Fitting update contains an invalid typed FittingInput record."
+            self.status.setText(message)
+            QMessageBox.warning(self, "Fitting Update Blocked", message)
+            return False
+        if any(
+            not isinstance(item.fitting_id, str) or not item.fitting_id.strip()
+            or not isinstance(item.segment_id, str) or not item.segment_id.strip()
+            for item in selected
+        ):
+            message = "Every fitting requires a non-empty fitting ID and segment ID."
+            self.status.setText(message)
+            QMessageBox.warning(self, "Fitting Update Blocked", message)
+            return False
+        fitting_ids = [item.fitting_id for item in selected]
+        if len(fitting_ids) != len(set(fitting_ids)):
+            message = "Fitting IDs must be unique within the selected network."
+            self.status.setText(message)
+            QMessageBox.warning(self, "Fitting Update Blocked", message)
+            return False
+
+        ctx = self._equipment_context()
+        try:
+            result = recalculate_p4_network(
+                ctx,
+                self._p4_state,
+                network_id=str(network_id),
+                fittings=selected,
+                # An empty live-editor list does not mean the project has no
+                # persisted CAD drawing context. Fall back to ctx.cad_drawings.
+                cad_drawings=self._current_cad_drawing_contexts() or None,
+            )
+        except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+            self.status.setText(f"P4 fitting update blocked: {exc}")
+            QMessageBox.warning(self, "Fitting Update Blocked", str(exc))
+            return False
+
+        self.project_relationships = result.relationships
+        self._unified_dependencies = ctx.unified_dependencies
+        self._p4_state = result.p4_state
+        self.duct_design_page.set_project_network_state(
+            self._p4_state, self.project_relationships
+        )
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        self.status.setText(
+            f"Saved {len(selected)} typed fitting input(s) and recalculated "
+            f"network {network_id}. Review coefficient applicability and fan-pressure "
+            "evidence before design release."
+        )
+        return True
+
+
+    def _on_p6_fitting_package_apply_requested(self, network_id: str, package) -> bool:
+        """Apply a complete routed ASHRAE fitting set through canonical P4 recalculation."""
+        from integration.cad_p4_application import CadP4ApplicationError, recalculate_p4_network
+
+        try:
+            # Validate completeness before touching project state; this rejects partial
+            # schedules and unresolved tee/transition entries for the selected network.
+            fitting_inputs = package.fitting_inputs_for_network(str(network_id))
+            if not fitting_inputs:
+                raise ValueError("The selected network has no resolved routed fitting inputs.")
+            entry = (self._p4_state.get("networks") or {}).get(str(network_id), {})
+            snapshot = entry.get("result_snapshot") if isinstance(entry, dict) else None
+            provenance = snapshot.get("provenance") if isinstance(snapshot, dict) else None
+            calculation_inputs = provenance.get("calculation_inputs") if isinstance(provenance, dict) else None
+            saved_fittings = calculation_inputs.get("fittings", ()) if isinstance(calculation_inputs, dict) else ()
+            if saved_fittings:
+                answer = QMessageBox.question(
+                    self,
+                    "Replace Existing Fitting Inputs?",
+                    f"Network {network_id} already has {len(saved_fittings)} saved typed fitting input(s). "
+                    f"Applying the routed ASHRAE package will replace that complete set with "
+                    f"{len(fitting_inputs)} routed fitting input(s). Continue?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if answer != QMessageBox.Yes:
+                    message = "Routed fitting application cancelled; existing P4 fitting inputs were preserved."
+                    self.status.setText(message)
+                    self.cad_page.p6_status.setText(message)
+                    return False
+            ctx = self._equipment_context()
+            result = recalculate_p4_network(
+                ctx,
+                self._p4_state,
+                network_id=str(network_id),
+                fittings=(),
+                routed_cad_package=package,
+                cad_drawings=self._current_cad_drawing_contexts() or None,
+            )
+        except (CadP4ApplicationError, OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+            message = f"P4 fitting application blocked for {network_id}: {exc}"
+            self.status.setText(message)
+            self.cad_page.set_p6_fitting_apply_status(False, message)
+            QMessageBox.warning(self, "ASHRAE Fitting Application Blocked", str(exc))
+            return False
+
+        self.project_relationships = result.relationships
+        self._unified_dependencies = ctx.unified_dependencies
+        self._p4_state = result.p4_state
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        message = (
+            f"Applied {len(fitting_inputs)} routed ASHRAE fitting input(s) and recalculated "
+            f"canonical P4 network {network_id}. Results remain provisional; review ESP, "
+            "critical path, coefficient applicability, and source provenance before release."
+        )
+        self.status.setText(message)
+        self.cad_page.set_p6_fitting_apply_status(True, message)
+        return True
+
+    def _on_p4_return_mapping_requested(
+        self,
+        system_id: str,
+        return_grille_id: str,
+        network_id: str,
+        terminal_id: str,
+    ) -> bool:
+        """Create an explicit RETURN terminal mapping and invalidate prior results atomically."""
+        from copy import deepcopy
+        from dataclasses import replace
+        from duct_design.network import NetworkType
+        from duct_design.orchestrator import network_from_mapping
+        from integration.duct_network_integration import (
+            DuctNetworkIntegrationError,
+            ReturnAirTerminalRecord,
+            map_terminal_to_network,
+        )
+        from integration.p4_dependency_coordinator import invalidate_for_return_change
+        from integration.project_relationships import AirTerminalKind
+        from integration.referential_integrity import validate_project_relationships
+
+        next_state = deepcopy(self._p4_state)
+        ctx = self._equipment_context()
+        previous_dependencies = deepcopy(ctx.unified_dependencies)
+        previous_room_snapshot = ctx.project_room_service.create_snapshot()
+        previous_relationships = ctx.project_relationships
+        try:
+            records = next_state.get("return_terminals")
+            if not isinstance(records, list):
+                raise ValueError("P4 return terminal records are unavailable.")
+            matches = [
+                (index, row) for index, row in enumerate(records)
+                if isinstance(row, dict)
+                and str(row.get("system_id") or "") == str(system_id)
+                and str(row.get("return_grille_id") or "") == str(return_grille_id)
+            ]
+            if len(matches) != 1:
+                raise ValueError(
+                    f"Expected one return record for {system_id!r}/{return_grille_id!r}; "
+                    f"found {len(matches)}."
+                )
+            index, raw_record = matches[0]
+            record = ReturnAirTerminalRecord.from_dict(raw_record)
+            if (
+                record.network_id
+                and str(record.network_id) != str(network_id)
+            ) or (
+                record.terminal_id
+                and str(record.terminal_id) != str(terminal_id)
+            ):
+                raise ValueError(
+                    "The requested mapping conflicts with an existing partial return mapping. "
+                    "Resolve the existing relationship before replacing it."
+                )
+            if (
+                record.network_id == str(network_id)
+                and record.terminal_id == str(terminal_id)
+            ):
+                raise ValueError("This return grille is already mapped to the selected terminal.")
+
+            networks = next_state.get("networks")
+            entry = networks.get(str(network_id)) if isinstance(networks, dict) else None
+            if not isinstance(entry, dict) or not isinstance(entry.get("network"), dict):
+                raise ValueError(f"Canonical network {network_id!r} is unavailable.")
+            if str(entry.get("system_id") or "") != str(system_id):
+                raise ValueError("The selected RETURN network belongs to a different system.")
+            network = network_from_mapping(entry["network"])
+            if network.network_type is not NetworkType.RETURN:
+                raise ValueError("Return grilles can only be mapped to a RETURN network.")
+            terminal = next(
+                (item for item in network.terminals if item.terminal_id == str(terminal_id)),
+                None,
+            )
+            if terminal is None:
+                raise ValueError(f"Return terminal {terminal_id!r} is not in the selected network.")
+            if terminal.room_id != record.project_room_id:
+                raise ValueError(
+                    "The selected network terminal does not have the same canonical room ID "
+                    "as this return grille."
+                )
+            if abs(float(terminal.required_airflow_cfm) - record.return_airflow_cfm) > 1.0:
+                raise ValueError(
+                    "The selected terminal airflow does not match the explicit return-grille "
+                    "airflow. Update the design inputs; no automatic balancing is applied."
+                )
+            for other in records:
+                if (
+                    isinstance(other, dict)
+                    and other is not raw_record
+                    and str(other.get("network_id") or "") == str(network_id)
+                    and str(other.get("terminal_id") or "") == str(terminal_id)
+                ):
+                    raise ValueError("The selected network terminal is already mapped to another grille.")
+
+            map_terminal_to_network(
+                ctx,
+                air_terminal_id=str(return_grille_id),
+                air_terminal_kind=AirTerminalKind.RETURN_GRILLE,
+                project_room_id=record.project_room_id,
+                system_id=str(system_id),
+                terminal_id=str(terminal_id),
+                network=network,
+                actor="user",
+                reason="User explicitly mapped a return grille to a canonical RETURN terminal.",
+            )
+            updated = replace(
+                record,
+                network_id=str(network_id),
+                terminal_id=str(terminal_id),
+                provenance={
+                    **dict(record.provenance),
+                    "mapping_source": "user_explicit",
+                    "mapping_reason": "User selected the canonical RETURN network and terminal.",
+                },
+            )
+            records[index] = updated.to_dict()
+            reason = (
+                f"Return grille {return_grille_id!r} was explicitly mapped to "
+                f"{network_id}/{terminal_id}; recalculate the RETURN network."
+            )
+            invalidate_for_return_change(
+                ctx,
+                next_state,
+                room_id=record.project_room_id,
+                reason=reason,
+                network_ids=(str(network_id),),
+                source_value={
+                    "system_id": str(system_id),
+                    "return_grille_id": str(return_grille_id),
+                    "network_id": str(network_id),
+                    "terminal_id": str(terminal_id),
+                },
+            )
+            validation_context = self._relationship_validation_context()
+            validation_context["relationships"] = ctx.project_relationships
+            new_ids = tuple(
+                rel.relationship_id
+                for rel in ctx.project_relationships.relationships
+                if previous_relationships.get(rel.relationship_id) is None
+            )
+            validation_context["relationship_ids"] = new_ids
+            report = validate_project_relationships(**validation_context)
+            if not report.is_valid:
+                raise DuctNetworkIntegrationError(
+                    "Return mapping failed project relationship validation: "
+                    + "; ".join(item.message for item in report.errors)
+                )
+        except (
+            DuctNetworkIntegrationError, StopIteration, KeyError, TypeError,
+            ValueError, RuntimeError,
+        ) as exc:
+            ctx.unified_dependencies.clear()
+            ctx.unified_dependencies.update(previous_dependencies)
+            ctx.project_relationships = previous_relationships
+            ctx.project_room_service.restore_snapshot(previous_room_snapshot)
+            self.status.setText(f"Return mapping blocked: {exc}")
+            QMessageBox.warning(self, "Return Mapping Blocked", str(exc))
+            return False
+
+        self.project_relationships = ctx.project_relationships
+        self._p4_state = next_state
+        self._unified_dependencies = ctx.unified_dependencies
+        self.duct_design_page.set_project_network_state(
+            self._p4_state, self.project_relationships
+        )
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        self.status.setText(
+            f"Return grille {return_grille_id} mapped to {network_id}/{terminal_id}. "
+            "The RETURN network is STALE and must be recalculated."
+        )
+        return True
+
+
+    def _on_p4_relationship_removal_requested(self, relationship_id: str) -> bool:
+        """Remove only a stale CAD ROOM_TERMINAL link whose source entity is gone."""
+        from copy import deepcopy
+        from integration.p4_dependency_coordinator import invalidate_for_network_change
+        from integration.project_relationships import (
+            AirTerminalKind,
+            RelationshipContractError,
+            RelationshipStatus,
+            RelationshipType,
+        )
+
+        relationship = self.project_relationships.get(str(relationship_id))
+        if relationship is None:
+            self.status.setText("CAD relationship removal blocked: relationship no longer exists.")
+            return False
+        if (
+            relationship.status is not RelationshipStatus.STALE
+            or "source_entity_missing_from_revision" not in relationship.stale_reasons
+            or relationship.relationship_type is not RelationshipType.ROOM_TERMINAL
+            or not relationship.terminal_id
+        ):
+            self.status.setText(
+                "Only a stale ROOM_TERMINAL relationship with a missing CAD source can be removed."
+            )
+            return False
+        answer = QMessageBox.question(
+            self,
+            "Remove Missing CAD Mapping?",
+            f"Remove the missing CAD mapping for terminal {relationship.terminal_id}? "
+            "The affected network will become STALE and must be remapped before recalculation.",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return False
+
+        next_state = deepcopy(self._p4_state)
+        ctx = self._equipment_context()
+        previous_dependencies = deepcopy(ctx.unified_dependencies)
+        previous_room_snapshot = ctx.project_room_service.create_snapshot()
+        previous_registry = ctx.project_relationships
+        try:
+            related = tuple(
+                rel for rel in ctx.project_relationships.relationships
+                if rel.relationship_id == relationship.relationship_id
+                or (
+                    rel.relationship_type is RelationshipType.TERMINAL_NETWORK
+                    and rel.terminal_id == relationship.terminal_id
+                )
+            )
+            network_ids = {
+                str(rel.network_id)
+                for rel in related
+                if rel.network_id
+            }
+            if not network_ids and relationship.network_id:
+                network_ids.add(str(relationship.network_id))
+            candidate = ctx.project_relationships
+            for rel in related:
+                candidate = candidate.without(rel.relationship_id)
+
+            # Keep ROOM_NETWORK only while another room-terminal mapping still
+            # connects that same room to that network.
+            for rel in tuple(candidate.relationships):
+                if (
+                    rel.relationship_type is RelationshipType.ROOM_NETWORK
+                    and rel.room_id == relationship.room_id
+                    and rel.network_id in network_ids
+                ):
+                    still_used = any(
+                        item.relationship_type is RelationshipType.ROOM_TERMINAL
+                        and item.room_id == rel.room_id
+                        and item.system_id == rel.system_id
+                        and any(
+                            terminal_link.relationship_type is RelationshipType.TERMINAL_NETWORK
+                            and terminal_link.terminal_id == item.terminal_id
+                            and terminal_link.network_id == rel.network_id
+                            for terminal_link in candidate.relationships
+                        )
+                        for item in candidate.relationships
+                    )
+                    if not still_used:
+                        candidate = candidate.without(rel.relationship_id)
+
+            ctx.project_relationships = candidate
+            reason = (
+                f"Missing CAD source mapping for terminal {relationship.terminal_id}; "
+                "terminal-to-room mapping was removed."
+            )
+            for network_id in sorted(network_ids):
+                invalidate_for_network_change(
+                    ctx,
+                    next_state,
+                    network_id=network_id,
+                    affected_room_ids=(relationship.room_id,) if relationship.room_id else (),
+                    reason=reason,
+                    source_value={"removed_relationship_id": relationship.relationship_id},
+                )
+
+            if relationship.air_terminal_kind is AirTerminalKind.RETURN_GRILLE:
+                return_records = next_state.get("return_terminals", [])
+                for index, record in enumerate(return_records):
+                    if (
+                        isinstance(record, dict)
+                        and str(record.get("return_grille_id") or "")
+                        == str(relationship.air_terminal_id or "")
+                        and str(record.get("system_id") or "")
+                        == str(relationship.system_id or "")
+                    ):
+                        record = dict(record)
+                        record["network_id"] = None
+                        record["terminal_id"] = None
+                        record["provenance"] = {
+                            **dict(record.get("provenance") or {}),
+                            "mapping_status": "STALE",
+                            "mapping_stale_reason": reason,
+                        }
+                        return_records[index] = record
+
+            self.project_relationships = candidate
+        except (
+            RelationshipContractError, KeyError, TypeError, ValueError, RuntimeError
+        ) as exc:
+            ctx.unified_dependencies.clear()
+            ctx.unified_dependencies.update(previous_dependencies)
+            ctx.project_relationships = previous_registry
+            ctx.project_room_service.restore_snapshot(previous_room_snapshot)
+            self.status.setText(f"CAD relationship removal blocked: {exc}")
+            QMessageBox.warning(self, "CAD Relationship Removal Blocked", str(exc))
+            return False
+
+        self._p4_state = next_state
+        self._unified_dependencies = ctx.unified_dependencies
+        self.duct_design_page.set_project_network_state(
+            self._p4_state, self.project_relationships
+        )
+        self._mark_project_dirty()
+        self._refresh_relationship_diagnostics()
+        self.status.setText(
+            f"Missing CAD mapping {relationship_id} removed. Affected networks are STALE."
+        )
+        return True
+
+    def _on_p4_relationship_resolution_requested(self, relationship_id: str) -> bool:
+        """Confirm a stale CAD relationship only through the registry transition contract."""
+        from integration.project_relationships import (
+            RelationshipContractError,
+            RelationshipStatus,
+        )
+
+        previous_registry = self.project_relationships
+        try:
+            relationship = previous_registry.get(str(relationship_id))
+            if relationship is None:
+                raise RelationshipContractError(
+                    f"Relationship {relationship_id!r} is no longer present."
+                )
+            if relationship.status is not RelationshipStatus.STALE:
+                raise RelationshipContractError(
+                    "Only a stale relationship with retained source evidence can be confirmed."
+                )
+            if "source_entity_missing_from_revision" in relationship.stale_reasons:
+                raise RelationshipContractError(
+                    "The source CAD entity is missing from the current drawing revision. "
+                    "Restore or remap it before confirming this relationship."
+                )
+            candidate_registry = previous_registry.with_status(
+                str(relationship_id),
+                RelationshipStatus.RESOLVED,
+                actor="user",
+                reason="User reviewed and confirmed the current CAD relationship evidence.",
+            )
+            self.project_relationships = candidate_registry
+            diagnostics = self._refresh_relationship_diagnostics(validate=True)
+            if diagnostics is None:
+                raise RelationshipContractError(
+                    "Project relationship validation did not return a report; confirmation was not committed."
+                )
+            if not diagnostics.is_valid:
+                raise RelationshipContractError(
+                    "Relationship confirmation did not pass project integrity validation: "
+                    + "; ".join(item.message for item in diagnostics.errors)
+                )
+        except (RelationshipContractError, KeyError, TypeError, ValueError, RuntimeError) as exc:
+            self.project_relationships = previous_registry
+            self.duct_design_page.set_project_network_state(
+                self._p4_state, self.project_relationships
+            )
+            self._refresh_relationship_diagnostics()
+            self.status.setText(f"CAD relationship confirmation blocked: {exc}")
+            QMessageBox.warning(self, "CAD Relationship Confirmation Blocked", str(exc))
+            return False
+
+        self.duct_design_page.set_project_network_state(
+            self._p4_state, self.project_relationships
+        )
+        self._mark_project_dirty()
+        self.status.setText(
+            f"CAD relationship {relationship_id} confirmed. Review dependent network freshness."
+        )
+        return True
+
     def _p3_confirm(self):
+        selected_room = self._p3_selected_room()
+        selected_room_id = (
+            str(selected_room["room_id"]) if selected_room is not None else None
+        )
         row = self.p3_table.currentRow() if hasattr(self, "p3_table") else -1
         rows = self._p3_rows
         requirement = self._p3_requirement
-        if requirement is None or not (0 <= row < len(rows)):
+        if (requirement is None or selected_room_id is None
+                or self._p3_requirement_room_id != selected_room_id
+                or not (0 <= row < len(rows))):
+            self._p3_clear_requirement_state(
+                "The selected room or engineering inputs changed. Reload requirements and candidates.")
             return
         evaluation = rows[row]
         if not evaluation.is_acceptable:
             QMessageBox.information(
                 self, "Not Compatible",
                 "Only a compatible candidate can be confirmed.")
+            return
+        selected_room = self._p3_selected_room()
+        if (
+            selected_room is None
+            or str(requirement.room_id) != str(selected_room.get("room_id") or "")
+            or str(requirement.system_id) != str(selected_room.get("system_id") or "")
+        ):
+            self._p3_reset_active_selection(
+                "The selected room/system changed after candidate evaluation. "
+                "Reload Requirements and request candidates again.")
+            QMessageBox.warning(
+                self, "Selection Context Changed",
+                "The candidate list belongs to a different room/system. "
+                "Reload requirements before confirming.")
             return
         from integration.equipment_cart_integration import (
             EquipmentCartError,
@@ -1639,7 +2683,11 @@ class App(QMainWindow):
         ctx = self._equipment_context()
         try:
             selection = self.selection_service.confirm(
-                requirement, evaluation, confirmed_by="user")
+                requirement,
+                evaluation,
+                confirmed_by="user",
+                expected_system_id=str(selected_room.get("system_id") or ""),
+            )
             confirm_equipment_selection(
                 ctx,
                 selection,
@@ -1651,6 +2699,30 @@ class App(QMainWindow):
             QMessageBox.critical(self, "Confirmation Failed", str(exc))
             return
         self.project_relationships = ctx.project_relationships
+        from integration.p4_dependency_coordinator import invalidate_for_equipment_change
+
+        affected_room_ids = {
+            str(selection.room_id),
+            *(
+                str(saved.room_id)
+                for saved in self._confirmed_selections.values()
+                if saved.equipment_id == selection.equipment_id
+            ),
+        }
+        invalidate_for_equipment_change(
+            ctx,
+            self._p4_state,
+            affected_room_ids=tuple(sorted(affected_room_ids)),
+            reason=(
+                f"Confirmed equipment selection {selection.selection_id} changed "
+                "the equipment dependency."
+            ),
+            source_value={
+                "equipment_id": selection.equipment_id,
+                "selection_id": selection.selection_id,
+            },
+        )
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
         self._p3_revalidations.pop(selection.selection_id, None)
         self._mark_project_dirty()
         self._p3_render_saved()
@@ -1802,6 +2874,33 @@ class App(QMainWindow):
             "networks": tuple(unique_networks),
             "cad_drawings": cad_drawings,
         }
+
+    def _p6_fan_boundary_densities(self) -> dict[str, float]:
+        """Return saved P4 fan-boundary densities in canonical kg/m3 for P6 review."""
+        from duct_design.air_density import validate_air_density
+
+        densities = {}
+        for network_id, entry in (self._p4_state.get("networks") or {}).items():
+            if not isinstance(entry, dict):
+                continue
+            snapshot = entry.get("result_snapshot")
+            provenance = snapshot.get("provenance") if isinstance(snapshot, dict) else None
+            calculation_inputs = provenance.get("calculation_inputs") if isinstance(provenance, dict) else None
+            fan_boundary = calculation_inputs.get("fan_boundary") if isinstance(calculation_inputs, dict) else None
+            options = calculation_inputs.get("options") if isinstance(calculation_inputs, dict) else None
+            fittings = calculation_inputs.get("fittings") if isinstance(calculation_inputs, dict) else None
+            if (
+                not isinstance(fan_boundary, dict)
+                or not isinstance(options, dict)
+                or not isinstance(fittings, (list, tuple))
+            ):
+                continue
+            value = fan_boundary.get("air_density_kg_m3")
+            unit = fan_boundary.get("air_density_unit", "kg/m3")
+            if value is None:
+                continue
+            densities[str(network_id)] = validate_air_density(value, unit)
+        return densities
 
     def _build_p6_spatial_snapshot(self):
         """Build a fresh detached snapshot from the live canonical project state."""
@@ -1956,10 +3055,16 @@ class App(QMainWindow):
         from hashlib import sha256
 
         contexts = []
-        for key in sorted(self._cad_drawing_contexts):
-            source = self._cad_drawing_sources.get(key)
+        drawing_contexts = getattr(self, "_cad_drawing_contexts", {}) or {}
+        drawing_sources = getattr(self, "_cad_drawing_sources", {}) or {}
+        for key in sorted(drawing_contexts):
+            source = drawing_sources.get(key)
             if source is None:
-                raise ValueError(f"CAD drawing context {key!r} has no persisted source evidence.")
+                logging.getLogger(__name__).warning(
+                    "CAD drawing context %r has no persisted source evidence; withholding it.",
+                    key,
+                )
+                continue
             try:
                 fingerprint = sha256(Path(source["source_path"]).read_bytes()).hexdigest()
             except OSError as exc:
@@ -1973,7 +3078,7 @@ class App(QMainWindow):
                     key[0], key[1],
                 )
                 continue
-            contexts.append(self._cad_drawing_contexts[key])
+            contexts.append(drawing_contexts[key])
         return tuple(contexts)
 
     @staticmethod
@@ -2288,6 +3393,20 @@ class App(QMainWindow):
             },
         }
         self._project_loading = True
+        # A project replacement is a hard boundary for diffuser work: stop any
+        # debounced request and invalidate the previous project's worker
+        # generation before the cart/system state is replaced. Otherwise a
+        # same-named system in the new project can inherit a stale pending flag
+        # (or accept a late result) from the project that was just closed.
+        diffuser_timer = getattr(self, "_diff_calc_timer", None)
+        if diffuser_timer is not None:
+            diffuser_timer.stop()
+        cancel_diffuser_worker = getattr(
+            self, "_cancel_diffuser_worker", None)
+        if callable(cancel_diffuser_worker):
+            cancel_diffuser_worker()
+        self._pending_diffuser_request = None
+        self._pending_diffuser_result = None
         apply_error = None
         rollback_error = None
         try:
@@ -2309,6 +3428,7 @@ class App(QMainWindow):
             self.project_relationships = project_relationships
             self._unified_dependencies = unified_dependencies
             self._p4_state = p4_state
+            self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
             self._cad_drawing_sources = cad_drawing_sources
             self._cad_drawing_contexts = cad_drawing_contexts
             self._project_dirty = False
@@ -2330,6 +3450,7 @@ class App(QMainWindow):
             self.project_relationships = previous["project_relationships"]
             self._unified_dependencies = previous["unified_dependencies"]
             self._p4_state = previous["p4_state"]
+            self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
             self._cad_drawing_sources = previous["cad_drawing_sources"]
             self._cad_drawing_contexts = previous["cad_drawing_contexts"]
             self.raw = previous["raw"]
@@ -4397,7 +5518,7 @@ class App(QMainWindow):
             "Fan Speed",
             "Selection Status",
             "Diffuser Status",
-            "T50/L Screening Estimate",
+            "Legacy T50-proxy/L screening",
             "Diffuser ΔT (°F)",
             "Diffuser Warnings / Errors",
         ] + report_builder.SPEC_HEADERS
@@ -4968,12 +6089,20 @@ class App(QMainWindow):
             self._updating_systems = False
         self._load_system_into_fields(idx)
 
-    def _load_system_into_fields(self, idx):
-        """Fill the input fields from system idx and run a search."""
+    def _load_system_into_fields(self, idx, *, run_legacy_search=True):
+        """Load one system; optionally run the separate legacy catalog search."""
         if not (0 <= idx < len(self.systems)):
             return
         s = self.systems[idx]
+        previous_system_idx = self._current_system_idx
         self._current_system_idx = idx
+        combo_changed = self._p3_sync_system_combo(
+            system_id=str(s.get("name") or "").strip()
+        )
+        if combo_changed and previous_system_idx != idx:
+            self._p3_reset_active_selection(
+                f"Active system changed to {s.get('name')}. Load Requirements "
+                "before requesting or confirming equipment.")
         self._hap_validation_status = str(s.get("validation_status") or "VALID")
         self._hap_validation_issues = tuple(
             str(issue) for issue in (
@@ -5003,15 +6132,21 @@ class App(QMainWindow):
 
         has_esp = self._apply_imported_esp(s.get("esp"))
 
-        # Mark as Searched (if not already Added)
-        if s["status"] == "Pending":
-            s["status"] = "Searched"
-            self._render_systems_table()
-
-        self.search()
+        if run_legacy_search:
+            # The legacy Catalog Search owns its own status transition and search.
+            if s["status"] == "Pending":
+                s["status"] = "Searched"
+                self._render_systems_table()
+            self.search()
         self._update_systems_nav()
 
-        if has_esp:
+        if not run_legacy_search:
+            self.status.setText(
+                f"{s['name']}: active for Engineering Selection (Phase 3). "
+                "Load Requirements before evaluating equipment."
+            )
+            self.status.setStyleSheet("color: #93c5fd;")
+        elif has_esp:
             self.status.setText(
                 f"📚 {s['name']}: {s['total_btu']:,.0f} Btu/hr  •  "
                 f"{s['cfm']:,.0f} CFM  —  click ⭐ Add Best Match"
@@ -5062,14 +6197,36 @@ class App(QMainWindow):
     #  [NEW]  Diffuser Selection  —  per-system Al-Andalosia pick
     # ═══════════════════════════════════════════════════════════
 
+    def _clear_diffuser_candidate_choices(self):
+        """Remove candidate state that cannot be proven to belong to the active system."""
+        combo = getattr(self, "diff_candidate_combo", None)
+        self._diffuser_candidate_options = []
+        self._diffuser_quantity_option_keys = set()
+        self._diffuser_candidate_system_key = None
+        if combo is not None:
+            was_blocked = combo.blockSignals(True)
+            try:
+                combo.clear()
+                combo.setEnabled(False)
+            finally:
+                combo.blockSignals(was_blocked)
+        if hasattr(self, "diff_quantity_label"):
+            self.diff_quantity_label.setText("Quantity: —")
+        for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
+            button = getattr(self, name, None)
+            if button is not None:
+                button.setEnabled(False)
+
     def _populate_diffuser_candidate_choices(self, options, selected_index=0):
-        """Display every ranked candidate and keep the explicit selection in sync."""
+        """Display candidates only for the system whose calculation produced them."""
         combo = getattr(self, "diff_candidate_combo", None)
         if combo is None:
             return
         from diffuser_calculator import option_key, adjust_option_key
+        sys_name = self.diff_sys_combo.currentText()
         self._diffuser_candidate_options = list(options or [])
-        combo.blockSignals(True)
+        self._diffuser_candidate_system_key = sys_name or None
+        was_blocked = combo.blockSignals(True)
         try:
             combo.clear()
             if not self._diffuser_candidate_options:
@@ -5077,9 +6234,10 @@ class App(QMainWindow):
                 combo.setEnabled(False)
                 if hasattr(self, "diff_quantity_label"):
                     self.diff_quantity_label.setText("Quantity: —")
-                if hasattr(self, "diff_qty_minus_btn"):
-                    self.diff_qty_minus_btn.setEnabled(False)
-                    self.diff_qty_plus_btn.setEnabled(False)
+                for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
+                    button = getattr(self, name, None)
+                    if button is not None:
+                        button.setEnabled(False)
                 return
             for idx, option in enumerate(self._diffuser_candidate_options):
                 combo.addItem(
@@ -5087,28 +6245,48 @@ class App(QMainWindow):
                     f"{option.qty} × {option.cfm_per_unit:,.0f} CFM",
                     option_key(option),
                 )
-            safe_index = max(0, min(int(selected_index or 0), combo.count() - 1))
+            requested_index = (
+                None if selected_index is None else int(selected_index)
+            )
+            if (requested_index is None or requested_index < 0
+                    or requested_index >= combo.count()):
+                combo.setCurrentIndex(-1)
+                combo.setEnabled(True)
+                if hasattr(self, "diff_quantity_label"):
+                    self.diff_quantity_label.setText("Quantity: —")
+                for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
+                    button = getattr(self, name, None)
+                    if button is not None:
+                        button.setEnabled(False)
+                return
             combo.setEnabled(combo.count() > 1)
-            combo.setCurrentIndex(safe_index)
-            selected = self._diffuser_candidate_options[safe_index]
+            combo.setCurrentIndex(requested_index)
+            selected = self._diffuser_candidate_options[requested_index]
             if hasattr(self, "diff_quantity_label"):
                 self.diff_quantity_label.setText(f"Quantity: {selected.qty}")
             quantity_keys = getattr(self, "_diffuser_quantity_option_keys", set())
-            if hasattr(self, "diff_qty_minus_btn"):
-                self.diff_qty_minus_btn.setEnabled(
-                    adjust_option_key(option_key(selected), -1) in quantity_keys)
-                self.diff_qty_plus_btn.setEnabled(
-                    adjust_option_key(option_key(selected), 1) in quantity_keys)
+            for name, delta in (("diff_qty_minus_btn", -1), ("diff_qty_plus_btn", 1)):
+                button = getattr(self, name, None)
+                if button is not None:
+                    button.setEnabled(
+                        adjust_option_key(option_key(selected), delta) in quantity_keys)
         finally:
-            combo.blockSignals(False)
+            combo.blockSignals(was_blocked)
 
     def _adjust_diffuser_quantity(self, delta):
         """Change only the selected model/size quantity and re-run engineering checks."""
         sys_name = self.diff_sys_combo.currentText()
         combo = getattr(self, "diff_candidate_combo", None)
-        if not sys_name or sys_name not in self.cart or combo is None:
+        if (not sys_name or sys_name not in self.cart or combo is None
+                or getattr(self, "_diffuser_calculation_pending", False)
+                or getattr(self, "_diffuser_candidate_system_key", None) != sys_name):
             return
-        from diffuser_calculator import adjust_option_key
+        from diffuser_calculator import adjust_option_key, option_key
+        options = getattr(self, "_diffuser_candidate_options", [])
+        index = combo.currentIndex()
+        if (index < 0 or index >= len(options)
+                or combo.currentData() != option_key(options[index])):
+            return
         current_key = combo.currentData()
         next_key = adjust_option_key(current_key, delta)
         if next_key is None:
@@ -5135,7 +6313,11 @@ class App(QMainWindow):
 
     def _compare_diffuser_candidates(self):
         """Open a side-by-side engineering screening comparison for this system."""
-        candidates = list(getattr(self, "_diffuser_candidate_options", []) or [])
+        active_system = self.diff_sys_combo.currentText()
+        candidates = (
+            list(getattr(self, "_diffuser_candidate_options", []) or [])
+            if getattr(self, "_diffuser_candidate_system_key", None) == active_system
+            else [])
         if not candidates:
             QMessageBox.information(
                 self, "No Candidates", "Recalculate this system before comparing candidates.")
@@ -5160,14 +6342,21 @@ class App(QMainWindow):
                 self._calculate_current_diffuser()
 
     def _on_diffuser_candidate_changed(self):
-        """Persist an explicitly selected candidate and re-run diffuser selection."""
+        """Persist only a candidate produced for the currently active system."""
         sys_name = self.diff_sys_combo.currentText()
-        if not sys_name or sys_name not in self.cart:
+        if (not sys_name or sys_name not in self.cart
+                or getattr(self, "_diffuser_calculation_pending", False)):
             return
         combo = getattr(self, "diff_candidate_combo", None)
-        if combo is None:
+        if (combo is None
+                or getattr(self, "_diffuser_candidate_system_key", None) != sys_name
+                or combo.currentIndex() < 0):
             return
+        from diffuser_calculator import option_key
+        options = getattr(self, "_diffuser_candidate_options", [])
         index = combo.currentIndex()
+        if index >= len(options) or combo.currentData() != option_key(options[index]):
+            return
         item = self.cart[sys_name]
         saved = item.setdefault("diffuser_selection", {})
         saved["selected_option_index"] = index
@@ -5227,7 +6416,22 @@ class App(QMainWindow):
         slots do not trigger eight back-to-back recalculations."""
         self._invalidate_diffuser_fallback()
         sys_name = self.diff_sys_combo.currentText()
+        previous_system = getattr(self, "_diffuser_active_system_key", None)
+        if previous_system != sys_name:
+            # Invalidate the old worker generation before exposing another system.
+            self._cancel_diffuser_worker()
+            self._pending_diffuser_request = None
+            self._clear_diffuser_candidate_choices()
+            if hasattr(self, "diff_model_name"):
+                self.diff_model_name.setText("Loading diffuser state…")
+            if hasattr(self, "diff_metrics_lbl"):
+                self.diff_metrics_lbl.setText(
+                    "Waiting for candidates and metrics for the active system.")
+            if hasattr(self, "diff_rationale_lbl"):
+                self.diff_rationale_lbl.setText("")
+        self._diffuser_active_system_key = sys_name or None
         if not sys_name or sys_name not in self.cart:
+            self._clear_diffuser_candidate_choices()
             return
         item = self.cart[sys_name]
         from airflow_utils import airflow_summary_text, design_airflow_cfm
@@ -5314,28 +6518,27 @@ class App(QMainWindow):
             self.diff_type_combo,
             self.diff_rvcd_pressure_class,
         ]
-        for w in widgets:
-            w.blockSignals(True)
+        previous_signal_states = [(widget, widget.blockSignals(True))
+                                  for widget in widgets]
+        try:
+            self.diff_width.setValue(float(
+                default_w if cad_room is not None else ds.get("room_w_ft", default_w)))
+            self.diff_length.setValue(float(
+                default_l if cad_room is not None else ds.get("room_l_ft", default_l)))
+            self.diff_height.setValue(float(
+                default_h if cad_room is not None else ds.get("room_h_ft", default_h)))
+            self.diff_return_cfm.setValue(float(
+                item.get("return_cfm", design_airflow_cfm(item)) or 0))
+            self.diff_vcd_width_mm.setValue(float(
+                item.get("vcd_duct_width_mm", 0) or 0))
+            self.diff_vcd_height_mm.setValue(float(
+                item.get("vcd_duct_height_mm", 0) or 0))
+            self.diff_rvcd_diameter_in.setValue(float(
+                item.get("rvcd_diameter_in", 0) or 0))
+            self.diff_rvcd_pressure_class.setCurrentText(
+                str(item.get("rvcd_pressure_class", "LP")))
 
-        self.diff_width.setValue(float(
-            default_w if cad_room is not None else ds.get("room_w_ft", default_w)))
-        self.diff_length.setValue(float(
-            default_l if cad_room is not None else ds.get("room_l_ft", default_l)))
-        self.diff_height.setValue(float(
-            default_h if cad_room is not None else ds.get("room_h_ft", default_h)))
-        self.diff_return_cfm.setValue(float(
-            item.get("return_cfm", design_airflow_cfm(item)) or 0))
-        self.diff_vcd_width_mm.setValue(float(
-            item.get("vcd_duct_width_mm", 0) or 0))
-        self.diff_vcd_height_mm.setValue(float(
-            item.get("vcd_duct_height_mm", 0) or 0))
-        self.diff_rvcd_diameter_in.setValue(float(
-            item.get("rvcd_diameter_in", 0) or 0))
-        self.diff_rvcd_pressure_class.setCurrentText(
-            str(item.get("rvcd_pressure_class", "LP")))
-
-        if ds.get("app_key"):
-            back = {
+            app_label = {
                 "office_priv": "Office (Private)",
                 "office_open": "Office (Open Plan)",
                 "conference": "Conference / Meeting",
@@ -5345,24 +6548,21 @@ class App(QMainWindow):
                 "retail": "Retail / Showroom",
                 "industrial": "Industrial",
                 "server_room": "Server Room",
-            }.get(ds["app_key"], "Office (Private)")
-            self.diff_app_combo.setCurrentText(back)
-
-        if ds.get("type_label"):
-            self.diff_type_combo.setCurrentText(ds["type_label"])
-        if ds.get("max_nc") is not None:
-            self.diff_max_nc.setValue(float(ds["max_nc"]))
-        if ds.get("max_dp") is not None:
-            self.diff_max_dp.setValue(float(ds["max_dp"]))
-
-        for w in widgets:
-            w.blockSignals(False)
+            }.get(ds.get("app_key"), "Office (Private)")
+            self.diff_app_combo.setCurrentText(app_label)
+            self.diff_type_combo.setCurrentText(
+                str(ds.get("type_label") or "Circular (CCD)"))
+            self.diff_max_nc.setValue(float(ds.get("max_nc") or 0.0))
+            self.diff_max_dp.setValue(float(
+                ds.get("max_dp") if ds.get("max_dp") is not None else 0.20))
+        finally:
+            for widget, was_blocked in previous_signal_states:
+                widget.blockSignals(was_blocked)
 
         # Immediately display the custom CAD room when one is available.
+        self.diff_canvas.cad_room = item.get("cad_room_data")
+        self.diff_canvas.positions = list(ds.get("positions", []) or [])
         if "cad_room_data" in item:
-            self.diff_canvas.cad_room = item["cad_room_data"]
-            if item.get("diffuser_selection", {}).get("positions"):
-                self.diff_canvas.positions = item["diffuser_selection"]["positions"]
             for widget in (self.diff_width, self.diff_length, self.diff_height):
                 widget.setEnabled(False)
                 widget.setToolTip(
@@ -5552,8 +6752,12 @@ class App(QMainWindow):
         self._diffuser_worker = worker
         self._track_thread(worker)
         worker.progress.connect(
-            lambda value: self.status.setText(
-                f"Calculating diffusers for {sys_name}… {value}%"))
+            lambda value, token=generation, name=sys_name:
+            self.status.setText(
+                f"Calculating diffusers for {name}… {value}%")
+            if (token == getattr(self, "_diffuser_generation", 0)
+                and self.diff_sys_combo.currentText() == name
+                and not self._shutdown_requested) else None)
         worker.result_ready.connect(
             lambda result, token=generation, name=sys_name, replace=replace:
             self._on_diffuser_worker_done(token, name, result, replace))
@@ -5663,6 +6867,24 @@ class App(QMainWindow):
                     f"No P4 diffuser family maps to {self.diff_type_combo.currentText()!r}.")
             max_nc_value = float(self.diff_max_nc.value())
             max_nc = max_nc_value if max_nc_value > 0 else None
+            from integration.p4_dependency_coordinator import invalidate_for_diffuser_change
+
+            for allocation in target_allocations:
+                invalidate_for_diffuser_change(
+                    context,
+                    self._p4_state,
+                    room_id=allocation.project_room_id,
+                    reason=(
+                        "P4 diffuser selection is being recalculated for "
+                        f"canonical room {allocation.project_room_id}."
+                    ),
+                    source_value={
+                        "system_id": allocation.system_id,
+                        "allocation_revision": allocation.allocation_revision,
+                    },
+                )
+            self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
+            self._mark_project_dirty()
             results = []
             for allocation in target_allocations:
                 results.append(run_room_diffuser_selection(
@@ -5683,6 +6905,7 @@ class App(QMainWindow):
 
         for result in results:
             record_p4_diffuser_result(self._p4_state, result)
+        self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
         total_quantity = sum(result.diffuser_result.quantity for result in results)
         total_allocated = sum(result.allocated_room_airflow_cfm for result in results)
         models = {result.diffuser_result.model_id for result in results}
@@ -5693,14 +6916,57 @@ class App(QMainWindow):
         nc_values = {result.diffuser_result.nc_numeric for result in results}
         model_summary = next(iter(models)) if len(models) == 1 else "Multiple P4 selections"
         size_summary = next(iter(sizes)) if len(sizes) == 1 else "Multiple sizes"
-        room_lines = [
-            f"{result.project_room_id}: {result.diffuser_result.quantity} × "
-            f"{result.diffuser_result.model_id} at "
-            f"{result.allocated_room_airflow_cfm:,.0f} allocated CFM; "
-            f"catalog ΔP {result.diffuser_result.pressure_drop_inwg if result.diffuser_result.pressure_drop_inwg is not None else '—'} "
-            f"in.wg; NC {result.diffuser_result.nc_numeric if result.diffuser_result.nc_numeric is not None else '—'}"
-            for result in results
-        ]
+        room_lines = []
+        for room_result in results:
+            selected = room_result.diffuser_result
+            line = (
+                f"{room_result.project_room_id}: {selected.quantity} × "
+                f"{selected.model_id} at "
+                f"{room_result.allocated_room_airflow_cfm:,.0f} allocated CFM "
+                f"({selected.airflow_per_diffuser_cfm:,.0f} CFM each); "
+                f"catalog ΔP {selected.pressure_drop_inwg if selected.pressure_drop_inwg is not None else '—'} "
+                f"in.wg; NC {selected.nc_numeric if selected.nc_numeric is not None else '—'}"
+            )
+            screening = selected.candidate.get("air_distribution_screening", {})
+            if screening.get("status") == "screened":
+                throws_ft = screening.get("throw_zone3_ft_by_terminal_velocity_fpm", {})
+                if screening.get("mounting_height_m") is not None:
+                    line += f"; mounting height {screening['mounting_height_m']:.2f} m"
+                if screening.get("room_span_m") is not None:
+                    line += f"; room bounding span {screening['room_span_m']:.2f} m"
+                line += (
+                    f"; ASHRAE Zone 3 screening T50/T100/T150 = "
+                    f"{throws_ft.get('50.0', float('nan')):.1f}/"
+                    f"{throws_ft.get('100.0', float('nan')):.1f}/"
+                    f"{throws_ft.get('150.0', float('nan')):.1f} ft"
+                )
+                if screening.get("catalog_height_airflow_status") == "above_transcribed_limit":
+                    line += "; ceiling-height airflow exceeds unverified catalog page-5 advisory"
+            else:
+                line += f"; ASHRAE screening: {screening.get('status', 'unavailable')}"
+            alternatives = selected.candidate.get(
+                "air_distribution_screening_alternatives", [])
+            alternative_labels = []
+            for alternative in alternatives[:3]:
+                alternative_screen = alternative.get("screening", {})
+                if alternative_screen.get("status") == "screened":
+                    t100 = alternative_screen.get(
+                        "throw_zone3_ft_by_terminal_velocity_fpm", {}).get("100.0")
+                    if t100 is not None:
+                        alternative_labels.append(
+                            f"{alternative.get('model_id')} "
+                            f"({alternative.get('quantity')} ×, "
+                            f"{alternative.get('airflow_per_diffuser_cfm', 0):.0f} CFM each, "
+                            f"T100 {t100:.1f} ft)"
+                        )
+                else:
+                    alternative_labels.append(
+                        f"{alternative.get('model_id')} "
+                        f"({alternative_screen.get('status', 'unavailable')})"
+                    )
+            if alternative_labels:
+                line += "; evaluated options: " + ", ".join(alternative_labels)
+            room_lines.append(line)
         item = self.cart[sys_name]
         item["diffuser_selection"] = {
             "success": True,
@@ -5717,10 +6983,14 @@ class App(QMainWindow):
             "t50_ft": 0.0,
             "positions": [],
             "warnings": [
-                "P4 catalog selection does not calculate spatial placement, throw, "
-                "or ADPI; complete and verify diffuser placement separately."
+                "P4 includes generic ASHRAE Zone 3 throw screening only; actual jet trajectory, "
+                "spatial placement, and ADPI still require separate validation."
             ] + [warning for result in results
-                 for warning in result.diffuser_result.warnings],
+                 for warning in (
+                     result.diffuser_result.warnings
+                     + tuple(result.diffuser_result.candidate.get(
+                         "air_distribution_screening", {}).get("warnings", ()))
+                 )],
             "errors": [],
             "p4_room_results": [result.to_dict() for result in results],
             "room_w_ft": float(self.diff_width.value()),
@@ -5736,7 +7006,7 @@ class App(QMainWindow):
         self.diff_metrics_lbl.setText(
             "<b>P4 allocation-based diffuser selection</b><br>"
             + "<br>".join(room_lines)
-            + "<br><b>Spatial layout, throw and ADPI are not calculated by P4.</b>")
+            + "<br><b>ASHRAE throw values are screening estimates only; actual jet trajectory, spatial layout and ADPI are not calculated.</b>")
         self._populate_diffuser_candidate_choices([], 0)
         for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
             button = getattr(self, name, None)
@@ -5779,7 +7049,15 @@ class App(QMainWindow):
             return self._calculate_current_diffuser_sync(
                 replace_invalid_saved_layout=replace_invalid_saved_layout)
         self._invalidate_diffuser_fallback()
-        self._diffuser_quantity_option_keys = set()
+        self._clear_diffuser_candidate_choices()
+        if hasattr(self, "diff_model_name"):
+            self.diff_model_name.setText(
+                f"Calculating diffusers for {self.diff_sys_combo.currentText()}…")
+        if hasattr(self, "diff_metrics_lbl"):
+            self.diff_metrics_lbl.setText(
+                "Candidate metrics are being recalculated for the active system.")
+        if hasattr(self, "diff_rationale_lbl"):
+            self.diff_rationale_lbl.setText("")
         for name in ("diff_qty_minus_btn", "diff_qty_plus_btn"):
             button = getattr(self, name, None)
             if button is not None:
@@ -5906,6 +7184,11 @@ class App(QMainWindow):
             return
         if generation != getattr(self, "_diffuser_generation", 0):
             return
+        if sys_name not in self.cart:
+            return
+        system_combo = getattr(self, "diff_sys_combo", None)
+        if system_combo is not None and system_combo.currentText() != sys_name:
+            return
         self._diffuser_calculation_pending = False
         self._diffuser_request_signature = None
         self._diffuser_quantity_option_keys = set()
@@ -5969,7 +7252,6 @@ class App(QMainWindow):
             m_to_ft,
             option_key,
             rank_options,
-            resolve_option_index,
             room_layout_from_geometry,
             select_layout_for_geometry,
             select_return_diffusers,
@@ -6065,8 +7347,15 @@ class App(QMainWindow):
         if hasattr(self, "diff_access_door_result_lbl"):
             self._update_return_accessories(item, return_cfm)
 
-        selected_option_index = int(
-            previous_selection.get("selected_option_index", 0) or 0)
+        saved_option_index = previous_selection.get("selected_option_index")
+        try:
+            selected_option_index = (
+                int(saved_option_index)
+                if saved_option_index is not None
+                and not isinstance(saved_option_index, bool) else -1
+            )
+        except (TypeError, ValueError, OverflowError):
+            selected_option_index = -1
         selected_option_key = previous_selection.get("selected_option_key")
         saved_layout_errors = list(
             (cad_room or {}).get("layout_validation_errors", []))
@@ -6090,32 +7379,61 @@ class App(QMainWindow):
                 if all(option_key(option) != selected_key
                        for option in ranked_candidates):
                     ranked_candidates.append(selected_candidate)
+                if not selected_option_key and selected_option_index < 0:
+                    # A precomputed selected candidate is an explicit identity,
+                    # unlike an implicit fallback to candidate zero.
+                    selected_option_key = selected_key
             if ranked_candidates:
-                selected_option_index = resolve_option_index(
-                    ranked_candidates, selected_option_key,
-                    selected_option_index)
-                selected_option_key = option_key(
-                    ranked_candidates[selected_option_index])
-                self._populate_diffuser_candidate_choices(
-                    ranked_candidates, selected_option_index)
+                if selected_option_key:
+                    selected_option_index = next(
+                        (index for index, option in enumerate(ranked_candidates)
+                         if option_key(option) == selected_option_key),
+                        -1,
+                    )
+                elif 0 <= selected_option_index < len(ranked_candidates):
+                    # Legacy projects without a stable key may retain a valid
+                    # saved index, but an out-of-range index is not index zero.
+                    selected_option_index = selected_option_index
+                else:
+                    selected_option_index = -1
+
+                if selected_option_index < 0:
+                    self._populate_diffuser_candidate_choices(
+                        ranked_candidates, None)
+                    self.status.setText(
+                        "Saved diffuser selection is STALE. Choose a candidate "
+                        "again; no replacement was selected automatically.")
+                else:
+                    selected_option_key = option_key(
+                        ranked_candidates[selected_option_index])
+                    self._populate_diffuser_candidate_choices(
+                        ranked_candidates, selected_option_index)
             else:
+                selected_option_index = -1
                 self._populate_diffuser_candidate_choices([], 0)
         else:
             self._populate_diffuser_candidate_choices([], 0)
         if cad_room is not None:
             saved_diffusers = cad_room.get("diffusers", []) or []
             face_half_extent_m = None
+            detected_identity_error = (
+                "Saved diffuser layout has no matching selected diffuser "
+                "identity; choose a candidate again before applying."
+                if saved_diffusers and selected_option_index < 0 else None
+            )
             if saved_diffusers and geometry.is_valid:
                 selected_candidate = (
                     ranked_candidates[selected_option_index]
                     if ranked_candidates and 0 <= selected_option_index < len(ranked_candidates)
-                    else (ranked_candidates[0] if ranked_candidates else None))
+                    else None)
                 if selected_candidate is not None:
                     face_half_extent_m = diffuser_face_half_extent_m(
                         selected_candidate)
 
             if saved_diffusers:
                 detected_layout_errors = []
+                if detected_identity_error:
+                    detected_layout_errors.append(detected_identity_error)
                 if not geometry.is_valid:
                     detected_layout_errors.append(
                         "Saved diffuser layout cannot be verified because "
@@ -6559,13 +7877,17 @@ class App(QMainWindow):
                 f"<ul style='margin:6px 0 0 18px;color:#FDE68A'>"
                 f"{items}</ul></div>"
             )
+        acoustic_display = (
+            f"NC {sel.nc_estimated:.0f} dB"
+            if sel.nc_estimated is not None else sel.nc_label
+        )
         self.diff_metrics_lbl.setText(
             f"<b>CFM / unit:</b> {sel.cfm_per_unit:,.0f} CFM &nbsp;|&nbsp; "
             f"<b>Neck Velocity:</b> {sel.neck_velocity_fpm:,.0f} FPM &nbsp;|&nbsp; "
             f"<b>ΔP:</b> {sel.pressure_drop_inwg:.4f} in.wg &nbsp;|&nbsp; "
-            f"<b>Sound:</b> NC {sel.nc_estimated:.0f} dB<br>"
-            f"<b>Throw (T100-T50):</b> {sel.throw_t100_ft:.1f} – "
-            f"{sel.throw_t50_ft:.1f} ft &nbsp;|&nbsp; "
+            f"<b>Acoustic result:</b> {acoustic_display}<br>"
+            f"<b>Legacy throw proxy range:</b> {sel.throw_t100_ft:.1f} – "
+            f"{sel.throw_t50_ft:.1f} ft (terminal-velocity basis unverified) &nbsp;|&nbsp; "
             f"<b>ACH:</b> {room_ach:.1f} &nbsp;|&nbsp; "
             f"<b>ΔT:</b> {dt_html}<br>"
             f"<b>Air pattern:</b> "
@@ -6584,11 +7906,88 @@ class App(QMainWindow):
         self._mark_project_dirty()
 
     def _on_return_cfm_changed(self, value):
-        """Persist the editable return airflow for the current system."""
+        """Persist return airflow and invalidate any explicit P4 return network."""
         sys_name = self.diff_sys_combo.currentText()
         if sys_name in self.cart:
             self.cart[sys_name]["return_cfm"] = float(value)
+            return_records = [
+                record for record in (self._p4_state or {}).get("return_terminals", [])
+                if isinstance(record, dict)
+                and str(record.get("system_id") or "") == str(sys_name)
+            ]
+            return_update_error = None
+            if return_records:
+                from integration.p4_dependency_coordinator import (
+                    invalidate_for_return_change,
+                    update_p4_return_terminal_airflow,
+                )
+
+                if len(return_records) == 1:
+                    target_grille_id = str(return_records[0].get("return_grille_id") or "")
+                    try:
+                        update_p4_return_terminal_airflow(
+                            self._p4_state,
+                            system_id=str(sys_name),
+                            return_grille_id=target_grille_id,
+                            airflow_cfm=float(value),
+                        )
+                    except (TypeError, ValueError) as exc:
+                        return_update_error = str(exc)
+                    else:
+                        return_records = [
+                            record for record in self._p4_state["return_terminals"]
+                            if str(record.get("system_id") or "") == str(sys_name)
+                        ]
+
+                context = self._equipment_context()
+                for record in return_records:
+                    network_id = str(record.get("network_id") or "").strip()
+                    invalidate_for_return_change(
+                        context,
+                        self._p4_state,
+                        room_id=str(record.get("project_room_id") or ""),
+                        network_ids=(network_id,) if network_id else (),
+                        reason=(
+                            f"Return airflow changed for system {sys_name}; "
+                            "the saved return network requires recalculation."
+                        ),
+                        source_value={
+                            "system_id": str(sys_name),
+                            "return_airflow_cfm": float(value),
+                            "return_grille_id": record.get("return_grille_id"),
+                        },
+                    )
+                self.duct_design_page.set_project_network_state(self._p4_state, self.project_relationships)
             self._mark_project_dirty()
+            p4_allocations = [
+                record for record in (self._p4_state or {}).get("airflow_allocations", [])
+                if isinstance(record, dict)
+                and str(record.get("system_id") or "") == str(sys_name)
+            ]
+            if p4_allocations:
+                if return_update_error:
+                    self.status.setText(
+                        f"P4 return airflow update blocked: {return_update_error}. "
+                        "Affected return-network results were marked STALE."
+                    )
+                elif len(return_records) == 1:
+                    self.status.setText(
+                        "Explicit return airflow was updated for the single mapped P4 return "
+                        "terminal and its typed DuctNetwork input. The network is now STALE and "
+                        "must be recalculated; supply diffuser selection was not recalculated."
+                    )
+                elif len(return_records) > 1:
+                    self.status.setText(
+                        "This system has multiple P4 return terminals. The system-level return "
+                        "airflow was not split between rooms; each room's return airflow needs "
+                        "an explicit allocation before recalculation."
+                    )
+                else:
+                    self.status.setText(
+                        "Return airflow changed, but this P4 system has no explicit return "
+                        "terminal records. No return network or pressure result can be verified."
+                    )
+                return
         self._calculate_current_diffuser()
 
     def _apply_diffuser_fallback(self):
@@ -7099,8 +8498,8 @@ class App(QMainWindow):
                 ft_to_m,
                 get_catalog,
                 m_to_ft,
+                option_key,
                 rank_options,
-                resolve_option_index,
                 select_return_diffusers,
             )
             from room_designer import RoomDesignerDialog
@@ -7140,13 +8539,21 @@ class App(QMainWindow):
         app_key = selection.get("app_key", "office_priv")
         type_label = selection.get("type_label", "Circular")
         max_nc = selection.get("max_nc") or None
-        max_dp = float(selection.get("max_dp", 0.20) or 0.20)
+        max_dp_value = selection.get("max_dp", 0.20)
+        max_dp = float(0.20 if max_dp_value is None else max_dp_value)
         sensible_load = float(item.get("sensible_btu", 0) or 0)
         sensible_load_btuh = sensible_load if sensible_load > 0 else None
 
         selected_option_key = selection.get("selected_option_key")
-        selected_option_index = int(
-            selection.get("selected_option_index", 0) or 0)
+        saved_option_index = selection.get("selected_option_index")
+        try:
+            selected_option_index = (
+                int(saved_option_index)
+                if saved_option_index is not None
+                and not isinstance(saved_option_index, bool) else -1
+            )
+        except (TypeError, ValueError, OverflowError):
+            selected_option_index = -1
 
         def recommended_diffuser_count(room_layout):
             """Spec for the candidate chosen on the Diffuser page.
@@ -7164,21 +8571,30 @@ class App(QMainWindow):
                 sensible_load_btuh=sensible_load_btuh, top=24)
             if not options:
                 return None
-            return options[resolve_option_index(
-                options, selected_option_key, selected_option_index)]
+            if selected_option_key:
+                selected_candidate = next(
+                    (option for option in options
+                     if option_key(option) == selected_option_key),
+                    None,
+                )
+                if selected_candidate is None:
+                    # A saved key is an identity contract. Never silently
+                    # substitute a newly ranked candidate when it disappears.
+                    return None
+                return selected_candidate
+            if not 0 <= selected_option_index < len(options):
+                return None
+            return options[selected_option_index]
 
         return_cfm = float(self.diff_return_cfm.value() or 0.0)
 
         def recommended_returns(room_layout):
             if return_cfm <= 0:
                 return None
-            try:
-                return select_return_diffusers(
-                    return_cfm, application=app_key, max_nc=max_nc,
-                    max_dp=max_dp, ceiling_height_ft=room_layout.room_h_ft,
-                    floor_area_ft2=room_layout.floor_area_ft2)
-            except ValueError:
-                return None
+            return select_return_diffusers(
+                return_cfm, application=app_key, max_nc=max_nc,
+                max_dp=max_dp, ceiling_height_ft=room_layout.room_h_ft,
+                floor_area_ft2=room_layout.floor_area_ft2)
 
         dlg = RoomDesignerDialog(
             parent=self, room_data=existing_room,
@@ -7188,6 +8604,13 @@ class App(QMainWindow):
 
         if dlg.exec():
             res = dlg.get_result_data()
+            if res.get("apply_blockers"):
+                QMessageBox.warning(
+                    self, "Room layout is not ready",
+                    "The Room Designer did not pass its save gates:\n"
+                    + "\n".join(str(reason) for reason in res["apply_blockers"])
+                )
+                return
             geometry_changed = False
             previous_room_data = item.get("cad_room_data") or {}
             if canonical_room is not None:
@@ -7307,37 +8730,82 @@ class App(QMainWindow):
                         placement.get("rotation_verified") is True
                         or (placement_reviewed and rotation_changed)
                     )
+            def _placement_records_signature(records):
+                # Verification/staleness flags are derived review metadata, not
+                # physical placement inputs. Compare stable placement payloads only.
+                return [
+                    {
+                        key: value for key, value in record.items()
+                        if key not in {
+                            "placement_verified", "rotation_verified",
+                            "stale", "stale_reason",
+                        }
+                    }
+                    for record in records
+                    if isinstance(record, dict)
+                ]
+
+            indoor_unit_placement_changed = (
+                _placement_records_signature(
+                    previous_room_data.get("indoor_units", []))
+                != _placement_records_signature(
+                    item["cad_room_data"].get("indoor_units", []))
+            )
             placement_changed = any(
                 previous_room_data.get(key, []) != item["cad_room_data"].get(key, [])
                 for key in ("diffusers", "returns")
             )
-            if placement_changed and not geometry_changed:
-                reason = "Diffuser or return placement changed."
+            if (placement_changed or indoor_unit_placement_changed) and not geometry_changed:
                 placement_value = {
                     "system_id": str(sys_name),
                     "canonical_room_id": (
                         canonical_room.room_id if canonical_room is not None else None),
                     "diffusers": item["cad_room_data"].get("diffusers", []),
                     "returns": item["cad_room_data"].get("returns", []),
+                    "indoor_units": item["cad_room_data"].get("indoor_units", []),
                 }
-                self._invalidate_project_dependency(
-                    "diffuser", reason, source_value=placement_value)
-                if canonical_room is not None:
-                    current = self.project_room_service.dependency_state(
-                        canonical_room.room_id)["diffuser"]
-                    revision = int(current["revision"]) + 1
-                    self.project_room_service.record_dependency(
-                        canonical_room.room_id, "diffuser", revision=revision,
-                        input_value=placement_value, result_value=placement_value)
-                    self.project_room_service.invalidate_dependencies(
-                        canonical_room.room_id, source="diffuser",
-                        source_revision=revision, reason=reason,
-                        source_status=("INVALID" if item["cad_room_data"][
-                            "layout_stale"] else None))
-                if item["cad_room_data"]["layout_stale"]:
-                    self._unified_dependencies["diffuser"]["status"] = "INVALID"
-                    self._unified_dependencies["diffuser"]["reason"] = (
-                        "Saved placement is stale or failed validation.")
+                if indoor_unit_placement_changed:
+                    reason = "Indoor Unit placement changed."
+                    if canonical_room is not None:
+                        from integration.p4_dependency_coordinator import (
+                            invalidate_for_indoor_unit_placement_change,
+                        )
+                        context = self._equipment_context()
+                        invalidate_for_indoor_unit_placement_change(
+                            context,
+                            self._p4_state,
+                            room_id=canonical_room.room_id,
+                            reason=reason,
+                            source_value=placement_value,
+                        )
+                        self._unified_dependencies = context.unified_dependencies
+                        self.duct_design_page.set_project_network_state(
+                            self._p4_state, self.project_relationships)
+                    else:
+                        # Keep the legacy no-registry path compatible while still
+                        # invalidating the project-level equipment dependants.
+                        self._invalidate_project_dependency(
+                            "equipment", reason, source_value=placement_value)
+                else:
+                    reason = "Diffuser or return placement changed."
+                    self._invalidate_project_dependency(
+                        "diffuser", reason, source_value=placement_value)
+                    if canonical_room is not None:
+                        current = self.project_room_service.dependency_state(
+                            canonical_room.room_id)["diffuser"]
+                        revision = int(current["revision"]) + 1
+                        self.project_room_service.record_dependency(
+                            canonical_room.room_id, "diffuser", revision=revision,
+                            input_value=placement_value, result_value=placement_value)
+                        self.project_room_service.invalidate_dependencies(
+                            canonical_room.room_id, source="diffuser",
+                            source_revision=revision, reason=reason,
+                            source_status=("INVALID" if item["cad_room_data"][
+                                "layout_stale"] else None))
+                    if item["cad_room_data"]["layout_stale"]:
+                        self._unified_dependencies["diffuser"]["status"] = "INVALID"
+                        self._unified_dependencies["diffuser"]["reason"] = (
+                            "Saved placement is stale or failed validation.")
             self._mark_project_dirty()
             item["floor_area_ft2"] = res["area_sqft"]
 
@@ -7455,11 +8923,11 @@ class App(QMainWindow):
             "CFM/ea",
             "V (fpm)",
             "\u0394P (in.wg)",
-            "NC",
-            "T50 (ft)",
+            "Acoustic result",
+            "Legacy throw proxy (ft)",
             "ACH",
             "ΔT (°F)",
-            "T50/L Screen (not ADPI)",
+            "Legacy proxy/L screen (not ADPI)",
             "Status",
         ]
         self.diff_summary_table.setColumnCount(len(headers))
@@ -7584,10 +9052,10 @@ class App(QMainWindow):
             "CFM / EA",
             "NECK VEL (FPM)",
             "dP (in.wg)",
-            "NOISE",
-            "THROW T50 (ft)",
+            "ACOUSTIC RESULT",
+            "LEGACY THROW PROXY (ft)",
             "ACH",
-            "T50/L SCREENING (ADPI NOT VERIFIED)",
+            "LEGACY THROW PROXY/L SCREENING (ADPI NOT VERIFIED)",
             "ΔT (°F)",
             "TABLE 4 MAX ΔT (°F)",
             "STATUS / WARNINGS",
@@ -7615,7 +9083,8 @@ class App(QMainWindow):
                     f"{ds.get('cfm_each', 0):,.0f}" if is_valid else "---",
                     f"{ds.get('v_fpm', 0):,.0f}" if is_valid else "---",
                     f"{ds.get('dp_inwg', 0):.4f}" if is_valid else "---",
-                    f"NC {ds.get('nc', 0):.0f}" if is_valid else "---",
+                    (f"NC {ds['nc']:.0f}" if ds.get("nc") is not None
+                     else str(ds.get("nc_label") or "Not published")) if is_valid else "---",
                     f"{ds.get('t50_ft', 0):.1f}" if is_valid else "---",
                     f"{ds.get('ach', 0):.1f}" if is_valid else "---",
                     ("Within screening band" if ds.get("adpi_ok") else
