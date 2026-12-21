@@ -97,7 +97,7 @@ def set_diffuser_rationale(label, rationale):
 
 
 def format_t50_screening(adpi_ok, ratio_min, ratio_max, lower, upper):
-    """Format the geometric T50/L estimate without claiming verified ADPI."""
+    """Format the legacy T50-proxy/L screen; terminal velocity is unverified."""
     status = "Within screening band" if adpi_ok else "Outside screening band"
     return (
         f"<b>Legacy T50-proxy/L Screening:</b> {status} "
@@ -2571,7 +2571,7 @@ def _build_diffuser_page(app):
     app.diff_compare_btn = _btn(
         "Compare Candidates", "secondary",
         app._compare_diffuser_candidates,
-        "Compare airflow, neck velocity, pressure, NC, T50/L and Table 4 screening.")
+        "Compare airflow, neck velocity, pressure, acoustic result, legacy throw-proxy/L and Table 4 screening.")
     al.addWidget(app.diff_compare_btn)
     lv.addWidget(grp_app)
 
@@ -2736,7 +2736,7 @@ def _build_diffuser_page(app):
         f"border-radius:6px;padding:8px 10px;color:{C_TEXT};")
     rv.addWidget(app.diff_rationale_lbl)
 
-    rv.addWidget(_label("FLOOR-PLAN LAYOUT (T50 coverage shown)", "section"))
+    rv.addWidget(_label("FLOOR-PLAN LAYOUT (legacy throw-proxy coverage shown)", "section"))
     app.diff_canvas = DiffuserCanvas()
     rv.addWidget(app.diff_canvas, 1)
 
