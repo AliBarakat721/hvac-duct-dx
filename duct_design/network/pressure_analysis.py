@@ -282,11 +282,8 @@ def analyze_critical_path(
             and isinstance(terminal.pressure_loss_source_reference, str)
             and terminal.pressure_loss_source_reference.strip()
         ):
-            diagnostics.append(_diagnostic(
-                "terminal_pressure_provenance_missing",
-                f"Terminal {terminal_id} pressure loss requires an explicit data source and source reference.",
-                terminal_id,
-            ))
+            # Preserve the duct analysis, but do not claim a complete terminal
+            # pressure budget. The Fan Engine emits the actionable provenance diagnostic.
             pressure_budget_complete = False
             total = None
         if total is not None and terminal_loss is not None:
