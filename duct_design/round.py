@@ -10,6 +10,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+try:
+    from .catalog import DuctCatalogRepository
+except ImportError:  # The catalog-backed conversion is supplied by newer app builds.
+    DuctCatalogRepository = None
+
 from .engine import (
     CFM_TO_M3_S,
     FT_TO_M,
@@ -23,6 +28,20 @@ from .engine import (
 )
 
 _FPM_PER_M_S = 196.850394
+_DUCT_CATALOG = DuctCatalogRepository() if DuctCatalogRepository is not None else None
+
+
+def _airflow_m3_s(airflow_cfm: float) -> float:
+    """Use the same catalog-backed CFM conversion as rectangular duct sizing."""
+    factor_l_s_per_cfm = (
+        _DUCT_CATALOG.get_conversion_factor("L/s per cfm")
+        if _DUCT_CATALOG is not None else None
+    )
+    cfm_to_m3_s = (
+        factor_l_s_per_cfm / 1000.0
+        if factor_l_s_per_cfm is not None else CFM_TO_M3_S
+    )
+    return airflow_cfm * cfm_to_m3_s
 
 
 @dataclass(frozen=True)
@@ -96,7 +115,7 @@ def evaluate_round_duct(
 
     diameter_m = diameter_in * IN_TO_M
     area_m2 = math.pi * diameter_m**2 / 4.0
-    flow_m3_s = segment.airflow_cfm * CFM_TO_M3_S
+    flow_m3_s = _airflow_m3_s(segment.airflow_cfm)
     velocity_m_s = flow_m3_s / area_m2
     density, viscosity = air_properties(
         options.air_temperature_c, options.absolute_pressure_kpa
