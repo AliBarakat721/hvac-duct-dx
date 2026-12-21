@@ -1176,10 +1176,11 @@ class CadIntegrationPage(QWidget):
         if self._p6_package is None or self._p6_snapshot is None:
             self.p6_status.setText("Generate a current spatial route package before resolving fittings.")
             return False
+        from PySide6.QtWidgets import QDialog
         from duct_design.routing.ashrae_resolution_dialog import AshraeFittingResolutionDialog
 
         dialog = AshraeFittingResolutionDialog(self._p6_package, self._p6_snapshot.networks, self)
-        if dialog.exec() != dialog.DialogCode.Accepted:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return False
         self._p6_package = dialog.package
         self.p6_preview.set_package(self._p6_package)
