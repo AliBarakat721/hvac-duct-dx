@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
+import re
 
 from duct_design.engine import DuctDesignOptions
 from duct_design.network.models import (
@@ -31,8 +32,10 @@ def _has_verified_esp_provenance(value: object, provenance: object) -> bool:
         and provenance.get("value_inwg") == value
         and all(
             isinstance(provenance.get(key), str) and bool(provenance.get(key, "").strip())
-            for key in ("source", "catalog_id", "catalog_version", "catalog_sha256")
+            for key in ("source", "catalog_id", "catalog_version")
         )
+        and isinstance(provenance.get("catalog_sha256"), str)
+        and re.fullmatch(r"[0-9a-fA-F]{64}", provenance["catalog_sha256"]) is not None
     )
 
 
@@ -366,15 +369,6 @@ def assess_routed_network_engineering(
                 )
             ):
                 fan_available_esp = selection.available_esp_inwg
-    fan_static_margin = None
-    if (
-        fan_available_esp is not None
-        and critical_path.critical_path_pressure_loss_inwg is not None
-    ):
-        fan_static_margin = (
-            fan_available_esp - critical_path.critical_path_pressure_loss_inwg
-        )
-
     sized_count = sum(item.sizing_result is not None for item in calculation.segments)
     sizing_complete = sized_count == len(source_segments) and bool(source_segments)
     if not sizing_complete:
@@ -408,6 +402,15 @@ def assess_routed_network_engineering(
     diagnostics.extend(pressure_diagnostics)
     if not terminal_losses_complete:
         diagnostics.append("One or more terminal pressure losses are missing, invalid, or lack provenance.")
+    pressure_budget_complete = (
+        fitting_losses_fully_selected
+        and terminal_losses_complete
+        and fan_available_esp is not None
+        and critical_path.pressure_budget_complete
+    )
+    fan_static_margin = None
+    if pressure_budget_complete and critical_path.critical_path_pressure_loss_inwg is not None:
+        fan_static_margin = fan_available_esp - critical_path.critical_path_pressure_loss_inwg
     if fan_available_esp is None:
         diagnostics.append("A confirmed indoor-unit available ESP with provenance is required for fan-static acceptance.")
     elif fan_static_margin is not None and fan_static_margin < 0:
@@ -421,12 +424,7 @@ def assess_routed_network_engineering(
         duct_dimensions_reselected=sizing_complete, route_clearance_revalidated=False,
         fan_available_esp_inwg=fan_available_esp,
         fan_static_margin_inwg=fan_static_margin,
-        pressure_budget_complete=(
-            fitting_losses_fully_selected
-            and terminal_losses_complete
-            and fan_available_esp is not None
-            and critical_path.pressure_budget_complete
-        ),
+        pressure_budget_complete=pressure_budget_complete,
         fan_static_adequate=(
             fitting_losses_fully_selected
             and terminal_losses_complete
