@@ -377,6 +377,49 @@ def test_equal_numeric_dimensions_do_not_hide_round_rectangular_shape_change(
     assert junction_items[0].outlet_shape == "RECTANGULAR"
 
 
+
+def test_routed_cad_package_exports_registered_obstacle_exteriors_and_holes():
+    from duct_design.routing.spatial_router import RouteObstacle
+
+    package = build_routed_cad_package(
+        _result(),
+        (_network(),),
+        obstacles=(
+            RouteObstacle(
+                "WALL-OPENING",
+                ((30.0, 30.0), (35.0, 30.0), (35.0, 35.0), (30.0, 35.0)),
+                holes=(((31.0, 31.0), (32.0, 31.0), (32.0, 32.0), (31.0, 32.0)),),
+            ),
+        ),
+        clearance_m=0.075,
+    )
+
+    exterior = [
+        item for item in package.geometry.entities
+        if item.layer == "P6_CLEARANCE_OBSTACLE"
+    ]
+    holes = [
+        item for item in package.geometry.entities
+        if item.layer == "P6_CLEARANCE_OBSTACLE_HOLE"
+    ]
+    envelopes = [
+        item for item in package.geometry.entities
+        if item.layer == "P6_CLEARANCE_ENVELOPE"
+    ]
+    clearance_notes = [
+        item for item in package.geometry.entities
+        if item.geometry_kind == "TEXT" and item.text.startswith("ROUTE CLEARANCE:")
+    ]
+
+    assert len(exterior) == 1
+    assert exterior[0].sources[0].entity_id == "WALL-OPENING"
+    assert len(holes) == 1
+    assert holes[0].sources[0].entity_id == "WALL-OPENING"
+    assert len(envelopes) == 3
+    assert len(clearance_notes) == 1
+    assert clearance_notes[0].text == "ROUTE CLEARANCE: 75 mm"
+
+
 def test_obstacle_conversion_refuses_empty_approved_layer_set():
     snapshot = ProjectCadExportSnapshot(
         metadata={
