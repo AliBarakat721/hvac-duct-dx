@@ -212,6 +212,10 @@ def _operating_point_quality_issues(
         issues.append(
             f"verification_status={status or 'missing'!r} is not approved for automatic selection"
         )
+    if record.get("automatic_selection_approved") is not True:
+        issues.append("automatic_selection_approved is not explicitly true")
+    if record.get("family_engine_approved") is not True:
+        issues.append("family_engine_approved is not explicitly true")
     flow = _number(record.get("airflow_cfm"))
     if flow is None or flow <= 0:
         issues.append("catalog airflow is missing or invalid")
