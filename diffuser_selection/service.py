@@ -6,6 +6,7 @@ or disabling a diffuser catalog does not require changes to this engine.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 import sqlite3
@@ -41,6 +42,15 @@ class DiffuserCatalog:
     source_revision: str | None = None
     source_bytes: bytes | None = None
     dataset_fingerprint: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.source_bytes is not None:
+            if not isinstance(self.source_bytes, bytes) or not self.source_bytes:
+                raise ValueError("source_bytes must be the exact non-empty source archive bytes")
+            actual_digest = hashlib.sha256(self.source_bytes).hexdigest()
+            if self.source_sha256 is not None and self.source_sha256.lower() != actual_digest:
+                raise ValueError("source_sha256 does not match the exact source_bytes")
+            object.__setattr__(self, "source_sha256", actual_digest)
 
 
 class DiffuserCatalogRegistry:
@@ -188,7 +198,7 @@ def default_diffuser_registry() -> DiffuserCatalogRegistry:
         else None
     )
     source_digest = (
-        __import__("hashlib").sha256(source_bytes).hexdigest()
+        hashlib.sha256(source_bytes).hexdigest()
         if source_bytes is not None else None
     )
     normalized_fingerprint = dataset_fingerprint(dataset)
