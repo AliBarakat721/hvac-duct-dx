@@ -190,6 +190,29 @@ def test_qt_network_button_calculates_fan_pressure_from_critical_path(qt_app):
 
 
 def test_orchestrator_propagates_typed_fitting_once_into_critical_and_fan_results():
+    from duct_design.fan import (
+        EQUIPMENT_BOUNDARY_COMPONENT_TYPES,
+        FanBoundaryInventory,
+        FanBoundaryInventoryItem,
+        FanEquipmentArrangement,
+        InventoryDisposition,
+    )
+
+    inventory = FanBoundaryInventory(
+        fan_id="FAN-RT",
+        arrangement=FanEquipmentArrangement.DRAW_THROUGH,
+        inlet_reference="fan inlet plane",
+        outlet_reference="fan outlet plane",
+        reviewed_component_types=tuple(EQUIPMENT_BOUNDARY_COMPONENT_TYPES),
+        components=tuple(
+            FanBoundaryInventoryItem(
+                f"NOT-INSTALLED-{kind.value}",
+                kind,
+                InventoryDisposition.NOT_INSTALLED,
+            )
+            for kind in EQUIPMENT_BOUNDARY_COMPONENT_TYPES
+        ),
+    )
     network = DuctNetwork(
         "FIT-RT", NetworkType.SUPPLY,
         (DuctNode("SRC", NodeType.SOURCE), DuctNode("TERM", NodeType.TERMINAL)),
@@ -211,6 +234,7 @@ def test_orchestrator_propagates_typed_fitting_once_into_critical_and_fan_result
         outlet_reference="fan outlet plane", inlet_velocity_fpm=500,
         outlet_velocity_fpm=800, boundaries_defined=True,
         known_components_complete=True, air_density_kg_m3=1.2,
+        inventory=inventory,
     )
     result = EngineeringOrchestrator().calculate(
         network, options(), fittings=(fitting,), fan_boundary=boundary,
