@@ -84,7 +84,10 @@ class DuctDesignTab(QWidget):
         network_help = QLabel(
             "Preferred path: load a selected system from the project Cart; this uses "
             "the saved equipment and diffuser allocation. The JSON editor below is "
-            "an explicit manual-network path (its template is not project data)."
+            "an explicit manual-network path (its template is not project data). "
+            "Per segment, use duct_shape='ROUND' with diameter_in, or "
+            "duct_shape='RECTANGULAR' with width_in and height_in; omitted dimensions "
+            "are automatically sized from calculated downstream airflow."
         )
         network_help.setWordWrap(True)
         network_layout.addWidget(network_help)
