@@ -712,3 +712,41 @@ def test_user_reviewed_square_round_anomaly_assessments_are_separate_from_source
     assert round_flow["raw_values"]["Airflow (CFM)"] == "225"
     assert round_flow["engineering_assessment"]["expected_value_cfm"] == 235.6
     assert round_flow["automatic_selection_approved"] is False
+
+
+def test_selection_eligibility_requires_point_approval_and_no_diagnostics():
+    dataset = _dataset()
+    point = dataset["operating_points"][0]
+    dataset["automatic_selection_approved"] = True
+    point["verification_status"] = "supplier_verified"
+    point["family_engine_approved"] = True
+    point["automatic_selection_approved"] = False
+    assert selection_eligible_points(dataset) == []
+
+    point["automatic_selection_approved"] = True
+    point["engineering_diagnostics"] = [{
+        "parameter_name": "Pt", "printed_raw_value": "0.036",
+        "expected_engineering_value": 0.137,
+        "derivation_method": "Quadratic diagnostic",
+        "confidence_level": "HIGH (95%)",
+        "is_published_by_manufacturer": False,
+        "anomaly_classification": "PUBLISHER_PRINTING_TYPO",
+        "notes": "Diagnostic only",
+    }]
+    assert selection_eligible_points(dataset) == []
+
+
+def test_engineering_diagnostic_schema_rejects_manufacturer_published_estimates():
+    dataset = _dataset()
+    point = dataset["operating_points"][0]
+    point["engineering_diagnostics"] = [{
+        "parameter_name": "Pt", "printed_raw_value": "0.036",
+        "expected_engineering_value": 0.137,
+        "derivation_method": "Quadratic diagnostic",
+        "confidence_level": "HIGH (95%)",
+        "is_published_by_manufacturer": True,
+        "anomaly_classification": "PUBLISHER_PRINTING_TYPO",
+        "notes": "Diagnostic only",
+    }]
+    assert any("is_published_by_manufacturer must be false" in issue
+               for issue in validate_dataset(dataset, _manifest()))
