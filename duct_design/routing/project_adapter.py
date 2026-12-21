@@ -28,6 +28,12 @@ from .spatial_router import (
 _INCH_TO_M = 0.0254
 
 
+def _segment_envelope_width_in(segment: object) -> float | None:
+    if str(getattr(segment, "duct_shape", "RECTANGULAR")).upper() == "ROUND":
+        return getattr(segment, "diameter_in", None)
+    return getattr(segment, "width_in", None)
+
+
 @dataclass(frozen=True)
 class NetworkRoutingDiagnostic:
     code: str
@@ -152,7 +158,7 @@ def route_export_networks(
                     segment.segment_id,
                 ))
                 continue
-            width_in = segment.width_in
+            width_in = _segment_envelope_width_in(segment)
             if (
                 width_in is None
                 or not isfinite(width_in)
