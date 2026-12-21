@@ -297,9 +297,10 @@ def test_cad_page_generates_preview_and_exports_routed_dxf(tmp_path):
     document = ezdxf.readfile(target)
     assert document.header["$INSUNITS"] == 6
     assert len(document.modelspace().query("LWPOLYLINE")) == 2
-    warning = document.modelspace().query("TEXT")
-    assert len(warning) == 1
-    assert warning[0].dxf.text == "PRELIMINARY - NOT FOR CONSTRUCTION"
+    text_entities = document.modelspace().query("TEXT")
+    assert len(text_entities) == 2
+    assert sum(item.dxf.text == "PRELIMINARY - NOT FOR CONSTRUCTION" for item in text_entities) == 1
+    assert sum(item.dxf.text == "12 x 8 in" for item in text_entities) == 1
     schedule_path = tmp_path / "p6-fittings.csv"
     assert page.export_fitting_schedule(str(schedule_path))
     assert schedule_path.exists()
