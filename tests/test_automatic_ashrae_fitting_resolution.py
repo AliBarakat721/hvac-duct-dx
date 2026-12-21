@@ -318,6 +318,15 @@ def test_resolver_rejects_numeric_binding_for_integer_geometry_field():
     assert result.fitting_input is None
 
 
+def test_packaged_cr3_1_source_record_explicitly_identifies_without_vanes():
+    with AshraeFittingDatabase() as database:
+        fitting = database.get_fitting("CR3-1")
+    construction_text = " ".join(
+        str(value or "") for value in (fitting.label, fitting.title, fitting.description)
+    ).casefold()
+    assert "without vanes" in construction_text
+
+
 def test_resolver_accepts_typed_geometry_literals_compatible_with_ashrae_construction():
     # CR3-1 is explicitly described as "Without Vanes"; zero is compatible.
     rule = _rule(geometry_literals={"turning_vane_count": 0})
