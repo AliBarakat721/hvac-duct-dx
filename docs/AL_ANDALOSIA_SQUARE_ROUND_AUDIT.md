@@ -1,6 +1,6 @@
 # Al-Andalosia Square and Round Diffuser Data Audit
 
-**Scope:** current 2026 versioned data in `catalog/manufacturers/al_andalosia/2026/operating_points.json`, plus the new user-supplied Round Ceiling Diffuser (RCD) transcription.
+**Sources:** exact PDFs extracted from the user-provided 2026 archive. The archive SHA-256 is `858c8a4f281d0862ec2045d876f8a7d3578d9b0ff2143851ba70c336a8a1e6a7`.
 
 ## Dataset boundaries
 
@@ -9,61 +9,49 @@
 | SCD1/SCD2 supply | 252 | Owner source-value reviewed; supplier confirmation pending | Disabled |
 | SCD1/SCD2 return | 168 | Owner source-value reviewed; supplier confirmation pending | Disabled |
 | SCD3 (one/two/three-way) | 120 | Owner source-value reviewed; supplier confirmation pending | Disabled |
-| Prior Round CCD supply | 90 | Prior transcription; retained as historical comparison | Disabled |
-| New Round Ceiling Diffuser RCD supply | 90 | `transcribed_pending_review` | Disabled |
-| **Total** | **720** | | **Disabled** |
+| Round CCD supply | 90 | Source page 8 / printed page 6 visually reconciled; pending review | Disabled |
+| **Total** | **630** | | **Disabled** |
 
-The 540 square rows remain the user's reviewed square source data. The checks below are non-destructive integrity and engineering-basis checks; they do not silently rewrite the source transcription or assert that the user's reviewed values are wrong.
+The 540 Square rows remain the user's reviewed source data. The checks below are non-destructive integrity and source-page checks; they do not silently rewrite the source transcription.
 
-## Square diffuser audit findings
+## Square diffuser source anomalies confirmed against the 2026 PDF
 
-1. **Raw text must remain raw.** Preserve AK `b` where printed, including the affected SCD1/SCD2 row; do not coerce it to a number. Preserve multi-part throw labels such as `14-12-35` and malformed-looking labels such as `41-51--72` exactly as transcribed.
-2. **AK exceptions remain withheld.** The anomalous 18×18 square AK source values are not used as numeric calculator AK; keep the normalized numeric field null and retain the printed source text separately. Do not substitute the 4CCD round-neck AK values.
-3. **SCD3 is not a numeric NC curve.** Its dB(A) values are sound-power data, not NC. Keep the separate throw values tied to their own terminal velocities, and do not synthesize a missing side-B airflow value.
-4. **Return pressure is signed static pressure.** Negative values are expected under the recorded sign convention. Monotonicity checks must compare pressure magnitude or the declared static-pressure basis, not treat negative values as supply total-pressure inversions.
-5. **Square supply / return / SCD3 are separate curves.** Never compare mixed units, variants, pressure bases or acoustic metrics as if they were one series.
-6. **Square supply pressure inversions:** on printed page 12, SCD1/SCD2 21×21 Pt falls from 0.095 in.w.g. at 500 FPM to 0.036 at 600 FPM; 24×24 falls from 0.095 to 0.038. The airflow and neck velocity rise in both cases. Preserve both printed values and flag them for source-page / supplier review; do not smooth the curve.
-7. **Return static-pressure anomaly:** on printed page 13, 9×9 at 300 FPM prints Ps=1.06 in.w.g. (normalized signed value −1.06), then 0.1 in.w.g. at 400 FPM (normalized −0.1). This is a large discontinuity. Preserve the printed magnitude and signed-basis convention; do not change it to 0.06 or infer a missing decimal.
-8. **SCD3 three-way acoustic inversion:** for 200×200 mm, sound power drops from 37 dB(A) at 260 m³/h to 28 dB(A) at 310 m³/h while pressure loss rises. This is not NC; preserve as a source anomaly for confirmation.
-9. Existing audit notes also preserve the 18×18 AK withholding, the 15×15 / 500-FPM 4SCD directional-flow transcription conflict, and the missing 3SCD side-B airflow. These are not silently normalized.
+1. **SCD1/SCD2 supply pressure inversions — source PDF page 14 / printed page 12.** The 21×21 table prints Pt=0.095 in.w.g. at 500 FPM and 0.036 at 600 FPM. The 24×24 table prints 0.095 at 500 FPM and 0.038 at 600 FPM. Airflow and velocity increase while printed total pressure drops. The repository values match the page image; this is a printed-source anomaly, not a transcription error. Do not smooth or auto-correct.
+2. **SCD1/SCD2 return static-pressure discontinuity — source PDF page 15 / printed page 13.** The 9×9 row prints Ps=1.06 in.w.g. at 300 FPM and 0.1 at 400 FPM. The normalized values are signed negative static pressure (−1.06 and −0.1). Both printed values are visible on the source page. Preserve them; do not infer a missing decimal or treat Ps as supply Pt.
+3. **SCD3 three-way acoustic inversion — source PDF page 19 / printed page 17.** For 200×200 mm, the source prints sound power 37 dB(A) at 260 m³/h and 28 dB(A) at 310 m³/h while pressure loss rises. This is a non-monotonic sound-power point, not NC. The transcription matches the page image; keep it flagged.
+4. **AK and throw typography — source PDF page 13 / printed page 11.** The 21×18 row prints AK as literal `b`; the 21×18 / 300-FPM throw prints `14-12-35`; and the 18×18 / 700-FPM throw preserves the unusual multi-part source string. These must not be coerced into numeric AK or reordered throw endpoints.
+5. **SCD3 directionality.** Keep each published throw tied to its terminal velocity. Do not invent missing directional airflow or map dB(A) sound power to NC.
 
-No Square source values were changed in this update. The square records remain unavailable to automatic selection until the existing per-point and family-specific approval gates are satisfied.
+No Square operating-point values were changed in this update. These are confirmed anomalies in the printed source, not evidence that the transcription is wrong. Square selection remains blocked by the existing approval gate.
 
-## New RCD source and provenance
+## Round CCD source reconciliation
 
-The new table is stored as a separate family, `round_ceiling_diffuser_supply`, model `RCD`, with 90 rows (9 neck sizes × 10 velocities). It does not overwrite the prior `round_ccd_supply` family. Each point records PDF page 8, printed page 6, table `PAGE_8_T1`, a stable row ID, source units, and the full raw strings.
+The 90-point supply table is from `02  ROUND CEILLING DIFFUSER.pdf`, SHA-256 `fba78a08567c50472b0061d389567e2bc50b069d681f46f65663f31bb2e5aaf4`, PDF page 8 / printed page 6. The PDF was extracted from the user's 2026 archive and the page image was visually inspected.
 
-The user supplied source filename `round_diffuser.pdf` and SHA-256 `3cb402a1b9c7cf8405ef7d78809117865c3bb83b0f5de79ebefc425da7311749`. The PDF bytes were not available in this repository session, so this declared hash is retained as user-provided provenance and explicitly marked as not independently re-hashed. It is kept separate from the bundled archive's older Round PDF fingerprint.
+Four cells in the previous repository transcription did not match the printed page and are corrected now:
 
-## RCD checks and findings
-
-- Neck velocity set: 300, 400, 500, 600, 700, 800, 1000, 1200, 1400 and 1600 FPM.
-- Velocity pressure is stored independently from total pressure.
-- An and AK are separate numeric fields, each with ft² units.
-- Total pressure is monotonic by neck size in the supplied table.
-- Numeric NC labels increase with velocity; `<20` remains a literal inequality and is never converted to 20 or 19.
-- **Airflow continuity exception:** 12-inch at 300 FPM: printed airflow = 225 CFM; An × Vn = 0.785 × 300 = 235.5 CFM. Preserve 225 CFM and flag this row for source confirmation; do not replace it with the calculated value.
-- **Throw anomaly:** 18-inch at 700 FPM prints `14-12`. Preserve it verbatim; do not infer `14-21`.
-- **Pressure typography:** 14-inch at 300 FPM prints `.034`; retain that raw string and store 0.034 as the parsed numeric value.
-- The source's page-5 sound-level definitions also contain inverted range labels `700 -600` and `900 -700`; they are documented as source-definition anomalies, not used to modify operating-point data.
-
-## Differences from prior Round CCD table
-
-The new RCD transcription differs from the previous 90-point Round CCD table in four cells:
-
-| Size | Vn | Field | Prior | New transcription |
+| Size | Vn | Field | Previous repository value | Printed source / corrected value |
 |---|---:|---|---:|---:|
 | 8 in | 1400 FPM | NC | 48 | 47 |
 | 14 in | 1200 FPM | Throw | 19-26 | 19-27 |
 | 18 in | 1200 FPM | NC | 52 | 51 |
 | 24 in | 1000 FPM | Airflow | 3150 | 3130 CFM |
 
-These are revision differences, not automatically errors. Both source versions remain traceable until the source PDF revision is byte-verified and the differences are reconciled.
+These are corrected transcription errors against the same source PDF, not a second RCD revision. No duplicate 90-point family is added.
 
-## Selection and UI integration
+### Remaining Round source anomalies
 
-- Review UI displays the new RCD rows with raw An, AK, Vn, airflow, Pv, Pt, throw, NC and source provenance.
-- The selection service receives RCD neck velocity, An, AK, velocity pressure, total pressure, airflow and source identifiers without collapsing their meanings.
-- The 2026 registry includes all 720 points but remains disabled.
-- Explicit catalog ID requests cannot bypass the disabled registry state, `verification_status`, or family approval gates.
-- No RCD point is supplier-verified or automatically selectable in this change.
+- **Airflow continuity:** 12-inch at 300 FPM prints 225 CFM; An×Vn = 0.785×300 = 235.5 CFM. The source page itself prints 225. Preserve 225 and flag it for manufacturer clarification; do not replace it with the calculated value.
+- **Throw:** 18-inch at 700 FPM prints `14-12`. Preserve it verbatim; do not infer `14-21`.
+- **Pressure typography:** 14-inch at 300 FPM prints `.034`; preserve raw typography and numeric 0.034.
+- **NC:** all `<20` labels remain strings, not numeric values.
+- The page-5 sound-level definitions include inverted labels `700 -600` and `900 -700`; retain them as source-definition anomalies.
+
+The user-reported alias `round_diffuser.pdf` / SHA-256 `3cb402a1b9c7cf8405ef7d78809117865c3bb83b0f5de79ebefc425da7311749` is retained in manifest metadata as an alternate fingerprint, but it was not independently matched to archive bytes. Every operating point now references the exact archive PDF and verified SHA-256 above.
+
+## Application and selection integration
+
+- The Review UI displays all 630 source records, including raw An, AK, Vn, CFM, Pv, Pt, Throw, NC and PDF/table/row provenance.
+- The selection service receives neck velocity, An, AK, velocity pressure, airflow basis, total pressure, raw acoustic/throw labels and source identifiers.
+- The 2026 catalog remains disabled; all 90 Round CCD points are pending review and all Square points remain unapproved for automatic selection.
+- Explicit catalog ID requests cannot bypass the disabled registry state, per-point verification, or family approval gates.
