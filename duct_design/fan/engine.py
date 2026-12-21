@@ -421,18 +421,24 @@ def calculate_fan_pressure(fan_input: FanPressureInput) -> FanPressureResult:
         outlet_vp = velocity_pressure_inwg(fan_input.air_density_kg_m3, fan_input.outlet_velocity_fpm)
         if pressure_budget_complete and not has_blocking_diagnostics and math.isfinite(component_total):
             total_pressure = component_total + outlet_vp - inlet_vp
-    if (
-        pressure_budget_complete and inventory_complete and fan_input.boundaries_defined
-        and fan_input.fan_inlet_reference and fan_input.fan_outlet_reference
-        and not has_blocking_diagnostics
+    if not inventory_complete or has_blocking_diagnostics or not pressure_budget_complete:
+        external_static = None
+    elif (
+        fan_input.boundaries_defined
+        and fan_input.fan_inlet_reference
+        and fan_input.fan_outlet_reference
     ):
         external_static = external_total
-    elif not pressure_budget_complete:
-        external_static = None
     elif fan_input.boundaries_defined:
-        diagnostics.append(_component_diagnostic("incomplete_fan_reference_planes", "Both fan inlet and outlet reference planes are required for external static pressure."))
+        diagnostics.append(_component_diagnostic(
+            "incomplete_fan_reference_planes",
+            "Both fan inlet and outlet reference planes are required for external static pressure.",
+        ))
     else:
-        diagnostics.append(_component_diagnostic("undefined_fan_boundaries", "Fan reference boundaries are not declared; FESP is not reported."))
+        diagnostics.append(_component_diagnostic(
+            "undefined_fan_boundaries",
+            "Fan reference boundaries are not declared; FESP is not reported.",
+        ))
 
     if has_blocking_diagnostics:
         status = FanCalculationStatus.INCOMPLETE
