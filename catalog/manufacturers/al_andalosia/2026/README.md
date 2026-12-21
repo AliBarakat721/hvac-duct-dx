@@ -19,6 +19,22 @@ disabled selection. It is not written into the legacy SQLite tables. The legacy
 Al-Andalosia catalog remains enabled and unchanged until the new rows are fully
 reconciled and approved.
 
+## Compare new Round CCD data with the legacy baseline
+
+The comparison helper reports differences without modifying either dataset:
+
+```python
+from catalog.al_andalosia_2026 import (
+    compare_round_ccd_with_legacy,
+    load_packaged_catalog,
+)
+
+dataset, _manifest = load_packaged_catalog()
+differences = compare_round_ccd_with_legacy(dataset)
+```
+
+It checks airflow, total-pressure-drop values (with a rounding tolerance), NC labels and throw ranges. The old `catalog_data.py` arrays remain unchanged as the regression baseline.
+
 ## Verify the source archive
 
 Run the committed verifier before re-importing or refreshing the PDFs:
