@@ -91,15 +91,17 @@ def _validate_construction_compatibility(
         )
     ).casefold()
     vane_count = geometry.turning_vane_count
-    without_vanes = bool(re.search(r"\bwithout\s+vanes\b", description))
-    with_vanes = bool(re.search(r"\bwith\s+vanes\b", description))
+    without_vanes = bool(re.search(r"\bwithout\s+(?:turning\s+)?vanes\b", description))
+    with_vanes_match = re.search(
+        r"\bwith\s+(?:(\d+)\s+)?(?:turning\s+)?vanes\b", description,
+    )
     if fitting_family == "ELBOW_90_RECTANGULAR":
         if vane_count is None:
             raise AutomaticFittingResolutionError(
                 "Construction evidence is incomplete: an explicit turning_vane_count "
                 "is required for the reviewed rectangular elbow rule."
             )
-        if not (without_vanes or with_vanes):
+        if not (without_vanes or with_vanes_match):
             raise AutomaticFittingResolutionError(
                 "Construction evidence is incomplete: the selected ASHRAE record does "
                 "not explicitly identify its turning-vane construction."
@@ -109,11 +111,18 @@ def _validate_construction_compatibility(
             "Construction mismatch: the selected ASHRAE record is 'Without Vanes', "
             "but turning_vane_count is greater than zero."
         )
-    if with_vanes and vane_count <= 0:
-        raise AutomaticFittingResolutionError(
-            "Construction mismatch: the selected ASHRAE record is 'With Vanes'; "
-            "an explicit positive turning_vane_count is required."
-        )
+    if with_vanes_match:
+        source_vane_count = with_vanes_match.group(1)
+        if source_vane_count is None:
+            raise AutomaticFittingResolutionError(
+                "Construction evidence is incomplete: the ASHRAE 'With Vanes' record "
+                "does not specify an exact vane count."
+            )
+        if vane_count != int(source_vane_count):
+            raise AutomaticFittingResolutionError(
+                f"Construction mismatch: ASHRAE specifies {source_vane_count} vanes, "
+                f"but turning_vane_count is {vane_count}."
+            )
 
     if geometry.flow_direction is not None:
         direction = geometry.flow_direction.strip().upper()
