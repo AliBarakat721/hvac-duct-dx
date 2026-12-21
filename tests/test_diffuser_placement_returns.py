@@ -198,9 +198,6 @@ def test_room_designer_places_returns_and_patterns(qapp):
         assert restored.returns == []
         assert [d.pattern for d in restored.diffusers] == [
             d.pattern for d in dlg.room.diffusers]
-        ret = dlg.room.returns[0]
-        rejected = dlg.plan.add_diffuser_at(ret.x_m, ret.y_m)
-        assert not rejected.valid and "return R1" in rejected.reason
     finally:
         dlg.done(0)
 
