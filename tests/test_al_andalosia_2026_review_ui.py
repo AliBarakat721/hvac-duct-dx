@@ -7,6 +7,7 @@ def test_review_surface_exposes_all_source_records_and_exact_provenance():
     assert metadata["record_count"] == 630
     assert metadata["catalog_id"] == "al_andalosia_air_outlets_2026"
     assert metadata["automatic_selection_approved"] is False
+    assert metadata["source_data_user_reviewed"] is True
     assert metadata["structural_validation_errors"] == []
     assert len(rows) == 630
 
