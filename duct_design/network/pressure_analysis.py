@@ -257,7 +257,10 @@ def analyze_critical_path(
             straight = fitting = total = None
         terminal_loss = terminal.pressure_loss_inwg
         if terminal_loss is None:
+            # A duct-only path is not a complete terminal-to-terminal pressure
+            # requirement. Do not publish it as the critical path total.
             pressure_budget_complete = False
+            total = None
         elif not _finite_nonnegative(terminal_loss):
             diagnostics.append(_diagnostic(
                 "invalid_terminal_pressure_loss",
