@@ -293,8 +293,16 @@ class ConfirmedSelection:
             "rated_airflow_cfm": self.catalog_airflow_cfm,
             "available_esp_inwg": (
                 self.available_esp_inwg
-                if available_esp_evidence_is_valid(
-                    self.available_esp_inwg, self.available_esp_provenance
+                if (
+                    (
+                        self.available_esp_provenance.get("status")
+                        == "VERIFIED_CATALOG_OPERATING_POINT"
+                        and self.available_esp_provenance.get("value_inwg")
+                        == self.available_esp_inwg
+                    )
+                    or available_esp_evidence_is_valid(
+                        self.available_esp_inwg, self.available_esp_provenance
+                    )
                 )
                 else None
             ),
