@@ -476,6 +476,33 @@ def set_p4_return_terminals(
 # Dependency-aware invalidation handlers covering all 15 P4.4 events
 # ---------------------------------------------------------------------------
 
+def invalidate_for_airflow_allocation_change(
+    ctx: ProjectEquipmentContext,
+    p4_state: dict[str, Any],
+    *,
+    affected_room_ids: Sequence[str],
+    reason: str,
+) -> set[str]:
+    """Invalidate P4 result snapshots for changed room airflow allocations.
+
+    ``apply_room_airflow_allocations`` is the authoritative dependency-graph
+    invalidation path. This coordinator function synchronizes its downstream
+    P4 UI/result projections and covers both Supply and Return networks
+    without incrementing the dependency graph a second time.
+    """
+    rooms = {str(room_id) for room_id in affected_room_ids if room_id}
+    networks = _affected_networks_for_rooms(ctx, p4_state, rooms)
+    _stale_p4_results(
+        p4_state,
+        room_ids=rooms,
+        network_ids=networks,
+        stale_diffuser=True,
+        stale_duct=True,
+        reason=reason,
+    )
+    return networks
+
+
 def invalidate_for_equipment_change(
     ctx: ProjectEquipmentContext,
     p4_state: dict[str, Any],
@@ -686,6 +713,7 @@ def invalidate_for_cad_change(
 
 __all__ = [
     "empty_p4_state",
+    "invalidate_for_airflow_allocation_change",
     "invalidate_for_cad_change",
     "invalidate_for_diffuser_change",
     "invalidate_for_equipment_change",
