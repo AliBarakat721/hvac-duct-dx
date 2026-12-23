@@ -43,6 +43,9 @@ class P4RoomDesignerSpec:
     family_id: str
     discharge_pattern: str
     throw_t50_ft: float | None
+    throw_m: float | None
+    throw_target_velocity_fpm: float | None
+    throw_target_velocity_m_s: float | None
     throw_t100_ft: float | None
     throw_basis_verified: bool
     throw_data_complete: bool
@@ -115,6 +118,20 @@ def p4_room_designer_spec(
         throw_t50 *= float(factor["max"])
     else:
         throw_t50 = None
+    scd3_points_m = {
+        str(key): float(value)
+        for key, value in dict(candidate.get("throw_profile_points_m") or {}).items()
+        if _positive(value) is not None
+    }
+    scd3_throw_m = (
+        _positive(scd3_points_m.get("0.25"))
+        if family == "square_scd3" else None
+    )
+    scd3_target_m_s = 0.25 if scd3_throw_m is not None else None
+    scd3_target_fpm = (
+        scd3_target_m_s / 0.3048
+        if scd3_target_m_s is not None else None
+    )
 
     return P4RoomDesignerSpec(
         model=str(candidate.get("model_id") or payload.get("model_id") or "P4 diffuser"),
@@ -125,6 +142,9 @@ def p4_room_designer_spec(
         family_id=family,
         discharge_pattern=pattern or "4-way",
         throw_t50_ft=throw_t50,
+        throw_m=scd3_throw_m,
+        throw_target_velocity_fpm=scd3_target_fpm,
+        throw_target_velocity_m_s=scd3_target_m_s,
         throw_t100_ft=_positive(points.get("100.0")),
         throw_basis_verified=False,
         throw_data_complete=bool(points),
@@ -151,6 +171,7 @@ def p4_room_designer_spec(
             "raw_throw_label": candidate.get("throw_label"),
             "throw_profile_status": candidate.get("throw_profile_status"),
             "throw_profile_review_basis": candidate.get("throw_profile_review_basis"),
+            "throw_profile_points_m": scd3_points_m,
             "throw_direction_factor_range": factor,
         },
         warnings=tuple(str(item) for item in payload.get("warnings", ())),
@@ -228,9 +249,38 @@ def resolve_room_designer_throw(spec: object, *, mounting_height_m: float) -> Th
             ),
         )
 
-    if family_id in {"square_scd1_scd2_return", "square_scd3"}:
+    if family_id == "square_scd3":
+        throw_m = _positive(getattr(spec, "throw_m", None))
+        target_m_s = _positive(getattr(spec, "throw_target_velocity_m_s", None))
+        target_fpm = _positive(getattr(spec, "throw_target_velocity_fpm", None))
+        if (
+            getattr(spec, "throw_profile_status", "") != "owner_reviewed"
+            or throw_m is None or target_m_s is None or target_fpm is None
+        ):
+            return ThrowDecision(None, "unsupported_family_throw_basis", {}, (
+                "SCD3 requires an owner-reviewed source throw point at its printed terminal velocity; generic square Kc3 is not inferred.",
+            ))
+        return ThrowDecision(
+            throw_m,
+            "owner_reviewed_preliminary",
+            {
+                "method": "owner_reviewed_SCD3_printed_terminal_velocity",
+                "target_velocity_m_s": target_m_s,
+                "target_velocity_fpm": target_fpm,
+                "throw_profile_status": "owner_reviewed",
+                "verification_status": "not_manufacturer_verified",
+                "approval_status": "PRELIMINARY",
+                "variant": getattr(spec, "discharge_pattern", None),
+                "source": dict(getattr(spec, "source", {}) or {}),
+            },
+            (
+                "SCD3 throw is preserved at the printed 0.25 m/s terminal velocity (49.21 fpm); it is not rounded or relabelled as T50.",
+                "This owner-reviewed transcription is preliminary only, not manufacturer verification or engineering approval.",
+            ),
+        )
+    if family_id == "square_scd1_scd2_return":
         return ThrowDecision(None, "unsupported_family_throw_basis", {}, (
-            "This catalog family has no approved T50 profile; generic square Kc3 is not inferred.",
+            "A return diffuser has no supply throw profile; generic square Kc3 is not inferred.",
         ))
     if family_id == "round_ccd_supply":
         family = "ccd-supply"
