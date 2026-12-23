@@ -1,7 +1,7 @@
 """Engineering-safe throw resolution and apply gates for Room Designer.
 
 Manufacturer throw labels in the Al-Andalosia source are not yet confirmed as
-T50/T100. The Room Designer therefore uses the ASHRAE Fundamentals 2025
+T50/T100. The Room Designer therefore uses the ASHRAE Fundamentals 2017
 Chapter 20 Zone 3 correlation as a separate preliminary estimate unless a
 supplier-verified T50 is explicitly present on the selected specification.
 """
@@ -114,7 +114,7 @@ def resolve_room_designer_throw(spec: object, *, mounting_height_m: float) -> Th
 
     screening = {
         **screening,
-        "method": "ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+        "method": "ASHRAE_Fundamentals_2017_Ch20_Zone3_Eq4_Eq5",
         "equation": "X = Kc3 * Qo / (Vx * sqrt(Ao))",
         "equation_units": {
             "Qo": "m3/s",
