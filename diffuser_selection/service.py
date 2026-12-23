@@ -927,9 +927,12 @@ class DiffuserSelectionService:
             airflow_per_diffuser_cfm=request.room_airflow_cfm / quantity,
             catalog_airflow_cfm=catalog_capacity,
             neck_size=record.get("neck_size"), throw_max_ft=_number(record.get("throw_max_ft")),
+            # Legacy pressure_drop_inwg is retained only for total-pressure
+            # results. Static pressure and pressure loss use the explicit typed
+            # pressure_value_inwg / pressure_value_basis fields.
             pressure_drop_inwg=(
                 pressure_assessment.value_inwg
-                if pressure_assessment.basis is PressureBasis.PRESSURE_LOSS
+                if pressure_assessment.basis is PressureBasis.TOTAL
                 else None
             ),
             nc_numeric=_number(record.get("nc_numeric")),
