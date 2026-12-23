@@ -48,7 +48,9 @@ class P4RoomDesignerSpec:
     verification_status: str
     throw_profile_status: str
     throw_profile_points_ft: dict[str, float]
+    base_throw_t50_ft: float | None
     throw_direction_factor_range: dict[str, float]
+    throw_direction_factor_ranges: dict[str, dict[str, float]]
     source: dict[str, Any]
     warnings: tuple[str, ...] = ()
 
@@ -128,7 +130,13 @@ def p4_room_designer_spec(
         verification_status=str(candidate.get("verification_status") or "not_verified"),
         throw_profile_status=str(candidate.get("throw_profile_status") or "not_verified"),
         throw_profile_points_ft=points,
+        base_throw_t50_ft=_positive(points.get("50.0")),
         throw_direction_factor_range=factor,
+        throw_direction_factor_ranges={
+            str(key): dict(value)
+            for key, value in factor_ranges.items()
+            if isinstance(value, dict)
+        },
         source={
             "catalog_id": payload.get("catalog_id"),
             "catalog_version": payload.get("catalog_version"),
