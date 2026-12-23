@@ -147,7 +147,7 @@ def test_room_roundtrip_preserves_exact_throw_terminal_velocity(qapp):
                Wall(4.0, 180.0), Wall(3.0, 270.0)],
         diffusers=[
             DiffuserPlacement(
-                "D1", 1.0, 1.0, throw_m=1.62,
+                "D1", 1.0, 1.0, throw_t50_m=1.62,
                 family_id="square_scd3",
                 discharge_pattern="1-way",
                 throw_target_velocity_fpm=49.2125984,
