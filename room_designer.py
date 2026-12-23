@@ -998,7 +998,7 @@ class PlanView(QWidget):
                     or self.active_throw_m <= 0):
                 return LayoutValidationResult(
                     False, "throw_unavailable",
-                    "Select a diffuser with a verified T50 or supported ASHRAE Zone 3 throw before placing supply diffusers.")
+                    "Select a diffuser with an available source-based throw profile at its stated terminal velocity before placing supply diffusers.")
             tag = self.room.next_diffuser_tag()
             self.room.diffusers.append(
                 DiffuserPlacement(
