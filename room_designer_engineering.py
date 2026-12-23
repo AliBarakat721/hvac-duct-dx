@@ -390,7 +390,7 @@ def room_layout_apply_blockers(
     if active_spec is None:
         blockers.append("No diffuser candidate is selected.")
     if _positive(active_throw_m) is None:
-        blockers.append("No valid manufacturer or ASHRAE 50 fpm throw is available.")
+        blockers.append("No valid source-based throw profile is available at the selected terminal velocity.")
     if isinstance(supply_count, bool) or supply_count < 1:
         blockers.append("At least one supply diffuser must be placed.")
     supply_placements = [item for item in placements if hasattr(item, "throw_basis")]
