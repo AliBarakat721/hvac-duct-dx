@@ -120,3 +120,18 @@ def test_case_files_apply_supply_and_return_velocity_boundaries(tmp_path, termin
     assert "walls { type zeroGradient; }" in temperature
     assert (tmp_path / "0" / "k").is_file()
     assert (tmp_path / "0" / "epsilon").is_file()
+
+
+def test_overlapping_terminal_patches_are_rejected(geometry):
+    inlets = (DiffuserInlet("D1", 1, 1, 300, 0.2),
+              DiffuserInlet("D2", 1.1, 1, 300, 0.2))
+    returns = (ReturnOutlet("R1", 3, 2, 600, 0.2),)
+    with pytest.raises(OpenFOAMError, match="overlap"):
+        validate_inputs(geometry, inlets, returns, CFDSettings())
+
+
+def test_terminal_footprint_must_fit_inside_room(geometry):
+    inlets = (DiffuserInlet("D1", 0.05, 1, 600, 0.2),)
+    returns = (ReturnOutlet("R1", 3, 2, 600, 0.2),)
+    with pytest.raises(OpenFOAMError, match="footprint"):
+        validate_inputs(geometry, inlets, returns, CFDSettings())
