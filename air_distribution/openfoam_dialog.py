@@ -57,7 +57,7 @@ class OpenFOAMRunDialog(QDialog):
         settings = QFormLayout(settings_box)
         self.supply_temp = self._spin(-10, 40, 14, 0.5, " °C")
         self.room_temp = self._spin(10, 40, 24, 0.5, " °C")
-        self.mesh_size = self._spin(0.05, 0.5, 0.15, 0.01, " m")
+        self.mesh_size = self._spin(0.01, 0.5, 0.04, 0.005, " m", decimals=3)
         self.turbulence_intensity = self._spin(1, 30, 5, 1, " %", decimals=0)
         self.end_time = self._spin(100, 20000, 1500, 100, " iterations", decimals=0)
         settings.addRow("Supply air temperature:", self.supply_temp)
