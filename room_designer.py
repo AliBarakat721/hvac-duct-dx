@@ -2039,6 +2039,7 @@ class RoomDesignerDialog(QDialog):
             self.room.engineering_status = "PRELIMINARY"
             if hasattr(self, "plan"):
                 self.plan.active_throw_m = None
+                self.plan.active_family_id = "square_scd1_scd2_supply"
                 self.plan.active_throw_basis = "legacy_unverified"
                 self.plan.active_option_key = ""
                 self.plan.active_operating_point_signature = ""
@@ -2062,6 +2063,7 @@ class RoomDesignerDialog(QDialog):
             self.room.engineering_status = "PRELIMINARY"
             if hasattr(self, "plan"):
                 self.plan.active_throw_m = None
+                self.plan.active_family_id = "square_scd1_scd2_supply"
                 self.plan.active_throw_basis = "legacy_unverified"
                 self.plan.active_option_key = ""
                 self.plan.active_operating_point_signature = ""
