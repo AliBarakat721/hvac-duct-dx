@@ -150,7 +150,6 @@ def _supply_block_name(diffuser, half_m):
     rotation = round(_finite(_value(diffuser, "rotation_deg", 0.0), "diffuser rotation")) % 360
 
     # Preserve the established block names for unchanged legacy 3/4-way files.
-    rectangular_suffix = f"_{face_width_mm}x{face_height_mm}" if is_rectangular else ""
     if pattern == "3-way" and blank_deg is not None and direction == 0 and not is_rectangular:
         return f"SCD3_{face_mm}_{blank_deg}", supply_4way.build(half_m, blank_deg)
     if pattern == "4-way" and direction == 0 and not is_rectangular:
@@ -163,7 +162,11 @@ def _supply_block_name(diffuser, half_m):
     if pattern_code is None:
         raise ValueError(f"Unsupported diffuser discharge pattern: {pattern!r}")
     blank_key = 9999 if blank_deg is None else blank_deg
-    name = f"SCDP{rectangular_suffix}_{face_mm}_{pattern_code}_{direction}_{blank_key}"
+    name = (
+        f"SCDPR_{face_width_mm}x{face_height_mm}_{pattern_code}_{direction}_{blank_key}"
+        if is_rectangular
+        else f"SCDP_{face_mm}_{pattern_code}_{direction}_{blank_key}"
+    )
     primitives = supply_4way.build(
         (half_width_m, half_height_m), blank_side_deg=blank_deg,
         pattern=pattern, direction_deg=direction,
