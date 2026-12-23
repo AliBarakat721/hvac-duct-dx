@@ -126,12 +126,34 @@ def _write_walls_and_openings(msp, data, geometry):
 
 def _supply_block_name(diffuser, half_m):
     face_mm = max(1, round(2.0 * half_m * 1000))
-    pattern = str(_value(diffuser, "pattern", "") or "").lower()
+    pattern = str(_value(diffuser, "discharge_pattern", "") or "").lower()
+    legacy_pattern = str(_value(diffuser, "pattern", "") or "").lower()
     blank = _value(diffuser, "blank_side_deg")
-    if pattern == "3-way" and blank is not None:
-        blank_deg = round(_finite(blank, "blank side angle")) % 360
+    direction = round(_finite(_value(diffuser, "direction_deg", 0.0), "diffuser direction")) % 360
+    if not pattern:
+        pattern = "3-way" if legacy_pattern == "3-way" and blank is not None else "4-way"
+    blank_deg = None if blank is None else round(_finite(blank, "blank side angle")) % 360
+    rotation = round(_finite(_value(diffuser, "rotation_deg", 0.0), "diffuser rotation")) % 360
+
+    # Preserve the established block names for unchanged legacy 3/4-way files.
+    if pattern == "3-way" and blank_deg is not None and direction == 0:
         return f"SCD3_{face_mm}_{blank_deg}", supply_4way.build(half_m, blank_deg)
-    return f"SCD4_{face_mm}", supply_4way.build(half_m)
+    if pattern == "4-way" and direction == 0:
+        return f"SCD4_{face_mm}", supply_4way.build(half_m)
+
+    pattern_code = {
+        "1-way": "1W", "2-way-opposed": "2O",
+        "2-way-corner": "2C", "3-way": "3W", "4-way": "4W",
+    }.get(pattern)
+    if pattern_code is None:
+        raise ValueError(f"Unsupported diffuser discharge pattern: {pattern!r}")
+    blank_key = 9999 if blank_deg is None else blank_deg
+    name = f"SCDP_{face_mm}_{pattern_code}_{direction}_{blank_key}"
+    primitives = supply_4way.build(
+        half_m, blank_side_deg=blank_deg, pattern=pattern,
+        direction_deg=direction,
+    )
+    return name, primitives
 
 
 def _return_block_name(return_item):
@@ -179,15 +201,25 @@ def export_room_dxf(path: str | Path, room, *, face_half_extent_m: float | None 
     _write_walls_and_openings(msp, data, geometry)
 
     for diffuser in data.get("diffusers", []) or []:
-        half_m = _finite(_value(diffuser, "face_half_extent_m", default_half),
-                         "diffuser face half extent")
+        face_width = _value(diffuser, "face_width_m")
+        face_height = _value(diffuser, "face_height_m")
+        if face_width is not None or face_height is not None:
+            width = _finite(face_width if face_width is not None else face_height, "diffuser face width")
+            height = _finite(face_height if face_height is not None else face_width, "diffuser face height")
+            if not math.isclose(width, height, rel_tol=0.0, abs_tol=1e-6):
+                raise ValueError("rectangular diffuser blocks require a rectangular symbol definition; square block export is not permitted")
+            half_m = width / 2.0
+        else:
+            half_m = _finite(_value(diffuser, "face_half_extent_m", default_half),
+                             "diffuser face half extent")
         if half_m <= 0:
             half_m = default_half
         name, primitives = _supply_block_name(diffuser, half_m)
         write_block(doc, name, primitives)
         x = _finite(_value(diffuser, "x_m"), "diffuser x")
         y = _finite(_value(diffuser, "y_m"), "diffuser y")
-        insert(msp, name, x, y)
+        rotation = _finite(_value(diffuser, "rotation_deg", 0.0), "diffuser rotation")
+        insert(msp, name, x, y, rotation)
 
     for return_item in data.get("returns", []) or []:
         name, primitives = _return_block_name(return_item)
