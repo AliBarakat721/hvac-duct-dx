@@ -96,7 +96,7 @@ def validate_geometry_consistency(
             raise GeometryConsistencyError("Every geometry binding must be an explicit GeometryBinding.")
         if not binding.variable or binding.variable in by_variable:
             raise GeometryConsistencyError("Geometry bindings contain an empty or duplicate equation variable.")
-        if binding.geometry_field not in _GEOMETRY_UNITS:
+        if binding.geometry_field != "__non_geometry__" and binding.geometry_field not in _GEOMETRY_UNITS:
             raise GeometryConsistencyError(
                 f"Unsupported network geometry field: {binding.geometry_field!r}."
             )
@@ -117,12 +117,16 @@ def validate_geometry_consistency(
         if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)) or not math.isfinite(raw_value):
             raise GeometryConsistencyError(f"Equation input {variable!r} is not a finite number.")
         binding = by_variable[variable]
-        expected_unit = _GEOMETRY_UNITS[binding.geometry_field]
         source_unit = (evaluation_input_units or {}).get(variable)
         if source_unit is None or _normalize_unit(str(source_unit)) != _normalize_unit(binding.source_unit):
             raise GeometryConsistencyError(
                 f"Source unit for {variable!r} is missing or differs from its declared binding."
             )
+        if binding.geometry_field == "__non_geometry__":
+            # Derived/operating inputs are explicitly classified but are not
+            # claimed to have passed a geometry comparison.
+            continue
+        expected_unit = _GEOMETRY_UNITS[binding.geometry_field]
         factor = _UNIT_FACTORS.get((_normalize_unit(binding.source_unit), expected_unit))
         if factor is None:
             raise GeometryConsistencyError(

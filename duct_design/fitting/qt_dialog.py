@@ -344,6 +344,7 @@ class AddFittingInputDialog(QDialog):
             self._input_edits[spec.variable] = edit
             binding = QComboBox()
             binding.addItem("Unmapped — cannot accept", "")
+            binding.addItem("Derived / operating input — not geometry-verified", "__non_geometry__")
             for field_name, field_label in self._GEOMETRY_FIELDS:
                 binding.addItem(f"{field_label} [{field_name}]", field_name)
             self.input_form.addRow(f"Network geometry binding for {spec.variable}", binding)

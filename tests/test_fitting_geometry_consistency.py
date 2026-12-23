@@ -11,6 +11,20 @@ from duct_design.fitting.models import (
 )
 
 
+def test_explicit_derived_or_operating_input_is_classified_but_not_geometry_verified():
+    result = validate_geometry_consistency(
+        {"W": 304.8, "Q": 500.0},
+        {"W": "mm", "Q": "CFM"},
+        FittingGeometry(inlet_width_in=12.0),
+        (
+            GeometryBinding("W", "inlet_width_in", "mm"),
+            GeometryBinding("Q", "__non_geometry__", "CFM"),
+        ),
+    )
+    assert result.checked_variables == ("Q", "W")
+    assert dict(result.normalized_values) == pytest.approx({"W": 12.0})
+
+
 def test_explicit_bindings_prove_equation_inputs_match_network_geometry():
     result = validate_geometry_consistency(
         {"W": 304.8, "H": 254.0},
