@@ -1,7 +1,8 @@
 """ADPI calculation from measured or validated occupied-zone air samples.
 
-Reference: 2015 ASHRAE Handbook—HVAC Applications, Chapter 57,
-"Room Air Distribution", printed page 57.6 (SI), Equation (2).
+Current ADPI criteria: 2023 ASHRAE Handbook—HVAC Applications, Chapter 58.
+Cooling effective-draft-temperature relationship cross-checked against
+2015 Chapter 57, Equation (2); the 2015 comfort limits are not used.
 
 This module deliberately does not infer air temperature or velocity from
 diffuser count, T50, Kc3, or idealized geometric throw envelopes.
@@ -40,8 +41,8 @@ class ADPIResult:
     effective_draft_temperatures_c: tuple[float, ...]
     sample_point_ids: tuple[str, ...]
     reference: str = (
-        "2023 ASHRAE Handbook—HVAC Applications, Chapter 58, "
-        "Air Distribution Performance Index, Equation (2)"
+        "2023 ASHRAE Handbook—HVAC Applications, Chapter 58, ADPI criteria; "
+        "cooling equation cross-checked with 2015 Chapter 57, Equation (2)"
     )
 
 
