@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from room_designer_engineering import (
+    p4_room_designer_spec,
     resolve_room_designer_throw,
     room_layout_apply_blockers,
 )
@@ -43,11 +44,11 @@ def test_round_diffuser_uses_generic_ashrae_zone3_throw_not_unverified_vendor_t5
     )
 
 
-def test_four_way_square_uses_generic_four_way_kc3_and_neck_area():
-    decision = resolve_room_designer_throw(
-        _spec(kind="square", size='12×12"', airflow=600.0),
-        mounting_height_m=3.0,
-    )
+def test_explicit_legacy_four_way_square_uses_generic_four_way_kc3_and_neck_area():
+    spec = _spec(kind="square", size='12×12"', airflow=600.0)
+    spec.family_id = "4scd"
+    spec.discharge_pattern = "4-way"
+    decision = resolve_room_designer_throw(spec, mounting_height_m=3.0)
 
     assert decision.status == "preliminary_ashrae_zone3"
     assert decision.metadata["kc3"] == pytest.approx(3.8)
@@ -61,7 +62,7 @@ def test_three_way_square_fails_closed_without_product_kc3():
     )
 
     assert decision.throw_m is None
-    assert decision.status == "unsupported_generic_coefficient"
+    assert decision.status == "unsupported_family_throw_basis"
 
 
 def test_supplier_verified_t50_takes_precedence_over_generic_estimate():
@@ -356,3 +357,83 @@ def test_apply_gate_blocks_placed_diffusers_with_different_candidate_key():
     )
 
     assert "Placed supply diffusers do not match the currently selected diffuser candidate." in blockers
+
+
+def _p4_scd12_result():
+    return {
+        "status": "selected",
+        "quantity": 2,
+        "airflow_per_diffuser_cfm": 250.0,
+        "catalog_id": "al_andalosia_air_outlets_2026",
+        "catalog_version": "2026",
+        "candidate": {
+            "model_id": "AND-GI-SCD1-SCD2",
+            "family": "square_scd1_scd2_supply",
+            "variant": "shared_published_performance_table",
+            "neck_size": "12 x 12",
+            "throw_label": "8-12-20",
+            "throw_profile_points_ft": {"150.0": 8.0, "100.0": 12.0, "50.0": 20.0},
+            "throw_profile_status": "owner_reviewed",
+            "throw_direction_factor_ranges": {
+                "1-way": {"min": 1.40, "max": 1.50},
+                "2-way-opposed": {"min": 1.20, "max": 1.30},
+                "2-way-corner": {"min": 1.20, "max": 1.30},
+                "3-way": {"min": 1.10, "max": 1.20},
+                "4-way": {"min": 1.00, "max": 1.00},
+            },
+            "verification_status": "visually_transcribed_pending_supplier_confirmation",
+            "source_pdf": "01  SQUARE CEILLING DIFFUSER .pdf",
+            "source_pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+            "source_pdf_page": 9,
+            "source_printed_page": 7,
+            "source_table_id": "SCD1_SCD2_SUPPLY",
+            "source_row_id": "12x12_600FPM",
+        },
+    }
+
+
+def test_p4_scd12_uses_owner_reviewed_throw_and_explicit_pattern_not_generic_kc3():
+    spec = p4_room_designer_spec(
+        _p4_scd12_result(), discharge_pattern="2-way-opposed"
+    )
+    decision = resolve_room_designer_throw(spec, mounting_height_m=2.8)
+
+    assert spec.family_id == "square_scd1_scd2_supply"
+    assert spec.throw_basis_verified is False
+    assert spec.throw_profile_status == "owner_reviewed"
+    assert spec.throw_t50_ft == pytest.approx(20.0 * 1.30)
+    assert decision.status == "owner_reviewed_preliminary"
+    assert decision.throw_m == pytest.approx(26.0 * 0.3048)
+    assert decision.metadata["applied_direction_factor"] == pytest.approx(1.30)
+    assert decision.metadata["approval_status"] == "PRELIMINARY"
+    assert "not manufacturer-verified" in " ".join(decision.warnings)
+
+
+def test_p4_scd12_requires_explicit_discharge_pattern():
+    with pytest.raises(ValueError, match="explicit 1-way"):
+        p4_room_designer_spec(_p4_scd12_result())
+
+
+def test_unknown_square_family_does_not_default_to_four_way_kc3():
+    decision = resolve_room_designer_throw(
+        _spec(kind="square", size='12×12"', airflow=600.0),
+        mounting_height_m=3.0,
+    )
+    assert decision.throw_m is None
+    assert decision.status == "unsupported_family_variant"
+
+
+def test_p4_scd3_does_not_promote_49_21_fpm_to_verified_t50():
+    result = {
+        "status": "selected", "quantity": 1, "airflow_per_diffuser_cfm": 250.0,
+        "candidate": {
+            "model_id": "AND-GI-SCD3", "family": "square_scd3",
+            "variant": "one_way", "neck_size": "150 x 150 mm",
+            "verification_status": "visually_transcribed_pending_supplier_confirmation",
+            "throw_profile_status": "not_verified",
+        },
+    }
+    spec = p4_room_designer_spec(result)
+    decision = resolve_room_designer_throw(spec, mounting_height_m=2.8)
+    assert decision.throw_m is None
+    assert decision.status == "unsupported_family_throw_basis"
