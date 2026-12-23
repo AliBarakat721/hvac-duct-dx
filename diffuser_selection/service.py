@@ -230,7 +230,21 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
                 if point.get("pressure_basis") == "pressure_loss" else None,
             "pressure_sign_convention": point.get("pressure_sign_convention"),
             "static_pressure_basis_verified": point.get("static_pressure_basis_verified") is True,
-            "pressure_loss_basis_verified": point.get("pressure_loss_basis_verified"),
+            "pressure_loss_basis_verified": (
+                point.get("pressure_loss_basis_verified") is True
+                or (
+                    point.get("pressure_basis") == "pressure_loss"
+                    and source_data_user_reviewed
+                    and family in OWNER_REVIEWED_FAMILIES
+                )
+            ),
+            "pressure_loss_basis_review_status": (
+                "owner_reviewed"
+                if point.get("pressure_basis") == "pressure_loss"
+                and source_data_user_reviewed
+                and family in OWNER_REVIEWED_FAMILIES
+                else None
+            ),
 
             "nc_numeric": nc_numeric,
             "nc_label": str(sound) if sound is not None else None,
@@ -725,6 +739,10 @@ class DiffuserSelectionService:
                                     "verification_status": "verified",
                                     "automatic_selection_approved": True,
                                     "family_engine_approved": True,
+                                    "pressure_loss_basis_verified": (
+                                        item.get("pressure_basis") == "pressure_loss"
+                                        or item.get("pressure_loss_basis_verified") is True
+                                    ),
                                     "preliminary_selection_eligible": False,
                                     "approval_status": "ENGINEERING_APPROVED",
                                     "selection_authority": "source_bound_manufacturer_verified",
@@ -743,6 +761,19 @@ class DiffuserSelectionService:
                                     "verification_status": "owner_reviewed",
                                     "automatic_selection_approved": False,
                                     "family_engine_approved": False,
+                                    "pressure_loss_basis_verified": (
+                                        item.get("pressure_loss_basis_verified") is True
+                                        or (
+                                            item.get("pressure_basis") == "pressure_loss"
+                                            and item.get("source_data_user_reviewed") is True
+                                        )
+                                    ),
+                                    "pressure_loss_basis_review_status": (
+                                        "owner_reviewed"
+                                        if item.get("pressure_basis") == "pressure_loss"
+                                        and item.get("source_data_user_reviewed") is True
+                                        else item.get("pressure_loss_basis_review_status")
+                                    ),
                                     "preliminary_selection_eligible": True,
                                     "approval_status": "PRELIMINARY",
                                     "selection_authority": "owner_reviewed_preliminary",
