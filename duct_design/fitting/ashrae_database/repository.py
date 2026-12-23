@@ -190,11 +190,20 @@ class AshraeFittingDatabase:
                     "case_insensitive_menu_match": casefold_match and not exact_match,
                 }
             )
-        menu_parent_orphans = int(self._one(
+        menu_parent_orphans_exact_case = int(self._one(
             """SELECT COUNT(*) FROM Menu child
                LEFT JOIN Menu parent ON parent.Key=child.Parent
                WHERE child.Parent IS NOT NULL AND parent.Key IS NULL"""
         )[0])
+        menu_parent_orphans = int(self._one(
+            """SELECT COUNT(*) FROM Menu child
+               LEFT JOIN Menu parent ON parent.Key=child.Parent COLLATE NOCASE
+               WHERE child.Parent IS NOT NULL AND parent.Key IS NULL"""
+        )[0])
+        casefold_duplicate_menu_keys = self._all(
+            """SELECT lower(Key) AS normalized_key, COUNT(*) AS key_count
+               FROM Menu GROUP BY lower(Key) HAVING COUNT(*) > 1"""
+        )
         return {
             "version": self.version,
             "tables_present": tuple(sorted(available_tables)),
@@ -213,6 +222,9 @@ class AshraeFittingDatabase:
             "menu_key_orphan_exact_case_count": sum(menu_key_orphans_exact_case.values()),
             "case_only_menu_key_references_by_table": case_only_key_references_by_table,
             "menu_parent_orphans": menu_parent_orphans,
+            "menu_parent_orphans_exact_case": menu_parent_orphans_exact_case,
+            "casefold_duplicate_menu_key_groups": len(casefold_duplicate_menu_keys),
+            "casefold_duplicate_menu_key_entries": sum(int(row["key_count"]) for row in casefold_duplicate_menu_keys),
             "declared_foreign_key_violations": len(declared_fk_violations),
             "declared_foreign_key_violation_breakdown": {
                 "total": len(declared_fk_violations),
@@ -245,9 +257,10 @@ class AshraeFittingDatabase:
                 'WHERE Parent IS NULL ORDER BY "Order", Key'
             )
         else:
+            parent = self.get_fitting(parent).key
             rows = self._all(
                 'SELECT Key, Label, Title1, "Order" FROM Menu '
-                'WHERE Parent=? COLLATE NOCASE ORDER BY "Order", Key', (parent,)
+                'WHERE Parent=? ORDER BY "Order", Key', (parent,)
             )
         return [dict(row) for row in rows]
 
