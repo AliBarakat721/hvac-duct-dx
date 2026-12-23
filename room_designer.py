@@ -87,7 +87,7 @@ from air_distribution.adpi_io import read_adpi_samples_csv
 from hvac_icons import icons
 from symbols.qt_render import (
     component_local_bounds, draw_damper_symbol, draw_indoor_unit_symbol,
-    draw_return_symbol, draw_supply_symbol, legacy_origin_offset,
+    draw_return_symbol, draw_round_supply_symbol, draw_supply_symbol, legacy_origin_offset,
 )
 
 gl_format = QSurfaceFormat()
@@ -179,6 +179,7 @@ class DiffuserPlacement:
     face_height_m: float | None = None
     neck_width_m: float | None = None
     neck_height_m: float | None = None
+    family_id: str = "square_scd1_scd2_supply"
     canonical_room_id: str | None = None
     geometry_revision: int | None = None
     stale: bool = False
@@ -413,6 +414,7 @@ class Room:
                  "face_height_m": d.face_height_m,
                  "neck_width_m": d.neck_width_m,
                  "neck_height_m": d.neck_height_m,
+                 "family_id": d.family_id,
                  "canonical_room_id": d.canonical_room_id or self.canonical_room_id,
                  "geometry_revision": (
                      d.geometry_revision if d.geometry_revision is not None
@@ -510,6 +512,7 @@ class Room:
                 face_height_m=(None if df.get("face_height_m") is None else float(df["face_height_m"])),
                 neck_width_m=(None if df.get("neck_width_m") is None else float(df["neck_width_m"])),
                 neck_height_m=(None if df.get("neck_height_m") is None else float(df["neck_height_m"])),
+                family_id=str(df.get("family_id") or "square_scd1_scd2_supply"),
                 canonical_room_id=df.get(
                     "canonical_room_id", r.canonical_room_id),
                 geometry_revision=df.get(
@@ -639,6 +642,7 @@ class PlanView(QWidget):
         self._drag_component_error = None
         self.last_component_placement_error = ""
         self.active_throw_m = None
+        self.active_family_id = "square_scd1_scd2_supply"
         self.active_throw_basis = "legacy_unverified"
         self.active_option_key = ""
         self.active_operating_point_signature = ""
@@ -921,6 +925,7 @@ class PlanView(QWidget):
                     tag, *candidate, self.active_throw_m,
                     throw_basis=self.active_throw_basis,
                     diffuser_option_key=self.active_option_key,
+                    family_id=self.active_family_id,
                     diffuser_operating_point_signature=(
                         self.active_operating_point_signature
                     ),
@@ -1515,13 +1520,21 @@ class PlanView(QWidget):
                 or self.face_half_extent_m or 0.30
             )
             is_3way = d.discharge_pattern == "3-way" and d.blank_side_deg is not None
-            if not draw_supply_symbol(
+            if d.family_id == "round_ccd_supply":
+                drawn = draw_round_supply_symbol(
+                    p, pt, self.zoom, half_m, self.show_symbol_arrows,
+                    d.rotation_deg,
+                )
+            else:
+                drawn = draw_supply_symbol(
                     p, pt, self.zoom, half_m,
                     d.blank_side_deg if is_3way else None,
                     self.show_symbol_arrows,
                     pattern=d.discharge_pattern,
                     direction_deg=d.direction_deg,
-                    rotation_deg=d.rotation_deg):
+                    rotation_deg=d.rotation_deg,
+                )
+            if not drawn:
                 p.setPen(QPen(QColor("#ffffff"), 1.5))
                 p.setBrush(QBrush(QColor("#f59e0b")))
                 p.drawRect(QRectF(pt.x() - 8, pt.y() - 8, 16, 16))
@@ -3192,6 +3205,7 @@ class RoomDesignerDialog(QDialog):
                     "face_height_m": d.face_height_m,
                     "neck_width_m": d.neck_width_m,
                     "neck_height_m": d.neck_height_m,
+                    "family_id": d.family_id,
                     "canonical_room_id": d.canonical_room_id or self.room.canonical_room_id,
                     "geometry_revision": (
                         d.geometry_revision if d.geometry_revision is not None
