@@ -424,7 +424,9 @@ def run_openfoam(
         [check_mesh, "-allTopology", "-allGeometry"], cwd=case,
         capture_output=True, text=True, timeout=600, check=False)
     _write(case / "checkMesh.log", mesh_check.stdout + mesh_check.stderr)
-    if mesh_check.returncode:
+    mesh_check_output = mesh_check.stdout + mesh_check.stderr
+    if (mesh_check.returncode
+            or re.search(r"Failed\s+[1-9]\d*\s+mesh checks", mesh_check_output)):
         raise OpenFOAMError("OpenFOAM checkMesh rejected the generated room mesh.")
     if progress:
         progress("Running buoyantBoussinesqSimpleFoam")
