@@ -3296,8 +3296,24 @@ class RoomDesignerDialog(QDialog):
         cloud["Air Temperature (°C)"] = np.array([p.local_temperature_c for p in self._adpi_samples])
         def render(field):
             plotter.clear()
-            plotter.add_mesh(cloud, scalars=field, cmap="viridis", point_size=10, render_points_as_spheres=True, scalar_bar_args={"title": field})
+            plotter.add_mesh(cloud, scalars=field, cmap="viridis",
+                             point_size=10, render_points_as_spheres=True,
+                             scalar_bar_args={"title": field})
+            footprint = np.asarray(self.room.geometry.vertices, dtype=float)
+            floor_points = np.column_stack((footprint, np.zeros(len(footprint), dtype=float)))
+            ceiling_points = np.column_stack((footprint, np.full(len(footprint), self.room.height)))
+            plotter.add_mesh(pv.lines_from_points(floor_points, close=True), color="#aab4c3", line_width=2, label="Room boundary")
+            plotter.add_mesh(pv.lines_from_points(ceiling_points, close=True), color="#aab4c3", line_width=2)
+            for floor_point, ceiling_point in zip(floor_points, ceiling_points, strict=True):
+                plotter.add_mesh(pv.Line(floor_point, ceiling_point), color="#778399", line_width=1)
+            if self.room.diffusers:
+                supply_points = np.asarray([(item.x_m, item.y_m, self.room.height) for item in self.room.diffusers], dtype=float)
+                plotter.add_mesh(pv.PolyData(supply_points), color="#f59e0b", point_size=15, render_points_as_spheres=True, label="Supply diffusers")
+            if self.room.returns:
+                return_points = np.asarray([(item.x_m, item.y_m, self.room.height) for item in self.room.returns], dtype=float)
+                plotter.add_mesh(pv.PolyData(return_points), color="#38bdf8", point_size=15, render_points_as_spheres=True, label="Return grilles")
             plotter.add_axes()
+            plotter.add_legend()
             plotter.view_isometric()
             plotter.render()
         selector.currentTextChanged.connect(render)
