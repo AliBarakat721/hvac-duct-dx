@@ -89,6 +89,13 @@ Between the supported 60, 125, 190, and 250 W/m² reference points, lower and up
 
 The check does not include duct, collar, plenum, damper, approach, or branch losses unless they are separately modelled and reported.
 
+## Air-distribution calculation provenance
+
+- Generic Zone 3 Kc3 screening uses **2017 ASHRAE Handbook—Fundamentals, Chapter 20, printed page 20.5, Table 1 and Equations (4)–(5)**. The coefficients are generic configuration estimates, not manufacturer-certified performance. Zone 4 correction is conditional and must not be applied unless the applicability conditions are established.
+- ADPI criteria and the effective-draft-temperature calculation use **2015 ASHRAE Handbook—HVAC Applications, Chapter 57, printed pages 57.5–57.6**. Equation (2) on printed page 57.6 is \(t_{ed}=(t_x-t_c)-7.73(V_x-0.15)\), with temperatures in °C and velocity in m/s. A point is comfortable when \(-1.5\le t_{ed}\le+1.0\ ^\circ C\) and \(V_x<0.35\ m/s\); the handbook recommends a minimum ADPI of 80% for the stated mixed-air cooling application.
+- The software ADPI calculation accepts only explicit occupied-zone samples (OccupiedZonePoint) from measurement or a validated model. It does not synthesize local temperatures or velocities from T50, Kc3, diffuser count, or idealized throw cones.
+- Room Designer currently reports geometric coverage, occupied-zone velocity, ADPI, and jet interaction as not calculated/not verified until the corresponding defensible inputs and model are integrated. This is intentional; no pass status is inferred from diffuser placement.
+
 ## Rules deliberately not represented as full verification
 
 | Rule / topic | Current status | Reason |
