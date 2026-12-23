@@ -767,6 +767,28 @@ class PlanView(QWidget):
                     )
                     return
                 pattern, default_blank = pattern_keys[key]
+                if diffuser.family_id == "square_scd1_scd2_supply":
+                    factor = dict(self.active_throw_direction_factor_ranges.get(pattern) or {})
+                    base_t50 = self.active_throw_base_t50_ft
+                    factor_max = factor.get("max")
+                    if base_t50 is None or factor_max is None:
+                        QToolTip.showText(
+                            self.mapToGlobal(self.rect().center()),
+                            "This SCD1/SCD2 operating point has no owner-reviewed factor for that pattern.",
+                            self,
+                        )
+                        return
+                    diffuser.throw_m = float(base_t50) * float(factor_max) * 0.3048
+                    diffuser.throw_basis = "owner_reviewed_preliminary"
+                    self.active_throw_m = diffuser.throw_m
+                    self.active_throw_calculation = {
+                        "status": "owner_reviewed_preliminary",
+                        "base_throw_t50_ft": float(base_t50),
+                        "direction_factor_range": factor,
+                        "applied_direction_factor": float(factor_max),
+                        "discharge_pattern": pattern,
+                        "approval_status": "PRELIMINARY",
+                    }
                 diffuser.discharge_pattern = pattern
                 diffuser.pattern = pattern
                 self.active_discharge_pattern = pattern
