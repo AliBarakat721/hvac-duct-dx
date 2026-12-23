@@ -1180,6 +1180,7 @@ class PlanView(QWidget):
                         self._drag_invalid_reason = None
                         self._drag_diffuser_original_position = (d.x_m, d.y_m)
                         self.selected_diffuser_idx = i
+                        self.setFocus(Qt.MouseFocusReason)
                         self.setCursor(Qt.ClosedHandCursor)
                         self.update()
                         return
