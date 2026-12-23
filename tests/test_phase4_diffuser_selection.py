@@ -559,7 +559,7 @@ def test_2026_catalog_selection_requires_live_source_and_independent_family_appr
     assert selected.candidate["verification_status"] == "verified"
     assert selected.candidate["automatic_selection_approved"] is True
     assert selected.candidate["family_engine_approved"] is True
-    assert selected.candidate["pressure_drop_inwg"] is None
+    assert selected.candidate["pressure_drop_inwg"] == pytest.approx(0.12)
     assert selected.candidate["pressure_value_basis"] == "total"
     assert selected.candidate["pressure_value_inwg"] == pytest.approx(0.12)
     assert selected.candidate["throw_profile_status"] == "owner_reviewed"
