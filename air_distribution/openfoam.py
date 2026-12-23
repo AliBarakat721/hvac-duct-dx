@@ -369,7 +369,7 @@ def run_openfoam(
                         + [f"return_{item.return_id}" for item in returns]
                         + ["walls", "floor", "ceiling"])
     missing_patches = [name for name in expected_patches
-                       if not re.search(r"(?m)^\\s*" + re.escape(name) + r"\\s*$", boundary_text)]
+                       if not re.search(r"(?m)^\s*" + re.escape(name) + r"\s*$", boundary_text)]
     if missing_patches:
         raise OpenFOAMError("Gmsh mesh is missing named physical patches: " + ", ".join(missing_patches))
     # Convert generic Gmsh physical surfaces to OpenFOAM wall patch types.
@@ -380,7 +380,16 @@ def run_openfoam(
         if count != 1:
             raise OpenFOAMError(f"Could not convert generated {wall_name} patch to wall type.")
     _write(boundary_file, wall_boundary)
+    check_mesh = _which("checkMesh")
     _case_files(case, inlets, returns, settings)
+    if progress:
+        progress("Validating room mesh with checkMesh")
+    mesh_check = subprocess.run(
+        [check_mesh, "-allTopology", "-allGeometry"], cwd=case,
+        capture_output=True, text=True, timeout=600, check=False)
+    _write(case / "checkMesh.log", mesh_check.stdout + mesh_check.stderr)
+    if mesh_check.returncode:
+        raise OpenFOAMError("OpenFOAM checkMesh rejected the generated room mesh.")
     if progress:
         progress("Running buoyantBoussinesqSimpleFoam")
     run_log = case / "solver.log"
