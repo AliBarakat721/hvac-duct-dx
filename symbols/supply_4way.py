@@ -45,6 +45,7 @@ def build(
     *,
     pattern: str | None = None,
     direction_deg: float = 0.0,
+    neck_half_m: tuple[float, float] | None = None,
 ):
     """Build a parametric square supply symbol.
 
@@ -82,7 +83,18 @@ def build(
     prims.append(line((-hi, -hi), (hi, hi), "SUPPLY_DIFFUSER"))
     prims.append(line((-hi, hi), (hi, -hi), "SUPPLY_DIFFUSER"))
     if not arrows:
-        return _scale_primitives(prims, scale_x, scale_y)
+        scaled = _scale_primitives(prims, scale_x, scale_y)
+        if neck_half_m is not None:
+            neck_half_width, neck_half_height = map(float, neck_half_m)
+            if not all(math.isfinite(value) and value > 0 for value in (neck_half_width, neck_half_height)):
+                raise ValueError("neck half-width and half-height must be finite and positive")
+            scaled.append(poly([
+                (-neck_half_width, -neck_half_height),
+                (neck_half_width, -neck_half_height),
+                (neck_half_width, neck_half_height),
+                (-neck_half_width, neck_half_height),
+            ], "SUPPLY_DIFFUSER"))
+        return scaled
     pts = [(-SHAFT_HALF_W, TAIL_S), (SHAFT_HALF_W, TAIL_S),
            (SHAFT_HALF_W, HEAD_BASE_S), (HEAD_HALF_W, HEAD_BASE_S),
            (0, TIP_S), (-HEAD_HALF_W, HEAD_BASE_S), (-SHAFT_HALF_W, HEAD_BASE_S)]
@@ -106,4 +118,15 @@ def build(
         angle = direction - 90
         prims.append(poly([_rot(t, s, angle, k) for t, s in pts],
                           "SUPPLY_ARROWS", fill="solid"))
-    return _scale_primitives(prims, scale_x, scale_y)
+    scaled = _scale_primitives(prims, scale_x, scale_y)
+    if neck_half_m is not None:
+        neck_half_width, neck_half_height = map(float, neck_half_m)
+        if not all(math.isfinite(value) and value > 0 for value in (neck_half_width, neck_half_height)):
+            raise ValueError("neck half-width and half-height must be finite and positive")
+        scaled.append(poly([
+            (-neck_half_width, -neck_half_height),
+            (neck_half_width, -neck_half_height),
+            (neck_half_width, neck_half_height),
+            (-neck_half_width, neck_half_height),
+        ], "SUPPLY_DIFFUSER"))
+    return scaled
