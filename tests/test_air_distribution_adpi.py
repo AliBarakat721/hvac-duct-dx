@@ -11,6 +11,17 @@ from air_distribution.adpi import (
 )
 
 
+def _point(temperature, velocity, point_id="P1", x=1.0, y=1.0, z=1.1):
+    return OccupiedZonePoint(
+        point_id=point_id,
+        x_m=x,
+        y_m=y,
+        z_m=z,
+        local_temperature_c=temperature,
+        local_velocity_m_s=velocity,
+    )
+
+
 def test_effective_draft_temperature_uses_ashrae_ch57_si_equation():
     assert effective_draft_temperature_c(
         local_temperature_c=24.0,
@@ -30,15 +41,16 @@ def test_effective_draft_temperature_combines_temperature_and_velocity():
 
 def test_adpi_counts_only_points_meeting_both_criteria():
     points = (
-        OccupiedZonePoint(24.0, 0.20, "P1"),
-        OccupiedZonePoint(24.5, 0.30, "P2"),
-        OccupiedZonePoint(26.0, 0.20, "P3"),
-        OccupiedZonePoint(24.0, 0.35, "P4"),
+        _point(24.0, 0.20, "P1"),
+        _point(24.5, 0.30, "P2"),
+        _point(26.0, 0.20, "P3"),
+        _point(24.0, 0.35, "P4"),
     )
     result = calculate_adpi(points, control_temperature_c=24.0)
 
     assert result.comfortable_points == 2
     assert result.total_points == 4
+    assert result.sample_point_ids == ("P1", "P2", "P3", "P4")
     assert result.adpi_percent == pytest.approx(50.0)
     assert result.status == "below_target"
     assert result.reference.endswith("page 57.6, Equation (2)")
@@ -46,9 +58,9 @@ def test_adpi_counts_only_points_meeting_both_criteria():
 
 def test_adpi_uses_strict_effective_draft_temperature_bounds():
     points = (
-        OccupiedZonePoint(22.5, 0.15, "lower-bound"),
-        OccupiedZonePoint(25.0, 0.15, "upper-bound"),
-        OccupiedZonePoint(24.0, 0.15, "inside"),
+        _point(22.5, 0.15, "lower-bound"),
+        _point(25.0, 0.15, "upper-bound"),
+        _point(24.0, 0.15, "inside"),
     )
     result = calculate_adpi(points, control_temperature_c=24.0)
     assert result.comfortable_points == 1
@@ -56,8 +68,8 @@ def test_adpi_uses_strict_effective_draft_temperature_bounds():
 
 
 def test_adpi_meets_eighty_percent_target():
-    points = tuple(OccupiedZonePoint(24.0, 0.20) for _ in range(8))
-    points += (OccupiedZonePoint(26.0, 0.20), OccupiedZonePoint(24.0, 0.36))
+    points = tuple(_point(24.0, 0.20, f"P{i}") for i in range(8))
+    points += (_point(26.0, 0.20, "P8"), _point(24.0, 0.36, "P9"))
     result = calculate_adpi(points, control_temperature_c=24.0)
     assert result.adpi_percent == pytest.approx(80.0)
     assert result.status == "meets_target"
@@ -67,7 +79,7 @@ def test_adpi_meets_eighty_percent_target():
 def test_adpi_rejects_invalid_velocity(velocity):
     with pytest.raises(ADPIError):
         calculate_adpi(
-            (OccupiedZonePoint(24.0, velocity),),
+            (_point(24.0, velocity),),
             control_temperature_c=24.0,
         )
 
@@ -76,7 +88,7 @@ def test_adpi_rejects_invalid_velocity(velocity):
 def test_adpi_rejects_invalid_temperature(temperature):
     with pytest.raises(ADPIError):
         calculate_adpi(
-            (OccupiedZonePoint(temperature, 0.2),),
+            (_point(temperature, 0.2),),
             control_temperature_c=24.0,
         )
 
@@ -91,7 +103,7 @@ def test_adpi_requires_complete_non_empty_sample_set():
 def test_adpi_rejects_invalid_control_temperature_and_target():
     with pytest.raises(ADPIError):
         calculate_adpi(
-            (OccupiedZonePoint(24.0, 0.2),),
+            (_point(24.0, 0.2),),
             control_temperature_c=math.nan,
         )
     with pytest.raises(ADPIError):
@@ -110,3 +122,25 @@ def test_room_designer_assessment_does_not_claim_uncomputed_results():
         "jet_interaction_status": "not_verified",
         "engineering_status": "PRELIMINARY",
     }
+
+
+
+def test_adpi_rejects_missing_or_duplicate_point_identity():
+    with pytest.raises(ADPIError, match="point_id"):
+        calculate_adpi(
+            (_point(24.0, 0.2, ""),),
+            control_temperature_c=24.0,
+        )
+    with pytest.raises(ADPIError, match="duplicate"):
+        calculate_adpi(
+            (_point(24.0, 0.2, "P1"), _point(24.0, 0.2, "P1")),
+            control_temperature_c=24.0,
+        )
+
+
+def test_adpi_rejects_non_finite_sample_coordinates():
+    with pytest.raises(ADPIError, match="x_m"):
+        calculate_adpi(
+            (_point(24.0, 0.2, x=math.nan),),
+            control_temperature_c=24.0,
+        )
