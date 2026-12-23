@@ -2776,13 +2776,14 @@ class RoomDesignerDialog(QDialog):
             messages.append(
                 "Diffuser layout is stale or not fully verified; recalculate "
                 "or resolve the listed validation warnings.")
+        assessment = uncalculated_air_distribution_assessment()
         self.lbl_air_distribution.setText(
             "Throw: preliminary screening only\n"
-            "Geometric coverage: NOT CALCULATED\n"
-            "Occupied-zone velocity: NOT CALCULATED\n"
-            "ADPI: NOT CALCULATED — requires measured or validated "
+            f"Geometric coverage: {assessment['geometric_coverage_status'].replace('_', ' ').upper()}\n"
+            f"Occupied-zone velocity: {assessment['occupied_zone_velocity_status'].replace('_', ' ').upper()}\n"
+            f"ADPI: {assessment['adpi_status'].replace('_', ' ').upper()} — requires measured or validated "
             "occupied-zone temperature and velocity samples\n"
-            "Jet interaction: NOT VERIFIED\n"
+            f"Jet interaction: {assessment['jet_interaction_status'].replace('_', ' ').upper()}\n"
             "This assessment is not proof of thermal comfort or "
             "ASHRAE Standard 55 compliance."
         )
