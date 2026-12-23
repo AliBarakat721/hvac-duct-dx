@@ -83,6 +83,17 @@ def test_room_designer_imports_field_csv_calculates_adpi_and_invalidates_on_desi
         assert assessment["adpi_source"] == "occupied_zone_field.csv"
         assert "ADPI: 80.0%" in dialog.lbl_air_distribution.text()
 
+        reopened = RoomDesignerDialog(
+            room_data=result["room_dict"], system_cfm=800.0)
+        try:
+            reopened.refresh_metrics()
+            restored = reopened.get_result_data()["air_distribution_assessment"]
+            assert restored["adpi_status"] == "meets_target"
+            assert restored["adpi_percent"] == pytest.approx(80.0)
+            assert restored["adpi_source"] == "occupied_zone_field.csv"
+        finally:
+            reopened.close()
+
         dialog.system_cfm = 900.0
         dialog.refresh_metrics()
         stale = dialog.get_result_data()["air_distribution_assessment"]
