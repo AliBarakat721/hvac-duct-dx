@@ -176,9 +176,10 @@ def _gmsh_geometry(geometry: RoomGeometry, inlets, returns, mesh_size: float) ->
     # The room volume is queried geometrically after the OCC fragmentation;
     # patch faces are then selected by their physical inlet/outlet footprints.
     lines.extend([
-        f"Physical Volume(\"room\") = Volume In BoundingBox "
+        f"roomVolumes[] = Volume In BoundingBox "
         f"{{{min_x-eps}, {min_y-eps}, -{eps}, {max_x+eps}, {max_y+eps}, "
         f"{geometry.height_m+eps}}};",
+        'Physical Volume("room") = {roomVolumes[]};',
         f"floor[] = Surface In BoundingBox {{{min_x-eps}, {min_y-eps}, -{eps}, "
         f"{max_x+eps}, {max_y+eps}, {eps}}};",
         f"walls[] = Surface In BoundingBox {{{min_x-eps}, {min_y-eps}, {eps}, "
