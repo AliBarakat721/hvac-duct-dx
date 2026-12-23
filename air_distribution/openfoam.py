@@ -317,7 +317,7 @@ def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
            "k { solver smoothSolver; smoother symGaussSeidel; tolerance 1e-7; relTol 0.1; } "
            "epsilon { solver smoothSolver; smoother symGaussSeidel; tolerance 1e-7; relTol 0.1; } "
            "p_rghFinal { $p_rgh; relTol 0; } UFinal { $U; relTol 0; } TFinal { $T; relTol 0; } } "
-           "SIMPLE { nNonOrthogonalCorrectors 0; consistent yes; } "
+           "SIMPLE { nNonOrthogonalCorrectors 0; consistent yes; pRefCell 0; pRefValue 0; } "
            "relaxationFactors { fields { p_rgh 0.3; } equations { U 0.7; T 0.7; } }\n")
 
 
