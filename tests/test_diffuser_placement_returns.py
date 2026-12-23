@@ -254,3 +254,26 @@ def test_return_short_circuit_warning_uses_exact_supply_terminal_velocity():
     assert result.success
     assert "49.21 fpm throw distance" in result.warnings[0]
     assert "T50" not in result.warnings[0]
+
+
+def test_rectangular_nominal_diffuser_size_preserves_width_and_height():
+    from diffuser_calculator import diffuser_nominal_dimensions_m
+
+    spec = type("RectangularSpec", (), {
+        "size_label": "12 x 6 in", "kind": "square",
+    })()
+    width_m, height_m = diffuser_nominal_dimensions_m(spec)
+    assert width_m == pytest.approx(0.3048)
+    assert height_m == pytest.approx(0.1524)
+    assert diffuser_face_half_extent_m(spec) == pytest.approx(
+        math.hypot(width_m / 2.0, height_m / 2.0)
+    )
+
+
+def test_metric_nominal_diffuser_size_uses_millimetres_not_inches():
+    from diffuser_calculator import diffuser_nominal_dimensions_m
+
+    spec = type("MetricSpec", (), {
+        "size_label": "150 x 100 mm", "kind": "square",
+    })()
+    assert diffuser_nominal_dimensions_m(spec) == pytest.approx((0.15, 0.10))
