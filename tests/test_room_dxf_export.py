@@ -220,7 +220,7 @@ def test_parametric_diffuser_patterns_and_rotation_roundtrip_as_named_blocks(tmp
         "SCDP_600_2C_45_9999",
         "SCDP_600_3W_45_180",
         "SCDP_600_4W_45_9999",
-        "SCDPR_600x300_4W_0_9999",
+        "SCDPR_600x300_N400x200_4W_0_9999",
     ]
     assert [item.dxf.rotation for item in inserts] == pytest.approx([0, 0, 0, 0, 30])
     for item in inserts:
