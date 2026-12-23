@@ -63,3 +63,10 @@ The runtime integration borrows the existing application-owned writable SQLite c
 - SCD3 keeps the printed 0.25 m/s and 0.10 m/s terminal velocities and their metre distances. 0.25 m/s is approximately 49.21 fpm; it is never rounded or relabelled as a verified 50-fpm throw.
 - Round CCD's conflicting source definition remains not verified. A generic ASHRAE Zone 3 estimate, when allowed, is separately labelled preliminary and is not presented as manufacturer throw.
 - Generic square 4-way Kc3 is never inferred for SCD1/SCD2 or SCD3. An explicit supported 4scd / 4-way identity is required.
+
+
+## Parametric Room Designer geometry
+
+The Room Designer persists independent face width/height, neck width/height, discharge pattern, rotation, and the throw terminal-velocity basis. Square and rectangular SCD symbols are generated from the same parametric primitive builder; rectangular DXF blocks encode face and neck dimensions in their block names so missing block definitions can be reconstructed on reopen.
+
+The current Al-Andalosia operating-point tables publish nominal size labels but do not provide separate verified face and neck dimensions. Until those dimensions are supplied and verified, the nominal catalog size is used only as a schematic footprint, tagged as `nominal_size_proxy`. The Room Designer displays this limitation and keeps the project at PRELIMINARY status; the footprint must not be treated as an approved manufacturer face dimension.
