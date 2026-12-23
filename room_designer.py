@@ -766,6 +766,20 @@ class PlanView(QWidget):
                         self,
                     )
                     return
+                if diffuser.family_id == "square_scd3":
+                    QToolTip.showText(
+                        self.mapToGlobal(self.rect().center()),
+                        "SCD3 throw and discharge variant are tied to the selected catalog operating curve. Change the variant in Phase 4, then reselect it.",
+                        self,
+                    )
+                    return
+                if diffuser.family_id == "4scd":
+                    QToolTip.showText(
+                        self.mapToGlobal(self.rect().center()),
+                        "This generic ASHRAE coefficient is valid only for the explicit 4-way family; use R only for CAD rotation.",
+                        self,
+                    )
+                    return
                 pattern, default_blank = pattern_keys[key]
                 if diffuser.family_id == "square_scd1_scd2_supply":
                     factor = dict(self.active_throw_direction_factor_ranges.get(pattern) or {})
