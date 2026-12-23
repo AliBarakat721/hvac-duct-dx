@@ -1873,6 +1873,39 @@ class RoomDesignerDialog(QDialog):
             return
         if saved_status not in {"meets_target", "below_target"}:
             return
+        cfd_metadata = saved.get("cfd_metadata") or {}
+        cfd_inputs = cfd_metadata.get("input_conditions") or {}
+        if cfd_inputs:
+            saved_vertices = cfd_inputs.get("room_vertices")
+            current_vertices = [list(point) for point in self.room.geometry.vertices]
+            saved_height = cfd_inputs.get("room_height_m")
+            if (saved_vertices != current_vertices or saved_height is None
+                    or not math.isclose(float(saved_height), self.room.height,
+                                        rel_tol=0.0, abs_tol=1e-6)):
+                self._adpi_restore_warning = (
+                    "Saved OpenFOAM field belongs to a different room geometry; "
+                    "re-run CFD before using its ADPI result.")
+                return
+            current_inlets = {item.tag: item for item in self.room.diffusers}
+            current_returns = {item.tag: item for item in self.room.returns}
+            for record in cfd_inputs.get("inlets", []):
+                placement = current_inlets.get(record.get("diffuser_id"))
+                if (placement is None
+                        or not math.isclose(placement.x_m, float(record["x_m"]), rel_tol=0.0, abs_tol=1e-6)
+                        or not math.isclose(placement.y_m, float(record["y_m"]), rel_tol=0.0, abs_tol=1e-6)):
+                    self._adpi_restore_warning = (
+                        "Saved OpenFOAM field belongs to a different diffuser layout; "
+                        "re-run CFD before using its ADPI result.")
+                    return
+            for record in cfd_inputs.get("returns", []):
+                placement = current_returns.get(record.get("return_id"))
+                if (placement is None
+                        or not math.isclose(placement.x_m, float(record["x_m"]), rel_tol=0.0, abs_tol=1e-6)
+                        or not math.isclose(placement.y_m, float(record["y_m"]), rel_tol=0.0, abs_tol=1e-6)):
+                    self._adpi_restore_warning = (
+                        "Saved OpenFOAM field belongs to a different return layout; "
+                        "re-run CFD before using its ADPI result.")
+                    return
         records = saved.get("adpi_samples")
         if not isinstance(records, list) or not records:
             self._adpi_restore_warning = (
