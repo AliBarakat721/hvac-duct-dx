@@ -47,7 +47,6 @@ class ReturnOutlet:
 
 @dataclass(frozen=True)
 class CFDSettings:
-    supply_temperature_c: float = 14.0
     room_control_temperature_c: float = 24.0
     mesh_size_m: float = 0.15
     end_time: int = 1500
@@ -102,6 +101,8 @@ def validate_inputs(
         raise OpenFOAMError("Mesh size must be finite and positive.")
     if settings.end_time <= 0 or settings.write_interval <= 0:
         raise OpenFOAMError("Solver end time and write interval must be positive.")
+    if not 0.01 <= settings.turbulence_intensity <= 0.30:
+        raise OpenFOAMError("Inlet turbulence intensity must be between 1% and 30%.")
     terminal_footprints = []
     for inlet in inlets:
         if not geometry.contains_point(inlet.x_m, inlet.y_m):
@@ -283,9 +284,16 @@ def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
     _write(case / "0" / "p_rgh", _foam_header("volScalarField", "p_rgh") +
            "dimensions [1 -1 -2 0 0 0 0]; internalField uniform 0; "
            "boundaryField {\n" + "\n".join(p_boundary) + "\n}\n")
+    inlet_flow = sum(item.airflow_cfm * 0.00047194745 for item in inlets)
+    inlet_area = sum(math.pi * (item.outlet_diameter_m / 2.0) ** 2
+                     for item in inlets)
+    mean_inlet_velocity = inlet_flow / inlet_area
+    turbulent_k = 1.5 * (settings.turbulence_intensity * mean_inlet_velocity) ** 2
+    turbulent_length = max(0.01, 0.07 * settings.room_control_temperature_c / 24.0)
+    turbulent_epsilon = (0.09 ** 0.75) * turbulent_k ** 1.5 / turbulent_length
     for field_name, dimensions, internal, wall_type in (
-        ("k", "[0 2 -2 0 0 0 0]", "0.01", "kqRWallFunction"),
-        ("epsilon", "[0 2 -3 0 0 0 0]", "0.01", "epsilonWallFunction"),
+        ("k", "[0 2 -2 0 0 0 0]", f"{turbulent_k:.8g}", "kqRWallFunction"),
+        ("epsilon", "[0 2 -3 0 0 0 0]", f"{turbulent_epsilon:.8g}", "epsilonWallFunction"),
         ("nut", "[0 2 -1 0 0 0 0]", "0", "nutkWallFunction"),
         ("alphat", "[1 -1 -1 0 0 0 0]", "0", "alphatWallFunction"),
     ):
