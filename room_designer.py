@@ -1612,10 +1612,16 @@ class PlanView(QWidget):
             p.setBrush(QBrush(QColor(37, 99, 235, 30)))
             p.drawEllipse(pt, r_px, r_px)
 
-            half_m = (
-                max(d.face_width_m or 0.0, d.face_height_m or 0.0) / 2.0
-                or self.face_half_extent_m or 0.30
-            )
+            face_width_m = d.face_width_m or d.neck_width_m
+            face_height_m = d.face_height_m or d.neck_height_m
+            if face_width_m and face_height_m:
+                half_width_m = float(face_width_m) / 2.0
+                half_height_m = float(face_height_m) / 2.0
+                half_m = max(half_width_m, half_height_m)
+                rectangular_half_extent = (half_width_m, half_height_m)
+            else:
+                half_m = self.face_half_extent_m or 0.30
+                rectangular_half_extent = half_m
             is_3way = d.discharge_pattern == "3-way" and d.blank_side_deg is not None
             if d.family_id == "round_ccd_supply":
                 drawn = draw_round_supply_symbol(
@@ -1624,7 +1630,7 @@ class PlanView(QWidget):
                 )
             else:
                 drawn = draw_supply_symbol(
-                    p, pt, self.zoom, half_m,
+                    p, pt, self.zoom, rectangular_half_extent,
                     d.blank_side_deg if is_3way else None,
                     self.show_symbol_arrows,
                     pattern=d.discharge_pattern,
