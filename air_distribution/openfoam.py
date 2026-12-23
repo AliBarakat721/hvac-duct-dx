@@ -486,7 +486,7 @@ def export_occupied_zone_samples(case: Path, geometry: RoomGeometry) -> Path:
     t_file = next(latest.glob("*T*"), None)
     if u_file is None or t_file is None:
         raise OpenFOAMError("Sampled U or T field is missing from OpenFOAM output.")
-    number_pattern = re.compile(r"[-+]?(?:\\d*\\.\\d+|\\d+\\.?\\d*)(?:[eE][-+]?\\d+)?")
+    number_pattern = re.compile(r"[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?")
     velocity_rows = [[float(value) for value in number_pattern.findall(line)]
                      for line in u_file.read_text().splitlines()
                      if line.strip() and not line.lstrip().startswith("#")]
