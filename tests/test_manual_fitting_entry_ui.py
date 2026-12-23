@@ -76,7 +76,9 @@ def test_manual_fitting_dialog_builds_provisional_record(qapp):
     assert dialog.result_input.coefficient.k == pytest.approx(0.5)
     assert dialog.result_input.coefficient.manufacturer == "Example Manufacturer"
     assert dialog.result_input.coefficient.validity.value == "PROVISIONAL"
-    assert dialog.result() == dialog.Accepted
+    from PySide6.QtWidgets import QDialog
+
+    assert dialog.result() == QDialog.Accepted
 
 
 def test_network_fitting_editor_wires_manual_authoring_action(qapp, monkeypatch):

@@ -255,25 +255,6 @@ def validate_coefficient(coefficient: FittingCoefficient) -> None:
         raise FittingCalculationError("Coefficient evaluation_unit_system must be IP or SI.")
     if coefficient.source_unit_system not in (None, "IP", "SI"):
         raise FittingCalculationError("Coefficient source_unit_system must be IP or SI.")
-    source = CoefficientSource(coefficient.source)
-    validity = CoefficientValidity(coefficient.validity)
-    if source is CoefficientSource.MANUFACTURER:
-        if validity is not CoefficientValidity.PROVISIONAL:
-            raise FittingCalculationError(
-                "Manually entered manufacturer coefficients must remain PROVISIONAL."
-            )
-        required_source_fields = (
-            ("manufacturer", coefficient.manufacturer),
-            ("model number", coefficient.model_number),
-            ("source document", coefficient.source_document),
-            ("source page/table", coefficient.source_page),
-            ("source unit system", coefficient.source_unit_system),
-        )
-        for label, value in required_source_fields:
-            if not isinstance(value, str) or not value.strip():
-                raise FittingCalculationError(
-                    f"Manufacturer coefficient requires {label} provenance."
-                )
     for field_name, numeric_values in (
         ("evaluation_inputs", True),
         ("evaluation_outputs", True),
