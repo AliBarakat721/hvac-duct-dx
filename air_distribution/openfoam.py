@@ -356,7 +356,7 @@ def run_openfoam(
     # Convert generic Gmsh physical surfaces to OpenFOAM wall patch types.
     wall_boundary = boundary_text
     for wall_name in ("walls", "floor", "ceiling"):
-        pattern = r"(?m)(^\\s*" + re.escape(wall_name) + r"\\s*\\{\\s*type\\s+)patch(\\s*;)"
+        pattern = r"(?m)(^\s*" + re.escape(wall_name) + r"\s*\{\s*type\s+)patch(\s*;)"
         wall_boundary, count = re.subn(pattern, r"\\1wall\\2", wall_boundary, count=1)
         if count != 1:
             raise OpenFOAMError(f"Could not convert generated {wall_name} patch to wall type.")
