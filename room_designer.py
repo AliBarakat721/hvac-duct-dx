@@ -849,9 +849,11 @@ class PlanView(QWidget):
         super().keyPressEvent(event)
 
     def _mark_diffuser_block_stale(self, diffuser, reason):
-        diffuser.stale = True
-        diffuser.stale_reason = str(reason)
-        self.room.layout_stale = True
+        # Pattern/rotation edits are recalculated immediately. Keep the selected
+        # block current while invalidating any measured ADPI signature.
+        diffuser.stale = False
+        diffuser.stale_reason = None
+        self._revalidate_room_layout()
         if self.on_change:
             self.on_change()
         self.update()
@@ -2989,7 +2991,10 @@ class RoomDesignerDialog(QDialog):
             tuple(
                 (
                     item.id, item.x_m, item.y_m, item.throw_t50_m,
-                    item.pattern, item.blank_side_deg, item.stale,
+                    item.pattern, item.discharge_pattern, item.direction_deg,
+                    item.rotation_deg, item.family_id, item.blank_side_deg,
+                    item.face_width_m, item.face_height_m,
+                    item.neck_width_m, item.neck_height_m, item.stale,
                     item.throw_basis, item.diffuser_option_key,
                     item.diffuser_operating_point_signature,
                     item.geometry_revision,
