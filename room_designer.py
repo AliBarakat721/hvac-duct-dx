@@ -1446,8 +1446,11 @@ class PlanView(QWidget):
             p.setBrush(QBrush(QColor(37, 99, 235, 30)))
             p.drawEllipse(pt, r_px, r_px)
 
-            half_m = self.face_half_extent_m or 0.30
-            is_3way = d.pattern == "3-way" and d.blank_side_deg is not None
+            half_m = (
+                max(d.face_width_m or 0.0, d.face_height_m or 0.0) / 2.0
+                or self.face_half_extent_m or 0.30
+            )
+            is_3way = d.discharge_pattern == "3-way" and d.blank_side_deg is not None
             if not draw_supply_symbol(
                     p, pt, self.zoom, half_m,
                     d.blank_side_deg if is_3way else None,
