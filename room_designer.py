@@ -79,6 +79,11 @@ from placement_engine import (
     validate_diffuser_layout,
 )
 from room_geometry import CLOSURE_TOLERANCE_M, RoomGeometry
+from air_distribution.adpi import (
+    ADPIError, OccupiedZonePoint, calculate_adpi,
+    uncalculated_air_distribution_assessment,
+)
+from air_distribution.adpi_io import read_adpi_samples_csv
 from hvac_icons import icons
 from symbols.qt_render import (
     component_local_bounds, draw_damper_symbol, draw_indoor_unit_symbol,
@@ -1788,6 +1793,12 @@ class RoomDesignerDialog(QDialog):
         self.active_throw_calculation: dict[str, object] = {}
         self.face_half_extent_m = None
         self.active_spec = None
+        self._adpi_result = None
+        self._adpi_samples = ()
+        self._adpi_source = ""
+        self._adpi_control_temperature_c = None
+        self._adpi_input_signature = None
+        self._adpi_restore_warning = ""
         self.pattern_warnings: list[str] = []
         self.return_warnings: list[str] = []
         self.layout_validation_errors = list(
@@ -1837,12 +1848,61 @@ class RoomDesignerDialog(QDialog):
         self._syncing = False
         self._3d_dirty = True
         self._last_geometry_signature = self._geometry_signature()
+        self._restore_adpi_assessment(room_data)
         self._canvas_refresh_timer = QTimer(self)
         self._canvas_refresh_timer.setSingleShot(True)
         self._canvas_refresh_timer.setInterval(50)
         self._canvas_refresh_timer.timeout.connect(
             self._flush_canvas_refresh)
         self.build_ui()
+
+    def _restore_adpi_assessment(self, room_data):
+        if not isinstance(room_data, dict):
+            return
+        saved = room_data.get("air_distribution_assessment")
+        if not isinstance(saved, dict):
+            return
+        saved_status = saved.get("adpi_status")
+        if saved_status == "stale":
+            self._adpi_restore_warning = (
+                "Saved ADPI samples were stale for the previous design; "
+                "re-import field data to calculate ADPI.")
+            return
+        if saved_status not in {"meets_target", "below_target"}:
+            return
+        records = saved.get("adpi_samples")
+        if not isinstance(records, list) or not records:
+            self._adpi_restore_warning = (
+                "Saved ADPI result has no sample records; re-import the field CSV.")
+            return
+        try:
+            samples = tuple(OccupiedZonePoint(**record) for record in records)
+            for point in samples:
+                if not self.room.geometry.contains_point(point.x_m, point.y_m):
+                    raise ADPIError(
+                        f"saved ADPI point {point.point_id} is outside the room footprint")
+                if not 0.0 <= float(point.z_m) <= self.room.height:
+                    raise ADPIError(
+                        f"saved ADPI point {point.point_id} is outside the room height")
+            control_temperature = float(saved["adpi_control_temperature_c"])
+            application = saved["adpi_application"]
+            result = calculate_adpi(
+                samples,
+                control_temperature_c=control_temperature,
+                application=application,
+            )
+        except (ADPIError, KeyError, TypeError, ValueError) as exc:
+            self._adpi_restore_warning = (
+                "Saved ADPI samples could not be restored safely; "
+                f"re-import the field CSV. Details: {exc}")
+            return
+
+        self._adpi_samples = samples
+        self._adpi_result = result
+        self._adpi_source = str(saved.get("adpi_source") or "saved field samples")
+        self._adpi_control_temperature_c = control_temperature
+        self._adpi_input_signature = self._air_distribution_input_signature()
+        self._adpi_restore_warning = ""
 
     def done(self, result):
         self._canvas_refresh_timer.stop()
@@ -2085,6 +2145,23 @@ class RoomDesignerDialog(QDialog):
         btn_row.addWidget(b_add_w)
         btn_row.addWidget(self.btn_del_selected)
         ll.addLayout(btn_row)
+
+        air_box = QGroupBox("Air Distribution Assessment")
+        air_layout = QVBoxLayout(air_box)
+        self.btn_import_adpi = QPushButton("Import Occupied-Zone Field CSV")
+        self.btn_import_adpi.setToolTip(
+            "Import measured or validated CFD samples with columns: "
+            "point_id, x_m, y_m, z_m, local_temperature_c, "
+            "local_velocity_m_s, occupied_zone."
+        )
+        air_layout.addWidget(self.btn_import_adpi)
+        self.btn_import_adpi.clicked.connect(self._import_adpi_samples_csv)
+        self.lbl_air_distribution = QLabel()
+        self.lbl_air_distribution.setWordWrap(True)
+        self.lbl_air_distribution.setTextInteractionFlags(
+            Qt.TextSelectableByMouse)
+        air_layout.addWidget(self.lbl_air_distribution)
+        ll.addWidget(air_box)
 
         res_box = QGroupBox("Room & HVAC Metrics")
         res_l = QVBoxLayout(res_box)
@@ -2720,6 +2797,146 @@ class RoomDesignerDialog(QDialog):
             if not blockers else
             "Cannot save layout: " + " ".join(blockers))
 
+    def _air_distribution_input_signature(self):
+        return (
+            self._geometry_signature(),
+            float(self.system_cfm),
+            self.active_option_key,
+            self.active_operating_point_signature,
+            self.active_throw_m,
+            repr(self.active_spec),
+            repr(self.active_throw_calculation),
+            tuple(
+                (
+                    item.id, item.x_m, item.y_m, item.throw_t50_m,
+                    item.pattern, item.blank_side_deg, item.stale,
+                    item.throw_basis, item.diffuser_option_key,
+                    item.diffuser_operating_point_signature,
+                    item.geometry_revision,
+                )
+                for item in self.room.diffusers
+            ),
+            tuple(
+                (
+                    item.id, item.x_m, item.y_m, item.size_in,
+                    item.airflow_cfm, item.stale,
+                )
+                for item in self.room.returns
+            ),
+            repr(self.room.openings),
+            repr(self.room.dampers),
+            self.layout_stale,
+        )
+
+    def _air_distribution_assessment_data(self):
+        assessment = uncalculated_air_distribution_assessment()
+        if self._adpi_result is None:
+            return assessment
+        sample_records = [
+            {
+                "point_id": point.point_id,
+                "x_m": point.x_m,
+                "y_m": point.y_m,
+                "z_m": point.z_m,
+                "local_temperature_c": point.local_temperature_c,
+                "local_velocity_m_s": point.local_velocity_m_s,
+            }
+            for point in self._adpi_samples
+        ]
+        if self._adpi_input_signature != self._air_distribution_input_signature():
+            assessment["adpi_status"] = "stale"
+            assessment["adpi_source"] = self._adpi_source
+            assessment["adpi_samples"] = sample_records
+            assessment["adpi_verification_status"] = (
+                "user_supplied_samples_not_independently_verified")
+            return assessment
+        velocity_compliant = sum(
+            point.local_velocity_m_s < 0.25 for point in self._adpi_samples)
+        assessment.update({
+            "occupied_zone_velocity_status": "calculated_from_imported_field",
+            "occupied_zone_velocity_below_0_25_m_s_percent": (
+                velocity_compliant / len(self._adpi_samples) * 100.0),
+            "occupied_zone_velocity_below_0_25_m_s_points": velocity_compliant,
+            "adpi_status": self._adpi_result.status,
+            "adpi_percent": self._adpi_result.adpi_percent,
+            "adpi_sample_count": self._adpi_result.total_points,
+            "adpi_comfortable_points": self._adpi_result.comfortable_points,
+            "adpi_target_percent": self._adpi_result.target_percent,
+            "adpi_control_temperature_c": self._adpi_control_temperature_c,
+            "adpi_application": self._adpi_result.application,
+            "adpi_source": self._adpi_source,
+            "adpi_sample_point_ids": list(self._adpi_result.sample_point_ids),
+            "adpi_samples": sample_records,
+            "adpi_reference": self._adpi_result.reference,
+            "adpi_verification_status": (
+                "user_supplied_samples_not_independently_verified"),
+        })
+        return assessment
+
+    def _import_adpi_samples_csv(self):
+        filename, _ = QFileDialog.getOpenFileName(
+            self,
+            "Import Occupied-Zone Temperature and Velocity Samples",
+            "",
+            "CSV files (*.csv)",
+        )
+        if not filename:
+            return
+        try:
+            samples = read_adpi_samples_csv(
+                filename, room_geometry=self.room.geometry)
+        except (ADPIError, OSError, ValueError) as exc:
+            QMessageBox.warning(
+                self, "ADPI Sample Import Failed", str(exc))
+            return
+
+        control_temperature, accepted = QInputDialog.getDouble(
+            self,
+            "ADPI Control Temperature",
+            "Average room control dry-bulb temperature (°C):",
+            24.0,
+            -20.0,
+            60.0,
+            2,
+        )
+        if not accepted:
+            return
+        application_confirmed = QMessageBox.question(
+            self,
+            "ADPI Application Check",
+            "This ADPI method applies to mixed-air cooling systems. "
+            "Confirm this room is a mixed-air cooling application?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if application_confirmed != QMessageBox.Yes:
+            return
+        try:
+            result = calculate_adpi(
+                samples,
+                control_temperature_c=control_temperature,
+                application="mixed_air_cooling",
+            )
+        except ADPIError as exc:
+            QMessageBox.warning(self, "ADPI Calculation Failed", str(exc))
+            return
+
+        self._adpi_samples = samples
+        self._adpi_result = result
+        self._adpi_source = os.path.basename(filename)
+        self._adpi_control_temperature_c = control_temperature
+        self._adpi_input_signature = self._air_distribution_input_signature()
+        self._adpi_restore_warning = ""
+        self.refresh_metrics()
+        QMessageBox.information(
+            self,
+            "ADPI Calculation Complete",
+            f"ADPI = {result.adpi_percent:.1f}% "
+            f"({result.comfortable_points}/{result.total_points} points).\n"
+            f"Target: {result.target_percent:.0f}%.\n"
+            "The imported field source has not been independently verified.",
+        )
+
     def refresh_metrics(self):
         r = self.room
         vol_ft3 = r.volume_m3() * 35.3147
@@ -2761,11 +2978,48 @@ class RoomDesignerDialog(QDialog):
         messages.extend(self.pattern_warnings)
         messages.extend(self.return_warnings)
         messages.extend(self._return_layout_validation_errors())
+        if self._adpi_restore_warning:
+            messages.append(self._adpi_restore_warning)
         messages = list(dict.fromkeys(messages))
         if self.layout_stale:
             messages.append(
                 "Diffuser layout is stale or not fully verified; recalculate "
                 "or resolve the listed validation warnings.")
+        assessment = self._air_distribution_assessment_data()
+        adpi_status = assessment["adpi_status"].replace("_", " ").upper()
+        if assessment["occupied_zone_velocity_status"] == "calculated_from_imported_field":
+            velocity_line = (
+                "Occupied-zone velocity: "
+                f"{assessment['occupied_zone_velocity_below_0_25_m_s_percent']:.1f}% "
+                "of imported points below 0.25 m/s"
+            )
+        else:
+            velocity_line = "Occupied-zone velocity: NOT CALCULATED"
+        if self._adpi_result is not None and assessment["adpi_status"] != "stale":
+            adpi_line = (
+                f"ADPI: {self._adpi_result.adpi_percent:.1f}% "
+                f"({self._adpi_result.comfortable_points}/"
+                f"{self._adpi_result.total_points} points) — "
+                f"{adpi_status}; target {self._adpi_result.target_percent:.0f}%"
+            )
+        elif assessment["adpi_status"] == "stale":
+            adpi_line = "ADPI: STALE — re-import field samples after design changes"
+        else:
+            adpi_line = (
+                "ADPI: NOT CALCULATED — import measured or validated "
+                "occupied-zone temperature and velocity samples"
+            )
+        self.lbl_air_distribution.setText(
+            "Throw: preliminary screening only\n"
+            f"Geometric coverage: {assessment['geometric_coverage_status'].replace('_', ' ').upper()}\n"
+            f"{velocity_line}\n"
+            f"{adpi_line}\n"
+            "Vertical temperature gradient: NOT EVALUATED\n"
+            "Internal CFD: NOT IMPLEMENTED — imported field data only.\n"
+            f"Jet interaction: {assessment['jet_interaction_status'].replace('_', ' ').upper()}\n"
+            "Imported sample provenance is not independently verified. "
+            "This assessment is not proof of ASHRAE Standard 55 compliance."
+        )
         self.lbl_warn.setText("\n".join(messages))
 
     def add_manual_wall(self):
@@ -2778,6 +3032,8 @@ class RoomDesignerDialog(QDialog):
         self.room.layout_validation_errors = list(
             self.layout_validation_errors)
         room_dict = self.room.to_dict()
+        room_dict["air_distribution_assessment"] = (
+            self._air_distribution_assessment_data())
         room_dict["layout_stale"] = self.layout_stale
         room_dict["layout_validation_errors"] = list(
             self.layout_validation_errors)
@@ -2817,6 +3073,7 @@ class RoomDesignerDialog(QDialog):
             "selected_operating_point_signature": self.active_operating_point_signature,
             "air_distribution_screening": dict(
                 self.active_throw_calculation or self.room.air_distribution_screening),
+            "air_distribution_assessment": self._air_distribution_assessment_data(),
             "apply_blockers": list(apply_blockers),
             "diffusers": [
                 {
