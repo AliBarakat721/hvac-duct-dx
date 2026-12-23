@@ -184,16 +184,39 @@ def _validate_area_limits(max_area_ft2: float, min_area_ft2: float) -> None:
             "min_area_per_diffuser_ft2 must not exceed max_area_per_diffuser_ft2")
 
 
+def diffuser_nominal_dimensions_m(selection: object) -> tuple[float, float]:
+    """Parse the catalog nominal size into width/height metres.
+
+    Explicit mm/cm/m suffixes are honoured. Unqualified legacy catalog sizes
+    are interpreted as inches. This is a nominal-size proxy, not a claim that
+    the manufacturer face dimensions were separately published.
+    """
+    size_label = str(getattr(selection, "size_label", "") or "").strip().lower()
+    values = re.findall(r"\d+(?:\.\d+)?", size_label)
+    if not values:
+        raise ValueError(f"Cannot determine diffuser nominal size from {size_label!r}")
+    width = float(values[0])
+    height = float(values[1]) if len(values) > 1 else width
+    if "mm" in size_label:
+        scale = 0.001
+    elif "cm" in size_label:
+        scale = 0.01
+    elif re.search(r"\bm\b", size_label):
+        scale = 1.0
+    else:
+        scale = 0.0254
+    width_m, height_m = width * scale, height * scale
+    if not all(math.isfinite(value) and value > 0 for value in (width_m, height_m)):
+        raise ValueError(f"Invalid diffuser nominal dimensions in {size_label!r}")
+    return width_m, height_m
+
+
 def diffuser_face_half_extent_m(selection: object) -> float:
-    """Conservative center-to-face extent for wall-clearance checks."""
-    size_label = str(getattr(selection, "size_label", ""))
-    match = re.search(r"\d+(?:\.\d+)?", size_label)
-    if match is None:
-        raise ValueError(f"Cannot determine diffuser face size from {size_label!r}")
-    half_width_m = ft_to_m(float(match.group()) / 12.0) / 2.0
+    """Conservative center-to-corner extent using the parsed nominal dimensions."""
+    width_m, height_m = diffuser_nominal_dimensions_m(selection)
     if getattr(selection, "kind", "") == "round":
-        return half_width_m
-    return half_width_m * math.sqrt(2.0)
+        return max(width_m, height_m) / 2.0
+    return math.hypot(width_m / 2.0, height_m / 2.0)
 
 
 def option_key(option: object) -> str:
