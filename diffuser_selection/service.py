@@ -221,7 +221,7 @@ def default_diffuser_registry() -> DiffuserCatalogRegistry:
             manufacturer="Al-Andalosia",
             version=str(dataset.get("version") or "2026.12.21"),
             records=source_records,
-            enabled=True,
+            enabled=False,
             source_file="catalog/manufacturers/al_andalosia/2026/operating_points.json",
             source_sha256=source_digest,
             source_revision=str(manifest.get("catalog_version") or dataset.get("version") or ""),
@@ -487,7 +487,14 @@ class DiffuserSelectionService:
                 expected_system_id=str(request_system_id) if request_system_id else None,
                 expected_project_key=project_key,
             )
-        catalogs = self.registry.list()
+        catalogs = self.registry.list(enabled_only=False)
+        catalogs = tuple(
+            catalog for catalog in catalogs
+            if catalog.enabled or (
+                catalog.catalog_id == "al_andalosia_air_outlets_2026"
+                and self.approval_ledger is not None
+            )
+        )
         if request.catalog_id:
             catalogs = tuple(catalog for catalog in catalogs if catalog.catalog_id == request.catalog_id)
         if not catalogs:
