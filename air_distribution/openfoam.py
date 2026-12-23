@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 import shutil
 import subprocess
 import time
@@ -271,8 +272,9 @@ def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
     ):
         field_boundaries = []
         for name, item, kind in patches:
+            patch_type = "fixedValue" if field_name in {"k", "epsilon"} else "calculated"
             field_boundaries.append(
-                f"{name} {{ type calculated; value uniform {internal}; }}")
+                f"{name} {{ type {patch_type}; value uniform {internal}; }}")
         for name in ("walls", "floor", "ceiling"):
             field_boundaries.append(
                 f"{name} {{ type {wall_type}; value uniform {internal}; }}")
@@ -357,7 +359,7 @@ def run_openfoam(
     wall_boundary = boundary_text
     for wall_name in ("walls", "floor", "ceiling"):
         pattern = r"(?m)(^\s*" + re.escape(wall_name) + r"\s*\{\s*type\s+)patch(\s*;)"
-        wall_boundary, count = re.subn(pattern, r"\\1wall\\2", wall_boundary, count=1)
+        wall_boundary, count = re.subn(pattern, r"\1wall\2", wall_boundary, count=1)
         if count != 1:
             raise OpenFOAMError(f"Could not convert generated {wall_name} patch to wall type.")
     _write(boundary_file, wall_boundary)
