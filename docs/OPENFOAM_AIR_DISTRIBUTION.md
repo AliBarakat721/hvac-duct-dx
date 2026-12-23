@@ -41,7 +41,7 @@ so the Qt interface remains responsive.
 - Return grille: fixed upward outlet velocity computed from entered return CFM
   and effective outlet diameter; pressure is zero-gradient at the outlet.
 - Room envelope: no-slip walls and adiabatic temperature boundary.
-- Turbulence: steady RANS k-epsilon with OpenFOAM wall functions.
+- Turbulence: steady RANS k-epsilon; inlet turbulence kinetic energy and dissipation are initialized from the configured turbulence intensity, aggregate inlet velocity and mean effective outlet diameter.
 - Gravity: vertical downward, Boussinesq buoyancy.
 
 Supply and return flow totals must balance within 5%. Circular outlet footprints
@@ -62,6 +62,6 @@ manufacturer data or field measurements.
 
 OpenFOAM binary compatibility and Gmsh physical-patch conversion depend on the
 installed distribution. The generated case must pass `checkMesh`, residual
-review, and a project-specific validation study before its results are used
+review (the runner rejects missing required residuals or final residuals above 1e-4), and a project-specific validation study before its results are used
 for engineering decisions. ADPI is calculated from imported occupied-zone
 samples and is not, by itself, proof of Standard 55 compliance.
