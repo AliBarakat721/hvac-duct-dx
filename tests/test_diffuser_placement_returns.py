@@ -257,7 +257,7 @@ def test_return_short_circuit_warning_uses_exact_supply_terminal_velocity():
 
 
 def test_rectangular_nominal_diffuser_size_preserves_width_and_height():
-    from diffuser_calculator import diffuser_nominal_dimensions_m
+    from diffuser_calculator import diffuser_face_half_extent_m, diffuser_nominal_dimensions_m
 
     spec = type("RectangularSpec", (), {
         "size_label": "12 x 6 in", "kind": "square",
