@@ -31,9 +31,12 @@ def _build_paths(prims):
     return out
 
 
-@lru_cache(maxsize=256)
-def _supply_paths(half_key, blank, arrows):
-    return _build_paths(supply_4way.build(half_key / 10000.0, blank, arrows))
+@lru_cache(maxsize=512)
+def _supply_paths(half_key, blank, arrows, pattern, direction_millideg):
+    return _build_paths(supply_4way.build(
+        half_key / 10000.0, blank, arrows,
+        pattern=pattern, direction_deg=direction_millideg / 1000.0,
+    ))
 
 
 @lru_cache(maxsize=256)
@@ -110,16 +113,21 @@ def _arrows_ok(show_arrows, outer_px):
     return bool(show_arrows) and outer_px >= MIN_ARROWS_PX
 
 
-def draw_supply_symbol(painter, center, px_per_m, half_m, blank_side_deg=None,
-                       show_arrows=True) -> bool:
-    """Draw SCD 4-way (or 3-way when blank_side_deg is given). Returns False
-    when the symbol would be too small, so the caller can draw a simple marker."""
+def draw_supply_symbol(
+    painter, center, px_per_m, half_m, blank_side_deg=None, show_arrows=True,
+    pattern=None, direction_deg=0.0, rotation_deg=0.0,
+) -> bool:
+    """Draw a parametric SCD symbol; omitted pattern preserves legacy 3/4-way behavior."""
     outer_px = 2 * half_m * px_per_m
     if outer_px < MIN_SYMBOL_PX:
         return False
     blank = None if blank_side_deg is None else int(round(blank_side_deg)) % 360
-    paths = _supply_paths(round(half_m * 10000), blank, _arrows_ok(show_arrows, outer_px))
-    draw_paths(painter, paths, center, px_per_m)
+    direction_key = round(float(direction_deg) * 1000)
+    paths = _supply_paths(
+        round(half_m * 10000), blank, _arrows_ok(show_arrows, outer_px),
+        pattern, direction_key,
+    )
+    draw_paths(painter, paths, center, px_per_m, rotation_deg)
     return True
 
 
