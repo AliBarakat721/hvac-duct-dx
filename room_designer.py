@@ -2799,6 +2799,8 @@ class RoomDesignerDialog(QDialog):
         self.room.layout_validation_errors = list(
             self.layout_validation_errors)
         room_dict = self.room.to_dict()
+        room_dict["air_distribution_assessment"] = (
+            uncalculated_air_distribution_assessment())
         room_dict["layout_stale"] = self.layout_stale
         room_dict["layout_validation_errors"] = list(
             self.layout_validation_errors)
