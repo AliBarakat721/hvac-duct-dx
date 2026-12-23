@@ -1,0 +1,159 @@
+"""ADPI calculation from measured or validated occupied-zone air samples.
+
+Reference: 2015 ASHRAE Handbook—HVAC Applications, Chapter 57,
+"Room Air Distribution", printed page 57.6 (SI), Equation (2).
+
+This module deliberately does not infer air temperature or velocity from
+diffuser count, T50, Kc3, or idealized geometric throw envelopes.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+from collections.abc import Iterable
+
+
+class ADPIError(ValueError):
+    """Invalid occupied-zone measurement or simulation sample."""
+
+
+@dataclass(frozen=True)
+class OccupiedZonePoint:
+    """A local occupied-zone sample from measurement or a validated model."""
+
+    local_temperature_c: float
+    local_velocity_m_s: float
+    point_id: str = ""
+
+
+@dataclass(frozen=True)
+class ADPIResult:
+    adpi_percent: float
+    comfortable_points: int
+    total_points: int
+    target_percent: float
+    status: str
+    effective_draft_temperatures_c: tuple[float, ...]
+    reference: str = (
+        "2015 ASHRAE Handbook—HVAC Applications, Chapter 57, "
+        "printed page 57.6, Equation (2)"
+    )
+
+
+def effective_draft_temperature_c(
+    *,
+    local_temperature_c: float,
+    control_temperature_c: float,
+    local_velocity_m_s: float,
+) -> float:
+    """Calculate ted = (tx - tc) - 7.73 * (Vx - 0.15), in °C."""
+    values = {
+        "local_temperature_c": local_temperature_c,
+        "control_temperature_c": control_temperature_c,
+        "local_velocity_m_s": local_velocity_m_s,
+    }
+    normalized: dict[str, float] = {}
+    for name, value in values.items():
+        if isinstance(value, bool):
+            raise ADPIError(f"{name} must be a finite number")
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ADPIError(f"{name} must be numeric") from exc
+        if not math.isfinite(number):
+            raise ADPIError(f"{name} must be finite")
+        normalized[name] = number
+    if normalized["local_velocity_m_s"] < 0:
+        raise ADPIError("local_velocity_m_s cannot be negative")
+    return (
+        normalized["local_temperature_c"]
+        - normalized["control_temperature_c"]
+        - 7.73 * (normalized["local_velocity_m_s"] - 0.15)
+    )
+
+
+def calculate_adpi(
+    points: Iterable[OccupiedZonePoint],
+    *,
+    control_temperature_c: float,
+    target_percent: float = 80.0,
+) -> ADPIResult:
+    """Calculate ADPI from a complete set of occupied-zone samples.
+
+    A point is counted as comfortable when -1.5 <= ted <= +1.0 °C and
+    local air velocity is strictly below 0.35 m/s. The supplied points must
+    represent the intended occupied-zone sampling grid; this function does
+    not generate samples or establish that a CFD model is valid.
+    """
+    if isinstance(target_percent, bool):
+        raise ADPIError("target_percent must be between 0 and 100")
+    try:
+        target = float(target_percent)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ADPIError("target_percent must be numeric") from exc
+    if not math.isfinite(target) or not 0.0 <= target <= 100.0:
+        raise ADPIError("target_percent must be finite and between 0 and 100")
+
+    try:
+        samples = tuple(points)
+    except TypeError as exc:
+        raise ADPIError("points must be an iterable of OccupiedZonePoint values") from exc
+    if not samples:
+        raise ADPIError("at least one occupied-zone sample is required")
+
+    draft_temperatures: list[float] = []
+    comfortable = 0
+    for index, point in enumerate(samples):
+        if not isinstance(point, OccupiedZonePoint):
+            raise ADPIError(
+                f"point {index + 1} must be an OccupiedZonePoint; "
+                "unstructured or partial samples are not accepted"
+            )
+        velocity = point.local_velocity_m_s
+        if isinstance(velocity, bool):
+            raise ADPIError(f"point {index + 1} velocity must be finite")
+        try:
+            velocity = float(velocity)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ADPIError(f"point {index + 1} velocity must be numeric") from exc
+        if not math.isfinite(velocity) or velocity < 0:
+            raise ADPIError(f"point {index + 1} velocity must be finite and non-negative")
+        ted = effective_draft_temperature_c(
+            local_temperature_c=point.local_temperature_c,
+            control_temperature_c=control_temperature_c,
+            local_velocity_m_s=velocity,
+        )
+        draft_temperatures.append(ted)
+        if -1.5 <= ted <= 1.0 and velocity < 0.35:
+            comfortable += 1
+
+    percentage = comfortable / len(samples) * 100.0
+    return ADPIResult(
+        adpi_percent=percentage,
+        comfortable_points=comfortable,
+        total_points=len(samples),
+        target_percent=target,
+        status="meets_target" if percentage >= target else "below_target",
+        effective_draft_temperatures_c=tuple(draft_temperatures),
+    )
+
+
+def uncalculated_air_distribution_assessment() -> dict[str, str]:
+    """Explicit status for data that the current room workflow does not calculate."""
+    return {
+        "geometric_coverage_status": "not_calculated",
+        "occupied_zone_velocity_status": "not_calculated",
+        "adpi_status": "not_calculated",
+        "jet_interaction_status": "not_verified",
+        "engineering_status": "PRELIMINARY",
+    }
+
+
+__all__ = [
+    "ADPIError",
+    "ADPIResult",
+    "OccupiedZonePoint",
+    "calculate_adpi",
+    "effective_draft_temperature_c",
+    "uncalculated_air_distribution_assessment",
+]
