@@ -1,6 +1,7 @@
 """Draw symbol primitives with QPainter in the 2D plan (cached QPainterPaths)."""
 from __future__ import annotations
 
+import math
 from functools import lru_cache
 
 from PySide6.QtCore import Qt
