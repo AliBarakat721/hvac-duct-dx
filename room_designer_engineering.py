@@ -165,6 +165,9 @@ def p4_room_designer_spec(
         source={
             "catalog_id": payload.get("catalog_id"),
             "catalog_version": payload.get("catalog_version"),
+            "approval_status": candidate.get("approval_status", "NOT_VERIFIED"),
+            "selection_authority": candidate.get("selection_authority", "not_verified"),
+            "preliminary_selection_eligible": candidate.get("preliminary_selection_eligible") is True,
             "source_pdf": candidate.get("source_pdf"),
             "source_pdf_sha256": candidate.get("source_pdf_sha256"),
             "source_pdf_page": candidate.get("source_pdf_page"),
