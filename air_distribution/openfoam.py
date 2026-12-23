@@ -7,6 +7,7 @@ cannot be validated; it never fabricates field samples.
 from __future__ import annotations
 
 import csv
+import json
 import math
 import re
 import shutil
@@ -358,13 +359,25 @@ def run_openfoam(
     gmsh = _which("gmsh")
     gmsh_to_foam = _which("gmshToFoam")
     solver = _which("buoyantBoussinesqSimpleFoam")
-    case = Path(output_directory).expanduser().resolve()
-    case.mkdir(parents=True, exist_ok=True)
+    output_root = Path(output_directory).expanduser().resolve()
+    output_root.mkdir(parents=True, exist_ok=True)
+    case = output_root / f"room_cfd_{time.strftime('%Y%m%d_%H%M%S')}"
+    case.mkdir(parents=True, exist_ok=False)
     (case / "system").mkdir(exist_ok=True)
     started = time.monotonic()
     if progress:
         progress("Generating 3-D room mesh with Gmsh")
     geo_path = case / "room_mesh.geo"
+    manifest = {
+        "room_geometry": geometry.to_dict(),
+        "inlets": [asdict(item) for item in inlets],
+        "returns": [asdict(item) for item in returns],
+        "settings": asdict(settings),
+        "solver": "buoyantBoussinesqSimpleFoam",
+        "mesh_generator": "Gmsh",
+        "units": {"length": "m", "airflow": "CFM", "temperature_input": "degC"},
+    }
+    _write(case / "room_designer_cfd_manifest.json", json.dumps(manifest, indent=2, sort_keys=True))
     _write(geo_path, _gmsh_geometry(geometry, inlets, returns, settings.mesh_size_m))
     mesh_log = case / "gmsh.log"
     with mesh_log.open("w", encoding="utf-8") as log:
