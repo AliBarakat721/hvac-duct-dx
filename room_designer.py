@@ -2071,8 +2071,8 @@ class RoomDesignerDialog(QDialog):
             for name in ("family_id", "family", "model_id", "model", "kind")
         ).strip().lower()
         if "round_ccd" in family_text or (
-            "ccd" in family_text and "square" not in family_text
-        ):
+            "round" in family_text and "return" not in family_text
+        ) or ("ccd" in family_text and "square" not in family_text):
             self.active_family_id = "round_ccd_supply"
         elif "square_scd3" in family_text or "3scd" in family_text:
             self.active_family_id = "square_scd3"
