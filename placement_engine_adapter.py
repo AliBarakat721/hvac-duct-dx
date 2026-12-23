@@ -56,6 +56,8 @@ def place_via_engine(
     min_spacing_m: float = 0.60,
     budget: SearchBudget | None = None,
     throw_t50_m: float | None = None,
+    throw_m: float | None = None,
+    throw_target_velocity_fpm: float = 50.0,
 ) -> PlacementResult:
     """Run `placement_engine.place_diffusers` on a RoomGeometry-like object.
 
@@ -85,6 +87,8 @@ def place_via_engine(
         strategy="auto",
         budget=budget,
         throw_t50_m=throw_t50_m,
+        throw_m=throw_m,
+        throw_target_velocity_fpm=throw_target_velocity_fpm,
     )
 
 
