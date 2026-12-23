@@ -93,6 +93,7 @@ class AddFittingInputDialog(QDialog):
         ))
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         form_container = QWidget()
         content = QVBoxLayout(form_container)
         scroll.setWidget(form_container)
@@ -172,6 +173,8 @@ class AddFittingInputDialog(QDialog):
 
         geometry_group = QGroupBox("Actual fitting geometry (inches)")
         geometry_form = QFormLayout(geometry_group)
+        geometry_form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        geometry_form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
         for key, label in self._GEOMETRY_FIELDS:
             edit = QLineEdit()
             edit.setPlaceholderText("Required when selected reference basis uses it")
@@ -588,7 +591,7 @@ class ManualFittingInputDialog(QDialog):
     def __init__(self, network: Mapping[str, Any], *, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Add Manufacturer / Manual Fitting")
-        self.resize(720, 760)
+        self.resize(820, 760)
         self.network = network
         self.result_input: FittingInput | None = None
         root = QVBoxLayout(self)
@@ -607,6 +610,8 @@ class ManualFittingInputDialog(QDialog):
 
         identity = QGroupBox("Network assignment")
         form = QFormLayout(identity)
+        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
         self.fitting_id_edit = QLineEdit()
         self.segment_combo = QComboBox()
         self.segment_combo.addItem("Select network segment", "")
@@ -643,6 +648,8 @@ class ManualFittingInputDialog(QDialog):
 
         source = QGroupBox("Manufacturer / source provenance")
         source_form = QFormLayout(source)
+        source_form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        source_form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
         self.manufacturer_edit = QLineEdit()
         self.model_edit = QLineEdit()
         self.k_edit = QLineEdit()
@@ -662,11 +669,13 @@ class ManualFittingInputDialog(QDialog):
         source_form.addRow("Source unit system (applicability limits only)", self.unit_system_combo)
         source_form.addRow("Applicability restrictions", self.restrictions_edit)
         layout.addWidget(source)
-        layout.addWidget(QLabel(
+        geometry_note = QLabel(
             "Geometry is entered in inches/degrees, air density in kg/m³, and explicit "
             "reference velocity in FPM. The source unit selector only converts "
             "applicability limits from the cited catalog."
-        ))
+        )
+        geometry_note.setWordWrap(True)
+        layout.addWidget(geometry_note)
 
         geometry_group = QGroupBox("Actual network fitting geometry (canonical inches / degrees)")
         geometry_form = QFormLayout(geometry_group)
@@ -686,6 +695,8 @@ class ManualFittingInputDialog(QDialog):
 
         applicability = QGroupBox("Optional source applicability limits")
         self.applicability_form = QFormLayout(applicability)
+        self.applicability_form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+        self.applicability_form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
         self.range_edits: dict[str, QLineEdit] = {}
         for key, label, ip_unit, si_unit in self._RANGE_FIELDS:
             edit = QLineEdit()
