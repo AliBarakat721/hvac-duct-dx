@@ -263,6 +263,23 @@ def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
     _write(case / "0" / "p_rgh", _foam_header("volScalarField", "p_rgh") +
            "dimensions [1 -1 -2 0 0 0 0]; internalField uniform 0; "
            "boundaryField {\n" + "\n".join(p_boundary) + "\n}\n")
+    for field_name, dimensions, internal, wall_type in (
+        ("k", "[0 2 -2 0 0 0 0]", "0.01", "kqRWallFunction"),
+        ("epsilon", "[0 2 -3 0 0 0 0]", "0.01", "epsilonWallFunction"),
+        ("nut", "[0 2 -1 0 0 0 0]", "0", "nutkWallFunction"),
+        ("alphat", "[1 -1 -1 0 0 0 0]", "0", "compressible::alphatWallFunction"),
+    ):
+        field_boundaries = []
+        for name, item, kind in patches:
+            field_boundaries.append(
+                f"{name} {{ type calculated; value uniform {internal}; }}")
+        for name in ("walls", "floor", "ceiling"):
+            field_boundaries.append(
+                f"{name} {{ type {wall_type}; value uniform {internal}; }}")
+        _write(case / "0" / field_name,
+               _foam_header("volScalarField", field_name) +
+               f"dimensions {dimensions}; internalField uniform {internal}; "
+               "boundaryField {\\n" + "\\n".join(field_boundaries) + "\\n}\\n")
     _write(case / "constant" / "g", _foam_header("uniformDimensionedVectorField", "g") +
            "dimensions [0 1 -2 0 0 0 0]; value (0 0 -9.81);\n")
     _write(case / "constant" / "transportProperties", _foam_header("dictionary", "transportProperties") +
