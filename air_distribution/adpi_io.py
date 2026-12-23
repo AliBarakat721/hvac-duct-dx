@@ -10,7 +10,6 @@ from __future__ import annotations
 import csv
 import math
 from pathlib import Path
-from collections.abc import Iterable
 
 from air_distribution.adpi import ADPIError, OccupiedZonePoint
 
