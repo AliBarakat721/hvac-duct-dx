@@ -198,6 +198,9 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
             _parse_scd3_throw_points(throw_points)
             if family == "square_scd3" else None
         )
+        # Keep the review predicate local and explicit before it is used to
+        # qualify pressure-basis provenance below.
+        source_data_user_reviewed = family in OWNER_REVIEWED_FAMILIES
         records.append({
             "model_id": point.get("model_id"),
             "family": family,
@@ -274,7 +277,7 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
             ),
             "source_throw_points": list(throw_points or ()),
             "verification_status": point.get("verification_status"),
-            "source_data_user_reviewed": point.get("family") in OWNER_REVIEWED_FAMILIES,
+            "source_data_user_reviewed": source_data_user_reviewed,
             "family_engine_approved": point.get("family_engine_approved") is True,
             "nc_basis_verified": False,
             "throw_basis_verified": False,
