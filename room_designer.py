@@ -2407,6 +2407,10 @@ class RoomDesignerDialog(QDialog):
         tb = QToolBar("Drafting Tools")
         self.btn_draw = QPushButton("✏️ Draw Wall")
         self.btn_select = QPushButton("✋ Select / Edit")
+        self.btn_select.setToolTip(
+            "Select a diffuser, then press 1/2/3/4 to change its discharge pattern; "
+            "press R to rotate it 90°. Right-click deletes the selected diffuser."
+        )
         self.btn_pick_close = QPushButton("🔒 Close to Point")
         self.btn_del_wall = QPushButton("🗑️ Delete Wall (Del)")
         self.btn_door = QPushButton("🚪 Place Door")
@@ -2877,6 +2881,7 @@ class RoomDesignerDialog(QDialog):
         for index, (diffuser, orient) in enumerate(zip(
                 self.room.diffusers, orientations, strict=True)):
             diffuser.pattern = orient.pattern
+            diffuser.discharge_pattern = orient.pattern
             diffuser.blank_side_deg = orient.blank_side_deg
             self.pattern_warnings.extend(
                 w.replace(f"D{index + 1}:", f"{diffuser.tag}:", 1)
@@ -3442,16 +3447,62 @@ class RoomDesignerDialog(QDialog):
             messages.append(
                 "Engineering status: PRELIMINARY — this layout is not an engineering approval."
             )
+        if getattr(self.plan, "active_dimensions_basis", "nominal_size_proxy") == "nominal_size_proxy":
+            messages.append(
+                "Block dimensions: nominal catalog size is used as a schematic footprint; "
+                "separate manufacturer face dimensions are not published/verified. "
+                "Engineering approval remains blocked."
+            )
         screening = self.active_throw_calculation
         if screening.get("method"):
             messages.append(
                 "Throw screening: "
                 f"{screening.get('method')} | "
-                f"Kc3={screening.get('kc3', 'manufacturer basis')} | "
-                f"Ao={screening.get('ao_m2', '—')} m² "
+                + (
+                    f"Kc3={screening.get('kc3')} | "
+                    if screening.get("kc3") is not None else ""
+                )
+                + f"Ao={screening.get('ao_m2', '—')} m² "
                 f"({screening.get('ao_basis', '—')}) | "
-                f"50 fpm Throw={screening.get('throw_m', '—')} m."
+                f"{float(screening.get('target_velocity_fpm', 50.0)):.2f} fpm Throw="
+                f"{screening.get('throw_m', self.active_throw_m)} m."
             )
+        if screening.get("throw_profile_status") == "owner_reviewed":
+            factor = screening.get("direction_factor_range") or {}
+            source = screening.get("source") or {}
+            messages.append(
+                "Throw evidence: OWNER REVIEWED — preliminary distribution only; "
+                "not manufacturer-verified and not an engineering approval."
+            )
+            if factor:
+                messages.append(
+                    "Discharge factor range: "
+                    f"{factor.get('min')}–{factor.get('max')} "
+                    f"(applied conservative upper bound {screening.get('applied_direction_factor')})."
+                )
+            if source:
+                messages.append(
+                    "Catalog authority: "
+                    f"{source.get('approval_status', 'NOT_VERIFIED')} | "
+                    f"selection={source.get('selection_authority', 'not_verified')} | "
+                    f"source verification={source.get('source_verification_status', '—')}."
+                )
+                messages.append(
+                    "Throw source: "
+                    f"{source.get('source_pdf', '—')} | PDF page "
+                    f"{source.get('source_pdf_page', '—')} | "
+                    f"{source.get('source_table_id', '—')} / "
+                    f"{source.get('source_row_id', '—')}."
+                )
+        elif screening.get("verification_status") == "generic_standard_reference_not_product_verified":
+            messages.append(
+                "Throw evidence: GENERIC ASHRAE ESTIMATE — preliminary only; "
+                "not manufacturer product verification."
+            )
+        elif screening.get("verification_status") == "verified":
+            messages.append("Throw evidence: MANUFACTURER VERIFIED for the recorded operating point.")
+        elif screening:
+            messages.append("Throw evidence: NOT VERIFIED — engineering approval is blocked.")
         messages.extend(self.pattern_warnings)
         messages.extend(self.return_warnings)
         messages.extend(self._return_layout_validation_errors())
