@@ -2812,6 +2812,7 @@ class RoomDesignerDialog(QDialog):
             "adpi_comfortable_points": self._adpi_result.comfortable_points,
             "adpi_target_percent": self._adpi_result.target_percent,
             "adpi_control_temperature_c": self._adpi_control_temperature_c,
+            "adpi_application": self._adpi_result.application,
             "adpi_source": self._adpi_source,
             "adpi_sample_point_ids": list(self._adpi_result.sample_point_ids),
             "adpi_samples": sample_records,
@@ -2849,9 +2850,22 @@ class RoomDesignerDialog(QDialog):
         )
         if not accepted:
             return
+        application_confirmed = QMessageBox.question(
+            self,
+            "ADPI Application Check",
+            "This ADPI method applies to mixed-air cooling systems. "
+            "Confirm this room is a mixed-air cooling application?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if application_confirmed != QMessageBox.Yes:
+            return
         try:
             result = calculate_adpi(
-                samples, control_temperature_c=control_temperature)
+                samples,
+                control_temperature_c=control_temperature,
+                application="mixed_air_cooling",
+            )
         except ADPIError as exc:
             QMessageBox.warning(self, "ADPI Calculation Failed", str(exc))
             return
