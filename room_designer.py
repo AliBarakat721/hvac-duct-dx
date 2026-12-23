@@ -83,6 +83,7 @@ from room_geometry import CLOSURE_TOLERANCE_M, RoomGeometry
 from air_distribution.adpi import (
     ADPIError, OccupiedZonePoint, calculate_adpi,
     uncalculated_air_distribution_assessment,
+    maximum_vertical_temperature_gradient_k_per_m,
 )
 from air_distribution.adpi_io import read_adpi_samples_csv
 from air_distribution.openfoam_dialog import OpenFOAMRunDialog
@@ -3131,7 +3132,14 @@ class RoomDesignerDialog(QDialog):
             return assessment
         velocity_compliant = sum(
             point.local_velocity_m_s < 0.25 for point in self._adpi_samples)
+        vertical_gradient = maximum_vertical_temperature_gradient_k_per_m(
+            self._adpi_samples)
         assessment.update({
+            "vertical_temperature_gradient_status": (
+                "calculated_from_sampled_vertical_pairs"
+                if vertical_gradient is not None else "not_evaluated"),
+            "vertical_temperature_gradient_max_k_per_m": vertical_gradient,
+            "vertical_temperature_gradient_limit_k_per_m": 3.0,
             "occupied_zone_velocity_status": "calculated_from_imported_field",
             "occupied_zone_velocity_below_0_25_m_s_percent": (
                 velocity_compliant / len(self._adpi_samples) * 100.0),
