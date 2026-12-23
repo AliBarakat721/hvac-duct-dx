@@ -2108,10 +2108,11 @@ class RoomDesignerDialog(QDialog):
             decision.metadata.get("method") or decision.status
         )
         if self.active_throw_m is not None:
+            base_throw_ft = getattr(spec, "base_throw_t50_ft", None)
             base_throw_m = (
-                float(getattr(spec, "base_throw_t50_ft")) * 0.3048
+                float(base_throw_ft) * 0.3048
                 if self.active_family_id == "square_scd1_scd2_supply"
-                and _is_finite_positive(getattr(spec, "base_throw_t50_ft", None))
+                and base_throw_ft is not None
                 else float(self.active_throw_m)
             )
             self.active_operating_point_signature = (
