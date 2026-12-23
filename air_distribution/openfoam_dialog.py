@@ -117,7 +117,7 @@ class OpenFOAMRunDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         self.run_button = QPushButton("Generate Mesh & Run CFD")
         buttons.addButton(self.run_button, QDialogButtonBox.ActionRole)
-        buttons.rejected.connect(self.reject)
+        buttons.rejected.connect(self.accept)
         buttons.accepted.connect(self.accept)
         self.run_button.clicked.connect(self._start)
         root.addWidget(buttons)
