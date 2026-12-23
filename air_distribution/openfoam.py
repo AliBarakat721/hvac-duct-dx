@@ -236,9 +236,13 @@ def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
                 f"{item.temperature_c + 273.15:.8g}; }}")
             p_boundary.append(f"{name} {{ type zeroGradient; }}")
         else:
-            u_boundary.append(f"{name} {{ type pressureInletOutletVelocity; value uniform (0 0 0); }}")
+            # Enforce the explicitly scheduled return flow on this outlet patch.
+            area = math.pi * (item.outlet_diameter_m / 2.0) ** 2
+            velocity = item.airflow_cfm * 0.00047194745 / area
+            u_boundary.append(
+                f"{name} {{ type fixedValue; value uniform (0 0 {velocity:.8g}); }}")
             t_boundary.append(f"{name} {{ type zeroGradient; }}")
-            p_boundary.append(f"{name} {{ type fixedValue; value uniform 0; }}")
+            p_boundary.append(f"{name} {{ type zeroGradient; }}")
     for name in ("walls", "floor", "ceiling"):
         boundary.append(f"{name} {{ type wall; }}")
     u_boundary.extend([
