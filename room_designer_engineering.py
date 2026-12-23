@@ -78,17 +78,21 @@ def p4_room_designer_spec(
     if family == "square_scd1_scd2_return":
         raise ValueError("A return diffuser cannot be used as a supply placement.")
     allowed_patterns = {"1-way", "2-way-opposed", "2-way-corner", "3-way", "4-way"}
+    variant = str(candidate.get("variant") or "").strip().lower()
     variant_pattern = {
         "one_way": "1-way",
-        "two_way": "2-way-opposed",
         "three_way": "3-way",
     }
-    pattern = str(discharge_pattern or variant_pattern.get(
-        str(candidate.get("variant") or "").strip().lower(), ""
-    )).strip().lower()
+    pattern = str(discharge_pattern or variant_pattern.get(variant, "")).strip().lower()
     if family == "square_scd1_scd2_supply" and pattern not in allowed_patterns:
         raise ValueError(
             "SCD1/SCD2 needs an explicit 1-way, 2-way, 3-way, or 4-way discharge pattern."
+        )
+    if family == "square_scd3" and variant == "two_way" and pattern not in {
+        "2-way-opposed", "2-way-corner"
+    }:
+        raise ValueError(
+            "SCD3 two-way variant needs an explicit opposed or corner discharge direction."
         )
     if family == "square_scd3" and pattern not in allowed_patterns:
         raise ValueError("SCD3 needs its explicit catalog discharge variant.")
