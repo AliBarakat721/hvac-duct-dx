@@ -3150,7 +3150,7 @@ class RoomDesignerDialog(QDialog):
                 "occupied-zone temperature and velocity samples"
             )
         if assessment["adpi_status"] == "stale":
-            cfd_line = "CFD: STALE — room or HVAC layout changed; re-run CFD\\n"
+            cfd_line = "CFD: STALE — room or HVAC layout changed; re-run CFD\n"
         elif self._cfd_result_metadata.get("solver_converged"):
             residuals = self._cfd_result_metadata.get("residuals", {})
             maximum_residual = max(residuals.values(), default=0.0)
