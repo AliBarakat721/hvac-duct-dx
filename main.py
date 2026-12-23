@@ -8837,6 +8837,22 @@ class App(QMainWindow):
                         p4_pattern = selected_pattern
                         selection["discharge_pattern"] = p4_pattern
                         item["diffuser_selection"] = selection
+                    elif (
+                        p4_family == "square_scd3"
+                        and str(p4_candidate.get("variant") or "").lower() == "two_way"
+                        and p4_pattern not in {"2-way-opposed", "2-way-corner"}
+                    ):
+                        selected_pattern, ok = QInputDialog.getItem(
+                            self, "SCD3 two-way discharge direction",
+                            "The catalog identifies a two-way variant but does not define "
+                            "the face orientation. Select opposed or corner discharge:",
+                            ["2-way-opposed", "2-way-corner"], 0, False,
+                        )
+                        if not ok:
+                            return
+                        p4_pattern = selected_pattern
+                        selection["discharge_pattern"] = p4_pattern
+                        item["diffuser_selection"] = selection
                     try:
                         from room_designer_engineering import p4_room_designer_spec
                         p4_room_designer_spec_value = p4_room_designer_spec(
