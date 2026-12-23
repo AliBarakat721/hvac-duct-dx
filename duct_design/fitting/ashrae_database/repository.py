@@ -251,35 +251,35 @@ class AshraeFittingDatabase:
             )
         return [dict(row) for row in rows]
 
+    def _menu_row(self, key: str) -> sqlite3.Row | None:
+        """Resolve exact keys first; reject ambiguous case-insensitive fallbacks."""
+        exact = self._one("SELECT Key, Parent, Label, Title1, Title2 FROM Menu WHERE Key=?", (key,))
+        if exact is not None:
+            return exact
+        matches = self._all("SELECT Key, Parent, Label, Title1, Title2 FROM Menu WHERE Key=? COLLATE NOCASE", (key,))
+        if len(matches) > 1:
+            raise AshraeDatabaseError(f"Ambiguous ASHRAE Menu key {key!r}: multiple keys differ only by case.")
+        return matches[0] if matches else None
+
     def get_fitting(self, key: str) -> AshraeFitting:
-        row = self._one(
-            "SELECT Key, Label, Title1, Title2 FROM Menu WHERE Key=? COLLATE NOCASE", (key,)
-        )
+        row = self._menu_row(key)
         if row is None:
             raise KeyError(f"Unknown ASHRAE fitting key: {key}")
+        canonical_key = str(row["Key"])
         path: list[str] = [str(row["Label"])]
-        parent = self._one("SELECT Parent FROM Menu WHERE Key=? COLLATE NOCASE", (key,))
-        parent_key = parent["Parent"] if parent else None
-        seen = {key}
+        parent_key = row["Parent"]
+        seen = {canonical_key}
         while parent_key:
+            parent_key = str(parent_key)
             if parent_key in seen:
                 raise AshraeDatabaseError(f"Cycle in ASHRAE Menu hierarchy at {parent_key}")
             seen.add(parent_key)
-            ancestor = self._one(
-                "SELECT Parent, Label FROM Menu WHERE Key=? COLLATE NOCASE", (parent_key,)
-            )
+            ancestor = self._menu_row(parent_key)
             if ancestor is None:
-                raise AshraeDatabaseError(
-                    f"Broken ASHRAE Menu hierarchy for {key}: "
-                    f"parent key {parent_key!r} does not exist"
-                )
+                raise AshraeDatabaseError(f"Broken ASHRAE Menu hierarchy for {canonical_key}: parent key {parent_key!r} does not exist")
             path.append(str(ancestor["Label"]))
             parent_key = ancestor["Parent"]
-        return AshraeFitting(
-            key=str(row["Key"]), label=str(row["Label"]),
-            title=row["Title1"], description=row["Title2"],
-            path=tuple(reversed(path)),
-        )
+        return AshraeFitting(key=canonical_key, label=str(row["Label"]), title=row["Title1"], description=row["Title2"], path=tuple(reversed(path)))
 
     def search(self, text: str, limit: int = 50) -> list[AshraeFitting]:
         if not isinstance(limit, int) or not 1 <= limit <= 500:
@@ -298,7 +298,7 @@ class AshraeFittingDatabase:
         rows = self._all(
             """SELECT Variable, Prompt, IPUnitID, SIUnitID, IPDefault, SIDefault,
                       IPMinimum, IPMaximum, SIMinimum, SIMaximum
-               FROM Input WHERE Key=? COLLATE NOCASE ORDER BY CASE WHEN "Order" IS NULL THEN 1 ELSE 0 END, "Order", InputID""", (key,)
+               FROM Input WHERE Key=? ORDER BY CASE WHEN "Order" IS NULL THEN 1 ELSE 0 END, "Order", InputID""", (key,)
         )
         return [AshraeInput(
             variable=str(r["Variable"]), prompt=str(r["Prompt"] or ""),
@@ -311,7 +311,7 @@ class AshraeFittingDatabase:
     def fitting_outputs(self, key: str) -> list[AshraeOutput]:
         rows = self._all(
             """SELECT Variable, Prompt, IPUnitID, SIUnitID
-               FROM Output WHERE Key=? COLLATE NOCASE ORDER BY CASE WHEN "Order" IS NULL THEN 1 ELSE 0 END, "Order", OutputID""", (key,)
+               FROM Output WHERE Key=? ORDER BY CASE WHEN "Order" IS NULL THEN 1 ELSE 0 END, "Order", OutputID""", (key,)
         )
         return [AshraeOutput(
             variable=str(r["Variable"]), prompt=str(r["Prompt"] or ""),
@@ -323,6 +323,7 @@ class AshraeFittingDatabase:
     ) -> AshraeEvaluation:
         """Evaluate ordered equations using an AST allow-list; no eval/exec is used."""
         fitting = self.get_fitting(key)
+        key = fitting.key
         specs = self.fitting_inputs(key)
         if not isinstance(values, Mapping):
             raise AshraeEvaluationError("ASHRAE inputs must be supplied as a variable-to-value mapping.")
@@ -438,7 +439,7 @@ class AshraeFittingDatabase:
     ) -> float:
         block = self._one(
             """SELECT b.BlockID, b.OutputVariable, b.ColVar, b.RowVar1, b.RowVar2
-               FROM TblBlock b WHERE b.Key=? COLLATE NOCASE AND b.Segment=?""",
+               FROM TblBlock b WHERE b.Key=? AND b.Segment=?""",
             (fitting_key, segment - 1),
         )
         if block is None:

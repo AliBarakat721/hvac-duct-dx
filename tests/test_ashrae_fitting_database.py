@@ -79,6 +79,19 @@ def fitting_db(tmp_path):
         yield database
 
 
+def test_casefold_duplicate_menu_keys_are_rejected_as_ambiguous(tmp_path):
+    path = tmp_path / "ambiguous-menu.sqlite"
+    make_database(path)
+    connection = sqlite3.connect(path)
+    connection.execute("INSERT INTO Menu VALUES ('tst-1','TST','Duplicate test fitting','Duplicate',NULL,2)")
+    connection.commit()
+    connection.close()
+    with AshraeFittingDatabase(path) as database:
+        with pytest.raises(AshraeDatabaseError, match="Ambiguous ASHRAE Menu key"):
+            database.get_fitting("Tst-1")
+        assert database.get_fitting("TST-1").key == "TST-1"
+        assert len(database.fitting_inputs("TST-1")) == 2
+
 def test_database_tree_and_search(fitting_db):
     assert fitting_db.categories()[0]["Key"] == "TST"
     assert fitting_db.search("Test")[0].key == "TST-1"
