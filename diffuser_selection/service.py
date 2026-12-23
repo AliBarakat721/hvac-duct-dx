@@ -717,6 +717,7 @@ class DiffuserSelectionService:
                             def apply_ledger_state(item: Mapping[str, Any]) -> dict[str, Any]:
                                 return {
                                     **dict(item),
+                                    "source_verification_status": item.get("verification_status"),
                                     "verification_status": "verified",
                                     "automatic_selection_approved": True,
                                     "family_engine_approved": True,
@@ -734,6 +735,7 @@ class DiffuserSelectionService:
                             def apply_preliminary_state(item: Mapping[str, Any]) -> dict[str, Any]:
                                 return {
                                     **dict(item),
+                                    "source_verification_status": item.get("verification_status"),
                                     "verification_status": "owner_reviewed",
                                     "automatic_selection_approved": False,
                                     "family_engine_approved": False,
