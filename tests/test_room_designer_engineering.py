@@ -29,7 +29,7 @@ def test_round_diffuser_uses_generic_ashrae_zone3_throw_not_unverified_vendor_t5
         decision.metadata["throw_zone3_m_by_terminal_velocity_fpm"]["50.0"]
     )
     assert decision.metadata["method"] == (
-        "ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5"
+        "ASHRAE_Fundamentals_2017_Ch20_Zone3_Eq4_Eq5"
     )
     assert decision.metadata["equation"] == (
         "X = Kc3 * Qo / (Vx * sqrt(Ao))"
@@ -87,7 +87,7 @@ def test_verified_label_with_incomplete_throw_data_does_not_use_manufacturer_t50
 
     assert decision.status == "preliminary_ashrae_zone3"
     assert decision.metadata["method"] == (
-        "ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5"
+        "ASHRAE_Fundamentals_2017_Ch20_Zone3_Eq4_Eq5"
     )
 
 
@@ -104,7 +104,7 @@ def test_apply_gate_requires_geometry_selection_current_layout_and_supply():
     supply = tuple(
         SimpleNamespace(
             stale=False,
-            throw_basis="ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+            throw_basis="ASHRAE_Fundamentals_2017_Ch20_Zone3_Eq4_Eq5",
             diffuser_option_key=active_key,
             diffuser_operating_point_signature=active_signature,
         )
@@ -132,7 +132,7 @@ def test_apply_gate_blocks_stale_or_incomplete_design():
     supply = tuple(
         SimpleNamespace(
             stale=False,
-            throw_basis="ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+            throw_basis="ASHRAE_Fundamentals_2017_Ch20_Zone3_Eq4_Eq5",
             diffuser_option_key=active_key,
             diffuser_operating_point_signature=active_signature,
         )
@@ -203,7 +203,7 @@ def test_room_persistence_keeps_engineering_status_and_throw_basis():
     room = Room(
         engineering_status="PRELIMINARY",
         air_distribution_screening={
-            "method": "ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+            "method": "ASHRAE_Fundamentals_2017_Ch20_Zone3_Eq4_Eq5",
             "kc3": 1.1,
             "ao_basis": "neck",
             "throw_m": 3.2,
@@ -212,7 +212,7 @@ def test_room_persistence_keeps_engineering_status_and_throw_basis():
     room.diffusers = [
         DiffuserPlacement(
             "D1", 1.0, 1.0, 3.2,
-            throw_basis="ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+            throw_basis="ASHRAE_Fundamentals_2017_Ch20_Zone3_Eq4_Eq5",
             diffuser_option_key='TEST-round|12"|2',
             diffuser_operating_point_signature='TEST-round|12"|2|CFM=500.000|THROW=3.200|ASHRAE',
         )
@@ -223,7 +223,7 @@ def test_room_persistence_keeps_engineering_status_and_throw_basis():
     assert restored.engineering_status == "PRELIMINARY"
     assert restored.air_distribution_screening["kc3"] == pytest.approx(1.1)
     assert restored.diffusers[0].throw_basis == (
-        "ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5"
+        "ASHRAE_Fundamentals_2017_Ch20_Zone3_Eq4_Eq5"
     )
     assert restored.diffusers[0].diffuser_option_key == 'TEST-round|12"|2'
     assert restored.diffusers[0].diffuser_operating_point_signature == (
@@ -236,7 +236,7 @@ def test_apply_gate_blocks_when_same_candidate_has_a_changed_airflow_operating_p
     active_key = 'TEST-round|12"|2'
     supply = SimpleNamespace(
         stale=False,
-        throw_basis="ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+        throw_basis="ASHRAE_Fundamentals_2017_Ch20_Zone3_Eq4_Eq5",
         diffuser_option_key=active_key,
         diffuser_operating_point_signature=(
             'TEST-round|12"|2|CFM=400.000|THROW=2.800|ASHRAE'
@@ -337,7 +337,7 @@ def test_apply_gate_blocks_placed_diffusers_with_different_candidate_key():
     signature = 'MODEL-B|12"|2|CFM=500.000|THROW=3.200|ASHRAE'
     old_placement = SimpleNamespace(
         stale=False,
-        throw_basis="ASHRAE_Fundamentals_2025_Ch20_Zone3_Eq4_Eq5",
+        throw_basis="ASHRAE_Fundamentals_2017_Ch20_Zone3_Eq4_Eq5",
         diffuser_option_key='MODEL-A|12"|2',
         diffuser_operating_point_signature=signature,
     )
