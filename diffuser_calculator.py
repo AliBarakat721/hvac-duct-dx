@@ -511,6 +511,8 @@ class GeometryPlacementResult:
     wall_clearance_ok: bool = False
     spacing_ok: bool = False
     throw_t50_m: float | None = None
+    throw_m: float | None = None
+    throw_target_velocity_fpm: float = 50.0
 
 
 def place_diffusers_in_geometry(
@@ -518,7 +520,9 @@ def place_diffusers_in_geometry(
         min_wall_clearance_m: float = 0.30,
         min_spacing_m: float = 0.0,
         throw_t50_m: float | None = None,
-        face_half_extent_m: float = 0.0) -> GeometryPlacementResult:
+        face_half_extent_m: float = 0.0,
+        throw_m: float | None = None,
+        throw_target_velocity_fpm: float = 50.0) -> GeometryPlacementResult:
     """Find a complete deterministic layout.
 
     Phase 5 integration
@@ -536,22 +540,45 @@ def place_diffusers_in_geometry(
             False, quantity,
             errors=["Diffuser face extent must be finite and non-negative."])
     center_clearance_m = min_wall_clearance_m + face_half_extent_m
+    effective_throw_m = throw_m if throw_m is not None else throw_t50_m
+    try:
+        effective_throw_m = (
+            float(effective_throw_m) if effective_throw_m is not None else None
+        )
+        target_velocity = float(throw_target_velocity_fpm)
+    except (TypeError, ValueError):
+        return GeometryPlacementResult(
+            False, quantity, errors=["Throw distance and target velocity must be numeric."]
+        )
+
+    def _with_throw_basis(result: GeometryPlacementResult) -> GeometryPlacementResult:
+        result.throw_m = effective_throw_m
+        result.throw_target_velocity_fpm = target_velocity
+        result.throw_t50_m = (
+            effective_throw_m
+            if effective_throw_m is not None and abs(target_velocity - 50.0) < 1e-6
+            else None
+        )
+        return result
+
+    if effective_throw_m is not None and (
+        not math.isfinite(effective_throw_m) or effective_throw_m <= 0
+        or not math.isfinite(target_velocity) or target_velocity <= 0
+    ):
+        return GeometryPlacementResult(
+            False, quantity, errors=["Throw distance and target velocity must be finite and positive."]
+        )
 
     # --- Guard rails: mirror legacy semantics on trivial / invalid inputs ---
     if quantity <= 0:
-        return _legacy_place_diffusers_in_geometry_impl(
+        return _with_throw_basis(_legacy_place_diffusers_in_geometry_impl(
             geometry, quantity, center_clearance_m, min_spacing_m,
-            throw_t50_m)
+            effective_throw_m))
     if (not math.isfinite(min_wall_clearance_m) or min_wall_clearance_m < 0
             or not math.isfinite(min_spacing_m) or min_spacing_m < 0):
-        return _legacy_place_diffusers_in_geometry_impl(
+        return _with_throw_basis(_legacy_place_diffusers_in_geometry_impl(
             geometry, quantity, center_clearance_m, min_spacing_m,
-            throw_t50_m)
-    if (throw_t50_m is not None
-            and (not math.isfinite(throw_t50_m) or throw_t50_m <= 0)):
-        return _legacy_place_diffusers_in_geometry_impl(
-            geometry, quantity, center_clearance_m, min_spacing_m,
-            throw_t50_m)
+            effective_throw_m))
 
     # --- Engine path ---
     try:
@@ -565,7 +592,8 @@ def place_diffusers_in_geometry(
             geometry, quantity,
             wall_clearance_m=center_clearance_m,
             min_spacing_m=min_spacing_m,
-            throw_t50_m=throw_t50_m,
+            throw_m=effective_throw_m,
+            throw_target_velocity_fpm=target_velocity,
         )
 
         if is_engine_verdict_final(engine_result.status):
@@ -581,7 +609,13 @@ def place_diffusers_in_geometry(
                 errors=errors,
                 wall_clearance_ok=engine_result.wall_clearance_verified,
                 spacing_ok=engine_result.spacing_verified,
-                throw_t50_m=throw_t50_m,
+                throw_t50_m=(
+                    effective_throw_m
+                    if effective_throw_m is not None and abs(target_velocity - 50.0) < 1e-6
+                    else None
+                ),
+                throw_m=effective_throw_m,
+                throw_target_velocity_fpm=target_velocity,
             )
         # Non-final verdict → fall through to legacy.
     except (ImportError, TypeError, ValueError, RuntimeError) as exc:
@@ -592,9 +626,9 @@ def place_diffusers_in_geometry(
         warnings.warn(message, RuntimeWarning, stacklevel=2)
 
     # --- Legacy fallback ---
-    return _legacy_place_diffusers_in_geometry_impl(
+    return _with_throw_basis(_legacy_place_diffusers_in_geometry_impl(
         geometry, quantity, center_clearance_m, min_spacing_m,
-        throw_t50_m)
+        effective_throw_m))
 
 
 def _legacy_place_diffusers_in_geometry_impl(
