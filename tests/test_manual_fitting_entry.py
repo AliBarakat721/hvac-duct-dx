@@ -10,7 +10,6 @@ from duct_design.fitting.manual_entry import (
     build_manual_fitting_input,
 )
 from duct_design.fitting.models import (
-    CoefficientValidity,
     FittingGeometry,
     FittingType,
     ReferenceVelocity,
