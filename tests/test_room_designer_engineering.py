@@ -424,7 +424,7 @@ def test_unknown_square_family_does_not_default_to_four_way_kc3():
     assert decision.status == "unsupported_family_variant"
 
 
-def test_p4_scd3_does_not_promote_49_21_fpm_to_verified_t50():
+def test_p4_scd3_without_owner_reviewed_source_points_fails_closed():
     result = {
         "status": "selected", "quantity": 1, "airflow_per_diffuser_cfm": 250.0,
         "candidate": {
@@ -438,3 +438,29 @@ def test_p4_scd3_does_not_promote_49_21_fpm_to_verified_t50():
     decision = resolve_room_designer_throw(spec, mounting_height_m=2.8)
     assert decision.throw_m is None
     assert decision.status == "unsupported_family_throw_basis"
+
+
+def test_p4_scd3_uses_printed_0_25m_s_throw_without_rounding_to_50fpm():
+    result = {
+        "status": "selected", "quantity": 1, "airflow_per_diffuser_cfm": 250.0,
+        "candidate": {
+            "model_id": "AND-GI-SCD3", "family": "square_scd3",
+            "variant": "one_way", "neck_size": "150 x 150 mm",
+            "verification_status": "visually_transcribed_pending_supplier_confirmation",
+            "throw_profile_status": "owner_reviewed",
+            "throw_profile_review_basis": "owner_reviewed_printed_0.25m_s_and_0.10m_s_throw_points",
+            "throw_profile_points_m": {"0.25": 1.62, "0.10": 4.5},
+            "source_pdf": "01  SQUARE CEILLING DIFFUSER .pdf",
+            "source_pdf_sha256": "63b5cc96670513237b891b0f64d6a320907e48d4f71efb4ab0a10e1fc3f5bebc",
+            "source_pdf_page": 17, "source_printed_page": 15,
+            "source_table_id": "SCD3_ONE_WAY", "source_row_id": "150x150_80M3H",
+        },
+    }
+    spec = p4_room_designer_spec(result)
+    decision = resolve_room_designer_throw(spec, mounting_height_m=2.8)
+    assert decision.status == "owner_reviewed_preliminary"
+    assert decision.throw_m == pytest.approx(1.62)
+    assert decision.metadata["target_velocity_m_s"] == pytest.approx(0.25)
+    assert decision.metadata["target_velocity_fpm"] == pytest.approx(0.25 / 0.3048)
+    assert decision.metadata["target_velocity_fpm"] != pytest.approx(50.0)
+    assert decision.metadata["approval_status"] == "PRELIMINARY"
