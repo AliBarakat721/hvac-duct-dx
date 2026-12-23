@@ -151,6 +151,9 @@ def test_room_roundtrip_preserves_exact_throw_terminal_velocity(qapp):
                 family_id="square_scd3",
                 discharge_pattern="1-way",
                 throw_target_velocity_fpm=49.2125984,
+                face_width_m=0.60, face_height_m=0.30,
+                neck_width_m=0.40, neck_height_m=0.20,
+                dimensions_basis="nominal_size_proxy",
                 throw_basis="owner_reviewed_preliminary",
             )
         ],
@@ -159,4 +162,9 @@ def test_room_roundtrip_preserves_exact_throw_terminal_velocity(qapp):
     diffuser = restored.diffusers[0]
     assert diffuser.throw_m == pytest.approx(1.62)
     assert diffuser.throw_target_velocity_fpm == pytest.approx(49.2125984)
+    assert diffuser.face_width_m == pytest.approx(0.60)
+    assert diffuser.face_height_m == pytest.approx(0.30)
+    assert diffuser.neck_width_m == pytest.approx(0.40)
+    assert diffuser.neck_height_m == pytest.approx(0.20)
+    assert diffuser.dimensions_basis == "nominal_size_proxy"
     assert diffuser.throw_basis == "owner_reviewed_preliminary"
