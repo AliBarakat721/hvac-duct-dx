@@ -248,7 +248,10 @@ def _operating_point_quality_issues(
         from .pressure_policy import pressure_value_for_basis
         resolved_basis = pressure_basis or _catalog_pressure_basis(record)
         if resolved_basis is None or pressure_value_for_basis(record, resolved_basis) is None:
-            issues.append("catalog pressure value for the requested basis is missing, invalid, or unverified")
+            basis_label = resolved_basis or "requested"
+            issues.append(
+                f"{basis_label.replace('_', ' ')} pressure is missing, invalid, or unverified"
+            )
     if request.max_nc is not None:
         nc = _number(record.get("nc_numeric"))
         if nc is None:
