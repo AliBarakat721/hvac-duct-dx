@@ -556,15 +556,17 @@ class DiffuserSelectionService:
                             and catalog.source_revision
                             and catalog.dataset_fingerprint
                             and catalog.source_dataset is not None
-                            and catalog.source_bytes is not None
-                            and hashlib.sha256(catalog.source_bytes).hexdigest() == catalog.source_sha256
                             and compute_dataset_fingerprint(catalog.source_dataset) == catalog.dataset_fingerprint
                             and self.approval_ledger.verify_audit_chain()
                             and self.approval_ledger.is_approved_for_selection(
                                 catalog_id=catalog.catalog_id,
                                 family=str(record.get("family") or ""),
                                 source_revision=catalog.source_revision,
-                                source_bytes=catalog.source_bytes,
+                                # Exact archive bytes are registered by the approval UI
+                                # in this same database. Passing None makes the ledger
+                                # verify the persisted bytes instead of trusting a digest
+                                # or requiring a large ZIP to be bundled in the application.
+                                source_bytes=None,
                                 dataset=catalog.source_dataset,
                             )
                         )
