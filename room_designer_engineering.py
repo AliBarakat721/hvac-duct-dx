@@ -1,9 +1,10 @@
 """Engineering-safe throw resolution and apply gates for Room Designer.
 
-Manufacturer throw labels in the Al-Andalosia source are not yet confirmed as
-T50/T100. The Room Designer therefore uses the ASHRAE Fundamentals 2025
-Chapter 20 Zone 3 correlation as a separate preliminary estimate unless a
-supplier-verified T50 is explicitly present on the selected specification.
+SCD1/SCD2 throw-label ordering and direction factors are owner-reviewed and may
+support preliminary distribution only; they are not manufacturer verification.
+SCD3 and Round CCD source throw definitions remain blocked where their
+terminal-velocity basis is unresolved. Generic ASHRAE Zone 3 estimates remain a
+separate preliminary method and are never relabelled as product data.
 """
 from __future__ import annotations
 
