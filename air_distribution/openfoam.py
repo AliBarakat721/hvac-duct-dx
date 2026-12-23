@@ -283,7 +283,7 @@ def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
            f"{settings.room_control_temperature_c+273.15:.8g}; boundaryField {{\n" +
            "\n".join(t_boundary) + "\n}\n")
     _write(case / "0" / "p_rgh", _foam_header("volScalarField", "p_rgh") +
-           "dimensions [1 -1 -2 0 0 0 0]; internalField uniform 0; "
+           "dimensions [0 2 -2 0 0 0 0]; internalField uniform 0; "
            "boundaryField {\n" + "\n".join(p_boundary) + "\n}\n")
     inlet_flow = sum(item.airflow_cfm * 0.00047194745 for item in inlets)
     inlet_area = sum(math.pi * (item.outlet_diameter_m / 2.0) ** 2
@@ -297,7 +297,7 @@ def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
         ("k", "[0 2 -2 0 0 0 0]", f"{turbulent_k:.8g}", "kqRWallFunction"),
         ("epsilon", "[0 2 -3 0 0 0 0]", f"{turbulent_epsilon:.8g}", "epsilonWallFunction"),
         ("nut", "[0 2 -1 0 0 0 0]", "0", "nutkWallFunction"),
-        ("alphat", "[1 -1 -1 0 0 0 0]", "0", "alphatWallFunction"),
+        ("alphat", "[0 2 -1 0 0 0 0]", "0", "alphatJayatillekeWallFunction"),
     ):
         field_boundaries = []
         for name, item, kind in patches:
