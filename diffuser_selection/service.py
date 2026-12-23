@@ -108,6 +108,33 @@ _SCD12_THROW_FACTOR_RANGES = {
 }
 
 
+def _parse_scd3_throw_points(points: Any) -> dict[str, float] | None:
+    """Preserve the printed 0.25/0.10 m/s throw points without rounding to 50 FPM."""
+    if not isinstance(points, (list, tuple)):
+        return None
+    parsed: dict[str, float] = {}
+    for point in points:
+        if not isinstance(point, Mapping):
+            continue
+        try:
+            velocity = float(point.get("terminal_velocity_value"))
+            distance = float(point.get("distance_value"))
+        except (TypeError, ValueError):
+            continue
+        if (
+            point.get("terminal_velocity_unit") != "m/s"
+            or point.get("distance_unit") != "m"
+            or not math.isfinite(velocity) or not math.isfinite(distance)
+            or distance <= 0
+        ):
+            continue
+        if math.isclose(velocity, 0.25, rel_tol=0.0, abs_tol=1e-9):
+            parsed["0.25"] = distance
+        elif math.isclose(velocity, 0.10, rel_tol=0.0, abs_tol=1e-9):
+            parsed["0.10"] = distance
+    return parsed if "0.25" in parsed and "0.10" in parsed else None
+
+
 def _parse_owner_reviewed_scd12_throw(label: Any) -> dict[str, float] | None:
     """Map the owner-confirmed three-part SCD1/SCD2 label to 150/100/50 FPM."""
     if not isinstance(label, str):
@@ -166,6 +193,10 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
             if family == "square_scd1_scd2_supply" else None
         )
         throw_points = point.get("throw_points")
+        owner_reviewed_scd3_throw = (
+            _parse_scd3_throw_points(throw_points)
+            if family == "square_scd3" else None
+        )
         records.append({
             "model_id": point.get("model_id"),
             "family": family,
@@ -208,17 +239,23 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
             "throw_t150_ft": owner_reviewed_throw.get("150.0") if owner_reviewed_throw else None,
             "throw_t100_ft": owner_reviewed_throw.get("100.0") if owner_reviewed_throw else None,
             "throw_t50_ft": owner_reviewed_throw.get("50.0") if owner_reviewed_throw else None,
+            "throw_t025_m": owner_reviewed_scd3_throw.get("0.25") if owner_reviewed_scd3_throw else None,
+            "throw_t010_m": owner_reviewed_scd3_throw.get("0.10") if owner_reviewed_scd3_throw else None,
+            "throw_profile_points_m": owner_reviewed_scd3_throw,
             "throw_direction_factor_ranges": (
                 {key: {"min": value[0], "max": value[1]}
                  for key, value in _SCD12_THROW_FACTOR_RANGES.items()}
                 if owner_reviewed_throw else None
             ),
             "throw_profile_status": (
-                "owner_reviewed" if owner_reviewed_throw else "not_verified"
+                "owner_reviewed"
+                if owner_reviewed_throw or owner_reviewed_scd3_throw else "not_verified"
             ),
             "throw_profile_review_basis": (
                 "user_confirmed_T150_T100_T50_label_order_and_direction_factor_ranges"
-                if owner_reviewed_throw else None
+                if owner_reviewed_throw else
+                "owner_reviewed_printed_0.25m_s_and_0.10m_s_throw_points"
+                if owner_reviewed_scd3_throw else None
             ),
             "source_throw_points": list(throw_points or ()),
             "verification_status": point.get("verification_status"),
@@ -405,7 +442,8 @@ def _operating_point_at_flow(
             for field in (
                 "total_pressure_inwg", "static_pressure_inwg", "pressure_loss_inwg",
                 "throw_min_ft", "throw_max_ft", "throw_t150_ft", "throw_t100_ft",
-                "throw_t50_ft", "neck_velocity_fpm", "calculator_airflow_cfm",
+                "throw_t50_ft", "throw_t025_m", "throw_t010_m",
+                "neck_velocity_fpm", "calculator_airflow_cfm",
             ):
                 low_value = _number(low.get(field))
                 high_value = _number(high.get(field))
@@ -451,6 +489,15 @@ def _operating_point_at_flow(
                     "50.0": point.get("throw_t50_ft"),
                 }
                 if point.get("throw_profile_status") == "owner_reviewed" else None
+            )
+            point["throw_profile_points_m"] = (
+                {
+                    "0.25": point.get("throw_t025_m"),
+                    "0.10": point.get("throw_t010_m"),
+                }
+                if point.get("throw_profile_status") == "owner_reviewed"
+                and point.get("throw_t025_m") is not None
+                else None
             )
             point["throw_profile_source_bracket"] = tuple(
                 {
