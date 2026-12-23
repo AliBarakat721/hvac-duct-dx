@@ -3219,6 +3219,12 @@ class RoomDesignerDialog(QDialog):
                 )
             if source:
                 messages.append(
+                    "Catalog authority: "
+                    f"{source.get('approval_status', 'NOT_VERIFIED')} | "
+                    f"selection={source.get('selection_authority', 'not_verified')} | "
+                    f"source verification={source.get('source_verification_status', '—')}."
+                )
+                messages.append(
                     "Throw source: "
                     f"{source.get('source_pdf', '—')} | PDF page "
                     f"{source.get('source_pdf_page', '—')} | "
