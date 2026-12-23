@@ -6,7 +6,7 @@ from functools import lru_cache
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
 
-from . import damper, indoor_unit, return_4way, supply_4way
+from . import damper, indoor_unit, return_4way, round_ccd, supply_4way
 from .primitives import LAYER_COLORS, bbox as primitive_bbox
 
 MIN_SYMBOL_PX = 14.0     # outer square smaller than this -> caller draws simple marker
@@ -37,6 +37,27 @@ def _supply_paths(half_key, blank, arrows, pattern, direction_millideg):
         half_key / 10000.0, blank, arrows,
         pattern=pattern, direction_deg=direction_millideg / 1000.0,
     ))
+
+
+@lru_cache(maxsize=128)
+def _round_supply_paths(radius_key, arrows, arrow_count):
+    return _build_paths(round_ccd.build(
+        radius_key / 10000.0, arrows=arrows, arrow_count=arrow_count,
+    ))
+
+
+def draw_round_supply_symbol(
+    painter, center, px_per_m, radius_m, show_arrows=True, rotation_deg=0.0,
+) -> bool:
+    """Draw a radial 360-degree round CCD supply outlet."""
+    outer_px = 2 * radius_m * px_per_m
+    if outer_px < MIN_SYMBOL_PX:
+        return False
+    paths = _round_supply_paths(
+        round(radius_m * 10000), _arrows_ok(show_arrows, outer_px), 8,
+    )
+    draw_paths(painter, paths, center, px_per_m, rotation_deg)
+    return True
 
 
 @lru_cache(maxsize=256)
