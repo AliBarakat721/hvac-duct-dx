@@ -1,0 +1,99 @@
+"""Regression tests for OpenFOAM room-case input validation and mesh naming."""
+import math
+
+import pytest
+
+from air_distribution.openfoam import (
+    CFDSettings, DiffuserInlet, OpenFOAMError, ReturnOutlet,
+    _gmsh_geometry, validate_inputs,
+)
+from room_geometry import RoomGeometry
+
+
+@pytest.fixture
+def geometry():
+    return RoomGeometry.from_vertices(
+        [(0, 0), (5, 0), (5, 4), (0, 4)], 3.0)
+
+
+@pytest.fixture
+def terminals():
+    return (
+        (DiffuserInlet("D1", 1.0, 1.0, 300, 0.15),
+         DiffuserInlet("D2", 4.0, 3.0, 300, 0.15)),
+        (ReturnOutlet("R1", 2.5, 2.0, 300, 0.20),
+         ReturnOutlet("R2", 4.0, 1.0, 300, 0.20)),
+    )
+
+
+def test_valid_balanced_room_boundary_conditions(geometry, terminals):
+    validate_inputs(geometry, *terminals, CFDSettings())
+
+
+def test_supply_return_mass_imbalance_is_rejected(geometry, terminals):
+    inlets, returns = terminals
+    bad_returns = (returns[0], ReturnOutlet("R2", 4, 1, 100, 0.2))
+    with pytest.raises(OpenFOAMError, match="imbalance"):
+        validate_inputs(geometry, inlets, bad_returns, CFDSettings())
+
+
+def test_terminal_outside_room_is_rejected(geometry, terminals):
+    inlets, returns = terminals
+    bad = (DiffuserInlet("D3", 8, 8, 600, 0.15),)
+    with pytest.raises(OpenFOAMError, match="outside"):
+        validate_inputs(geometry, bad, returns, CFDSettings())
+
+
+def test_non_unit_or_upward_inlet_direction_is_rejected(geometry, terminals):
+    _, returns = terminals
+    inlet = (DiffuserInlet("D1", 1, 1, 600, 0.15, 0, 0, 1),)
+    with pytest.raises(OpenFOAMError, match="discharge"):
+        validate_inputs(geometry, inlet, returns, CFDSettings())
+
+
+def test_invalid_outlet_size_is_rejected(geometry, terminals):
+    inlets, _ = terminals
+    returns = (ReturnOutlet("R1", 2.5, 2, 600, 0),)
+    with pytest.raises(OpenFOAMError, match="diameter"):
+        validate_inputs(geometry, inlets, returns, CFDSettings())
+
+
+def test_gmsh_geometry_contains_named_terminal_patches(geometry, terminals):
+    inlets, returns = terminals
+    script = _gmsh_geometry(geometry, inlets, returns, 0.15)
+    assert 'Physical Surface("supply_D1")' in script
+    assert 'Physical Surface("supply_D2")' in script
+    assert 'Physical Surface("return_R1")' in script
+    assert 'Physical Surface("return_R2")' in script
+    assert 'Physical Surface("walls")' in script
+    assert 'Physical Surface("floor")' in script
+    assert 'Physical Surface("ceiling")' in script
+    assert 'Physical Volume("room")' in script
+
+
+def test_gmsh_geometry_preserves_irregular_room_polygon():
+    room = RoomGeometry.from_vertices(
+        [(0, 0), (5, 0), (5, 2), (3, 2), (3, 4), (0, 4)], 3.0)
+    inlets = (DiffuserInlet("D1", 1, 1, 600, 0.15),)
+    returns = (ReturnOutlet("R1", 2, 1, 600, 0.2),)
+    script = _gmsh_geometry(room, inlets, returns, 0.12)
+    assert "Point(6)" in script
+    assert "BooleanFragments" in script
+    assert "Mesh 3;" in script
+
+
+def test_missing_terminal_lists_are_rejected(geometry):
+    with pytest.raises(OpenFOAMError, match="Supply Diffuser"):
+        validate_inputs(geometry, (), (), CFDSettings())
+
+
+def test_solver_settings_must_be_positive(geometry, terminals):
+    with pytest.raises(OpenFOAMError, match="Mesh size"):
+        validate_inputs(geometry, *terminals, CFDSettings(mesh_size_m=0))
+
+
+def test_direction_vector_must_be_normalized(geometry, terminals):
+    _, returns = terminals
+    inlets = (DiffuserInlet("D1", 1, 1, 600, 0.15, 1, 0, -1),)
+    with pytest.raises(OpenFOAMError, match="unit vector"):
+        validate_inputs(geometry, inlets, returns, CFDSettings())
