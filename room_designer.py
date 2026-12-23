@@ -643,6 +643,7 @@ class PlanView(QWidget):
         self.last_component_placement_error = ""
         self.active_throw_m = None
         self.active_family_id = "square_scd1_scd2_supply"
+        self.active_discharge_pattern = "4-way"
         self.active_throw_base_t50_ft = None
         self.active_throw_direction_factor_ranges = {}
         self.active_throw_basis = "legacy_unverified"
@@ -768,6 +769,7 @@ class PlanView(QWidget):
                 pattern, default_blank = pattern_keys[key]
                 diffuser.discharge_pattern = pattern
                 diffuser.pattern = pattern
+                self.active_discharge_pattern = pattern
                 if pattern == "3-way" and diffuser.blank_side_deg is None:
                     diffuser.blank_side_deg = default_blank
                 elif pattern != "3-way":
@@ -935,6 +937,9 @@ class PlanView(QWidget):
                     throw_basis=self.active_throw_basis,
                     diffuser_option_key=self.active_option_key,
                     family_id=self.active_family_id,
+                    pattern=self.active_discharge_pattern,
+                    discharge_pattern=self.active_discharge_pattern,
+                    blank_side_deg=(180 if self.active_discharge_pattern == "3-way" else None),
                     diffuser_operating_point_signature=(
                         self.active_operating_point_signature
                     ),
@@ -2042,6 +2047,7 @@ class RoomDesignerDialog(QDialog):
             if hasattr(self, "plan"):
                 self.plan.active_throw_m = None
                 self.plan.active_family_id = "square_scd1_scd2_supply"
+                self.plan.active_discharge_pattern = "4-way"
                 self.plan.active_throw_base_t50_ft = None
                 self.plan.active_throw_direction_factor_ranges = {}
                 self.plan.active_throw_basis = "legacy_unverified"
@@ -2147,6 +2153,9 @@ class RoomDesignerDialog(QDialog):
         if hasattr(self, "plan"):
             self.plan.active_throw_m = self.active_throw_m
             self.plan.active_family_id = self.active_family_id
+            self.plan.active_discharge_pattern = str(
+                getattr(spec, "discharge_pattern", "4-way") or "4-way"
+            )
             self.plan.active_throw_base_t50_ft = getattr(spec, "base_throw_t50_ft", None)
             self.plan.active_throw_direction_factor_ranges = dict(
                 getattr(spec, "throw_direction_factor_ranges", {}) or {}
