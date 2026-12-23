@@ -44,7 +44,7 @@ class AshraeFittingResolutionDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("ASHRAE Fitting Review & Resolution")
-        self.resize(1120, 700)
+        self.resize(1440, 760)
         self.package = package
         self.networks = tuple(networks)
         self._database: AshraeFittingDatabase | None = None
@@ -103,6 +103,11 @@ class AshraeFittingResolutionDialog(QDialog):
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setStretchLastSection(True)
+        for column, width in {
+            0: 170, 1: 130, 2: 110, 3: 110, 4: 230, 5: 110,
+            6: 140, 7: 70, 8: 90, 9: 170,
+        }.items():
+            self.table.setColumnWidth(column, width)
         root.addWidget(self.table, 1)
 
         self.status = QLabel("No ASHRAE resolution has been run.")
