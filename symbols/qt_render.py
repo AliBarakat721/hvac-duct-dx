@@ -138,6 +138,7 @@ def _arrows_ok(show_arrows, outer_px):
 def draw_supply_symbol(
     painter, center, px_per_m, half_m, blank_side_deg=None, show_arrows=True,
     pattern=None, direction_deg=0.0, rotation_deg=0.0,
+    neck_half_m: tuple[float, float] | None = None,
 ) -> bool:
     """Draw a parametric SCD symbol; omitted pattern preserves legacy 3/4-way behavior."""
     if isinstance(half_m, (tuple, list)) and len(half_m) == 2:
@@ -166,6 +167,20 @@ def draw_supply_symbol(
             (layer, transform.map(path), fill)
             for layer, path, fill in paths
         ]
+    if neck_half_m is not None:
+        neck_half_width, neck_half_height = map(float, neck_half_m)
+        if not all(math.isfinite(value) and value > 0
+                   for value in (neck_half_width, neck_half_height)):
+            return False
+        if neck_half_width > half_width_m or neck_half_height > half_height_m:
+            return False
+        neck_path = QPainterPath()
+        neck_path.moveTo(-neck_half_width, -neck_half_height)
+        neck_path.lineTo(neck_half_width, -neck_half_height)
+        neck_path.lineTo(neck_half_width, neck_half_height)
+        neck_path.lineTo(-neck_half_width, neck_half_height)
+        neck_path.closeSubpath()
+        paths.append(("SUPPLY_DIFFUSER", neck_path, None))
     draw_paths(painter, paths, center, px_per_m, rotation_deg)
     return True
 
