@@ -3149,11 +3149,16 @@ class RoomDesignerDialog(QDialog):
                 "ADPI: NOT CALCULATED — import measured or validated "
                 "occupied-zone temperature and velocity samples"
             )
-        cfd_line = (
-            "CFD: OPENFOAM FIELD IMPORTED — residual checks passed\n"
-            if self._cfd_result_metadata.get("solver_converged") else
-            "CFD: NOT RUN — measurement / validated external CSV only\n"
-        )
+        if self._cfd_result_metadata.get("solver_converged"):
+            residuals = self._cfd_result_metadata.get("residuals", {})
+            maximum_residual = max(residuals.values(), default=0.0)
+            cfd_line = (
+                f"CFD: OPENFOAM FIELD IMPORTED | "
+                f"{self._cfd_result_metadata.get('mesh_cells', 0):,} cells | "
+                f"max residual {maximum_residual:.2e}\n"
+            )
+        else:
+            cfd_line = "CFD: NOT RUN — measurement / validated external CSV only\n"
         source_line = (
             "CFD model is not independently validated against manufacturer data or measurements. "
             if self._cfd_result_metadata else
