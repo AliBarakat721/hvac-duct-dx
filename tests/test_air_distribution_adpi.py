@@ -1,0 +1,101 @@
+import math
+
+import pytest
+
+from air_distribution.adpi import (
+    ADPIError,
+    OccupiedZonePoint,
+    calculate_adpi,
+    effective_draft_temperature_c,
+    uncalculated_air_distribution_assessment,
+)
+
+
+def test_effective_draft_temperature_uses_ashrae_ch57_si_equation():
+    assert effective_draft_temperature_c(
+        local_temperature_c=24.0,
+        control_temperature_c=24.0,
+        local_velocity_m_s=0.15,
+    ) == pytest.approx(0.0)
+
+
+def test_effective_draft_temperature_combines_temperature_and_velocity():
+    expected = (25.0 - 24.0) - 7.73 * (0.25 - 0.15)
+    assert effective_draft_temperature_c(
+        local_temperature_c=25.0,
+        control_temperature_c=24.0,
+        local_velocity_m_s=0.25,
+    ) == pytest.approx(expected)
+
+
+def test_adpi_counts_only_points_meeting_both_criteria():
+    points = (
+        OccupiedZonePoint(24.0, 0.20, "P1"),
+        OccupiedZonePoint(24.5, 0.30, "P2"),
+        OccupiedZonePoint(26.0, 0.20, "P3"),
+        OccupiedZonePoint(24.0, 0.35, "P4"),
+    )
+    result = calculate_adpi(points, control_temperature_c=24.0)
+
+    assert result.comfortable_points == 2
+    assert result.total_points == 4
+    assert result.adpi_percent == pytest.approx(50.0)
+    assert result.status == "below_target"
+    assert result.reference.endswith("page 57.6, Equation (2)")
+
+
+def test_adpi_meets_eighty_percent_target():
+    points = tuple(OccupiedZonePoint(24.0, 0.20) for _ in range(8))
+    points += (OccupiedZonePoint(26.0, 0.20), OccupiedZonePoint(24.0, 0.36))
+    result = calculate_adpi(points, control_temperature_c=24.0)
+    assert result.adpi_percent == pytest.approx(80.0)
+    assert result.status == "meets_target"
+
+
+@pytest.mark.parametrize("velocity", [-0.01, math.nan, math.inf, True])
+def test_adpi_rejects_invalid_velocity(velocity):
+    with pytest.raises(ADPIError):
+        calculate_adpi(
+            (OccupiedZonePoint(24.0, velocity),),
+            control_temperature_c=24.0,
+        )
+
+
+@pytest.mark.parametrize("temperature", [math.nan, math.inf, True, "bad"])
+def test_adpi_rejects_invalid_temperature(temperature):
+    with pytest.raises(ADPIError):
+        calculate_adpi(
+            (OccupiedZonePoint(temperature, 0.2),),
+            control_temperature_c=24.0,
+        )
+
+
+def test_adpi_requires_complete_non_empty_sample_set():
+    with pytest.raises(ADPIError, match="at least one"):
+        calculate_adpi((), control_temperature_c=24.0)
+    with pytest.raises(ADPIError, match="OccupiedZonePoint"):
+        calculate_adpi(({"temperature": 24.0},), control_temperature_c=24.0)
+
+
+def test_adpi_rejects_invalid_control_temperature_and_target():
+    with pytest.raises(ADPIError):
+        calculate_adpi(
+            (OccupiedZonePoint(24.0, 0.2),),
+            control_temperature_c=math.nan,
+        )
+    with pytest.raises(ADPIError):
+        calculate_adpi(
+            (OccupiedZonePoint(24.0, 0.2),),
+            control_temperature_c=24.0,
+            target_percent=101,
+        )
+
+
+def test_room_designer_assessment_does_not_claim_uncomputed_results():
+    assert uncalculated_air_distribution_assessment() == {
+        "geometric_coverage_status": "not_calculated",
+        "occupied_zone_velocity_status": "not_calculated",
+        "adpi_status": "not_calculated",
+        "jet_interaction_status": "not_verified",
+        "engineering_status": "PRELIMINARY",
+    }
