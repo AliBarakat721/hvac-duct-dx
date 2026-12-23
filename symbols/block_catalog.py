@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import re
 
-from . import damper, indoor_unit, return_4way, supply_4way
+from . import damper, indoor_unit, return_4way, round_ccd, supply_4way
 from .primitives import centered
 
 _SUPPLY_4 = re.compile(r"^SCD4_(\d+)$")
 _SUPPLY_3 = re.compile(r"^SCD3_(\d+)_(\d+)$")
 _SUPPLY_PARAM = re.compile(r"^SCDP_(\d+)_(1W|2O|2C|3W|4W)_(\d+)_(\d+)$")
 _RETURN_4 = re.compile(r"^RETURN4_(\d+)$")
+_ROUND_CCD = re.compile(r"^CCD360_(\d+)$")
 _DAMPER_SCALE = re.compile(r"^DAMPER_SCALE_(\d+)$")
 _DX_DAMPER_SCALE = re.compile(r"^DX_DAMPER_SCALE_(\d+)$")
 
@@ -60,6 +61,12 @@ def symbol_primitives_for_block_name(name: str):
             return None
         half_m = face_mm / 2000.0
         return supply_4way.build(half_m, blank_side_deg=blank_side_deg)
+    match = _ROUND_CCD.fullmatch(normalized)
+    if match:
+        face_mm = int(match.group(1))
+        if not 1 <= face_mm <= 5000:
+            return None
+        return round_ccd.build(face_mm / 2000.0)
     match = _RETURN_4.fullmatch(normalized)
     if match:
         face_mm = int(match.group(1))
