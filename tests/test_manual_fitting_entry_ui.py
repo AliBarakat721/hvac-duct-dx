@@ -20,7 +20,6 @@ def qapp():
     yield app
 
 
-
 def _save_gui_artifact(qapp, widget, filename):
     directory = os.environ.get("DUCT_DX_GUI_ARTIFACT_DIR")
     if not directory:
