@@ -130,7 +130,9 @@ def _supply_block_name(diffuser, half_m):
     legacy_pattern = str(_value(diffuser, "pattern", "") or "").lower()
     blank = _value(diffuser, "blank_side_deg")
     direction = round(_finite(_value(diffuser, "direction_deg", 0.0), "diffuser direction")) % 360
-    if not pattern:
+    if not pattern or (
+        pattern == "4-way" and legacy_pattern == "3-way" and blank is not None
+    ):
         pattern = "3-way" if legacy_pattern == "3-way" and blank is not None else "4-way"
     blank_deg = None if blank is None else round(_finite(blank, "blank side angle")) % 360
     rotation = round(_finite(_value(diffuser, "rotation_deg", 0.0), "diffuser rotation")) % 360
