@@ -239,7 +239,7 @@ def test_round_ccd_placement_exports_radial_block(tmp_path):
         ],
     }
     doc = ezdxf.readfile(export_room_dxf(tmp_path / "round_ccd.dxf", room))
-    insert = next(doc.modelspace().query("INSERT"))
+    insert = list(doc.modelspace().query("INSERT"))[0]
     assert insert.dxf.name == "CCD360_300"
     assert insert.dxf.rotation == pytest.approx(25.0)
     assert symbol_primitives_for_block_name("CCD360_300") is not None
