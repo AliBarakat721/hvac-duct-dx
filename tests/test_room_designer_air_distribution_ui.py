@@ -24,6 +24,7 @@ def test_room_designer_exposes_unverified_air_distribution_states(qapp):
         assert "ADPI: NOT CALCULATED" in label
         assert "Jet interaction: NOT VERIFIED" in label
         assert "Vertical temperature gradient: NOT EVALUATED" in label
+        assert "Internal CFD: NOT IMPLEMENTED" in label
 
         result = dialog.get_result_data()
         assessment = result["air_distribution_assessment"]
