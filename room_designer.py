@@ -1629,6 +1629,16 @@ class PlanView(QWidget):
                     d.rotation_deg,
                 )
             else:
+                neck_half = None
+                if (
+                    d.neck_width_m and d.neck_height_m
+                    and face_width_m and face_height_m
+                    and (
+                        not math.isclose(d.neck_width_m, face_width_m, abs_tol=1e-6)
+                        or not math.isclose(d.neck_height_m, face_height_m, abs_tol=1e-6)
+                    )
+                ):
+                    neck_half = (d.neck_width_m / 2.0, d.neck_height_m / 2.0)
                 drawn = draw_supply_symbol(
                     p, pt, self.zoom, rectangular_half_extent,
                     d.blank_side_deg if is_3way else None,
@@ -1636,6 +1646,7 @@ class PlanView(QWidget):
                     pattern=d.discharge_pattern,
                     direction_deg=d.direction_deg,
                     rotation_deg=d.rotation_deg,
+                    neck_half_m=neck_half,
                 )
             if not drawn:
                 p.setPen(QPen(QColor("#ffffff"), 1.5))
