@@ -100,7 +100,7 @@ class OpenFOAMRunDialog(QDialog):
             for col, value in enumerate([outlet.tag, f"{flow:.2f}", f"{diameter:.1f}"]):
                 item = QTableWidgetItem(value)
                 if col == 0:
-                    item.setFlags(item.flags() & ~item.flags().ItemIsEditable)
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 self.return_table.setItem(row, col, item)
         self.return_table.horizontalHeader().setStretchLastSection(True)
         return_box = QGroupBox("Return Boundary Conditions")
