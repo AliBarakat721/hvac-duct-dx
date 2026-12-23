@@ -12,6 +12,7 @@ from room_designer_engineering import (
 def _spec(kind="round", size='12"', airflow=500.0, qty=2):
     return SimpleNamespace(
         kind=kind,
+        family_id={"round": "round_ccd_supply", "square3": "square_scd3"}.get(kind),
         size_label=size,
         model=f"TEST-{kind}",
         cfm_per_unit=airflow,
