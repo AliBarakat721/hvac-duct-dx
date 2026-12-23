@@ -167,6 +167,13 @@ class DiffuserPlacement:
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     pattern: str = ""
     blank_side_deg: int | None = None
+    discharge_pattern: str = "4-way"
+    direction_deg: float = 0.0
+    rotation_deg: float = 0.0
+    face_width_m: float | None = None
+    face_height_m: float | None = None
+    neck_width_m: float | None = None
+    neck_height_m: float | None = None
     canonical_room_id: str | None = None
     geometry_revision: int | None = None
     stale: bool = False
@@ -369,6 +376,13 @@ class Room:
                  "diffuser_operating_point_signature": d.diffuser_operating_point_signature,
                  "pattern": d.pattern,
                  "blank_side_deg": d.blank_side_deg,
+                 "discharge_pattern": d.discharge_pattern,
+                 "direction_deg": d.direction_deg,
+                 "rotation_deg": d.rotation_deg,
+                 "face_width_m": d.face_width_m,
+                 "face_height_m": d.face_height_m,
+                 "neck_width_m": d.neck_width_m,
+                 "neck_height_m": d.neck_height_m,
                  "canonical_room_id": d.canonical_room_id or self.canonical_room_id,
                  "geometry_revision": (
                      d.geometry_revision if d.geometry_revision is not None
@@ -458,6 +472,14 @@ class Room:
                 blank_side_deg=(
                     None if df.get("blank_side_deg") is None
                     else int(df["blank_side_deg"])),
+                discharge_pattern=str(df.get("discharge_pattern") or (
+                    "3-way" if df.get("pattern") == "3-way" else "4-way")),
+                direction_deg=float(df.get("direction_deg", 0.0)),
+                rotation_deg=float(df.get("rotation_deg", 0.0)),
+                face_width_m=(None if df.get("face_width_m") is None else float(df["face_width_m"])),
+                face_height_m=(None if df.get("face_height_m") is None else float(df["face_height_m"])),
+                neck_width_m=(None if df.get("neck_width_m") is None else float(df["neck_width_m"])),
+                neck_height_m=(None if df.get("neck_height_m") is None else float(df["neck_height_m"])),
                 canonical_room_id=df.get(
                     "canonical_room_id", r.canonical_room_id),
                 geometry_revision=df.get(
@@ -1429,7 +1451,10 @@ class PlanView(QWidget):
             if not draw_supply_symbol(
                     p, pt, self.zoom, half_m,
                     d.blank_side_deg if is_3way else None,
-                    self.show_symbol_arrows):
+                    self.show_symbol_arrows,
+                    pattern=d.discharge_pattern,
+                    direction_deg=d.direction_deg,
+                    rotation_deg=d.rotation_deg):
                 p.setPen(QPen(QColor("#ffffff"), 1.5))
                 p.setBrush(QBrush(QColor("#f59e0b")))
                 p.drawRect(QRectF(pt.x() - 8, pt.y() - 8, 16, 16))
@@ -2836,6 +2861,13 @@ class RoomDesignerDialog(QDialog):
                     ),
                     "pattern": d.pattern,
                     "blank_side_deg": d.blank_side_deg,
+                    "discharge_pattern": d.discharge_pattern,
+                    "direction_deg": d.direction_deg,
+                    "rotation_deg": d.rotation_deg,
+                    "face_width_m": d.face_width_m,
+                    "face_height_m": d.face_height_m,
+                    "neck_width_m": d.neck_width_m,
+                    "neck_height_m": d.neck_height_m,
                     "canonical_room_id": d.canonical_room_id or self.room.canonical_room_id,
                     "geometry_revision": (
                         d.geometry_revision if d.geometry_revision is not None
