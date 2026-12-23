@@ -3149,7 +3149,9 @@ class RoomDesignerDialog(QDialog):
                 "ADPI: NOT CALCULATED — import measured or validated "
                 "occupied-zone temperature and velocity samples"
             )
-        if self._cfd_result_metadata.get("solver_converged"):
+        if assessment["adpi_status"] == "stale":
+            cfd_line = "CFD: STALE — room or HVAC layout changed; re-run CFD\\n"
+        elif self._cfd_result_metadata.get("solver_converged"):
             residuals = self._cfd_result_metadata.get("residuals", {})
             maximum_residual = max(residuals.values(), default=0.0)
             cfd_line = (
