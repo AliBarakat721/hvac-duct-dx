@@ -7,7 +7,6 @@ cannot be validated; it never fabricates field samples.
 from __future__ import annotations
 
 import csv
-import json
 import math
 import re
 import shutil
@@ -273,7 +272,7 @@ def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
         ("k", "[0 2 -2 0 0 0 0]", "0.01", "kqRWallFunction"),
         ("epsilon", "[0 2 -3 0 0 0 0]", "0.01", "epsilonWallFunction"),
         ("nut", "[0 2 -1 0 0 0 0]", "0", "nutkWallFunction"),
-        ("alphat", "[1 -1 -1 0 0 0 0]", "0", "compressible::alphatWallFunction"),
+        ("alphat", "[1 -1 -1 0 0 0 0]", "0", "alphatWallFunction"),
     ):
         field_boundaries = []
         for name, item, kind in patches:
@@ -291,7 +290,7 @@ def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
            "dimensions [0 1 -2 0 0 0 0]; value (0 0 -9.81);\n")
     _write(case / "constant" / "transportProperties", _foam_header("dictionary", "transportProperties") +
            "transportModel Newtonian; nu [0 2 -1 0 0 0 0] 1.5e-05; "
-           "beta [0 0 0 -1 0 0 0] 0.0033; TRef [0 0 0 1 0 0 0] "
+           "beta [0 0 0 -1 0 0 0] 0.0033; Pr 0.71; Prt 0.85; TRef [0 0 0 1 0 0 0] "
            f"{settings.room_control_temperature_c+273.15:.8g};\n")
     _write(case / "constant" / "turbulenceProperties", _foam_header("dictionary", "turbulenceProperties") +
            "simulationType RAS; RAS { model kEpsilon; turbulence on; "
@@ -317,7 +316,7 @@ def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
            "k { solver smoothSolver; smoother symGaussSeidel; tolerance 1e-7; relTol 0.1; } "
            "epsilon { solver smoothSolver; smoother symGaussSeidel; tolerance 1e-7; relTol 0.1; } "
            "p_rghFinal { $p_rgh; relTol 0; } UFinal { $U; relTol 0; } TFinal { $T; relTol 0; } } "
-           "PIMPLE { momentumPredictor yes; nNonOrthogonalCorrectors 0; } "
+           "SIMPLE { nNonOrthogonalCorrectors 0; consistent yes; } "
            "relaxationFactors { fields { p_rgh 0.3; } equations { U 0.7; T 0.7; } }\n")
 
 
