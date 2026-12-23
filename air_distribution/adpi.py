@@ -173,6 +173,7 @@ def uncalculated_air_distribution_assessment() -> dict[str, str]:
         "coverage_status": "not_calculated",
         "geometric_coverage_status": "not_calculated",
         "occupied_zone_velocity_status": "not_calculated",
+        "vertical_temperature_gradient_status": "not_calculated",
         "adpi_status": "not_calculated",
         "jet_interaction_status": "not_verified",
         "engineering_status": "PRELIMINARY",
