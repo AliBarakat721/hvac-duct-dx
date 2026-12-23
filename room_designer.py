@@ -79,6 +79,7 @@ from placement_engine import (
     validate_diffuser_layout,
 )
 from room_geometry import CLOSURE_TOLERANCE_M, RoomGeometry
+from air_distribution.adpi import uncalculated_air_distribution_assessment
 from hvac_icons import icons
 from symbols.qt_render import (
     component_local_bounds, draw_damper_symbol, draw_indoor_unit_symbol,
@@ -2086,6 +2087,15 @@ class RoomDesignerDialog(QDialog):
         btn_row.addWidget(self.btn_del_selected)
         ll.addLayout(btn_row)
 
+        air_box = QGroupBox("Air Distribution Assessment")
+        air_layout = QVBoxLayout(air_box)
+        self.lbl_air_distribution = QLabel()
+        self.lbl_air_distribution.setWordWrap(True)
+        self.lbl_air_distribution.setTextInteractionFlags(
+            Qt.TextSelectableByMouse)
+        air_layout.addWidget(self.lbl_air_distribution)
+        ll.addWidget(air_box)
+
         res_box = QGroupBox("Room & HVAC Metrics")
         res_l = QVBoxLayout(res_box)
         self.lbl_stats = QLabel()
@@ -2766,6 +2776,16 @@ class RoomDesignerDialog(QDialog):
             messages.append(
                 "Diffuser layout is stale or not fully verified; recalculate "
                 "or resolve the listed validation warnings.")
+        self.lbl_air_distribution.setText(
+            "Throw: preliminary screening only\n"
+            "Geometric coverage: NOT CALCULATED\n"
+            "Occupied-zone velocity: NOT CALCULATED\n"
+            "ADPI: NOT CALCULATED — requires measured or validated "
+            "occupied-zone temperature and velocity samples\n"
+            "Jet interaction: NOT VERIFIED\n"
+            "This assessment is not proof of thermal comfort or "
+            "ASHRAE Standard 55 compliance."
+        )
         self.lbl_warn.setText("\n".join(messages))
 
     def add_manual_wall(self):
@@ -2817,6 +2837,7 @@ class RoomDesignerDialog(QDialog):
             "selected_operating_point_signature": self.active_operating_point_signature,
             "air_distribution_screening": dict(
                 self.active_throw_calculation or self.room.air_distribution_screening),
+            "air_distribution_assessment": uncalculated_air_distribution_assessment(),
             "apply_blockers": list(apply_blockers),
             "diffusers": [
                 {
