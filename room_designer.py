@@ -3418,7 +3418,7 @@ class RoomDesignerDialog(QDialog):
         vertical_gradient = assessment.get(
             "vertical_temperature_gradient_max_k_per_m")
         if vertical_gradient is None:
-            vertical_gradient_line = "Vertical temperature gradient: NOT EVALUATED\\n"
+            vertical_gradient_line = "Vertical temperature gradient: NOT EVALUATED\n"
         else:
             gradient_status = "within" if vertical_gradient < 3.0 else "above"
             vertical_gradient_line = (
