@@ -873,3 +873,18 @@ def test_authoritative_cart_allocations_drive_diffuser_selection_and_supply_netw
         "TERM-SUP-A": pytest.approx(400.0),
         "TERM-SUP-B": pytest.approx(496.0),
     }
+
+
+def test_room_diffuser_integration_does_not_apply_an_implicit_pressure_cap():
+    _, ctx, room_a, _, allocations = _setup()
+
+    result = _run_room_diffuser_selection(
+        ctx,
+        allocations[0],
+        all_allocations=allocations,
+        room_required_airflow_cfm=380.0,
+        family="CCD-supply",
+    )
+
+    assert result.diffuser_result.selected
+    assert result.diffuser_result.candidate["pressure_assessment"]["mode"] == "unspecified"

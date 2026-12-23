@@ -53,7 +53,12 @@ class CADWorkspaceDialog(QDialog):
         layout.addWidget(self.import_button)
         layout.addWidget(self.adapter.viewer, 1)
         self.adapter.viewer.table.itemSelectionChanged.connect(self._update_selection_status)
-        self.selection_status = QLabel("No drawing loaded. Select room rows in the CADViewer table.")
+        room_table_model = self.adapter.viewer.table.model()
+        room_table_model.modelReset.connect(self._update_selection_status)
+        room_table_model.rowsInserted.connect(self._update_selection_status)
+        room_table_model.rowsRemoved.connect(self._update_selection_status)
+        self.selection_status = QLabel("No drawing loaded. Keep rooms in Detection Preview or select rows.")
+
         self.selection_status.setWordWrap(True)
         layout.addWidget(self.selection_status)
         self.buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
@@ -102,12 +107,25 @@ class CADWorkspaceDialog(QDialog):
 
     def _update_selection_status(self):
         rows = sorted({index.row() for index in self.adapter.viewer.table.selectedIndexes()})
+        if rows:
+            self.accept_button.setEnabled(True)
+            self.selection_status.setText(
+                f"{len(rows)} room(s) explicitly selected. These rows override the "
+                "Detection Preview Keep set. Review geometry, holes, and measurements."
+            )
+            return
+        kept_count = len(getattr(self.adapter.viewer, "rooms", ()) or ())
+        self.accept_button.setEnabled(bool(kept_count))
         self.selection_status.setText(
-            f"{len(rows)} room(s) selected. Review geometry, holes, and measurements in CADViewer."
-            if rows else "No rooms selected. Select one or more room rows before accepting."
+            f"{kept_count} room(s) currently retained in CADViewer. Rooms kept in "
+            "Detection Preview are ready to accept; select rows to limit the set."
+            if kept_count else
+            "No rooms retained. Run room detection and keep at least one candidate, "
+            "or create a room before accepting."
         )
 
     def accept_workspace(self):
+        self._update_selection_status()
         try:
             candidates = self.adapter.candidates()
         except ValueError as exc:

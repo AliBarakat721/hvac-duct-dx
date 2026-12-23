@@ -189,3 +189,27 @@ def test_unselected_diffuser_cannot_supply_network_airflow():
 
     with pytest.raises(ValueError, match="positive selected diffuser airflow"):
         calculate_integrated_network(_equipment(), terminals, _options())
+
+
+def test_typed_total_pressure_is_not_used_as_terminal_pressure_loss():
+    from duct_design.integration import _terminal_pressure_loss
+
+    total_pressure = NetworkTerminalInput(
+        "D-TOTAL", "G01", 30,
+        diffuser_selection={
+            "status": "selected",
+            "pressure_drop_inwg": 0.15,
+            "pressure_value_inwg": 0.15,
+            "pressure_value_basis": "total",
+        },
+    )
+    pressure_loss = NetworkTerminalInput(
+        "D-LOSS", "G01", 30,
+        diffuser_selection={
+            "status": "selected",
+            "pressure_value_inwg": 0.15,
+            "pressure_value_basis": "pressure_loss",
+        },
+    )
+    assert _terminal_pressure_loss(total_pressure) is None
+    assert _terminal_pressure_loss(pressure_loss) == pytest.approx(0.15)

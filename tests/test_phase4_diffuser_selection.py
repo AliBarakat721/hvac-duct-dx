@@ -350,7 +350,10 @@ def test_round_ccd_records_are_linked_to_selection_service_and_blocked():
     assert sample["an_ft2"] == 0.785
     assert sample["ak_ft2"] == 0.38
     assert sample["velocity_pressure_inwg"] == 0.007
-    assert sample["total_pressure_inwg"] == 0.026
+    # The source labels 0.026 in.w.g. as total pressure drop. Keep it in
+    # the catalog's pressure_loss basis; do not relabel it as total pressure.
+    assert sample["pressure_loss_inwg"] == 0.026
+    assert sample["total_pressure_inwg"] is None
     assert sample["throw_max_ft"] is None
     assert sample["nc_numeric"] is None
     assert sample["automatic_selection_approved"] is False
@@ -412,3 +415,209 @@ def test_interpolation_requires_explicit_approval_of_both_curve_endpoints(
 
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
     assert any(expected in reason for reason in result.rejection_reasons)
+
+
+def test_operating_curves_do_not_interpolate_across_variants():
+    """Different diffuser variants are separate performance curves."""
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="variant-curves", manufacturer="Vendor", version="1",
+        records=(
+            {
+                "model_id": "SCD-COMMON", "family": "supply",
+                "variant": "one_way", "neck_size": "10 in",
+                "airflow_cfm": 300, "total_pressure_inwg": 0.10,
+                "verification_status": "verified",
+                "automatic_selection_approved": True,
+                "family_engine_approved": True,
+            },
+            {
+                "model_id": "SCD-COMMON", "family": "supply",
+                "variant": "two_way", "neck_size": "10 in",
+                "airflow_cfm": 500, "total_pressure_inwg": 0.20,
+                "verification_status": "verified",
+                "automatic_selection_approved": True,
+                "family_engine_approved": True,
+            },
+        ),
+    ),))
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=500, catalog_id="variant-curves", family="supply",
+    ))
+
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("extrapolation is not allowed" in reason
+               for reason in result.rejection_reasons)
+
+
+def test_duplicate_airflow_points_in_one_curve_are_rejected_as_ambiguous():
+    point = {
+        "model_id": "DUPLICATE-CURVE", "family": "supply",
+        "neck_size": "10 in", "airflow_cfm": 400,
+        "total_pressure_inwg": 0.10,
+        "verification_status": "verified",
+        "automatic_selection_approved": True,
+        "family_engine_approved": True,
+    }
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="duplicate-points", manufacturer="Vendor", version="1",
+        records=(dict(point), dict(point, total_pressure_inwg=0.12)),
+    ),))
+    result = DiffuserSelectionService(registry).select(DiffuserSelectionRequest(
+        room_id="G01", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=500, catalog_id="duplicate-points", family="supply",
+    ))
+
+    assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("duplicate airflow operating points" in reason
+               for reason in result.rejection_reasons)
+
+
+
+def test_2026_catalog_selection_requires_live_source_and_independent_family_approval():
+    import sqlite3
+
+    from catalog.approval import CatalogApprovalLedger
+    from diffuser_selection.service import DiffuserCatalog, DiffuserCatalogRegistry
+
+    connection = sqlite3.connect(":memory:")
+    dataset = {"catalog_id": "al_andalosia_air_outlets_2026",
+               "operating_points": [{"flow": 400, "pressure": 0.12}]}
+    source_bytes = b"exact manufacturer source archive test fixture"
+    record = {
+        "model_id": "AND-TEST", "family": "square_scd1_scd2_supply",
+        "neck_size": "12 x 12", "airflow_cfm": 400,
+        "pressure_basis": "total_pressure", "total_pressure_inwg": 0.12,
+        "verification_status": "transcribed_pending_review",
+        "throw_label": "3-4-8",
+        "throw_profile_status": "owner_reviewed",
+        "throw_profile_points_ft": {"150.0": 3.0, "100.0": 4.0, "50.0": 8.0},
+        "throw_t150_ft": 3.0, "throw_t100_ft": 4.0, "throw_t50_ft": 8.0,
+        "throw_direction_factor_ranges": {
+            "1-way": {"min": 1.40, "max": 1.50},
+            "2-way-opposed": {"min": 1.20, "max": 1.30},
+            "2-way-corner": {"min": 1.20, "max": 1.30},
+            "3-way": {"min": 1.10, "max": 1.20},
+            "4-way": {"min": 1.00, "max": 1.00},
+        },
+        "automatic_selection_approved": False, "family_engine_approved": False,
+        "nc_numeric": None, "throw_max_ft": None,
+    }
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="al_andalosia_air_outlets_2026",
+        manufacturer="Al-Andalosia", version="2026-12-21",
+        records=(record,), enabled=False, source_revision="rev-A",
+        source_bytes=source_bytes, source_dataset=dataset,
+    ),))
+    service = DiffuserSelectionService(registry, approval_connection=connection)
+    request = DiffuserSelectionRequest(
+        room_id="ROOM-1", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=800,
+        catalog_id="al_andalosia_air_outlets_2026",
+        family="square_scd1_scd2_supply",
+    )
+
+    blocked = service.select(request)
+    assert blocked.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("source-bound supplier verification" in reason
+               for reason in blocked.rejection_reasons)
+
+    ledger = CatalogApprovalLedger(connection)
+    source = {
+        "catalog_id": "al_andalosia_air_outlets_2026",
+        "source_revision": "rev-A", "source_bytes": source_bytes,
+        "dataset": dataset,
+    }
+    ledger.register_source_revision(**source, actor="catalog-owner")
+    assert ledger.is_source_registered(
+        catalog_id=source["catalog_id"],
+        source_revision=source["source_revision"],
+        dataset=source["dataset"],
+        source_bytes=None,
+        expected_source_sha256=source["source_sha256"],
+    )
+    assert not ledger.is_source_registered(
+        catalog_id=source["catalog_id"],
+        source_revision=source["source_revision"],
+        dataset=source["dataset"],
+        source_bytes=None,
+        expected_source_sha256="0" * 64,
+    )
+
+    preliminary = service.select(request)
+    assert preliminary.status is DiffuserSelectionStatus.SELECTED
+    assert preliminary.candidate["verification_status"] == "owner_reviewed"
+    assert preliminary.candidate["source_verification_status"] == "transcribed_pending_review"
+    assert preliminary.candidate["approval_status"] == "PRELIMINARY"
+    assert preliminary.candidate["automatic_selection_approved"] is False
+    assert preliminary.candidate["family_engine_approved"] is False
+    assert any("preliminary use only" in warning for warning in preliminary.warnings)
+
+    ledger.record_supplier_verification(
+        **source, family="square_scd1_scd2_supply",
+        supplier_name="Al-Andalosia", supplier_reference="SUP-2026-01",
+        supplier_revision="Controlled Rev A", test_basis="Written manufacturer confirmation",
+        definitions_confirmed=("Total pressure definition",),
+        evidence_refs=("evidence/supplier-confirmation.pdf",),
+        actor="supplier-contact",
+    )
+    ledger.approve_family(
+        **source, family="square_scd1_scd2_supply",
+        approver="independent-hvac-reviewer",
+        rationale="Reviewed exact family data and source definitions.",
+        evidence_refs=("evidence/engineering-approval.pdf",),
+    )
+
+    selected = service.select(request)
+    assert selected.status is DiffuserSelectionStatus.SELECTED
+    assert selected.candidate["verification_status"] == "verified"
+    assert selected.candidate["automatic_selection_approved"] is True
+    assert selected.candidate["family_engine_approved"] is True
+    assert selected.candidate["pressure_drop_inwg"] == pytest.approx(0.12)
+    assert selected.candidate["pressure_value_basis"] == "total"
+    assert selected.candidate["pressure_value_inwg"] == pytest.approx(0.12)
+    assert selected.candidate["throw_profile_status"] == "owner_reviewed"
+    assert selected.candidate["throw_profile_points_ft"] == {
+        "150.0": 3.0, "100.0": 4.0, "50.0": 8.0,
+    }
+    assert selected.candidate["throw_basis_verified"] is False
+    connection.close()
+
+
+def test_scd12_throw_label_parser_preserves_owner_reviewed_velocity_order():
+    from diffuser_selection.service import _parse_owner_reviewed_scd12_throw
+
+    assert _parse_owner_reviewed_scd12_throw("3-4-8") == {
+        "150.0": 3.0, "100.0": 4.0, "50.0": 8.0,
+    }
+    assert _parse_owner_reviewed_scd12_throw("3-4") is None
+    assert _parse_owner_reviewed_scd12_throw("0-4-8") is None
+
+
+def test_scd3_throw_points_preserve_exact_terminal_velocity_units():
+    from diffuser_selection.service import _parse_scd3_throw_points
+
+    points = [
+        {"terminal_velocity_value": 0.25, "terminal_velocity_unit": "m/s",
+         "distance_value": 1.62, "distance_unit": "m"},
+        {"terminal_velocity_value": 0.10, "terminal_velocity_unit": "m/s",
+         "distance_value": 4.50, "distance_unit": "m"},
+    ]
+    assert _parse_scd3_throw_points(points) == {"0.25": 1.62, "0.10": 4.5}
+    assert _parse_scd3_throw_points([
+        {"terminal_velocity_value": 0.25, "terminal_velocity_unit": "m/s",
+         "distance_value": 1.62, "distance_unit": "m"},
+    ]) is None
+
+
+def test_diffuser_catalog_rejects_manifest_digest_that_does_not_match_source_bytes():
+    with pytest.raises(ValueError, match="does not match the exact source_bytes"):
+        DiffuserCatalog(
+            catalog_id="al_andalosia_air_outlets_2026",
+            manufacturer="Al-Andalosia",
+            version="mismatch",
+            records=(),
+            source_sha256="0" * 64,
+            source_bytes=b"actual source archive bytes",
+        )
+

@@ -296,3 +296,33 @@ def test_project_report_includes_room_level_staleness():
     assert report["status"] == "STALE"
     assert report["rooms"][room.room_id]["status"] == "STALE"
     assert "diffuser" in report["rooms"][room.room_id]["stale_kinds"]
+
+
+def test_current_p4_diffuser_result_snapshot_is_available_to_room_designer():
+    service, rooms = _service_with_rooms()
+    room_id = rooms[0].room_id
+    result = {
+        "status": "selected",
+        "family": "square_scd1_scd2_supply",
+        "candidate": {"family": "square_scd1_scd2_supply", "throw_profile_status": "owner_reviewed"},
+    }
+    service.record_dependency(
+        room_id, "diffuser", revision=1,
+        input_value={"airflow_cfm": 500}, result_value=result,
+    )
+    assert service.dependency_result(room_id, "diffuser") == result
+
+    service.invalidate_dependencies(
+        room_id, source="geometry", source_revision=2,
+        reason="Room geometry changed.",
+    )
+    assert service.dependency_result(room_id, "diffuser") is None
+    assert service.dependency_result(
+        room_id, "diffuser", require_current=False
+    ) == result
+
+    restored = ProjectRoomService()
+    restored.restore_dict(service.to_dict())
+    assert restored.dependency_result(
+        room_id, "diffuser", require_current=False
+    ) == result

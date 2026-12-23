@@ -297,3 +297,73 @@ def test_throw_screening_ui_labels_legacy_proxy_basis():
 def test_normal_compliant_layout_is_not_a_fallback():
     result = validate_diffuser_layout(_geometry(), [(ft_to_m(10), ft_to_m(10))])
     assert result.valid
+
+
+def test_p4_summary_displays_generic_air_distribution_screening_not_adpi():
+    from ui_shell import diffuser_summary_values
+
+    values = diffuser_summary_values("G01", {
+        "calculation_source": "P4",
+        "model": "CCD-6",
+        "size": "6 in",
+        "qty": 1,
+        "cfm_each": 60.0,
+        "p4_room_results": [
+            {
+                "diffuser_result": {
+                    "candidate": {
+                        "air_distribution_screening": {
+                            "status": "screened",
+                            "ao_basis": "neck",
+                            "throw_zone3_ft_by_terminal_velocity_fpm": {
+                                "50.0": 12.4,
+                            },
+                        },
+                    },
+                },
+            },
+        ],
+    })
+
+    assert "ASHRAE Zone 3" in values[12]
+    assert "50 fpm: 12.4 ft" in values[12]
+    assert "Ao=neck" in values[12]
+    assert "not ADPI" in values[12]
+    assert "physical layout" in values[13]
+
+
+def test_p4_summary_explains_unsupported_air_distribution_family():
+    from ui_shell import diffuser_summary_values
+
+    values = diffuser_summary_values("G03", {
+        "calculation_source": "P4",
+        "model": "AND-GI-SCD3",
+        "size": "150 x 150 mm",
+        "qty": 2,
+        "cfm_each": 120.0,
+        "p4_room_results": [
+            {
+                "diffuser_result": {
+                    "candidate": {
+                        "air_distribution_screening": {
+                            "status": "screened",
+                            "throw_zone3_ft_by_terminal_velocity_fpm": {"50.0": 10.0},
+                        },
+                    },
+                },
+            },
+            {
+                "diffuser_result": {
+                    "candidate": {
+                        "air_distribution_screening": {
+                            "status": "unsupported_generic_coefficient",
+                        },
+                    },
+                },
+            },
+        ],
+    })
+
+    assert "Partial ASHRAE screen" in values[12]
+    assert "1/2 rooms screened" in values[12]
+    assert "unsupported generic coefficient" in values[12]

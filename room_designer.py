@@ -87,7 +87,7 @@ from air_distribution.adpi_io import read_adpi_samples_csv
 from hvac_icons import icons
 from symbols.qt_render import (
     component_local_bounds, draw_damper_symbol, draw_indoor_unit_symbol,
-    draw_return_symbol, draw_supply_symbol, legacy_origin_offset,
+    draw_return_symbol, draw_round_supply_symbol, draw_supply_symbol, legacy_origin_offset,
 )
 
 gl_format = QSurfaceFormat()
@@ -172,6 +172,16 @@ class DiffuserPlacement:
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     pattern: str = ""
     blank_side_deg: int | None = None
+    discharge_pattern: str = "4-way"
+    direction_deg: float = 0.0
+    rotation_deg: float = 0.0
+    face_width_m: float | None = None
+    face_height_m: float | None = None
+    neck_width_m: float | None = None
+    neck_height_m: float | None = None
+    dimensions_basis: str = "nominal_size_proxy"
+    family_id: str = "square_scd1_scd2_supply"
+    throw_target_velocity_fpm: float = 50.0
     canonical_room_id: str | None = None
     geometry_revision: int | None = None
     stale: bool = False
@@ -179,6 +189,48 @@ class DiffuserPlacement:
     throw_basis: str = "legacy_unverified"
     diffuser_option_key: str = ""
     diffuser_operating_point_signature: str = ""
+
+    @property
+    def throw_m(self) -> float:
+        """Velocity-neutral throw distance; throw_target_velocity_fpm defines its basis."""
+        return float(self.throw_t50_m)
+
+    @throw_m.setter
+    def throw_m(self, value: float) -> None:
+        self.throw_t50_m = float(value)
+
+    def __post_init__(self):
+        legacy_pattern = str(self.pattern or "").strip().lower()
+        if self.discharge_pattern == "4-way" and legacy_pattern in {
+            "1-way", "2-way-opposed", "2-way-corner", "3-way"
+        }:
+            self.discharge_pattern = legacy_pattern
+        allowed = {"1-way", "2-way-opposed", "2-way-corner", "3-way", "4-way"}
+        self.discharge_pattern = str(self.discharge_pattern or "4-way").lower()
+        if self.discharge_pattern not in allowed:
+            raise ValueError(f"unsupported diffuser discharge pattern: {self.discharge_pattern!r}")
+        throw_distance = float(self.throw_t50_m)
+        if not math.isfinite(throw_distance) or throw_distance <= 0:
+            raise ValueError("diffuser throw distance must be finite and positive")
+        self.throw_t50_m = throw_distance
+        target_velocity = float(self.throw_target_velocity_fpm)
+        if not math.isfinite(target_velocity) or target_velocity <= 0:
+            raise ValueError("diffuser throw target velocity must be finite and positive")
+        self.throw_target_velocity_fpm = target_velocity
+        for field_name in ("direction_deg", "rotation_deg"):
+            value = float(getattr(self, field_name))
+            if not math.isfinite(value):
+                raise ValueError(f"diffuser {field_name} must be finite")
+            setattr(self, field_name, value % 360.0)
+        for field_name in ("face_width_m", "face_height_m", "neck_width_m", "neck_height_m"):
+            value = getattr(self, field_name)
+            if value is not None:
+                value = float(value)
+                if not math.isfinite(value) or value <= 0:
+                    raise ValueError(f"diffuser {field_name} must be finite and positive")
+                setattr(self, field_name, value)
+        if self.discharge_pattern == "3-way" and self.blank_side_deg is None:
+            self.blank_side_deg = 180
 
 
 @dataclass
@@ -368,12 +420,25 @@ class Room:
             ],
             "diffusers": [
                 {"id": d.id, "tag": d.tag, "x_m": d.x_m, "y_m": d.y_m,
-                 "throw_t50_m": d.throw_t50_m, "throw_50fpm_m": d.throw_t50_m,
+                 "throw_m": d.throw_m,
+                 "throw_t50_m": (d.throw_m if abs(d.throw_target_velocity_fpm - 50.0) < 1e-6 else None),
+                 "throw_50fpm_m": (d.throw_m if abs(d.throw_target_velocity_fpm - 50.0) < 1e-6 else None),
+                 "throw_target_velocity_fpm": d.throw_target_velocity_fpm,
                  "throw_basis": d.throw_basis,
                  "diffuser_option_key": d.diffuser_option_key,
                  "diffuser_operating_point_signature": d.diffuser_operating_point_signature,
                  "pattern": d.pattern,
                  "blank_side_deg": d.blank_side_deg,
+                 "discharge_pattern": d.discharge_pattern,
+                 "direction_deg": d.direction_deg,
+                 "rotation_deg": d.rotation_deg,
+                 "face_width_m": d.face_width_m,
+                 "face_height_m": d.face_height_m,
+                 "neck_width_m": d.neck_width_m,
+                 "neck_height_m": d.neck_height_m,
+                 "dimensions_basis": d.dimensions_basis,
+                 "family_id": d.family_id,
+                 "throw_target_velocity_fpm": d.throw_target_velocity_fpm,
                  "canonical_room_id": d.canonical_room_id or self.canonical_room_id,
                  "geometry_revision": (
                      d.geometry_revision if d.geometry_revision is not None
@@ -453,7 +518,9 @@ class Room:
                 tag=df.get("tag", f"D{index + 1}"),
                 x_m=float(df["x_m"]),
                 y_m=float(df["y_m"]),
-                throw_t50_m=float(df.get("throw_50fpm_m", df.get("throw_t50_m", 2.4))),
+                throw_t50_m=float(
+                    df.get("throw_m", df.get("throw_t50_m", df.get("throw_50fpm_m", 2.4)))
+                ),
                 throw_basis=str(df.get("throw_basis", "legacy_unverified")),
                 diffuser_option_key=str(df.get("diffuser_option_key") or ""),
                 diffuser_operating_point_signature=str(
@@ -463,6 +530,17 @@ class Room:
                 blank_side_deg=(
                     None if df.get("blank_side_deg") is None
                     else int(df["blank_side_deg"])),
+                discharge_pattern=str(df.get("discharge_pattern") or (
+                    "3-way" if df.get("pattern") == "3-way" else "4-way")),
+                direction_deg=float(df.get("direction_deg", 0.0)),
+                rotation_deg=float(df.get("rotation_deg", 0.0)),
+                face_width_m=(None if df.get("face_width_m") is None else float(df["face_width_m"])),
+                face_height_m=(None if df.get("face_height_m") is None else float(df["face_height_m"])),
+                neck_width_m=(None if df.get("neck_width_m") is None else float(df["neck_width_m"])),
+                neck_height_m=(None if df.get("neck_height_m") is None else float(df["neck_height_m"])),
+                dimensions_basis=str(df.get("dimensions_basis") or "nominal_size_proxy"),
+                family_id=str(df.get("family_id") or "square_scd1_scd2_supply"),
+                throw_target_velocity_fpm=float(df.get("throw_target_velocity_fpm", 50.0)),
                 canonical_room_id=df.get(
                     "canonical_room_id", r.canonical_room_id),
                 geometry_revision=df.get(
@@ -592,6 +670,16 @@ class PlanView(QWidget):
         self._drag_component_error = None
         self.last_component_placement_error = ""
         self.active_throw_m = None
+        self.active_family_id = "square_scd1_scd2_supply"
+        self.active_discharge_pattern = "4-way"
+        self.active_throw_target_velocity_fpm = 50.0
+        self.active_face_width_m = None
+        self.active_face_height_m = None
+        self.active_neck_width_m = None
+        self.active_neck_height_m = None
+        self.active_dimensions_basis = "nominal_size_proxy"
+        self.active_throw_base_t50_ft = None
+        self.active_throw_direction_factor_ranges = {}
         self.active_throw_basis = "legacy_unverified"
         self.active_option_key = ""
         self.active_operating_point_signature = ""
@@ -691,6 +779,80 @@ class PlanView(QWidget):
         if key == Qt.Key_R and self.selected_component:
             self.rotate_selected_component()
             return
+        if 0 <= self.selected_diffuser_idx < len(self.room.diffusers):
+            if key == Qt.Key_R:
+                diffuser = self.room.diffusers[self.selected_diffuser_idx]
+                diffuser.rotation_deg = (float(diffuser.rotation_deg) + 90.0) % 360.0
+                self._mark_diffuser_block_stale(diffuser, "Diffuser block rotation changed.")
+                return
+            pattern_keys = {
+                Qt.Key_1: ("1-way", None),
+                Qt.Key_2: ("2-way-opposed", None),
+                Qt.Key_3: ("3-way", 180),
+                Qt.Key_4: ("4-way", None),
+            }
+            if key in pattern_keys:
+                diffuser = self.room.diffusers[self.selected_diffuser_idx]
+                if diffuser.family_id == "round_ccd_supply":
+                    QToolTip.showText(
+                        self.mapToGlobal(self.rect().center()),
+                        "Round CCD is a fixed radial 360° discharge block; use R to rotate its CAD orientation.",
+                        self,
+                    )
+                    return
+                if diffuser.family_id == "square_scd3":
+                    QToolTip.showText(
+                        self.mapToGlobal(self.rect().center()),
+                        "SCD3 throw and discharge variant are tied to the selected catalog operating curve. Change the variant in Phase 4, then reselect it.",
+                        self,
+                    )
+                    return
+                if diffuser.family_id == "4scd":
+                    QToolTip.showText(
+                        self.mapToGlobal(self.rect().center()),
+                        "This generic ASHRAE coefficient is valid only for the explicit 4-way family; use R only for CAD rotation.",
+                        self,
+                    )
+                    return
+                pattern, default_blank = pattern_keys[key]
+                if diffuser.family_id == "square_scd1_scd2_supply":
+                    factor = dict(self.active_throw_direction_factor_ranges.get(pattern) or {})
+                    base_t50 = self.active_throw_base_t50_ft
+                    factor_max = factor.get("max")
+                    if base_t50 is None or factor_max is None:
+                        QToolTip.showText(
+                            self.mapToGlobal(self.rect().center()),
+                            "This SCD1/SCD2 operating point has no owner-reviewed factor for that pattern.",
+                            self,
+                        )
+                        return
+                    diffuser.throw_m = float(base_t50) * float(factor_max) * 0.3048
+                    diffuser.throw_basis = "owner_reviewed_preliminary"
+                    self.active_throw_m = diffuser.throw_m
+                    self.active_throw_calculation = {
+                        **dict(self.active_throw_calculation or {}),
+                        "status": "owner_reviewed_preliminary",
+                        "method": "owner_reviewed_SCD1_SCD2_catalog_throw",
+                        "throw_profile_status": "owner_reviewed",
+                        "verification_status": "not_manufacturer_verified",
+                        "base_throw_t50_ft": float(base_t50),
+                        "direction_factor_range": factor,
+                        "applied_direction_factor": float(factor_max),
+                        "discharge_pattern": pattern,
+                        "throw_m": diffuser.throw_m,
+                        "approval_status": "PRELIMINARY",
+                    }
+                diffuser.discharge_pattern = pattern
+                diffuser.pattern = pattern
+                self.active_discharge_pattern = pattern
+                if pattern == "3-way" and diffuser.blank_side_deg is None:
+                    diffuser.blank_side_deg = default_blank
+                elif pattern != "3-way":
+                    diffuser.blank_side_deg = None
+                self._mark_diffuser_block_stale(
+                    diffuser, f"Diffuser discharge pattern changed to {pattern}."
+                )
+                return
 
         if key in (Qt.Key_Delete, Qt.Key_Backspace) and self.selected_wall_idx >= 0:
             self.delete_selected_wall()
@@ -738,6 +900,16 @@ class PlanView(QWidget):
                     return
 
         super().keyPressEvent(event)
+
+    def _mark_diffuser_block_stale(self, diffuser, reason):
+        # Pattern/rotation edits are recalculated immediately. Keep the selected
+        # block current while invalidating any measured ADPI signature.
+        diffuser.stale = False
+        diffuser.stale_reason = None
+        self._revalidate_room_layout()
+        if self.on_change:
+            self.on_change()
+        self.update()
 
     def add_wall_with_exact_length(self, exact_len):
         if exact_len <= 0:
@@ -834,13 +1006,23 @@ class PlanView(QWidget):
                     or self.active_throw_m <= 0):
                 return LayoutValidationResult(
                     False, "throw_unavailable",
-                    "Select a diffuser with a verified T50 or supported ASHRAE Zone 3 throw before placing supply diffusers.")
+                    "Select a diffuser with an available source-based throw profile at its stated terminal velocity before placing supply diffusers.")
             tag = self.room.next_diffuser_tag()
             self.room.diffusers.append(
                 DiffuserPlacement(
                     tag, *candidate, self.active_throw_m,
                     throw_basis=self.active_throw_basis,
                     diffuser_option_key=self.active_option_key,
+                    family_id=self.active_family_id,
+                    throw_target_velocity_fpm=self.active_throw_target_velocity_fpm,
+                    face_width_m=self.active_face_width_m,
+                    face_height_m=self.active_face_height_m,
+                    neck_width_m=self.active_neck_width_m,
+                    neck_height_m=self.active_neck_height_m,
+                    dimensions_basis=self.active_dimensions_basis,
+                    pattern=self.active_discharge_pattern,
+                    discharge_pattern=self.active_discharge_pattern,
+                    blank_side_deg=(180 if self.active_discharge_pattern == "3-way" else None),
                     diffuser_operating_point_signature=(
                         self.active_operating_point_signature
                     ),
@@ -1100,6 +1282,7 @@ class PlanView(QWidget):
                         self._drag_invalid_reason = None
                         self._drag_diffuser_original_position = (d.x_m, d.y_m)
                         self.selected_diffuser_idx = i
+                        self.setFocus(Qt.MouseFocusReason)
                         self.setCursor(Qt.ClosedHandCursor)
                         self.update()
                         return
@@ -1423,18 +1606,49 @@ class PlanView(QWidget):
     def _draw_diffusers(self, p):
         for d in self.room.diffusers:
             pt = self.to_screen((d.x_m, d.y_m))
-            r_px = d.throw_t50_m * self.zoom
+            r_px = d.throw_m * self.zoom
 
             p.setPen(QPen(QColor(37, 99, 235, 120), 1.2, Qt.DashLine))
             p.setBrush(QBrush(QColor(37, 99, 235, 30)))
             p.drawEllipse(pt, r_px, r_px)
 
-            half_m = self.face_half_extent_m or 0.30
-            is_3way = d.pattern == "3-way" and d.blank_side_deg is not None
-            if not draw_supply_symbol(
-                    p, pt, self.zoom, half_m,
+            face_width_m = d.face_width_m or d.neck_width_m
+            face_height_m = d.face_height_m or d.neck_height_m
+            if face_width_m and face_height_m:
+                half_width_m = float(face_width_m) / 2.0
+                half_height_m = float(face_height_m) / 2.0
+                half_m = max(half_width_m, half_height_m)
+                rectangular_half_extent = (half_width_m, half_height_m)
+            else:
+                half_m = self.face_half_extent_m or 0.30
+                rectangular_half_extent = half_m
+            is_3way = d.discharge_pattern == "3-way" and d.blank_side_deg is not None
+            if d.family_id == "round_ccd_supply":
+                drawn = draw_round_supply_symbol(
+                    p, pt, self.zoom, half_m, self.show_symbol_arrows,
+                    d.rotation_deg,
+                )
+            else:
+                neck_half = None
+                if (
+                    d.neck_width_m and d.neck_height_m
+                    and face_width_m and face_height_m
+                    and (
+                        not math.isclose(d.neck_width_m, face_width_m, abs_tol=1e-6)
+                        or not math.isclose(d.neck_height_m, face_height_m, abs_tol=1e-6)
+                    )
+                ):
+                    neck_half = (d.neck_width_m / 2.0, d.neck_height_m / 2.0)
+                drawn = draw_supply_symbol(
+                    p, pt, self.zoom, rectangular_half_extent,
                     d.blank_side_deg if is_3way else None,
-                    self.show_symbol_arrows):
+                    self.show_symbol_arrows,
+                    pattern=d.discharge_pattern,
+                    direction_deg=d.direction_deg,
+                    rotation_deg=d.rotation_deg,
+                    neck_half_m=neck_half,
+                )
+            if not drawn:
                 p.setPen(QPen(QColor("#ffffff"), 1.5))
                 p.setBrush(QBrush(QColor("#f59e0b")))
                 p.drawRect(QRectF(pt.x() - 8, pt.y() - 8, 16, 16))
@@ -1922,6 +2136,7 @@ class RoomDesignerDialog(QDialog):
         if spec is None:
             self.active_spec = None
             self.active_throw_m = None
+            self.active_family_id = "square_scd1_scd2_supply"
             self.active_throw_basis = "legacy_unverified"
             self.active_option_key = ""
             self.active_operating_point_signature = ""
@@ -1931,6 +2146,16 @@ class RoomDesignerDialog(QDialog):
             self.room.engineering_status = "PRELIMINARY"
             if hasattr(self, "plan"):
                 self.plan.active_throw_m = None
+                self.plan.active_family_id = "square_scd1_scd2_supply"
+                self.plan.active_discharge_pattern = "4-way"
+                self.plan.active_throw_target_velocity_fpm = 50.0
+                self.plan.active_face_width_m = None
+                self.plan.active_face_height_m = None
+                self.plan.active_neck_width_m = None
+                self.plan.active_neck_height_m = None
+                self.plan.active_dimensions_basis = "nominal_size_proxy"
+                self.plan.active_throw_base_t50_ft = None
+                self.plan.active_throw_direction_factor_ranges = {}
                 self.plan.active_throw_basis = "legacy_unverified"
                 self.plan.active_option_key = ""
                 self.plan.active_operating_point_signature = ""
@@ -1944,6 +2169,7 @@ class RoomDesignerDialog(QDialog):
                 type(spec).__name__)
             self.active_spec = None
             self.active_throw_m = None
+            self.active_family_id = "square_scd1_scd2_supply"
             self.active_throw_basis = "legacy_unverified"
             self.active_option_key = ""
             self.active_operating_point_signature = ""
@@ -1953,6 +2179,11 @@ class RoomDesignerDialog(QDialog):
             self.room.engineering_status = "PRELIMINARY"
             if hasattr(self, "plan"):
                 self.plan.active_throw_m = None
+                self.plan.active_family_id = "square_scd1_scd2_supply"
+                self.plan.active_discharge_pattern = "4-way"
+                self.plan.active_throw_target_velocity_fpm = 50.0
+                self.plan.active_throw_base_t50_ft = None
+                self.plan.active_throw_direction_factor_ranges = {}
                 self.plan.active_throw_basis = "legacy_unverified"
                 self.plan.active_option_key = ""
                 self.plan.active_operating_point_signature = ""
@@ -1964,6 +2195,22 @@ class RoomDesignerDialog(QDialog):
         decision = resolve_room_designer_throw(
             spec, mounting_height_m=float(self.room.height))
         self.active_spec = spec
+        family_text = " ".join(
+            str(getattr(spec, name, "") or "")
+            for name in ("family_id", "family", "model_id", "model", "kind")
+        ).strip().lower()
+        if "round_ccd" in family_text or (
+            "round" in family_text and "return" not in family_text
+        ) or ("ccd" in family_text and "square" not in family_text):
+            self.active_family_id = "round_ccd_supply"
+        elif "square_scd3" in family_text or "3scd" in family_text:
+            self.active_family_id = "square_scd3"
+        elif "square_scd1_scd2_return" in family_text:
+            self.active_family_id = "square_scd1_scd2_return"
+        elif "4scd" in family_text or "square_scd4" in family_text:
+            self.active_family_id = "4scd"
+        else:
+            self.active_family_id = "square_scd1_scd2_supply"
         self.active_throw_m = decision.throw_m
         self.active_throw_calculation = {
             "status": decision.status,
@@ -1977,9 +2224,21 @@ class RoomDesignerDialog(QDialog):
             decision.metadata.get("method") or decision.status
         )
         if self.active_throw_m is not None:
+            base_throw_ft = getattr(spec, "base_throw_t50_ft", None)
+            base_throw_m = (
+                float(base_throw_ft) * 0.3048
+                if self.active_family_id == "square_scd1_scd2_supply"
+                and base_throw_ft is not None
+                else float(self.active_throw_m)
+            )
+            target_velocity_fpm = float(
+                decision.metadata.get("target_velocity_fpm", 50.0)
+            )
             self.active_operating_point_signature = (
                 f"{self.active_option_key}|CFM={float(spec.cfm_per_unit):.6f}"
-                f"|THROW={float(self.active_throw_m):.6f}"
+                f"|BASE_THROW={base_throw_m:.6f}"
+                f"|TARGET_VELOCITY_FPM={target_velocity_fpm:.6f}"
+                f"|FAMILY={self.active_family_id}"
                 f"|BASIS={self.active_throw_basis}"
                 f"|HEIGHT={float(self.room.height):.6f}"
             )
@@ -2004,9 +2263,63 @@ class RoomDesignerDialog(QDialog):
                 self.layout_stale = True
         self.room.air_distribution_screening = dict(self.active_throw_calculation)
         self.room.engineering_status = "PRELIMINARY"
+        from diffuser_calculator import diffuser_nominal_dimensions_m
         self.face_half_extent_m = diffuser_face_half_extent_m(spec)
+        try:
+            nominal_width_m, nominal_height_m = diffuser_nominal_dimensions_m(spec)
+        except (TypeError, ValueError):
+            nominal_width_m = nominal_height_m = None
+        supplied_face_width = getattr(spec, "face_width_m", None)
+        supplied_face_height = getattr(spec, "face_height_m", None)
+        face_dimensions_verified = (
+            getattr(spec, "face_dimensions_verified", False) is True
+            and supplied_face_width is not None
+            and supplied_face_height is not None
+        )
+        active_face_width = (
+            float(supplied_face_width) if face_dimensions_verified else nominal_width_m
+        )
+        active_face_height = (
+            float(supplied_face_height) if face_dimensions_verified else nominal_height_m
+        )
+        active_neck_width = getattr(spec, "neck_width_m", None) or nominal_width_m
+        active_neck_height = getattr(spec, "neck_height_m", None) or nominal_height_m
+        dimensions_basis = (
+            "manufacturer_face_dimensions"
+            if face_dimensions_verified else "nominal_size_proxy"
+        )
+        source_evidence = dict(getattr(spec, "source", {}) or {})
+        selection_approved = (
+            source_evidence.get("approval_status") == "ENGINEERING_APPROVED"
+            or (
+                getattr(spec, "automatic_selection_approved", False) is True
+                and getattr(spec, "family_engine_approved", False) is True
+            )
+        )
+        self.room.engineering_status = (
+            "VERIFIED"
+            if decision.status == "manufacturer_verified"
+            and face_dimensions_verified and selection_approved
+            else "PRELIMINARY"
+        )
         if hasattr(self, "plan"):
+            self.plan.active_face_width_m = active_face_width
+            self.plan.active_face_height_m = active_face_height
+            self.plan.active_neck_width_m = active_neck_width
+            self.plan.active_neck_height_m = active_neck_height
+            self.plan.active_dimensions_basis = dimensions_basis
             self.plan.active_throw_m = self.active_throw_m
+            self.plan.active_family_id = self.active_family_id
+            self.plan.active_discharge_pattern = str(
+                getattr(spec, "discharge_pattern", "4-way") or "4-way"
+            )
+            self.plan.active_throw_target_velocity_fpm = float(
+                decision.metadata.get("target_velocity_fpm", 50.0)
+            )
+            self.plan.active_throw_base_t50_ft = getattr(spec, "base_throw_t50_ft", None)
+            self.plan.active_throw_direction_factor_ranges = dict(
+                getattr(spec, "throw_direction_factor_ranges", {}) or {}
+            )
             self.plan.active_throw_basis = self.active_throw_basis
             self.plan.active_option_key = self.active_option_key
             self.plan.active_operating_point_signature = (
@@ -2048,6 +2361,10 @@ class RoomDesignerDialog(QDialog):
         tb = QToolBar("Drafting Tools")
         self.btn_draw = QPushButton("✏️ Draw Wall")
         self.btn_select = QPushButton("✋ Select / Edit")
+        self.btn_select.setToolTip(
+            "Select a diffuser, then press 1/2/3/4 to change its discharge pattern; "
+            "press R to rotate it 90°. Right-click deletes the selected diffuser."
+        )
         self.btn_pick_close = QPushButton("🔒 Close to Point")
         self.btn_del_wall = QPushButton("🗑️ Delete Wall (Del)")
         self.btn_door = QPushButton("🚪 Place Door")
@@ -2314,7 +2631,8 @@ class RoomDesignerDialog(QDialog):
         active_throw = float(self.active_throw_m)
         placement = place_diffusers_in_geometry(
             self.room.geometry, n_target, min_wall_clearance_m=0.30,
-            min_spacing_m=0.60, throw_t50_m=active_throw,
+            min_spacing_m=0.60, throw_m=active_throw,
+            throw_target_velocity_fpm=self.active_throw_target_velocity_fpm,
             face_half_extent_m=self.face_half_extent_m or 0.0)
         if not placement.success:
             if not self.room.diffusers:
@@ -2404,7 +2722,8 @@ class RoomDesignerDialog(QDialog):
             min_wall_clearance_m=DEFAULT_WALL_CLEARANCE_M,
             min_spacing_m=DEFAULT_MIN_SPACING_M,
             face_half_extent_m=return_face_half_extent_m(size_in),
-            supply_throw_t50_m=self.active_throw_m)
+            supply_throw_m=self.active_throw_m,
+            supply_throw_target_velocity_fpm=self.active_throw_target_velocity_fpm)
         if not result.success:
             preserve_previous_as_stale(
                 "Return diffuser re-placement failed: " + "; ".join(result.errors))
@@ -2510,6 +2829,7 @@ class RoomDesignerDialog(QDialog):
         for index, (diffuser, orient) in enumerate(zip(
                 self.room.diffusers, orientations, strict=True)):
             diffuser.pattern = orient.pattern
+            diffuser.discharge_pattern = orient.pattern
             diffuser.blank_side_deg = orient.blank_side_deg
             self.pattern_warnings.extend(
                 w.replace(f"D{index + 1}:", f"{diffuser.tag}:", 1)
@@ -2808,8 +3128,11 @@ class RoomDesignerDialog(QDialog):
             repr(self.active_throw_calculation),
             tuple(
                 (
-                    item.id, item.x_m, item.y_m, item.throw_t50_m,
-                    item.pattern, item.blank_side_deg, item.stale,
+                    item.id, item.x_m, item.y_m, item.throw_m,
+                    item.throw_target_velocity_fpm, item.pattern, item.discharge_pattern, item.direction_deg,
+                    item.rotation_deg, item.family_id, item.blank_side_deg,
+                    item.face_width_m, item.face_height_m,
+                    item.neck_width_m, item.neck_height_m, item.stale,
                     item.throw_basis, item.diffuser_option_key,
                     item.diffuser_operating_point_signature,
                     item.geometry_revision,
@@ -2965,16 +3288,62 @@ class RoomDesignerDialog(QDialog):
             messages.append(
                 "Engineering status: PRELIMINARY — this layout is not an engineering approval."
             )
+        if getattr(self.plan, "active_dimensions_basis", "nominal_size_proxy") == "nominal_size_proxy":
+            messages.append(
+                "Block dimensions: nominal catalog size is used as a schematic footprint; "
+                "separate manufacturer face dimensions are not published/verified. "
+                "Engineering approval remains blocked."
+            )
         screening = self.active_throw_calculation
         if screening.get("method"):
             messages.append(
                 "Throw screening: "
                 f"{screening.get('method')} | "
-                f"Kc3={screening.get('kc3', 'manufacturer basis')} | "
-                f"Ao={screening.get('ao_m2', '—')} m² "
+                + (
+                    f"Kc3={screening.get('kc3')} | "
+                    if screening.get("kc3") is not None else ""
+                )
+                + f"Ao={screening.get('ao_m2', '—')} m² "
                 f"({screening.get('ao_basis', '—')}) | "
-                f"50 fpm Throw={screening.get('throw_m', '—')} m."
+                f"{float(screening.get('target_velocity_fpm', 50.0)):.2f} fpm Throw="
+                f"{screening.get('throw_m', self.active_throw_m)} m."
             )
+        if screening.get("throw_profile_status") == "owner_reviewed":
+            factor = screening.get("direction_factor_range") or {}
+            source = screening.get("source") or {}
+            messages.append(
+                "Throw evidence: OWNER REVIEWED — preliminary distribution only; "
+                "not manufacturer-verified and not an engineering approval."
+            )
+            if factor:
+                messages.append(
+                    "Discharge factor range: "
+                    f"{factor.get('min')}–{factor.get('max')} "
+                    f"(applied conservative upper bound {screening.get('applied_direction_factor')})."
+                )
+            if source:
+                messages.append(
+                    "Catalog authority: "
+                    f"{source.get('approval_status', 'NOT_VERIFIED')} | "
+                    f"selection={source.get('selection_authority', 'not_verified')} | "
+                    f"source verification={source.get('source_verification_status', '—')}."
+                )
+                messages.append(
+                    "Throw source: "
+                    f"{source.get('source_pdf', '—')} | PDF page "
+                    f"{source.get('source_pdf_page', '—')} | "
+                    f"{source.get('source_table_id', '—')} / "
+                    f"{source.get('source_row_id', '—')}."
+                )
+        elif screening.get("verification_status") == "generic_standard_reference_not_product_verified":
+            messages.append(
+                "Throw evidence: GENERIC ASHRAE ESTIMATE — preliminary only; "
+                "not manufacturer product verification."
+            )
+        elif screening.get("verification_status") == "verified":
+            messages.append("Throw evidence: MANUFACTURER VERIFIED for the recorded operating point.")
+        elif screening:
+            messages.append("Throw evidence: NOT VERIFIED — engineering approval is blocked.")
         messages.extend(self.pattern_warnings)
         messages.extend(self.return_warnings)
         messages.extend(self._return_layout_validation_errors())
@@ -3083,9 +3452,18 @@ class RoomDesignerDialog(QDialog):
                     "y_m": d.y_m,
                     "x_ft": m_to_ft(d.x_m),
                     "y_ft": m_to_ft(d.y_m),
-                    "throw_t50_m": d.throw_t50_m,
-                    "throw_50fpm_m": d.throw_t50_m,
-                    "throw_t50_ft": m_to_ft(d.throw_t50_m),
+                    "throw_m": d.throw_m,
+                    "throw_distance_ft": m_to_ft(d.throw_m),
+                    "throw_t50_m": (
+                        d.throw_m if abs(d.throw_target_velocity_fpm - 50.0) < 1e-6 else None
+                    ),
+                    "throw_50fpm_m": (
+                        d.throw_m if abs(d.throw_target_velocity_fpm - 50.0) < 1e-6 else None
+                    ),
+                    "throw_t50_ft": (
+                        m_to_ft(d.throw_m)
+                        if abs(d.throw_target_velocity_fpm - 50.0) < 1e-6 else None
+                    ),
                     "throw_basis": d.throw_basis,
                     "diffuser_option_key": d.diffuser_option_key,
                     "diffuser_operating_point_signature": (
@@ -3093,6 +3471,16 @@ class RoomDesignerDialog(QDialog):
                     ),
                     "pattern": d.pattern,
                     "blank_side_deg": d.blank_side_deg,
+                    "discharge_pattern": d.discharge_pattern,
+                    "direction_deg": d.direction_deg,
+                    "rotation_deg": d.rotation_deg,
+                    "face_width_m": d.face_width_m,
+                    "face_height_m": d.face_height_m,
+                    "neck_width_m": d.neck_width_m,
+                    "neck_height_m": d.neck_height_m,
+                    "family_id": d.family_id,
+                    "throw_target_velocity_fpm": d.throw_target_velocity_fpm,
+                    "dimensions_basis": d.dimensions_basis,
                     "canonical_room_id": d.canonical_room_id or self.room.canonical_room_id,
                     "geometry_revision": (
                         d.geometry_revision if d.geometry_revision is not None

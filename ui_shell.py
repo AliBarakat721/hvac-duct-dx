@@ -216,6 +216,65 @@ def diffuser_summary_values(name, selection):
             f"No feasible layout ({selection.get('status', 'unknown')})",
         ]
     if selection.get("calculation_source") == "P4":
+        room_results = selection.get("p4_room_results") or ()
+        screenings = []
+        for room_result in room_results:
+            diffuser_result = room_result.get("diffuser_result") or {}
+            candidate = diffuser_result.get("candidate") or {}
+            screen = candidate.get("air_distribution_screening") or {}
+            if screen:
+                screenings.append(screen)
+        if not screenings:
+            candidate = selection.get("candidate") or {}
+            screening = (
+                selection.get("air_distribution_screening")
+                or candidate.get("air_distribution_screening")
+                or {}
+            )
+            if screening:
+                screenings = [screening]
+        screened = [item for item in screenings if item.get("status") == "screened"]
+        if screenings and len(screened) == len(screenings):
+            t50_values = []
+            for item in screened:
+                throws = item.get("throw_zone3_ft_by_terminal_velocity_fpm") or {}
+                value = throws.get("50.0", throws.get("50"))
+                if isinstance(value, (int, float)):
+                    t50_values.append(float(value))
+            if t50_values:
+                throw_text = (
+                    f"T50 at 50 fpm: {min(t50_values):.1f}–{max(t50_values):.1f} ft"
+                    if len(t50_values) > 1
+                    else f"T50 at 50 fpm: {t50_values[0]:.1f} ft"
+                )
+            else:
+                throw_text = "Zone 3 screened"
+            ao_bases = sorted({
+                str(item.get("ao_basis") or "unverified") for item in screened
+            })
+            ao_text = ao_bases[0] if len(ao_bases) == 1 else "mixed/unverified"
+            screening_label = (
+                f"ASHRAE Zone 3 · {len(screened)}/{len(screenings)} rooms · {throw_text} "
+                f"· Ao={ao_text} (generic; not ADPI)"
+            )
+        elif screened:
+            other_statuses = sorted({
+                str(item.get("status") or "unavailable")
+                for item in screenings if item.get("status") != "screened"
+            })
+            screening_label = (
+                f"Partial ASHRAE screen · {len(screened)}/{len(screenings)} rooms screened; "
+                + ", ".join(status.replace("_", " ") for status in other_statuses)
+            )
+        else:
+            statuses = sorted({
+                str(item.get("status") or "not_screened") for item in screenings
+            })
+            screening_label = (
+                "ASHRAE screen: " + (", ".join(status.replace("_", " ") for status in statuses)
+                                      if statuses else "not screened")
+                + " (no coefficient/inputs assumed)"
+            )
         return [
             name,
             selection.get("model", "P4 selection"),
@@ -224,8 +283,8 @@ def diffuser_summary_values(name, selection):
             str(selection.get("qty", "—")),
             f"{selection.get('cfm_each', 0):,.0f}",
             "—", "—", "—", "—", "—", "Unverified",
-            "Not screened by P4",
-            "P4 catalogue only - layout review required",
+            screening_label,
+            "P4 catalogue selection · physical layout / coverage review required",
         ]
     delta_t = selection.get("delta_t_f")
     is_p4 = selection.get("calculation_source") == "P4"

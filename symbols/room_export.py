@@ -9,7 +9,7 @@ import ezdxf
 
 from room_geometry import RoomGeometry
 
-from . import return_4way, supply_4way
+from . import return_4way, round_ccd, supply_4way
 from .dxf_render import insert, write_block
 from . import damper, indoor_unit
 from .primitives import centered
@@ -125,13 +125,74 @@ def _write_walls_and_openings(msp, data, geometry):
 
 
 def _supply_block_name(diffuser, half_m):
-    face_mm = max(1, round(2.0 * half_m * 1000))
-    pattern = str(_value(diffuser, "pattern", "") or "").lower()
+    if isinstance(half_m, (tuple, list)) and len(half_m) == 2:
+        half_width_m, half_height_m = float(half_m[0]), float(half_m[1])
+    else:
+        half_width_m = half_height_m = float(half_m)
+    face_width_mm = max(1, round(2.0 * half_width_m * 1000))
+    face_height_mm = max(1, round(2.0 * half_height_m * 1000))
+    is_rectangular = face_width_mm != face_height_mm
+    face_mm = max(face_width_mm, face_height_mm)
+    neck_width = _value(diffuser, "neck_width_m")
+    neck_height = _value(diffuser, "neck_height_m")
+    neck_half_m = None
+    neck_width_mm = neck_height_mm = None
+    if neck_width is not None or neck_height is not None:
+        neck_width_m = _finite(neck_width if neck_width is not None else neck_height, "diffuser neck width")
+        neck_height_m = _finite(neck_height if neck_height is not None else neck_width, "diffuser neck height")
+        neck_width_mm = max(1, round(neck_width_m * 1000))
+        neck_height_mm = max(1, round(neck_height_m * 1000))
+        if (
+            neck_width_mm != face_width_mm
+            or neck_height_mm != face_height_mm
+        ):
+            neck_half_m = (neck_width_m / 2.0, neck_height_m / 2.0)
+    has_distinct_neck = neck_half_m is not None
+    family_id = str(_value(diffuser, "family_id", "") or "").strip().lower()
+    if family_id == "round_ccd_supply" or family_id.startswith("round_ccd_"):
+        if is_rectangular:
+            raise ValueError("Round CCD blocks require equal face width and height.")
+        return f"CCD360_{face_mm}", round_ccd.build(half_width_m)
+    pattern = str(_value(diffuser, "discharge_pattern", "") or "").lower()
+    legacy_pattern = str(_value(diffuser, "pattern", "") or "").lower()
     blank = _value(diffuser, "blank_side_deg")
-    if pattern == "3-way" and blank is not None:
-        blank_deg = round(_finite(blank, "blank side angle")) % 360
+    direction = round(_finite(_value(diffuser, "direction_deg", 0.0), "diffuser direction")) % 360
+    if not pattern or (
+        pattern == "4-way" and legacy_pattern == "3-way" and blank is not None
+    ):
+        pattern = "3-way" if legacy_pattern == "3-way" and blank is not None else "4-way"
+    blank_deg = None if blank is None else round(_finite(blank, "blank side angle")) % 360
+    rotation = round(_finite(_value(diffuser, "rotation_deg", 0.0), "diffuser rotation")) % 360
+
+    # Preserve the established block names for unchanged legacy 3/4-way files.
+    if pattern == "3-way" and blank_deg is not None and direction == 0 and not is_rectangular and not has_distinct_neck:
         return f"SCD3_{face_mm}_{blank_deg}", supply_4way.build(half_m, blank_deg)
-    return f"SCD4_{face_mm}", supply_4way.build(half_m)
+    if pattern == "4-way" and direction == 0 and not is_rectangular and not has_distinct_neck:
+        return f"SCD4_{face_mm}", supply_4way.build(half_m)
+
+    pattern_code = {
+        "1-way": "1W", "2-way-opposed": "2O",
+        "2-way-corner": "2C", "3-way": "3W", "4-way": "4W",
+    }.get(pattern)
+    if pattern_code is None:
+        raise ValueError(f"Unsupported diffuser discharge pattern: {pattern!r}")
+    blank_key = 9999 if blank_deg is None else blank_deg
+    if is_rectangular:
+        size_token = f"SCDPR_{face_width_mm}x{face_height_mm}"
+    elif has_distinct_neck:
+        size_token = f"SCDPN_{face_mm}"
+    else:
+        size_token = f"SCDP_{face_mm}"
+    neck_token = (
+        f"_N{neck_width_mm}x{neck_height_mm}"
+        if has_distinct_neck else ""
+    )
+    name = f"{size_token}{neck_token}_{pattern_code}_{direction}_{blank_key}"
+    primitives = supply_4way.build(
+        (half_width_m, half_height_m), blank_side_deg=blank_deg,
+        pattern=pattern, direction_deg=direction, neck_half_m=neck_half_m,
+    )
+    return name, primitives
 
 
 def _return_block_name(return_item):
@@ -179,15 +240,24 @@ def export_room_dxf(path: str | Path, room, *, face_half_extent_m: float | None 
     _write_walls_and_openings(msp, data, geometry)
 
     for diffuser in data.get("diffusers", []) or []:
-        half_m = _finite(_value(diffuser, "face_half_extent_m", default_half),
-                         "diffuser face half extent")
-        if half_m <= 0:
-            half_m = default_half
+        face_width = _value(diffuser, "face_width_m")
+        face_height = _value(diffuser, "face_height_m")
+        if face_width is not None or face_height is not None:
+            width = _finite(face_width if face_width is not None else face_height, "diffuser face width")
+            height = _finite(face_height if face_height is not None else face_width, "diffuser face height")
+            half_m = (width / 2.0, height / 2.0)
+        else:
+            half_extent = _finite(_value(diffuser, "face_half_extent_m", default_half),
+                                  "diffuser face half extent")
+            half_m = (half_extent, half_extent)
+        if min(half_m) <= 0:
+            half_m = (default_half, default_half)
         name, primitives = _supply_block_name(diffuser, half_m)
         write_block(doc, name, primitives)
         x = _finite(_value(diffuser, "x_m"), "diffuser x")
         y = _finite(_value(diffuser, "y_m"), "diffuser y")
-        insert(msp, name, x, y)
+        rotation = _finite(_value(diffuser, "rotation_deg", 0.0), "diffuser rotation")
+        insert(msp, name, x, y, rotation)
 
     for return_item in data.get("returns", []) or []:
         name, primitives = _return_block_name(return_item)

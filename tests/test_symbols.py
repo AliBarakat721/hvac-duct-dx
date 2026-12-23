@@ -102,6 +102,54 @@ def test_qt_offscreen():
     painter = QPainter(img)
     assert draw_supply_symbol(painter, QPointF(90, 150), 200, 0.3, None, True)
     assert draw_supply_symbol(painter, QPointF(210, 150), 200, 0.3, 180, True)
+    assert draw_supply_symbol(
+        painter, QPointF(330, 150), 200, (0.30, 0.15), None, True,
+        pattern="4-way",
+    )
     assert not draw_return_symbol(painter, QPointF(10, 10), 10, 0.3)
     painter.end()
     assert not img.isNull()
+
+
+def test_parametric_supply_patterns_create_exact_directional_arrow_counts():
+    for pattern, expected in (
+        ("1-way", 1),
+        ("2-way-opposed", 2),
+        ("2-way-corner", 2),
+        ("3-way", 3),
+        ("4-way", 4),
+    ):
+        blank = 180 if pattern == "3-way" else None
+        primitives = supply_4way.build(
+            0.30, blank_side_deg=blank, pattern=pattern, direction_deg=45,
+        )
+        assert sum(p.layer == "SUPPLY_ARROWS" for p in primitives) == expected
+
+
+def test_parametric_supply_pattern_requires_explicit_three_way_blank_side():
+    import pytest
+
+    with pytest.raises(ValueError, match="explicit blank-side"):
+        supply_4way.build(0.30, pattern="3-way")
+
+
+def test_parametric_dxf_block_names_reconstruct_pattern_and_direction():
+    from symbols.block_catalog import symbol_primitives_for_block_name
+
+    for code, expected in (("1W", 1), ("2O", 2), ("2C", 2), ("3W", 3), ("4W", 4)):
+        name = f"SCDP_600_{code}_45_{180 if code == '3W' else 9999}"
+        primitives = symbol_primitives_for_block_name(name)
+        assert primitives is not None
+        assert sum(p.layer == "SUPPLY_ARROWS" for p in primitives) == expected
+
+
+def test_round_ccd_symbol_is_radial_and_reconstructable():
+    from symbols import round_ccd
+    from symbols.block_catalog import symbol_primitives_for_block_name
+
+    primitives = round_ccd.build(0.30)
+    assert sum(p.layer == "SUPPLY_ARROWS" for p in primitives) == 16
+    assert sum(p.kind == "circle" for p in primitives) == 4
+    restored = symbol_primitives_for_block_name("CCD360_600")
+    assert restored is not None
+    assert sum(p.layer == "SUPPLY_ARROWS" for p in restored) == 16

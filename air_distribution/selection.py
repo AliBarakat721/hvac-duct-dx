@@ -15,7 +15,10 @@ from .engine import JetFamily, calculate_throw
 
 
 _FAMILY_MAP = {
+    # Legacy normalized name and the current Al-Andalosia 2026 canonical
+    # family both describe a round ceiling diffuser with radial discharge.
     "ccd-supply": JetFamily.CCD_RADIAL,
+    "round_ccd_supply": JetFamily.CCD_RADIAL,
     "4scd": JetFamily.FOUR_WAY_CEILING,
 }
 
@@ -24,7 +27,7 @@ def _neck_area_m2(family: str, neck_size: str) -> float | None:
     values = [float(value) for value in re.findall(r"\d+(?:\.\d+)?", neck_size)]
     if not values:
         return None
-    if family == "ccd-supply":
+    if family in {"ccd-supply", "round_ccd_supply"}:
         diameter_m = values[0] * 0.0254
         return math.pi * diameter_m ** 2 / 4.0
     if family == "4scd":
@@ -157,9 +160,18 @@ def evaluate_selected_diffuser_screening(
             )
     else:
         result["catalog_height_airflow_status"] = height_limit.get("status")
-    if family == "3scd":
+    unsupported_square_families = {
+        "3scd",
+        "square_scd1_scd2_supply",
+        "square_scd1_scd2_return",
+        "square_scd3",
+    }
+    if family in unsupported_square_families:
         result["status"] = "unsupported_generic_coefficient"
-        warnings.append("No generic ASHRAE Kc3 is published here for the three-way ceiling pattern.")
+        warnings.append(
+            "No validated generic ASHRAE Kc3 mapping is available for this "
+            "catalog family/variant; no coefficient is inferred."
+        )
         return result
     jet_family = _FAMILY_MAP.get(family)
     if jet_family is None:

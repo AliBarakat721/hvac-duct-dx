@@ -69,3 +69,36 @@ def test_accept_selected_reenables_after_candidate_is_checked_again(qapp):
         assert dialog.accept_btn.isEnabled()
     finally:
         dialog.close()
+
+
+def test_accept_selected_button_accepts_only_the_highlighted_room(qapp):
+    dialog = _dialog(qapp)
+    try:
+        # Both Keep checkboxes remain checked. Selecting one room row must
+        # narrow the acceptance set to that room, not silently accept both.
+        dialog.table.selectRow(1)
+        qapp.processEvents()
+
+        assert dialog.accept_btn.isEnabled()
+        assert [room.name for room in dialog.accepted_rooms()] == ["Room B"]
+
+        QTest.mouseClick(dialog.accept_btn, Qt.LeftButton)
+        qapp.processEvents()
+
+        assert dialog.result() == QDialog.Accepted
+        assert [room.name for room in dialog.accepted_rooms()] == ["Room B"]
+    finally:
+        dialog.close()
+
+
+def test_selected_row_cannot_override_an_unchecked_keep_box(qapp):
+    dialog = _dialog(qapp)
+    try:
+        dialog.table.item(1, 0).setCheckState(Qt.Unchecked)
+        dialog.table.selectRow(1)
+        qapp.processEvents()
+
+        assert not dialog.accept_btn.isEnabled()
+        assert dialog.accepted_rooms() == []
+    finally:
+        dialog.close()

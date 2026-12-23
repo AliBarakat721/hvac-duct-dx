@@ -122,10 +122,18 @@ def _terminal_airflow(item: NetworkTerminalInput) -> float:
 
 
 def _terminal_pressure_loss(item: NetworkTerminalInput) -> float | None:
-    """Return the selected terminal loss, without inventing a default."""
+    """Return only an explicitly identified pressure loss, never total/static pressure."""
     value = item.pressure_loss_inwg
     if value is None:
-        value = _value(item.diffuser_selection, "pressure_drop_inwg")
+        selection = item.diffuser_selection
+        basis = _value(selection, "pressure_value_basis")
+        if basis is None:
+            # Compatibility for legacy untyped selections only.
+            value = _value(selection, "pressure_drop_inwg")
+        elif str(basis).strip().casefold() == "pressure_loss":
+            value = _value(selection, "pressure_value_inwg")
+        else:
+            return None
     if value is None:
         return None
     result = _finite(value)

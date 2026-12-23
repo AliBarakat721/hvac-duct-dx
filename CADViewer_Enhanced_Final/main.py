@@ -9,7 +9,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import (QAction, QBrush, QColor, QFont, QKeySequence, QPainter,
                            QPainterPath, QPen, QPolygonF, QTransform)
 from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QDockWidget,
-                               QDoubleSpinBox, QFileDialog, QFormLayout, QGraphicsItem,
+                               QAbstractItemView, QDoubleSpinBox, QFileDialog, QFormLayout, QGraphicsItem,
                                QGraphicsEllipseItem, QGraphicsPathItem, QGraphicsRectItem, QColorDialog, QGraphicsScene,
                                QGraphicsSimpleTextItem, QGraphicsView, QHeaderView, QStyleOptionGraphicsItem,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
@@ -1296,6 +1296,12 @@ class DetectPreviewDialog(QDialog):
         self.table.setHorizontalHeaderLabels(["Keep", "Name", "Area (m\u00b2)",
                                               "Perimeter (m)", "Confidence", "Status"])
         self.table.verticalHeader().setVisible(False)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.table.setToolTip(
+            "Select row(s) to accept only those rooms. With no row selected, "
+            "all rooms checked in Keep are accepted."
+        )
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         for row, room in enumerate(rooms):
             check = QTableWidgetItem()
@@ -1310,6 +1316,13 @@ class DetectPreviewDialog(QDialog):
             status = room.status + (f" ({'; '.join(room.warnings)})" if room.warnings else "")
             self.table.setItem(row, 5, QTableWidgetItem(status))
         lay.addWidget(self.table, 1)
+        self.selection_hint = QLabel(
+            "Select one or more room rows to accept only those rooms. "
+            "If no row is selected, all checked Keep rooms are accepted."
+        )
+        self.selection_hint.setWordWrap(True)
+        self.selection_hint.setStyleSheet("color:#9aa;font-size:11px;")
+        lay.addWidget(self.selection_hint)
 
         details = []
         if validation and validation["issues"]:
@@ -1337,6 +1350,7 @@ class DetectPreviewDialog(QDialog):
         # dynamically-created AcceptRole button in the embedded CAD workflow.
         # Keep the dialog open when every candidate has been unchecked.
         self.table.itemChanged.connect(self._update_accept_state)
+        self.table.itemSelectionChanged.connect(self._update_accept_state)
         self.accept_btn.clicked.connect(self._accept_selected)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
@@ -1354,8 +1368,19 @@ class DetectPreviewDialog(QDialog):
         self.done(QDialog.Accepted)
 
     def accepted_rooms(self):
+        """Return checked rooms, scoped to selected rows when present.
+
+        Keep remains the per-room inclusion control. Selecting table rows narrows
+        acceptance to that explicit subset; with no selected rows, all checked
+        Keep candidates are accepted.
+        """
+        selected_rows = {
+            index.row() for index in self.table.selectedIndexes()
+        }
         out = []
         for row, room in enumerate(self._rooms):
+            if selected_rows and row not in selected_rows:
+                continue
             item = self.table.item(row, 0)
             if item is not None and item.checkState() == Qt.Checked:
                 out.append(room)
@@ -2586,6 +2611,10 @@ class Main(QMainWindow):
                 shown = (c.red(), c.green(), c.blue())
                 display_colors.append(shown)
             name_item = QTableWidgetItem(r.name)
+            # The table can be sorted independently from the backing room list.
+            # Carry the stable room UID so embedded integrations never mistake
+            # a visual row index for a room identity.
+            name_item.setData(Qt.UserRole, str(getattr(r, "uid", "")))
             swatch = shown or getattr(r, "color", None)
             if swatch:
                 name_item.setData(Qt.DecorationRole, QColor(*swatch))

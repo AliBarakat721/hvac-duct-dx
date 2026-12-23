@@ -137,3 +137,68 @@ def test_pressure_assessment_requires_limit_for_enforced_modes():
             basis="total",
             mode="hard_limit",
         )
+
+
+def test_pressure_loss_requires_explicit_verified_basis():
+    unverified = assess_pressure(
+        {"pressure_loss_inwg": 0.12},
+        basis="pressure_loss", mode="hard_limit", limit_inwg=0.20,
+    )
+    assert unverified.compliant is False
+    assert "pressure_loss pressure is missing" in unverified.rejection_reason
+
+    verified = assess_pressure(
+        {"pressure_loss_inwg": 0.12, "pressure_loss_basis_verified": True},
+        basis="pressure_loss", mode="hard_limit", limit_inwg=0.20,
+    )
+    assert verified.compliant is True
+    assert verified.value_inwg == pytest.approx(0.12)
+
+
+def test_typed_pressure_loss_is_not_mislabeled_as_total_pressure_drop():
+    result = _service({
+        "pressure_loss_inwg": 0.12,
+        "pressure_loss_basis_verified": True,
+    }).select(_request(
+        max_pressure_drop_inwg=0.20,
+        pressure_basis="pressure_loss",
+    ))
+    assert result.status is DiffuserSelectionStatus.SELECTED
+    assert result.pressure_drop_inwg is None
+    assert result.candidate["pressure_value_inwg"] == pytest.approx(0.12)
+    assert result.candidate["pressure_value_basis"] == "pressure_loss"
+
+def test_interpolated_pressure_loss_preference_requires_both_verified_brackets():
+    records = (
+        {
+            "model_id": "T-INTERP", "family": "test-supply", "neck_size": "10 in",
+            "airflow_cfm": 300, "total_pressure_inwg": 0.30,
+            "pressure_loss_inwg": 0.10, "pressure_loss_basis_verified": True,
+            "throw_max_ft": 20, "nc_numeric": 25,
+            "verification_status": "verified",
+            "automatic_selection_approved": True, "family_engine_approved": True,
+        },
+        {
+            "model_id": "T-INTERP", "family": "test-supply", "neck_size": "10 in",
+            "airflow_cfm": 500, "total_pressure_inwg": 0.34,
+            "pressure_loss_inwg": 0.20, "pressure_loss_basis_verified": False,
+            "throw_max_ft": 20, "nc_numeric": 25,
+            "verification_status": "verified",
+            "automatic_selection_approved": True, "family_engine_approved": True,
+        },
+    )
+    service = DiffuserSelectionService(DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="test", manufacturer="Test Vendor", version="1", records=records,
+    ),)))
+    result = service.select(DiffuserSelectionRequest(
+        room_id="R-1", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=500, catalog_id="test", family="test-supply",
+        max_pressure_drop_inwg=0.15, pressure_basis="pressure_loss",
+        pressure_limit_mode="preference",
+    ))
+
+    assert result.status is DiffuserSelectionStatus.SELECTED
+    assert result.candidate["pressure_assessment"]["comparable"] is False
+    assert result.candidate["pressure_assessment"]["value_inwg"] is None
+    assert any("pressure_loss pressure is missing" in warning
+               for warning in result.warnings)

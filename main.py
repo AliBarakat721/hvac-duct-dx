@@ -1129,6 +1129,15 @@ class App(QMainWindow):
                 self._show_al_andalosia_2026_review
             )
             self.statusBar().addPermanentWidget(self.catalog_status_indicator)
+            self.catalog_approval_button = QPushButton("Family approvals")
+            self.catalog_approval_button.setObjectName("catalogApprovalButton")
+            self.catalog_approval_button.setToolTip(
+                "Manage source-bound supplier verification and independent engineering approvals."
+            )
+            self.catalog_approval_button.clicked.connect(
+                self._show_catalog_approval_management
+            )
+            self.statusBar().addPermanentWidget(self.catalog_approval_button)
         if self._catalog_verification_worker is not None:
             return
         self.catalog_status_indicator.setText("Catalogs: verifying…")
@@ -1172,6 +1181,22 @@ class App(QMainWindow):
                 self,
                 "Diffuser catalog review unavailable",
                 f"The Al-Andalosia 2026 review could not be opened: {exc}",
+            )
+
+    def _show_catalog_approval_management(self):
+        """Open the source-bound approval workflow on the live application DB."""
+        try:
+            from catalog.approval_ui import create_approval_dialog
+
+            dialog = create_approval_dialog(self.conn, self)
+            dialog.exec()
+        except Exception as exc:
+            logging.getLogger(__name__).exception(
+                "Could not open catalog family approval workflow")
+            QMessageBox.warning(
+                self,
+                "Catalog approval unavailable",
+                f"The family approval workflow could not be opened: {exc}",
             )
 
     def _on_catalog_verification_error(self, message):
@@ -2171,6 +2196,7 @@ class App(QMainWindow):
                 str(Path(self._project_path).resolve()) if self._project_path else None
             ),
             cad_drawings=self._current_cad_drawing_contexts(),
+            database_connection=self.conn,
         )
 
     def _integrate_cad_network_into_p4(self, network, mapping, layer_mapping):
@@ -7170,6 +7196,7 @@ class App(QMainWindow):
                     family=family,
                     max_nc=max_nc,
                     max_pressure_drop_inwg=float(self.diff_max_dp.value()),
+                    pressure_limit_mode="hard_limit",
                 ))
         except (KeyError, TypeError, ValueError, IndexError, RuntimeError) as exc:
             self._show_p4_diffuser_error(sys_name, str(exc))
@@ -8766,6 +8793,77 @@ class App(QMainWindow):
                 "returns": [], "layout_stale": False,
             }
         selection = item.get("diffuser_selection") or {}
+        p4_room_designer_spec_value = None
+        if canonical_room is not None:
+            room_dependency_state = self.project_room_service.dependency_state(
+                canonical_room.room_id
+            )
+            room_relationship = self.project_room_service.relationship(
+                canonical_room.room_id
+            )
+            p4_snapshot = (room_relationship.get("dependency_results") or {}).get(
+                "diffuser"
+            )
+            p4_status = room_dependency_state["diffuser"]["status"]
+            if p4_snapshot is not None and p4_status != "CURRENT":
+                QMessageBox.warning(
+                    self, "Phase 4 diffuser result is stale",
+                    "Recalculate Phase 4 diffuser selection for this room before opening "
+                    "Room Designer. A stale P4 result will not be replaced silently by "
+                    "the legacy diffuser calculator.",
+                )
+                return
+            if p4_snapshot is not None and p4_status == "CURRENT":
+                p4_candidate = dict(p4_snapshot.get("candidate") or {})
+                p4_family = str(p4_candidate.get("family") or "").strip().lower()
+                if p4_family in {
+                    "square_scd1_scd2_supply", "square_scd3", "round_ccd_supply"
+                }:
+                    p4_pattern = selection.get("discharge_pattern")
+                    if p4_family == "square_scd1_scd2_supply" and p4_pattern not in {
+                        "1-way", "2-way-opposed", "2-way-corner", "3-way", "4-way"
+                    }:
+                        labels = [
+                            "1-way", "2-way-opposed", "2-way-corner", "3-way", "4-way"
+                        ]
+                        selected_pattern, ok = QInputDialog.getItem(
+                            self, "SCD1 / SCD2 discharge pattern",
+                            "Select the actual diffuser discharge direction. "
+                            "The pattern is not inferred from the family name:",
+                            labels, 4, False,
+                        )
+                        if not ok:
+                            return
+                        p4_pattern = selected_pattern
+                        selection["discharge_pattern"] = p4_pattern
+                        item["diffuser_selection"] = selection
+                    elif (
+                        p4_family == "square_scd3"
+                        and str(p4_candidate.get("variant") or "").lower() == "two_way"
+                        and p4_pattern not in {"2-way-opposed", "2-way-corner"}
+                    ):
+                        selected_pattern, ok = QInputDialog.getItem(
+                            self, "SCD3 two-way discharge direction",
+                            "The catalog identifies a two-way variant but does not define "
+                            "the face orientation. Select opposed or corner discharge:",
+                            ["2-way-opposed", "2-way-corner"], 0, False,
+                        )
+                        if not ok:
+                            return
+                        p4_pattern = selected_pattern
+                        selection["discharge_pattern"] = p4_pattern
+                        item["diffuser_selection"] = selection
+                    try:
+                        from room_designer_engineering import p4_room_designer_spec
+                        p4_room_designer_spec_value = p4_room_designer_spec(
+                            p4_snapshot, discharge_pattern=p4_pattern
+                        )
+                    except (TypeError, ValueError) as exc:
+                        QMessageBox.warning(
+                            self, "Phase 4 diffuser cannot enter Room Designer",
+                            str(exc),
+                        )
+                        return
 
         try:
             from diffuser_calculator import (
@@ -8873,7 +8971,11 @@ class App(QMainWindow):
         dlg = RoomDesignerDialog(
             parent=self, room_data=existing_room,
             system_cfm=cfm, system_name=sys_name,
-            n_target_provider=recommended_diffuser_count,
+            n_target_provider=(
+                (lambda _room_layout: p4_room_designer_spec_value)
+                if p4_room_designer_spec_value is not None
+                else recommended_diffuser_count
+            ),
             return_spec_provider=recommended_returns)
 
         if dlg.exec():
@@ -9201,7 +9303,7 @@ class App(QMainWindow):
             "Legacy throw proxy (ft)",
             "ACH",
             "ΔT (°F)",
-            "Legacy proxy/L screen (not ADPI)",
+            "Air-distribution screening (not ADPI)",
             "Status",
         ]
         self.diff_summary_table.setColumnCount(len(headers))
