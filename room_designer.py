@@ -2127,6 +2127,8 @@ class RoomDesignerDialog(QDialog):
             if hasattr(self, "plan"):
                 self.plan.active_throw_m = None
                 self.plan.active_family_id = "square_scd1_scd2_supply"
+                self.plan.active_discharge_pattern = "4-way"
+                self.plan.active_throw_target_velocity_fpm = 50.0
                 self.plan.active_throw_base_t50_ft = None
                 self.plan.active_throw_direction_factor_ranges = {}
                 self.plan.active_throw_basis = "legacy_unverified"
