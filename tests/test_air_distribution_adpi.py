@@ -108,7 +108,7 @@ def test_adpi_rejects_invalid_control_temperature_and_target():
         )
     with pytest.raises(ADPIError):
         calculate_adpi(
-            (OccupiedZonePoint(24.0, 0.2),),
+            (_point(24.0, 0.2),),
             control_temperature_c=24.0,
             target_percent=101,
         )
