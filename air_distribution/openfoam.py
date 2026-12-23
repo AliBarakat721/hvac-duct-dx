@@ -437,7 +437,7 @@ def run_openfoam(
     if proc.returncode:
         raise OpenFOAMError(f"OpenFOAM solver failed; inspect {run_log}.")
     residuals = _parse_solver_residuals(run_log)
-    required_residuals = {"p_rgh", "T", "Ux", "Uy", "Uz"}
+    required_residuals = {"p_rgh", "T", "Ux", "Uy", "Uz", "k", "epsilon"}
     missing_residuals = sorted(required_residuals - residuals.keys())
     if missing_residuals:
         raise OpenFOAMError(
