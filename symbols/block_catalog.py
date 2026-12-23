@@ -8,6 +8,7 @@ from .primitives import centered
 
 _SUPPLY_4 = re.compile(r"^SCD4_(\d+)$")
 _SUPPLY_3 = re.compile(r"^SCD3_(\d+)_(\d+)$")
+_SUPPLY_PARAM = re.compile(r"^SCDP_(\d+)_(1W|2O|2C|3W|4W)_(\d+)_(\d+)$")
 _RETURN_4 = re.compile(r"^RETURN4_(\d+)$")
 _DAMPER_SCALE = re.compile(r"^DAMPER_SCALE_(\d+)$")
 _DX_DAMPER_SCALE = re.compile(r"^DX_DAMPER_SCALE_(\d+)$")
@@ -21,6 +22,29 @@ DX_INDOOR_UNIT = "DX_INDOOR_UNIT"
 def symbol_primitives_for_block_name(name: str):
     """Build known block geometry in metres; return ``None`` for unknown names."""
     normalized = str(name or "").upper()
+    match = _SUPPLY_PARAM.fullmatch(normalized)
+    if match:
+        face_mm = int(match.group(1))
+        code = match.group(2)
+        direction_deg = int(match.group(3))
+        blank_raw = int(match.group(4))
+        if not 1 <= face_mm <= 5000 or not 0 <= direction_deg <= 359:
+            return None
+        half_m = face_mm / 2000.0
+        pattern = {
+            "1W": "1-way", "2O": "2-way-opposed",
+            "2C": "2-way-corner", "3W": "3-way", "4W": "4-way",
+        }[code]
+        blank = None if blank_raw == 9999 else blank_raw
+        if blank is not None and not 0 <= blank <= 359:
+            return None
+        try:
+            return supply_4way.build(
+                half_m, blank_side_deg=blank, pattern=pattern,
+                direction_deg=direction_deg,
+            )
+        except ValueError:
+            return None
     match = _SUPPLY_4.fullmatch(normalized)
     if match:
         face_mm = int(match.group(1))
