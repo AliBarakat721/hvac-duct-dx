@@ -2770,6 +2770,7 @@ class RoomDesignerDialog(QDialog):
                 for item in self.room.returns
             ),
             repr(self.room.openings),
+            repr(self.room.dampers),
             self.layout_stale,
         )
 
