@@ -102,6 +102,10 @@ def test_qt_offscreen():
     painter = QPainter(img)
     assert draw_supply_symbol(painter, QPointF(90, 150), 200, 0.3, None, True)
     assert draw_supply_symbol(painter, QPointF(210, 150), 200, 0.3, 180, True)
+    assert draw_supply_symbol(
+        painter, QPointF(330, 150), 200, (0.30, 0.15), None, True,
+        pattern="4-way",
+    )
     assert not draw_return_symbol(painter, QPointF(10, 10), 10, 0.3)
     painter.end()
     assert not img.isNull()
