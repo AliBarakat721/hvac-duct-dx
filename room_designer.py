@@ -2833,8 +2833,8 @@ class RoomDesignerDialog(QDialog):
             self,
             "ADPI Calculation Complete",
             f"ADPI = {result.adpi_percent:.1f}% "
-            f"({result.comfortable_points}/{result.total_points} points).\\n"
-            f"Target: {result.target_percent:.0f}%.\\n"
+            f"({result.comfortable_points}/{result.total_points} points).\n"
+            f"Target: {result.target_percent:.0f}%.\n"
             "The imported field source has not been independently verified.",
         )
 
