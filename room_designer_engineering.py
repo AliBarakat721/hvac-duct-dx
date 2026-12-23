@@ -55,6 +55,12 @@ class P4RoomDesignerSpec:
     base_throw_t50_ft: float | None
     throw_direction_factor_range: dict[str, float]
     throw_direction_factor_ranges: dict[str, dict[str, float]]
+    face_width_m: float | None
+    face_height_m: float | None
+    neck_width_m: float | None
+    neck_height_m: float | None
+    face_dimensions_verified: bool
+    dimensions_basis: str
     source: dict[str, Any]
     warnings: tuple[str, ...] = ()
 
@@ -162,6 +168,28 @@ def p4_room_designer_spec(
             for key, value in factor_ranges.items()
             if isinstance(value, dict)
         },
+        face_width_m=(
+            _positive(candidate.get("face_width_m"))
+            if candidate.get("face_dimensions_verified") is True else None
+        ),
+        face_height_m=(
+            _positive(candidate.get("face_height_m"))
+            if candidate.get("face_dimensions_verified") is True else None
+        ),
+        neck_width_m=_positive(candidate.get("neck_width_m")),
+        neck_height_m=_positive(candidate.get("neck_height_m")),
+        face_dimensions_verified=bool(
+            candidate.get("face_dimensions_verified") is True
+            and _positive(candidate.get("face_width_m")) is not None
+            and _positive(candidate.get("face_height_m")) is not None
+        ),
+        dimensions_basis=(
+            "manufacturer_face_dimensions"
+            if candidate.get("face_dimensions_verified") is True
+            and _positive(candidate.get("face_width_m")) is not None
+            and _positive(candidate.get("face_height_m")) is not None
+            else "nominal_size_proxy"
+        ),
         source={
             "catalog_id": payload.get("catalog_id"),
             "catalog_version": payload.get("catalog_version"),
