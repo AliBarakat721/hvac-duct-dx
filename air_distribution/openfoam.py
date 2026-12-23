@@ -144,7 +144,7 @@ def validate_inputs(
     if not math.isclose(supply, extract, rel_tol=0.005):
         raise OpenFOAMError(
             f"Supply/return imbalance: {supply:.1f} vs {extract:.1f} CFM. "
-            "Balance the mass flow within 5% before solving.")
+            "Balance the mass flow within 0.5% before solving.")
 
 
 def _foam_header(class_name: str, obj: str) -> str:
@@ -205,8 +205,10 @@ def _gmsh_geometry(geometry: RoomGeometry, inlets, returns, mesh_size: float) ->
         'Physical Volume("room") = {roomVolumes[]};',
         f"floor[] = Surface In BoundingBox {{{min_x-eps}, {min_y-eps}, -{eps}, "
         f"{max_x+eps}, {max_y+eps}, {eps}}};",
-        f"walls[] = Surface In BoundingBox {{{min_x-eps}, {min_y-eps}, {eps}, "
-        f"{max_x+eps}, {max_y+eps}, {geometry.height_m-eps}}};",
+        # Extrude returns the top surface, volume, then one lateral surface
+        # for each source polygon edge. Select those lateral faces directly;
+        # a shortened Z bounding box cannot select full-height wall faces.
+        "walls[] = {" + ", ".join(f"out[{index}]" for index in range(2, n + 2)) + "};",
         f"top[] = Surface In BoundingBox {{{min_x-eps}, {min_y-eps}, "
         f"{geometry.height_m-eps}, {max_x+eps}, {max_y+eps}, "
         f"{geometry.height_m+eps}}};",
