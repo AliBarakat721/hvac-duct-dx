@@ -7,7 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
-    QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QProgressBar,
+    QGroupBox, QLabel, QMessageBox, QPushButton, QProgressBar,
     QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
