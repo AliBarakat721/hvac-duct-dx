@@ -47,6 +47,8 @@ def build(
         raise ValueError("direction_deg must be finite")
     if blank_side_deg is not None and resolved_pattern != "3-way":
         raise ValueError("blank_side_deg is only valid for a 3-way discharge pattern")
+    if resolved_pattern == "3-way" and blank_side_deg is None:
+        raise ValueError("3-way discharge requires an explicit blank-side direction")
     k = half_m / REF_OUTER_HALF
     prims = []
     for h in SQUARE_HALF:
