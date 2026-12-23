@@ -299,7 +299,8 @@ def test_project_report_includes_room_level_staleness():
 
 
 def test_current_p4_diffuser_result_snapshot_is_available_to_room_designer():
-    service, room_id = _service_with_room()
+    service, rooms = _service_with_rooms()
+    room_id = rooms[0].room_id
     result = {
         "status": "selected",
         "family": "square_scd1_scd2_supply",
