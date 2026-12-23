@@ -3108,15 +3108,25 @@ class RoomDesignerDialog(QDialog):
                 "ADPI: NOT CALCULATED — import measured or validated "
                 "occupied-zone temperature and velocity samples"
             )
+        cfd_line = (
+            "CFD: OPENFOAM FIELD IMPORTED — residual checks passed\n"
+            if self._cfd_result_metadata.get("solver_converged") else
+            "CFD: NOT RUN — measurement / validated external CSV only\n"
+        )
+        source_line = (
+            "CFD model is not independently validated against manufacturer data or measurements. "
+            if self._cfd_result_metadata else
+            "Imported sample provenance is not independently verified. "
+        )
         self.lbl_air_distribution.setText(
             "Throw: preliminary screening only\n"
             f"Geometric coverage: {assessment['geometric_coverage_status'].replace('_', ' ').upper()}\n"
             f"{velocity_line}\n"
             f"{adpi_line}\n"
+            f"{cfd_line}"
             "Vertical temperature gradient: NOT EVALUATED\n"
-            "Internal CFD: NOT IMPLEMENTED — imported field data only.\n"
             f"Jet interaction: {assessment['jet_interaction_status'].replace('_', ' ').upper()}\n"
-            "Imported sample provenance is not independently verified. "
+            f"{source_line}"
             "This assessment is not proof of ASHRAE Standard 55 compliance."
         )
         self.lbl_warn.setText("\n".join(messages))
