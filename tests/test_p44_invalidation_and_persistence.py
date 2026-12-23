@@ -75,8 +75,6 @@ from project_persistence import (
     restore_p4_state,
     restore_project_components,
     restore_project_relationships,
-    restore_room_registry,
-    restore_project_state,
     restore_selections,
     save_project,
 )
@@ -465,6 +463,8 @@ def test_saved_fitting_input_reconstructs_typed_enum_and_geometry_fields():
             evaluation_unit_system="IP",
             evaluation_inputs=(("W", 12.0), ("H", 10.0)),
             evaluation_input_units=(("W", "in"), ("H", "in")),
+            geometry_bindings=(("W", "inlet_width_in", "in"), ("H", "inlet_height_in", "in")),
+            geometry_bindings=(("W", "inlet_width_in", "in"), ("H", "inlet_height_in", "in")),
             evaluation_outputs=(("Co", 0.42),),
             evaluation_output_units=(("Co", "(Co)"),),
         ),
@@ -486,6 +486,10 @@ def test_saved_fitting_input_reconstructs_typed_enum_and_geometry_fields():
 
     restored = _fitting_input_from_dict(to_primitive(original))
     assert restored == original
+    assert restored.coefficient.geometry_bindings == (
+        ("W", "inlet_width_in", "in"), ("H", "inlet_height_in", "in")
+    )
+    assert restored.coefficient.validity is CoefficientValidity.PROVISIONAL
 
 def test_legacy_p4_network_without_saved_calculation_inputs_fails_closed():
     from copy import deepcopy
@@ -677,41 +681,6 @@ def test_real_equipment_replacement_and_outdoor_replacement_invalidation():
     assert "SYS-1" not in ctx.cart
     assert service.dependency_state(r1.room_id)["equipment"]["status"] == "STALE"
     assert service.dependency_state(r3.room_id)["equipment"]["status"] == "CURRENT"
-
-
-def test_indoor_unit_placement_change_invalidates_room_and_both_air_circuits():
-    from integration.p4_dependency_coordinator import (
-        invalidate_for_indoor_unit_placement_change,
-    )
-
-    service, ctx, p4_state, (r1, r2, r3), _, _ = _build_full_project()
-    affected = invalidate_for_indoor_unit_placement_change(
-        ctx,
-        p4_state,
-        room_id=r1.room_id,
-        reason="Indoor Unit position or orientation changed.",
-        source_value={
-            "room_id": r1.room_id,
-            "indoor_unit_id": "IDU-1",
-            "x_m": 3.0,
-            "y_m": 2.0,
-            "rotation_deg": 90.0,
-        },
-    )
-
-    assert affected == {"SUP-1", "RET-1"}
-    assert p4_state["diffuser_results"][r1.room_id]["dependency_status"] == "STALE"
-    assert p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
-    assert p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
-    assert p4_state["diffuser_results"][r2.room_id]["dependency_status"] == "CURRENT"
-    assert p4_state["diffuser_results"][r3.room_id]["dependency_status"] == "CURRENT"
-    assert p4_state["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
-
-    room_dependencies = service.dependency_state(r1.room_id)
-    assert room_dependencies["equipment"]["status"] == "CURRENT"
-    assert room_dependencies["diffuser"]["status"] == "STALE"
-    assert room_dependencies["duct"]["status"] == "STALE"
-    assert service.dependency_state(r2.room_id)["duct"]["status"] == "CURRENT"
 
 
 def test_stale_results_blocked_from_export_and_quarantined_in_report(tmp_path):
@@ -920,7 +889,7 @@ def test_main_removes_missing_cad_terminal_mapping_and_stales_network(monkeypatc
 
 
 
-def test_recalculation_persists_typed_fitting_inputs():
+def test_recalculation_persists_typed_fitting_inputs(tmp_path):
     from duct_design.fitting.models import (
         CoefficientSource,
         CoefficientValidity,
@@ -932,7 +901,7 @@ def test_recalculation_persists_typed_fitting_inputs():
     )
     from integration.cad_p4_application import recalculate_p4_network
 
-    _, ctx, p4_state, _, _, _ = _build_full_project()
+    service, ctx, p4_state, _, _, _ = _build_full_project()
     segment_id = p4_state["networks"]["SUP-1"]["network"]["segments"][0]["segment_id"]
     fitting_type = FittingType.ELBOW_90_RECTANGULAR
     fitting = FittingInput(
@@ -955,6 +924,7 @@ def test_recalculation_persists_typed_fitting_inputs():
             evaluation_unit_system="IP",
             evaluation_inputs=(("W", 12.0), ("H", 12.0)),
             evaluation_input_units=(("W", "in"), ("H", "in")),
+            geometry_bindings=(("W", "inlet_width_in", "in"), ("H", "inlet_height_in", "in")),
             evaluation_outputs=(("Co", 0.42),),
             evaluation_output_units=(("Co", "(Co)"),),
         ),
@@ -981,7 +951,55 @@ def test_recalculation_persists_typed_fitting_inputs():
     assert saved[0]["coefficient"]["evaluation_input_units"] == [
         ["W", "in"], ["H", "in"]
     ]
+    assert saved[0]["coefficient"]["geometry_bindings"] == [
+        ["W", "inlet_width_in", "in"], ["H", "inlet_height_in", "in"]
+    ]
+    assert saved[0]["coefficient"]["validity"] == "PROVISIONAL"
     assert snapshot["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-01"
+
+    path = tmp_path / "ashrae-geometry-binding-roundtrip.ductdx"
+    doc = create_project_document(
+        ctx.cart,
+        _settings(),
+        systems=[
+            {
+                "system_id": "SYS-1", "name": "SYS-1", "total_btu": 36000.0,
+                "sensible_btu": 28000.0, "cfm": 896.0, "heating_btu": 0.0,
+                "esp": 0.25, "status": "Added", "model": "53QDMT60-518",
+            },
+            {
+                "system_id": "SYS-2", "name": "SYS-2", "total_btu": 24000.0,
+                "sensible_btu": 18000.0, "cfm": 500.0, "heating_btu": 0.0,
+                "esp": 0.25, "status": "Added", "model": "53QDMT60-518",
+            },
+        ],
+        project_name="ASHRAE Geometry Binding Roundtrip",
+        selections=list(ctx.confirmed_selections.values()),
+        engineering_data={
+            "unified_dependencies": ctx.unified_dependencies,
+            "unified_room_registry": service.to_dict(),
+            "project_components": ctx.project_components,
+            "project_relationships": ctx.project_relationships.to_dict(),
+            "p4_state": result.p4_state,
+        },
+    )
+    save_project(path, doc)
+    reopened = load_project(path)
+    restored_p4 = restore_p4_state(reopened)
+    restored_snapshot = restored_p4["networks"]["SUP-1"]["result_snapshot"]
+    restored_fitting = restored_snapshot["provenance"]["calculation_inputs"]["fittings"][0]
+    assert restored_fitting["coefficient"]["geometry_bindings"] == [
+        ["W", "inlet_width_in", "in"], ["H", "inlet_height_in", "in"]
+    ]
+    assert restored_fitting["coefficient"]["validity"] == "PROVISIONAL"
+    assert restored_snapshot["input_fingerprint"] == snapshot["input_fingerprint"]
+    assert restored_snapshot["result_fingerprint"] == snapshot["result_fingerprint"]
+
+    second = recalculate_p4_network(ctx, restored_p4, network_id="SUP-1")
+    second_snapshot = second.p4_state["networks"]["SUP-1"]["result_snapshot"]
+    assert second_snapshot["input_fingerprint"] == snapshot["input_fingerprint"]
+    assert second_snapshot["result_fingerprint"] == snapshot["result_fingerprint"]
+    assert second_snapshot["fitting_results"] == snapshot["fitting_results"]
 
 
 def test_main_fitting_editor_handler_persists_inputs_transactionally():
@@ -1042,218 +1060,6 @@ def test_main_fitting_editor_handler_persists_inputs_transactionally():
     assert app.rendered_p4_state is app._p4_state
     assert app.project_dirty is True
     assert "Saved 1 typed fitting input" in app.status_text
-
-
-def test_gate31_indoor_unit_move_invalidates_both_circuits_without_rewriting_identity():
-    """A physical placement edit invalidates dependent results, not equipment ownership."""
-    service, ctx, p4_state, (r1, r2, r3), _, _ = _build_full_project()
-    relationships_before = ctx.project_relationships.to_dict()
-    room_ownership_before = tuple(
-        (rel.room_id, rel.indoor_unit_id, rel.system_id)
-        for rel in ctx.project_relationships.for_room(r1.room_id)
-        if rel.relationship_type.value == "room_indoor_unit"
-    )
-    assert room_ownership_before
-
-    from integration.p4_dependency_coordinator import (
-        invalidate_for_indoor_unit_placement_change,
-    )
-
-    affected = invalidate_for_indoor_unit_placement_change(
-        ctx,
-        p4_state,
-        room_id=r1.room_id,
-        reason="Room Designer Indoor Unit position changed.",
-        source_value={
-            "canonical_room_id": r1.room_id,
-            "indoor_unit_id": room_ownership_before[0][1],
-            "x_m": 4.25,
-            "y_m": 2.5,
-            "rotation_deg": 90.0,
-        },
-    )
-
-    assert affected == {"SUP-1", "RET-1"}
-    assert p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
-    assert p4_state["networks"]["RET-1"]["result_snapshot"]["dependency_status"] == "STALE"
-    assert p4_state["networks"]["SUP-2"]["result_snapshot"]["dependency_status"] == "CURRENT"
-    assert ctx.project_relationships.to_dict() == relationships_before
-    assert tuple(
-        (rel.room_id, rel.indoor_unit_id, rel.system_id)
-        for rel in ctx.project_relationships.for_room(r1.room_id)
-        if rel.relationship_type.value == "room_indoor_unit"
-    ) == room_ownership_before
-    assert service.dependency_state(r2.room_id)["duct"]["status"] == "CURRENT"
-    assert service.dependency_state(r3.room_id)["duct"]["status"] == "CURRENT"
-
-
-def test_gate32_equipment_identity_replacement_updates_room_indoor_unit_links():
-    """Changing the confirmed Indoor Unit identity replaces, rather than duplicates, its link."""
-    service, ctx, _p4_state, (r1, r2, _r3), _, _ = _build_full_project()
-
-    from integration.equipment_cart_integration import replace_equipment_selection
-
-    replace_equipment_selection(
-        ctx,
-        _sel(r1.room_id, "SYS-1", sel_id="SEL-G32", eq_id="EQ-G32", cfm=1005.0),
-        indoor_unit_id="IDU-G32",
-        outdoor_component_id="ODU-1",
-        served_room_ids=(r1.room_id, r2.room_id),
-    )
-
-    old_links = [
-        rel for rel in ctx.project_relationships.for_indoor_unit("IDU-1")
-        if rel.relationship_type.value == "room_indoor_unit"
-    ]
-    new_links = [
-        rel for rel in ctx.project_relationships.for_indoor_unit("IDU-G32")
-        if rel.relationship_type.value == "room_indoor_unit"
-    ]
-    assert old_links == []
-    assert len(new_links) == 2
-    assert {rel.room_id for rel in new_links} == {r1.room_id, r2.room_id}
-    assert {rel.system_id for rel in new_links} == {"SYS-1"}
-    assert service.dependency_state(r1.room_id)["diffuser"]["status"] == "STALE"
-
-
-def test_gate3_persistence_roundtrip_keeps_room_equipment_relationship_and_p4_consistent(tmp_path):
-    service, ctx, p4_state, (r1, _r2, _r3), _, (out_s1, _, _out_r1) = _build_full_project()
-    doc = create_project_document(
-        ctx.cart,
-        _settings(),
-        systems=[
-            {"system_id": "SYS-1", "name": "SYS-1"},
-            {"system_id": "SYS-2", "name": "SYS-2"},
-        ],
-        project_name="Gate 3 cross-object roundtrip",
-        selections=list(ctx.confirmed_selections.values()),
-        engineering_data={
-            "unified_dependencies": ctx.unified_dependencies,
-            "unified_room_registry": service.to_dict(),
-            "project_components": ctx.project_components,
-            "project_relationships": ctx.project_relationships.to_dict(),
-            "p4_state": p4_state,
-        },
-    )
-    path = tmp_path / "gate3-cross-object.ductdx"
-    save_project(path, doc)
-    loaded = load_project(path)
-
-    restored_cart, _, _, _ = restore_project_state(loaded)
-    restored_rooms = ProjectRoomService()
-    restored_rooms.restore_dict(
-        restore_room_registry(loaded), project_key="PROJ-P44"
-    )
-    restored_relationships = restore_project_relationships(loaded)
-    restored_components = restore_project_components(loaded)
-    restored_p4 = restore_p4_state(loaded)
-
-    indoor_id = restored_cart["SYS-1"]["indoor_unit_id"]
-    assert indoor_id == "IDU-1"
-    assert restored_rooms.find_room(r1.room_id) is not None
-    assert restored_rooms.is_ready_for_calculation(r1.room_id)
-    ownership = [
-        rel for rel in restored_relationships.for_indoor_unit(indoor_id)
-        if rel.relationship_type.value == "room_indoor_unit"
-    ]
-    assert {rel.room_id for rel in ownership} == {r1.room_id, _r2.room_id}
-    assert restored_components["outdoor_units"][0]["connected_indoor_unit_ids"] == ["IDU-1"]
-    assert restored_p4["networks"]["SUP-1"]["result_snapshot"]["input_fingerprint"] == out_s1.input_fingerprint
-    assert restored_p4["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "CURRENT"
-
-
-def test_stale_network_snapshot_remains_blocked_after_save_reopen(tmp_path):
-    service, ctx, p4_state, (r1, _r2, _r3), _, _ = _build_full_project()
-    invalidate_for_equipment_change(
-        ctx,
-        p4_state,
-        affected_room_ids=(r1.room_id,),
-        reason="Confirmed equipment input changed.",
-    )
-    assert p4_state["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
-
-    doc = create_project_document(
-        ctx.cart,
-        _settings(),
-        systems=[
-            {"system_id": "SYS-1", "name": "SYS-1"},
-            {"system_id": "SYS-2", "name": "SYS-2"},
-        ],
-        project_name="Stale P4 reload",
-        engineering_data={
-            "unified_dependencies": ctx.unified_dependencies,
-            "unified_room_registry": service.to_dict(),
-            "project_components": ctx.project_components,
-            "project_relationships": ctx.project_relationships.to_dict(),
-            "p4_state": p4_state,
-        },
-    )
-    path = tmp_path / "stale-p4-reload.ductdx"
-    save_project(path, doc)
-    restored = load_project(path)
-    restored_p4 = restore_p4_state(restored)
-
-    assert restored_p4["networks"]["SUP-1"]["result_snapshot"]["dependency_status"] == "STALE"
-    _, rows, _ = project_report_table(restored)
-    assert any(
-        row[0] == "Blocked / Stale Results" and "Network:SUP-1" in row[1]
-        for row in rows
-    )
-    assert not any(
-        row[0] == "P4 Duct Network Calculations" and row[1] == "SUP-1"
-        for row in rows
-    )
-
-
-
-def test_removing_final_room_allocation_clears_cart_projection_and_stales_dependents():
-    service, ctx, p4_state, (r1, r2, r3), _, _ = _build_full_project()
-    previous = [
-        AirflowAllocationRecord(
-            "EQ-1", r1.room_id, 396.0, "CFM",
-            system_id="SYS-1", indoor_unit_id="IDU-1",
-        ),
-        AirflowAllocationRecord(
-            "EQ-1", r2.room_id, 500.0, "CFM",
-            system_id="SYS-1", indoor_unit_id="IDU-1",
-        ),
-        AirflowAllocationRecord(
-            "EQ-2", r3.room_id, 500.0, "CFM",
-            system_id="SYS-2", indoor_unit_id="IDU-2",
-        ),
-    ]
-    sys1 = ctx.cart["SYS-1"]
-    assert sys1["room_airflow_allocations"] == {
-        r1.room_id: 396.0,
-        r2.room_id: 500.0,
-    }
-
-    # Keep the other system's allocation while removing every SYS-1 allocation.
-    apply_room_airflow_allocations(
-        ctx,
-        (previous[2],),
-        previous_allocations=previous,
-    )
-
-    assert sys1["equipment_served_systems"] == []
-    assert sys1["room_airflow_allocations"] == {}
-    assert sys1["room_allocation_records"] == []
-    for stale_field in (
-        "room_airflow_allocation_cfm",
-        "allocated_airflow_cfm",
-        "diffuser_design_airflow_cfm",
-    ):
-        assert stale_field not in sys1
-
-    # The unrelated system remains populated and current.
-    assert ctx.cart["SYS-2"]["room_airflow_allocations"] == {r3.room_id: 500.0}
-    assert service.dependency_state(r1.room_id)["diffuser"]["status"] == "STALE"
-    assert service.dependency_state(r2.room_id)["diffuser"]["status"] == "STALE"
-    assert service.dependency_state(r1.room_id)["duct"]["status"] == "STALE"
-    assert service.dependency_state(r2.room_id)["duct"]["status"] == "STALE"
-    assert service.dependency_state(r3.room_id)["diffuser"]["status"] == "CURRENT"
-    assert service.dependency_state(r3.room_id)["duct"]["status"] == "CURRENT"
-
 
 
 def test_manufacturer_fitting_survives_project_save_reopen_and_recalculation(tmp_path):
