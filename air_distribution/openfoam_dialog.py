@@ -226,8 +226,8 @@ class OpenFOAMRunDialog(QDialog):
             event.ignore()
             return
         if self.samples_path:
-            self.accept()
+            self.setResult(QDialog.Accepted)
             event.accept()
             return
-        self.reject()
+        self.setResult(QDialog.Rejected)
         event.accept()
