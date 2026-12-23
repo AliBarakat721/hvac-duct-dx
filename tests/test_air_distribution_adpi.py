@@ -58,7 +58,7 @@ def test_adpi_counts_only_points_meeting_both_criteria():
     assert result.sample_point_ids == ("P1", "P2", "P3", "P4")
     assert result.adpi_percent == pytest.approx(50.0)
     assert result.status == "below_target"
-    assert result.reference.endswith("Air Distribution Performance Index, Equation (2)")
+    assert result.reference.endswith("2015 Chapter 57, Equation (2)")
 
 
 def test_adpi_uses_strict_effective_draft_temperature_bounds():
@@ -124,6 +124,7 @@ def test_room_designer_assessment_does_not_claim_uncomputed_results():
         "coverage_status": "not_calculated",
         "geometric_coverage_status": "not_calculated",
         "occupied_zone_velocity_status": "not_calculated",
+        "vertical_temperature_gradient_status": "not_calculated",
         "adpi_status": "not_calculated",
         "jet_interaction_status": "not_verified",
         "engineering_status": "PRELIMINARY",
