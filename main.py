@@ -8793,6 +8793,61 @@ class App(QMainWindow):
                 "returns": [], "layout_stale": False,
             }
         selection = item.get("diffuser_selection") or {}
+        p4_room_designer_spec_value = None
+        if canonical_room is not None:
+            room_dependency_state = self.project_room_service.dependency_state(
+                canonical_room.room_id
+            )
+            room_relationship = self.project_room_service.relationship(
+                canonical_room.room_id
+            )
+            p4_snapshot = (room_relationship.get("dependency_results") or {}).get(
+                "diffuser"
+            )
+            p4_status = room_dependency_state["diffuser"]["status"]
+            if p4_snapshot is not None and p4_status != "CURRENT":
+                QMessageBox.warning(
+                    self, "Phase 4 diffuser result is stale",
+                    "Recalculate Phase 4 diffuser selection for this room before opening "
+                    "Room Designer. A stale P4 result will not be replaced silently by "
+                    "the legacy diffuser calculator.",
+                )
+                return
+            if p4_snapshot is not None and p4_status == "CURRENT":
+                p4_candidate = dict(p4_snapshot.get("candidate") or {})
+                p4_family = str(p4_candidate.get("family") or "").strip().lower()
+                if p4_family in {
+                    "square_scd1_scd2_supply", "square_scd3", "round_ccd_supply"
+                }:
+                    p4_pattern = selection.get("discharge_pattern")
+                    if p4_family == "square_scd1_scd2_supply" and p4_pattern not in {
+                        "1-way", "2-way-opposed", "2-way-corner", "3-way", "4-way"
+                    }:
+                        labels = [
+                            "1-way", "2-way-opposed", "2-way-corner", "3-way", "4-way"
+                        ]
+                        selected_pattern, ok = QInputDialog.getItem(
+                            self, "SCD1 / SCD2 discharge pattern",
+                            "Select the actual diffuser discharge direction. "
+                            "The pattern is not inferred from the family name:",
+                            labels, 4, False,
+                        )
+                        if not ok:
+                            return
+                        p4_pattern = selected_pattern
+                        selection["discharge_pattern"] = p4_pattern
+                        item["diffuser_selection"] = selection
+                    try:
+                        from room_designer_engineering import p4_room_designer_spec
+                        p4_room_designer_spec_value = p4_room_designer_spec(
+                            p4_snapshot, discharge_pattern=p4_pattern
+                        )
+                    except (TypeError, ValueError) as exc:
+                        QMessageBox.warning(
+                            self, "Phase 4 diffuser cannot enter Room Designer",
+                            str(exc),
+                        )
+                        return
 
         try:
             from diffuser_calculator import (
@@ -8900,7 +8955,11 @@ class App(QMainWindow):
         dlg = RoomDesignerDialog(
             parent=self, room_data=existing_room,
             system_cfm=cfm, system_name=sys_name,
-            n_target_provider=recommended_diffuser_count,
+            n_target_provider=(
+                (lambda _room_layout: p4_room_designer_spec_value)
+                if p4_room_designer_spec_value is not None
+                else recommended_diffuser_count
+            ),
             return_spec_provider=recommended_returns)
 
         if dlg.exec():
