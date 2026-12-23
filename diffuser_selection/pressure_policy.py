@@ -76,7 +76,7 @@ def pressure_value_for_basis(
             number = abs(number)
     elif number < 0:
         return None
-    if resolved is PressureBasis.PRESSURE_LOSS and record.get("pressure_loss_basis_verified") is False:
+    if resolved is PressureBasis.PRESSURE_LOSS and record.get("pressure_loss_basis_verified") is not True:
         return None
     return number
 
