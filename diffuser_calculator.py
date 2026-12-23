@@ -2814,7 +2814,9 @@ def place_return_diffusers(
         min_spacing_m: float = 0.60,
         face_half_extent_m: float = 0.0,
         supply_throw_t50_m: float | None = None,
-        grid_step_m: float | None = None) -> ReturnPlacementResult:
+        grid_step_m: float | None = None,
+        supply_throw_m: float | None = None,
+        supply_throw_target_velocity_fpm: float = 50.0) -> ReturnPlacementResult:
     """Place return outlets as far as possible from supply outlets.
 
     Candidates are sampled on a grid inside the room with the wall clearance
@@ -2822,6 +2824,27 @@ def place_return_diffusers(
     nearest supply or already placed return, so returns spread out and stay
     away from supply jets (short-circuit screening, not a CFD check).
     """
+    effective_supply_throw_m = (
+        supply_throw_m if supply_throw_m is not None else supply_throw_t50_m
+    )
+    if effective_supply_throw_m is not None:
+        try:
+            effective_supply_throw_m = float(effective_supply_throw_m)
+            supply_target_velocity = float(supply_throw_target_velocity_fpm)
+        except (TypeError, ValueError):
+            return ReturnPlacementResult(
+                False, quantity,
+                errors=["Supply throw distance and terminal velocity must be numeric."])
+        if (
+            not math.isfinite(effective_supply_throw_m) or effective_supply_throw_m <= 0
+            or not math.isfinite(supply_target_velocity) or supply_target_velocity <= 0
+        ):
+            return ReturnPlacementResult(
+                False, quantity,
+                errors=["Supply throw distance and terminal velocity must be finite and positive."])
+    else:
+        supply_target_velocity = float(supply_throw_target_velocity_fpm)
+
     if quantity <= 0:
         return ReturnPlacementResult(
             False, quantity,
@@ -2889,12 +2912,13 @@ def place_return_diffusers(
     min_supply = (min(math.dist(r, s) for r in placed for s in supplies)
                   if supplies else None)
     warnings_out = []
-    if (min_supply is not None and supply_throw_t50_m is not None
-            and supply_throw_t50_m > 0 and min_supply < supply_throw_t50_m):
+    if (min_supply is not None and effective_supply_throw_m is not None
+            and min_supply < effective_supply_throw_m):
         warnings_out.append(
             f"Nearest return is {min_supply:.2f} m from a supply diffuser, "
-            f"inside its T50 throw of {supply_throw_t50_m:.2f} m; "
-            "short-circuit risk, review return location.")
+            f"inside its {supply_target_velocity:.2f} fpm throw distance "
+            f"of {effective_supply_throw_m:.2f} m; short-circuit risk, "
+            "review return location.")
     return ReturnPlacementResult(
         True, quantity, positions_m=placed,
         min_supply_distance_m=min_supply, warnings=warnings_out)
