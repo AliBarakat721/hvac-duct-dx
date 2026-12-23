@@ -2461,6 +2461,7 @@ class RoomDesignerDialog(QDialog):
         for index, (diffuser, orient) in enumerate(zip(
                 self.room.diffusers, orientations, strict=True)):
             diffuser.pattern = orient.pattern
+            diffuser.discharge_pattern = orient.pattern
             diffuser.blank_side_deg = orient.blank_side_deg
             self.pattern_warnings.extend(
                 w.replace(f"D{index + 1}:", f"{diffuser.tag}:", 1)
