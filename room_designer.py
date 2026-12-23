@@ -189,6 +189,15 @@ class DiffuserPlacement:
     diffuser_option_key: str = ""
     diffuser_operating_point_signature: str = ""
 
+    @property
+    def throw_m(self) -> float:
+        """Velocity-neutral throw distance; throw_target_velocity_fpm defines its basis."""
+        return float(self.throw_t50_m)
+
+    @throw_m.setter
+    def throw_m(self, value: float) -> None:
+        self.throw_t50_m = float(value)
+
     def __post_init__(self):
         legacy_pattern = str(self.pattern or "").strip().lower()
         if self.discharge_pattern == "4-way" and legacy_pattern in {
@@ -199,6 +208,10 @@ class DiffuserPlacement:
         self.discharge_pattern = str(self.discharge_pattern or "4-way").lower()
         if self.discharge_pattern not in allowed:
             raise ValueError(f"unsupported diffuser discharge pattern: {self.discharge_pattern!r}")
+        throw_distance = float(self.throw_t50_m)
+        if not math.isfinite(throw_distance) or throw_distance <= 0:
+            raise ValueError("diffuser throw distance must be finite and positive")
+        self.throw_t50_m = throw_distance
         target_velocity = float(self.throw_target_velocity_fpm)
         if not math.isfinite(target_velocity) or target_velocity <= 0:
             raise ValueError("diffuser throw target velocity must be finite and positive")
