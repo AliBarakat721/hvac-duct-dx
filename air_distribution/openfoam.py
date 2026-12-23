@@ -209,7 +209,7 @@ def _gmsh_geometry(geometry: RoomGeometry, inlets, returns, mesh_size: float) ->
         "Mesh 3;",
         'Save "room_mesh.msh";',
     ])
-    return "\\n".join(lines) + "\\n"
+    return "\n".join(lines) + "\n"
 
 
 def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
@@ -286,7 +286,7 @@ def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
         _write(case / "0" / field_name,
                _foam_header("volScalarField", field_name) +
                f"dimensions {dimensions}; internalField uniform {internal}; "
-               "boundaryField {\\n" + "\\n".join(field_boundaries) + "\\n}\\n")
+               "boundaryField {\n" + "\n".join(field_boundaries) + "\n}\n")
     _write(case / "constant" / "g", _foam_header("uniformDimensionedVectorField", "g") +
            "dimensions [0 1 -2 0 0 0 0]; value (0 0 -9.81);\n")
     _write(case / "constant" / "transportProperties", _foam_header("dictionary", "transportProperties") +
@@ -360,6 +360,17 @@ def run_openfoam(
                               timeout=300, check=False)
     if proc.returncode:
         raise OpenFOAMError(f"gmshToFoam failed; inspect {convert_log}.")
+    boundary_file = case / "constant" / "polyMesh" / "boundary"
+    if not boundary_file.is_file():
+        raise OpenFOAMError("gmshToFoam did not create the OpenFOAM boundary file.")
+    boundary_text = boundary_file.read_text(encoding="utf-8", errors="replace")
+    expected_patches = ([f"supply_{item.diffuser_id}" for item in inlets]
+                        + [f"return_{item.return_id}" for item in returns]
+                        + ["walls", "floor", "ceiling"])
+    missing_patches = [name for name in expected_patches
+                       if not re.search(r"(?m)^\\s*" + re.escape(name) + r"\\s*$", boundary_text)]
+    if missing_patches:
+        raise OpenFOAMError("Gmsh mesh is missing named physical patches: " + ", ".join(missing_patches))
     # Convert generic Gmsh physical surfaces to OpenFOAM wall patch types.
     wall_boundary = boundary_text
     for wall_name in ("walls", "floor", "ceiling"):
