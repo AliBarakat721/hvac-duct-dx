@@ -2277,6 +2277,20 @@ class RoomDesignerDialog(QDialog):
             "manufacturer_face_dimensions"
             if face_dimensions_verified else "nominal_size_proxy"
         )
+        source_evidence = dict(getattr(spec, "source", {}) or {})
+        selection_approved = (
+            source_evidence.get("approval_status") == "ENGINEERING_APPROVED"
+            or (
+                getattr(spec, "automatic_selection_approved", False) is True
+                and getattr(spec, "family_engine_approved", False) is True
+            )
+        )
+        self.room.engineering_status = (
+            "VERIFIED"
+            if decision.status == "manufacturer_verified"
+            and face_dimensions_verified and selection_approved
+            else "PRELIMINARY"
+        )
         if hasattr(self, "plan"):
             self.plan.active_face_width_m = active_face_width
             self.plan.active_face_height_m = active_face_height
