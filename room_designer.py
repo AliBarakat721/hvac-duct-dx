@@ -2123,6 +2123,8 @@ class RoomDesignerDialog(QDialog):
             self.active_family_id = "square_scd3"
         elif "square_scd1_scd2_return" in family_text:
             self.active_family_id = "square_scd1_scd2_return"
+        elif "4scd" in family_text or "square_scd4" in family_text:
+            self.active_family_id = "4scd"
         else:
             self.active_family_id = "square_scd1_scd2_supply"
         self.active_throw_m = decision.throw_m
