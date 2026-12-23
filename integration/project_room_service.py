@@ -1090,6 +1090,7 @@ class ProjectRoomService:
                             "approval": {"state": "IMPORTED", "history": []},
                             "stale_reasons": [], "engineering_revision": 0,
                             "designer_revision": 0, "mapping_revision": 0,
+                            "dependency_results": {},
                         })),
                 })
         return {"contract": "project-room-registry/v1", "rooms": records}
@@ -1239,6 +1240,23 @@ class ProjectRoomService:
                 if (source_project_id is not None and project_key is not None
                         and str(source_project_id) != str(project_key)):
                     raise ValueError("Persisted HAP mapping belongs to another project.")
+            dependency_results = relation.get("dependency_results") or {}
+            if not isinstance(dependency_results, Mapping):
+                raise ValueError("Room dependency_results must be an object.")
+            normalized_results = {}
+            for dependency_kind, dependency_result in dependency_results.items():
+                if dependency_kind not in {"equipment", "diffuser", "duct", "report"}:
+                    raise ValueError(
+                        f"Persisted dependency result kind {dependency_kind!r} is invalid."
+                    )
+                if not isinstance(dependency_result, Mapping):
+                    raise ValueError(
+                        f"Persisted dependency result {dependency_kind!r} must be an object."
+                    )
+                normalized_results[str(dependency_kind)] = copy.deepcopy(
+                    dict(dependency_result)
+                )
+            relation["dependency_results"] = normalized_results
             relationships[room_id] = relation
         self._rooms = rooms_by_system
         self._fingerprints = fingerprints
