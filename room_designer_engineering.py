@@ -196,6 +196,15 @@ def p4_room_designer_spec(
             "approval_status": candidate.get("approval_status", "NOT_VERIFIED"),
             "selection_authority": candidate.get("selection_authority", "not_verified"),
             "preliminary_selection_eligible": candidate.get("preliminary_selection_eligible") is True,
+            "face_dimensions_verified": face_dimensions_verified,
+            "face_width_m": _positive(candidate.get("face_width_m")),
+            "face_height_m": _positive(candidate.get("face_height_m")),
+            "neck_width_m": _positive(candidate.get("neck_width_m")),
+            "neck_height_m": _positive(candidate.get("neck_height_m")),
+            "dimensions_basis": (
+                "manufacturer_face_dimensions" if face_dimensions_verified
+                else "nominal_size_proxy"
+            ),
             "source_pdf": candidate.get("source_pdf"),
             "source_pdf_sha256": candidate.get("source_pdf_sha256"),
             "source_pdf_page": candidate.get("source_pdf_page"),
