@@ -2252,8 +2252,37 @@ class RoomDesignerDialog(QDialog):
                 self.layout_stale = True
         self.room.air_distribution_screening = dict(self.active_throw_calculation)
         self.room.engineering_status = "PRELIMINARY"
+        from diffuser_calculator import diffuser_nominal_dimensions_m
         self.face_half_extent_m = diffuser_face_half_extent_m(spec)
+        try:
+            nominal_width_m, nominal_height_m = diffuser_nominal_dimensions_m(spec)
+        except (TypeError, ValueError):
+            nominal_width_m = nominal_height_m = None
+        supplied_face_width = getattr(spec, "face_width_m", None)
+        supplied_face_height = getattr(spec, "face_height_m", None)
+        face_dimensions_verified = (
+            getattr(spec, "face_dimensions_verified", False) is True
+            and supplied_face_width is not None
+            and supplied_face_height is not None
+        )
+        active_face_width = (
+            float(supplied_face_width) if face_dimensions_verified else nominal_width_m
+        )
+        active_face_height = (
+            float(supplied_face_height) if face_dimensions_verified else nominal_height_m
+        )
+        active_neck_width = getattr(spec, "neck_width_m", None) or nominal_width_m
+        active_neck_height = getattr(spec, "neck_height_m", None) or nominal_height_m
+        dimensions_basis = (
+            "manufacturer_face_dimensions"
+            if face_dimensions_verified else "nominal_size_proxy"
+        )
         if hasattr(self, "plan"):
+            self.plan.active_face_width_m = active_face_width
+            self.plan.active_face_height_m = active_face_height
+            self.plan.active_neck_width_m = active_neck_width
+            self.plan.active_neck_height_m = active_neck_height
+            self.plan.active_dimensions_basis = dimensions_basis
             self.plan.active_throw_m = self.active_throw_m
             self.plan.active_family_id = self.active_family_id
             self.plan.active_discharge_pattern = str(
