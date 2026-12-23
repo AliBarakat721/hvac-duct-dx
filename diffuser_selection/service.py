@@ -16,6 +16,7 @@ from typing import Any, Iterable, Mapping
 
 from calculation_context import CalculationContext
 from catalog.approval import CatalogApprovalLedger, dataset_fingerprint as compute_dataset_fingerprint
+from catalog.review_status import OWNER_REVIEWED_FAMILIES
 from integration.dependency_invalidation import fingerprint
 
 from .models import (
@@ -356,18 +357,26 @@ def _catalog_pressure_basis(record: Mapping[str, Any]) -> str | None:
 def _operating_point_quality_issues(
     record: Mapping[str, Any], request: DiffuserSelectionRequest,
     *, pressure_basis: str | None = None, require_pressure: bool = True,
+    allow_owner_reviewed_preliminary: bool = False,
 ) -> tuple[str, ...]:
     """Return fail-closed quality blockers for an automatically used point."""
     issues: list[str] = []
     status = str(record.get("verification_status") or "").strip().casefold()
-    if status != "verified":
-        issues.append(
-            f"verification_status={status or 'missing'!r} is not approved for automatic selection"
-        )
-    if record.get("automatic_selection_approved") is not True:
-        issues.append("automatic_selection_approved is not explicitly true")
-    if record.get("family_engine_approved") is not True:
-        issues.append("family_engine_approved is not explicitly true")
+    owner_reviewed_preliminary = bool(
+        allow_owner_reviewed_preliminary
+        and status == "owner_reviewed"
+        and record.get("preliminary_selection_eligible") is True
+        and record.get("source_data_user_reviewed") is True
+    )
+    if not owner_reviewed_preliminary:
+        if status != "verified":
+            issues.append(
+                f"verification_status={status or 'missing'!r} is not approved for automatic selection"
+            )
+        if record.get("automatic_selection_approved") is not True:
+            issues.append("automatic_selection_approved is not explicitly true")
+        if record.get("family_engine_approved") is not True:
+            issues.append("family_engine_approved is not explicitly true")
     flow = _number(record.get("airflow_cfm"))
     if flow is None or flow <= 0:
         issues.append("catalog airflow is missing or invalid")
@@ -680,40 +689,70 @@ class DiffuserSelectionService:
                         continue
                     record, catalog_capacity, low_flow, high_flow, source_points = operating_point
                     if catalog.catalog_id == "al_andalosia_air_outlets_2026":
-                        ledger_approved = bool(
+                        source_registered = bool(
                             self.approval_ledger is not None
                             and catalog.source_revision
                             and catalog.dataset_fingerprint
                             and catalog.source_dataset is not None
                             and compute_dataset_fingerprint(catalog.source_dataset) == catalog.dataset_fingerprint
-                            and self.approval_ledger.verify_audit_chain()
-                            and self.approval_ledger.is_approved_for_selection(
+                            and self.approval_ledger.is_source_registered(
                                 catalog_id=catalog.catalog_id,
-                                family=str(record.get("family") or ""),
                                 source_revision=catalog.source_revision,
-                                # Exact archive bytes are registered by the approval UI
-                                # in this same database. Passing None makes the ledger
-                                # verify the persisted bytes instead of trusting a digest
-                                # or requiring a large ZIP to be bundled in the application.
                                 source_bytes=None,
                                 dataset=catalog.source_dataset,
                             )
                         )
-                        if not ledger_approved:
+                        ledger_approved = bool(
+                            source_registered
+                            and self.approval_ledger is not None
+                            and self.approval_ledger.is_approved_for_selection(
+                                catalog_id=catalog.catalog_id,
+                                family=str(record.get("family") or ""),
+                                source_revision=catalog.source_revision,
+                                source_bytes=None,
+                                dataset=catalog.source_dataset,
+                            )
+                        )
+                        if ledger_approved:
+                            def apply_ledger_state(item: Mapping[str, Any]) -> dict[str, Any]:
+                                return {
+                                    **dict(item),
+                                    "verification_status": "verified",
+                                    "automatic_selection_approved": True,
+                                    "family_engine_approved": True,
+                                    "preliminary_selection_eligible": False,
+                                    "approval_status": "ENGINEERING_APPROVED",
+                                    "selection_authority": "source_bound_manufacturer_verified",
+                                }
+                            record = apply_ledger_state(record)
+                            source_points = tuple(apply_ledger_state(point) for point in source_points)
+                        elif (
+                            source_registered
+                            and str(record.get("family") or "") in OWNER_REVIEWED_FAMILIES
+                            and record.get("source_data_user_reviewed") is True
+                        ):
+                            def apply_preliminary_state(item: Mapping[str, Any]) -> dict[str, Any]:
+                                return {
+                                    **dict(item),
+                                    "verification_status": "owner_reviewed",
+                                    "automatic_selection_approved": False,
+                                    "family_engine_approved": False,
+                                    "preliminary_selection_eligible": True,
+                                    "approval_status": "PRELIMINARY",
+                                    "selection_authority": "owner_reviewed_preliminary",
+                                }
+                            record = apply_preliminary_state(record)
+                            source_points = tuple(
+                                apply_preliminary_state(point) for point in source_points
+                            )
+                        else:
                             quality_rejections.add(
                                 f"{record.get('model_id', 'unknown model')}: "
-                                "source-bound supplier verification and independent family "
-                                "engineering approval are not active for the exact current source"
+                                "the exact source archive is not registered, or this family "
+                                "has no owner-reviewed preliminary-use authority and no "
+                                "independent supplier/engineering approval"
                             )
                             continue
-                        def apply_ledger_state(item: Mapping[str, Any]) -> dict[str, Any]:
-                            return {
-                                **dict(item), "verification_status": "verified",
-                                "automatic_selection_approved": True,
-                                "family_engine_approved": True,
-                            }
-                        record = apply_ledger_state(record)
-                        source_points = tuple(apply_ledger_state(point) for point in source_points)
                     assessment_basis = (
                         request.pressure_basis
                         if pressure_mode != PressureLimitMode.UNSPECIFIED.value
@@ -731,6 +770,7 @@ class DiffuserSelectionService:
                                 else _catalog_pressure_basis(quality_record)
                             ),
                             require_pressure=pressure_mode != PressureLimitMode.PREFERENCE.value,
+                            allow_owner_reviewed_preliminary=True,
                         )
                     ))
                     if quality_issues:
@@ -871,6 +911,9 @@ class DiffuserSelectionService:
             "pressure_assessment": record.get("pressure_assessment"),
             "throw_max_ft": _number(record.get("throw_max_ft")),
             "nc_numeric": _number(record.get("nc_numeric")),
+            "approval_status": record.get("approval_status", "NOT_VERIFIED"),
+            "selection_authority": record.get("selection_authority", "not_verified"),
+            "preliminary_selection_eligible": record.get("preliminary_selection_eligible") is True,
         })
         return DiffuserSelectionResult(
             status=DiffuserSelectionStatus.SELECTED, room_id=request.room_id,
@@ -893,6 +936,8 @@ class DiffuserSelectionService:
                    == "maximum_verified_bracket_endpoint" else ())
                 + ((str(record["pressure_assessment"]["warning"]),)
                    if record.get("pressure_assessment", {}).get("warning") else ())
+                + (("Owner-reviewed source data: preliminary use only; manufacturer verification and independent engineering approval are not active.",)
+                   if record.get("approval_status") == "PRELIMINARY" else ())
             ),
             provenance={
                 "catalog_id": catalog.catalog_id, "catalog_version": catalog.version,
