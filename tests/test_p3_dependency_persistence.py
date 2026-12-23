@@ -320,3 +320,9 @@ def test_current_p4_diffuser_result_snapshot_is_available_to_room_designer():
     assert service.dependency_result(
         room_id, "diffuser", require_current=False
     ) == result
+
+    restored = ProjectRoomService()
+    restored.restore_dict(service.to_dict())
+    assert restored.dependency_result(
+        room_id, "diffuser", require_current=False
+    ) == result
