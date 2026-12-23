@@ -79,7 +79,10 @@ from placement_engine import (
     validate_diffuser_layout,
 )
 from room_geometry import CLOSURE_TOLERANCE_M, RoomGeometry
-from air_distribution.adpi import uncalculated_air_distribution_assessment
+from air_distribution.adpi import (
+    ADPIError, calculate_adpi, uncalculated_air_distribution_assessment,
+)
+from air_distribution.adpi_io import read_adpi_samples_csv
 from hvac_icons import icons
 from symbols.qt_render import (
     component_local_bounds, draw_damper_symbol, draw_indoor_unit_symbol,
@@ -1789,6 +1792,11 @@ class RoomDesignerDialog(QDialog):
         self.active_throw_calculation: dict[str, object] = {}
         self.face_half_extent_m = None
         self.active_spec = None
+        self._adpi_result = None
+        self._adpi_samples = ()
+        self._adpi_source = ""
+        self._adpi_control_temperature_c = None
+        self._adpi_input_signature = None
         self.pattern_warnings: list[str] = []
         self.return_warnings: list[str] = []
         self.layout_validation_errors = list(
@@ -2044,6 +2052,7 @@ class RoomDesignerDialog(QDialog):
         self.btn_fit.clicked.connect(lambda: self.plan.zoom_extents())
         self.btn_clear.clicked.connect(self.action_clear)
         self.btn_export_dxf.clicked.connect(self.export_room_dxf)
+        self.btn_import_adpi.clicked.connect(self._import_adpi_samples_csv)
         self.chk_osnap.toggled.connect(lambda v: setattr(self.plan, 'osnap_active', v))
         self.chk_ortho.toggled.connect(lambda v: setattr(self.plan, 'ortho_snap', v))
 
@@ -2089,6 +2098,13 @@ class RoomDesignerDialog(QDialog):
 
         air_box = QGroupBox("Air Distribution Assessment")
         air_layout = QVBoxLayout(air_box)
+        self.btn_import_adpi = QPushButton("Import Occupied-Zone Field CSV")
+        self.btn_import_adpi.setToolTip(
+            "Import measured or validated CFD samples with columns: "
+            "point_id, x_m, y_m, z_m, local_temperature_c, "
+            "local_velocity_m_s, occupied_zone."
+        )
+        air_layout.addWidget(self.btn_import_adpi)
         self.lbl_air_distribution = QLabel()
         self.lbl_air_distribution.setWordWrap(True)
         self.lbl_air_distribution.setTextInteractionFlags(
@@ -2730,6 +2746,98 @@ class RoomDesignerDialog(QDialog):
             if not blockers else
             "Cannot save layout: " + " ".join(blockers))
 
+    def _air_distribution_input_signature(self):
+        return (
+            self._geometry_signature(),
+            float(self.system_cfm),
+            self.active_option_key,
+            self.active_operating_point_signature,
+            self.active_throw_m,
+            tuple(
+                (
+                    item.id, item.x_m, item.y_m, item.throw_t50_m,
+                    item.pattern, item.blank_side_deg, item.stale,
+                )
+                for item in self.room.diffusers
+            ),
+            self.layout_stale,
+        )
+
+    def _air_distribution_assessment_data(self):
+        assessment = uncalculated_air_distribution_assessment()
+        if self._adpi_result is None:
+            return assessment
+        if self._adpi_input_signature != self._air_distribution_input_signature():
+            assessment["adpi_status"] = "stale"
+            assessment["adpi_source"] = self._adpi_source
+            assessment["adpi_verification_status"] = (
+                "user_supplied_samples_not_independently_verified")
+            return assessment
+        assessment.update({
+            "adpi_status": self._adpi_result.status,
+            "adpi_percent": self._adpi_result.adpi_percent,
+            "adpi_sample_count": self._adpi_result.total_points,
+            "adpi_comfortable_points": self._adpi_result.comfortable_points,
+            "adpi_target_percent": self._adpi_result.target_percent,
+            "adpi_control_temperature_c": self._adpi_control_temperature_c,
+            "adpi_source": self._adpi_source,
+            "adpi_sample_point_ids": list(self._adpi_result.sample_point_ids),
+            "adpi_reference": self._adpi_result.reference,
+            "adpi_verification_status": (
+                "user_supplied_samples_not_independently_verified"),
+        })
+        return assessment
+
+    def _import_adpi_samples_csv(self):
+        filename, _ = QFileDialog.getOpenFileName(
+            self,
+            "Import Occupied-Zone Temperature and Velocity Samples",
+            "",
+            "CSV files (*.csv)",
+        )
+        if not filename:
+            return
+        try:
+            samples = read_adpi_samples_csv(
+                filename, room_geometry=self.room.geometry)
+        except (ADPIError, OSError, ValueError) as exc:
+            QMessageBox.warning(
+                self, "ADPI Sample Import Failed", str(exc))
+            return
+
+        control_temperature, accepted = QInputDialog.getDouble(
+            self,
+            "ADPI Control Temperature",
+            "Average room control dry-bulb temperature (°C):",
+            24.0,
+            -20.0,
+            60.0,
+            2,
+        )
+        if not accepted:
+            return
+        try:
+            result = calculate_adpi(
+                samples, control_temperature_c=control_temperature)
+        except ADPIError as exc:
+            QMessageBox.warning(self, "ADPI Calculation Failed", str(exc))
+            return
+
+        self._adpi_samples = samples
+        self._adpi_result = result
+        self._adpi_source = os.path.basename(filename)
+        self._adpi_control_temperature_c = control_temperature
+        self._adpi_input_signature = self._air_distribution_input_signature()
+        self.refresh_metrics()
+        QMessageBox.information(
+            self,
+            "ADPI Calculation Complete",
+            f"ADPI = {result.adpi_percent:.1f}% "
+            f"({result.comfortable_points}/{result.total_points} points).\\n"
+            f"Target: {result.target_percent:.0f}%.\\n"
+            "The imported field source has not been independently verified.",
+        )
+
     def refresh_metrics(self):
         r = self.room
         vol_ft3 = r.volume_m3() * 35.3147
@@ -2776,16 +2884,30 @@ class RoomDesignerDialog(QDialog):
             messages.append(
                 "Diffuser layout is stale or not fully verified; recalculate "
                 "or resolve the listed validation warnings.")
-        assessment = uncalculated_air_distribution_assessment()
+        assessment = self._air_distribution_assessment_data()
+        adpi_status = assessment["adpi_status"].replace("_", " ").upper()
+        if self._adpi_result is not None and assessment["adpi_status"] != "stale":
+            adpi_line = (
+                f"ADPI: {self._adpi_result.adpi_percent:.1f}% "
+                f"({self._adpi_result.comfortable_points}/"
+                f"{self._adpi_result.total_points} points) — "
+                f"{adpi_status}; target {self._adpi_result.target_percent:.0f}%"
+            )
+        elif assessment["adpi_status"] == "stale":
+            adpi_line = "ADPI: STALE — re-import field samples after design changes"
+        else:
+            adpi_line = (
+                "ADPI: NOT CALCULATED — import measured or validated "
+                "occupied-zone temperature and velocity samples"
+            )
         self.lbl_air_distribution.setText(
             "Throw: preliminary screening only\n"
             f"Geometric coverage: {assessment['geometric_coverage_status'].replace('_', ' ').upper()}\n"
             f"Occupied-zone velocity: {assessment['occupied_zone_velocity_status'].replace('_', ' ').upper()}\n"
-            f"ADPI: {assessment['adpi_status'].replace('_', ' ').upper()} — requires measured or validated "
-            "occupied-zone temperature and velocity samples\n"
+            f"{adpi_line}\n"
             f"Jet interaction: {assessment['jet_interaction_status'].replace('_', ' ').upper()}\n"
-            "This assessment is not proof of thermal comfort or "
-            "ASHRAE Standard 55 compliance."
+            "Imported sample provenance is not independently verified. "
+            "This assessment is not proof of ASHRAE Standard 55 compliance."
         )
         self.lbl_warn.setText("\n".join(messages))
 
@@ -2800,7 +2922,7 @@ class RoomDesignerDialog(QDialog):
             self.layout_validation_errors)
         room_dict = self.room.to_dict()
         room_dict["air_distribution_assessment"] = (
-            uncalculated_air_distribution_assessment())
+            self._air_distribution_assessment_data())
         room_dict["layout_stale"] = self.layout_stale
         room_dict["layout_validation_errors"] = list(
             self.layout_validation_errors)
@@ -2840,7 +2962,7 @@ class RoomDesignerDialog(QDialog):
             "selected_operating_point_signature": self.active_operating_point_signature,
             "air_distribution_screening": dict(
                 self.active_throw_calculation or self.room.air_distribution_screening),
-            "air_distribution_assessment": uncalculated_air_distribution_assessment(),
+            "air_distribution_assessment": self._air_distribution_assessment_data(),
             "apply_blockers": list(apply_blockers),
             "diffusers": [
                 {
