@@ -93,8 +93,8 @@ def parse_multi_axis_block(
     if row_header_index is None:
         raise MultiAxisTableRebuildError("Two-axis row header was not found.")
     row_header = lines[row_header_index]
-    row_1_position = row_header.find(row_variable_1)
-    row_2_position = row_header.find(row_variable_2)
+    row_1_position = row_header.find(row_variable_1) + len(row_variable_1)
+    row_2_position = row_header.find(row_variable_2) + len(row_variable_2)
     if row_1_position < 0 or row_2_position < 0:
         raise MultiAxisTableRebuildError("Row-axis header positions are ambiguous.")
 
@@ -156,8 +156,10 @@ def parse_multi_axis_block(
             continue
 
         for match in row_labels:
-            distance_1 = abs(match.start() - row_1_position)
-            distance_2 = abs(match.start() - row_2_position)
+            # Source row labels are right-aligned under their header tokens. Comparing
+            # token end positions remains stable when values have different digit widths.
+            distance_1 = abs(match.end() - row_1_position)
+            distance_2 = abs(match.end() - row_2_position)
             if min(distance_1, distance_2) > _LABEL_TOLERANCE:
                 issues.append(
                     {
@@ -167,7 +169,16 @@ def parse_multi_axis_block(
                     }
                 )
                 continue
-            variable = row_variable_1 if distance_1 <= distance_2 else row_variable_2
+            if distance_1 == distance_2:
+                issues.append(
+                    {
+                        "line": line_number,
+                        "reason": "row label alignment is ambiguous",
+                        "token": match.group(),
+                    }
+                )
+                continue
+            variable = row_variable_1 if distance_1 < distance_2 else row_variable_2
             current_axes[variable] = _canonical_number(match.group())
 
         if current_axes[row_variable_1] is None or current_axes[row_variable_2] is None:

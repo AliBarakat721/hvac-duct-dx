@@ -19,9 +19,9 @@ def test_packaged_database_reconstructs_safe_source_multi_axis_blocks():
 
         assert database.import_revision == MULTI_AXIS_IMPORT_REVISION
         assert report["source_blocks"] == 38
-        assert report["reparsed_blocks"] == 33
-        assert report["unresolved_blocks"] == 5
-        assert report["points_restored"] == 19982
+        assert report["reparsed_blocks"] == 36
+        assert report["unresolved_blocks"] == 2
+        assert report["points_restored"] == 21217
         assert audit["incomplete_multi_axis_table_blocks"] == 4
         assert audit["sparse_multi_axis_table_blocks"] == 13
         assert audit["full_grid_multi_axis_table_blocks"] == 25
@@ -36,8 +36,17 @@ def test_packaged_database_reconstructs_safe_source_multi_axis_blocks():
         assert audit["menu_key_orphan_count"] == 179
         assert audit["case_only_menu_key_references_by_table"]["TblBlock"] == 6
         assert {item["key"] for item in report["unresolved"]} == {
-            "CD6-3", "CR6-4", "ED5-2", "ED5-3", "ED5-9"
+            "ED5-2", "ED5-3"
         }
+
+        # These source blocks previously failed because row labels were aligned
+        # by token start and ED5-9 uses tab-separated columns.
+        for key in ("CD6-3", "CR6-4"):
+            result = database.evaluate(key, {})
+            assert math.isfinite(result.outputs["Co"])
+        wye = database.evaluate("ED5-9", {})
+        assert math.isfinite(wye.outputs["Cb1"])
+        assert math.isfinite(wye.outputs["Cb2"])
 
 
 def test_wye_uses_reconstructed_3d_source_grid_and_keeps_path_coefficients_distinct():

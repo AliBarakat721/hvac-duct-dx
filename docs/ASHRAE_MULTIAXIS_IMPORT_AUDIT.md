@@ -8,13 +8,13 @@ The installed ashrae_duct.sqlite remains byte-for-byte unchanged. Its SHA-256 ma
 
 The original imported TblDataPoint data omitted row-axis slices in many two-row-axis tables. Runtime reconstruction now derives points from the retained source text and stores them in an in-memory override only. It never writes to the SQLite source file.
 
-The parser aligns numeric row labels with the original RowVar1 and RowVar2 header positions and aligns data values with the column-header positions. It does not fill blank cells, extrapolate, or invent coefficients. A block is left unchanged and reported unresolved if source coordinates are duplicated or alignment is ambiguous.
+The parser expands source tabs before alignment and matches numeric row-label end positions to the right edge of the original RowVar1 and RowVar2 header tokens. It aligns data values with the column-header positions. Equal-distance row-label matches are rejected as ambiguous. It does not fill blank cells, extrapolate, or invent coefficients. A block is left unchanged and reported unresolved if source coordinates are duplicated or alignment is ambiguous.
 
 Current source audit:
 - 38 multi-axis source blocks examined.
-- 33 blocks safely reconstructed.
-- 19,982 additional source points restored in memory.
-- 5 blocks remain unresolved because their source coordinate layout is ambiguous.
+- 36 blocks safely reconstructed.
+- 21,217 additional source points restored in memory.
+- 2 blocks remain unresolved because their source text produces duplicate coordinates: ED5-2 segment 1 and ED5-3 segment 2. They remain unavailable rather than choosing between conflicting source rows.
 - 25 blocks form complete rectangular grids.
 - 13 blocks remain sparse; the interpolation engine rejects incomplete grids.
 - 4 blocks still have only one usable outer-axis coordinate.
