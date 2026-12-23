@@ -440,6 +440,22 @@ def test_p4_scd3_without_owner_reviewed_source_points_fails_closed():
     assert decision.status == "unsupported_family_throw_basis"
 
 
+def test_p4_scd3_two_way_requires_explicit_opposed_or_corner_direction():
+    result = {
+        "status": "selected", "quantity": 1, "airflow_per_diffuser_cfm": 250.0,
+        "candidate": {
+            "model_id": "AND-GI-SCD3", "family": "square_scd3",
+            "variant": "two_way", "neck_size": "150 x 150 mm",
+            "throw_profile_status": "owner_reviewed",
+            "throw_profile_points_m": {"0.25": 1.62, "0.10": 4.5},
+        },
+    }
+    with pytest.raises(ValueError, match="explicit opposed or corner"):
+        p4_room_designer_spec(result)
+    spec = p4_room_designer_spec(result, discharge_pattern="2-way-corner")
+    assert spec.discharge_pattern == "2-way-corner"
+
+
 def test_p4_scd3_uses_printed_0_25m_s_throw_without_rounding_to_50fpm():
     result = {
         "status": "selected", "quantity": 1, "airflow_per_diffuser_cfm": 250.0,
