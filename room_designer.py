@@ -2052,7 +2052,6 @@ class RoomDesignerDialog(QDialog):
         self.btn_fit.clicked.connect(lambda: self.plan.zoom_extents())
         self.btn_clear.clicked.connect(self.action_clear)
         self.btn_export_dxf.clicked.connect(self.export_room_dxf)
-        self.btn_import_adpi.clicked.connect(self._import_adpi_samples_csv)
         self.chk_osnap.toggled.connect(lambda v: setattr(self.plan, 'osnap_active', v))
         self.chk_ortho.toggled.connect(lambda v: setattr(self.plan, 'ortho_snap', v))
 
@@ -2105,6 +2104,7 @@ class RoomDesignerDialog(QDialog):
             "local_velocity_m_s, occupied_zone."
         )
         air_layout.addWidget(self.btn_import_adpi)
+        self.btn_import_adpi.clicked.connect(self._import_adpi_samples_csv)
         self.lbl_air_distribution = QLabel()
         self.lbl_air_distribution.setWordWrap(True)
         self.lbl_air_distribution.setTextInteractionFlags(
