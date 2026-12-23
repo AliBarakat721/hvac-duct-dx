@@ -3551,7 +3551,7 @@ class RoomDesignerDialog(QDialog):
                 f"max residual {maximum_residual:.2e}\n"
             )
         else:
-            cfd_line = "CFD: NOT RUN — measurement / validated external CSV only\n"
+            cfd_line = "CFD: NOT RUN — imported field samples only\n"
         source_line = (
             "CFD model is not independently validated against manufacturer data or measurements. "
             if self._cfd_result_metadata else
