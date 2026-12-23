@@ -67,12 +67,12 @@ class OpenFOAMRunDialog(QDialog):
         settings.addRow("Solver iterations:", self.end_time)
         root.addWidget(settings_box)
 
-        self.inlet_table = QTableWidget(len(room.diffusers), 5)
+        self.inlet_table = QTableWidget(len(room.diffusers), 6)
         self.inlet_table.setHorizontalHeaderLabels(
-            ["Diffuser", "Airflow (CFM)", "Outlet Ø (mm)", "Direction X", "Direction Y"])
+            ["Diffuser", "Airflow (CFM)", "Outlet Ø (mm)", "Direction X", "Direction Y", "Direction Z"])
         for row, diffuser in enumerate(room.diffusers):
             values = [diffuser.tag, f"{float(cfm_per_diffuser):.2f}",
-                      "150", "0", "0"]
+                      "150", "0", "0", "-1"]
             for col, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 if col == 0:
@@ -82,8 +82,10 @@ class OpenFOAMRunDialog(QDialog):
         inlet_box = QGroupBox("Supply Diffuser Inlet Conditions")
         inlet_layout = QVBoxLayout(inlet_box)
         inlet_layout.addWidget(QLabel(
-            "Direction Z is fixed at −1 (downward). Set X/Y components; "
-            "the direction vector is normalized and validated."))
+            "Set the full X/Y/Z unit direction for each diffuser. The default "
+            "is vertical down-blow; horizontal ceiling patterns need a "
+            "manufacturer-informed discharge vector and are not represented "
+            "as multi-way jets by this single-vector inlet model."))
         inlet_layout.addWidget(self.inlet_table)
         root.addWidget(inlet_box)
 
@@ -154,7 +156,7 @@ class OpenFOAMRunDialog(QDialog):
             diameter = self._number(self.inlet_table, row, 2, f"{item.tag} outlet diameter") / 1000
             dx = self._number(self.inlet_table, row, 3, f"{item.tag} direction X")
             dy = self._number(self.inlet_table, row, 4, f"{item.tag} direction Y")
-            dz = -1.0
+            dz = self._number(self.inlet_table, row, 5, f"{item.tag} direction Z")
             norm = math.sqrt(dx*dx + dy*dy + dz*dz)
             inlets.append(DiffuserInlet(
                 item.tag, item.x_m, item.y_m, q, diameter,
