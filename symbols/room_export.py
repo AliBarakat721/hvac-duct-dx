@@ -125,10 +125,19 @@ def _write_walls_and_openings(msp, data, geometry):
 
 
 def _supply_block_name(diffuser, half_m):
-    face_mm = max(1, round(2.0 * half_m * 1000))
+    if isinstance(half_m, (tuple, list)) and len(half_m) == 2:
+        half_width_m, half_height_m = float(half_m[0]), float(half_m[1])
+    else:
+        half_width_m = half_height_m = float(half_m)
+    face_width_mm = max(1, round(2.0 * half_width_m * 1000))
+    face_height_mm = max(1, round(2.0 * half_height_m * 1000))
+    is_rectangular = face_width_mm != face_height_mm
+    face_mm = max(face_width_mm, face_height_mm)
     family_id = str(_value(diffuser, "family_id", "") or "").strip().lower()
     if family_id == "round_ccd_supply" or family_id.startswith("round_ccd_"):
-        return f"CCD360_{face_mm}", round_ccd.build(half_m)
+        if is_rectangular:
+            raise ValueError("Round CCD blocks require equal face width and height.")
+        return f"CCD360_{face_mm}", round_ccd.build(half_width_m)
     pattern = str(_value(diffuser, "discharge_pattern", "") or "").lower()
     legacy_pattern = str(_value(diffuser, "pattern", "") or "").lower()
     blank = _value(diffuser, "blank_side_deg")
@@ -141,9 +150,10 @@ def _supply_block_name(diffuser, half_m):
     rotation = round(_finite(_value(diffuser, "rotation_deg", 0.0), "diffuser rotation")) % 360
 
     # Preserve the established block names for unchanged legacy 3/4-way files.
-    if pattern == "3-way" and blank_deg is not None and direction == 0:
+    rectangular_suffix = f"_{face_width_mm}x{face_height_mm}" if is_rectangular else ""
+    if pattern == "3-way" and blank_deg is not None and direction == 0 and not is_rectangular:
         return f"SCD3_{face_mm}_{blank_deg}", supply_4way.build(half_m, blank_deg)
-    if pattern == "4-way" and direction == 0:
+    if pattern == "4-way" and direction == 0 and not is_rectangular:
         return f"SCD4_{face_mm}", supply_4way.build(half_m)
 
     pattern_code = {
@@ -153,10 +163,10 @@ def _supply_block_name(diffuser, half_m):
     if pattern_code is None:
         raise ValueError(f"Unsupported diffuser discharge pattern: {pattern!r}")
     blank_key = 9999 if blank_deg is None else blank_deg
-    name = f"SCDP_{face_mm}_{pattern_code}_{direction}_{blank_key}"
+    name = f"SCDP{rectangular_suffix}_{face_mm}_{pattern_code}_{direction}_{blank_key}"
     primitives = supply_4way.build(
-        half_m, blank_side_deg=blank_deg, pattern=pattern,
-        direction_deg=direction,
+        (half_width_m, half_height_m), blank_side_deg=blank_deg,
+        pattern=pattern, direction_deg=direction,
     )
     return name, primitives
 
@@ -211,14 +221,13 @@ def export_room_dxf(path: str | Path, room, *, face_half_extent_m: float | None 
         if face_width is not None or face_height is not None:
             width = _finite(face_width if face_width is not None else face_height, "diffuser face width")
             height = _finite(face_height if face_height is not None else face_width, "diffuser face height")
-            if not math.isclose(width, height, rel_tol=0.0, abs_tol=1e-6):
-                raise ValueError("rectangular diffuser blocks require a rectangular symbol definition; square block export is not permitted")
-            half_m = width / 2.0
+            half_m = (width / 2.0, height / 2.0)
         else:
-            half_m = _finite(_value(diffuser, "face_half_extent_m", default_half),
-                             "diffuser face half extent")
-        if half_m <= 0:
-            half_m = default_half
+            half_extent = _finite(_value(diffuser, "face_half_extent_m", default_half),
+                                  "diffuser face half extent")
+            half_m = (half_extent, half_extent)
+        if min(half_m) <= 0:
+            half_m = (default_half, default_half)
         name, primitives = _supply_block_name(diffuser, half_m)
         write_block(doc, name, primitives)
         x = _finite(_value(diffuser, "x_m"), "diffuser x")
