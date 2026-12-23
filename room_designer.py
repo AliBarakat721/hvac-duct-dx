@@ -3263,6 +3263,12 @@ class RoomDesignerDialog(QDialog):
             messages.append(
                 "Engineering status: PRELIMINARY — this layout is not an engineering approval."
             )
+        if getattr(self.plan, "active_dimensions_basis", "nominal_size_proxy") == "nominal_size_proxy":
+            messages.append(
+                "Block dimensions: nominal catalog size is used as a schematic footprint; "
+                "separate manufacturer face dimensions are not published/verified. "
+                "Engineering approval remains blocked."
+            )
         screening = self.active_throw_calculation
         if screening.get("method"):
             messages.append(
