@@ -1243,6 +1243,8 @@ def place_diffusers(
     strategy: str = "auto",
     budget: SearchBudget | None = None,
     throw_t50_m: float | None = None,
+    throw_m: float | None = None,
+    throw_target_velocity_fpm: float = 50.0,
 ) -> PlacementResult:
     """Master public entry point for pure-geometry diffuser placement.
 
@@ -1255,6 +1257,33 @@ def place_diffusers(
         UNSUPPORTED_GEOMETRY - strategy or geometry not handled
         INVALID_GEOMETRY   - polygon rejected
     """
+    effective_throw_m = throw_m if throw_m is not None else throw_t50_m
+    if effective_throw_m is not None:
+        try:
+            effective_throw_m = float(effective_throw_m)
+            target_velocity = float(throw_target_velocity_fpm)
+        except (TypeError, ValueError):
+            return PlacementResult(
+                status=PlacementStatus.INVALID_GEOMETRY,
+                requested_count=count, placed_count=0, positions_m=(),
+                wall_clearance_verified=False, spacing_verified=False,
+                strategy_used="none",
+                diagnostics={"reason": "throw distance and target velocity must be numeric"},
+            )
+        if (
+            not math.isfinite(effective_throw_m) or effective_throw_m <= 0
+            or not math.isfinite(target_velocity) or target_velocity <= 0
+        ):
+            return PlacementResult(
+                status=PlacementStatus.INVALID_GEOMETRY,
+                requested_count=count, placed_count=0, positions_m=(),
+                wall_clearance_verified=False, spacing_verified=False,
+                strategy_used="none",
+                diagnostics={"reason": "throw distance and target velocity must be finite and positive"},
+            )
+    else:
+        target_velocity = float(throw_target_velocity_fpm)
+
     # --- count == 0 : vacuously valid, no capacity check needed ---
     if count == 0:
         return PlacementResult(
@@ -1361,11 +1390,14 @@ def place_diffusers(
             min_spacing_m=min_spacing_m,
             polygon=polygon,
             target_spacing_m=(
-                2.0 * throw_t50_m / 0.95
-                if throw_t50_m is not None and throw_t50_m > 0 else None
+                2.0 * effective_throw_m / 0.95
+                if effective_throw_m is not None else None
             ),
         )
-        tier_c_diag["throw_t50_m"] = throw_t50_m
+        tier_c_diag["throw_distance_m"] = effective_throw_m
+        tier_c_diag["throw_target_velocity_fpm"] = target_velocity
+        if abs(target_velocity - 50.0) < 1e-6:
+            tier_c_diag["throw_t50_m"] = effective_throw_m
         tier_c_diag.update(s_diag)
         return _points_inside_polygon(polygon, selected)
 
