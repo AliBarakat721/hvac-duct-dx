@@ -782,11 +782,16 @@ class PlanView(QWidget):
                     diffuser.throw_basis = "owner_reviewed_preliminary"
                     self.active_throw_m = diffuser.throw_m
                     self.active_throw_calculation = {
+                        **dict(self.active_throw_calculation or {}),
                         "status": "owner_reviewed_preliminary",
+                        "method": "owner_reviewed_SCD1_SCD2_catalog_throw",
+                        "throw_profile_status": "owner_reviewed",
+                        "verification_status": "not_manufacturer_verified",
                         "base_throw_t50_ft": float(base_t50),
                         "direction_factor_range": factor,
                         "applied_direction_factor": float(factor_max),
                         "discharge_pattern": pattern,
+                        "throw_m": diffuser.throw_m,
                         "approval_status": "PRELIMINARY",
                     }
                 diffuser.discharge_pattern = pattern
