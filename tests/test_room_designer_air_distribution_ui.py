@@ -136,3 +136,27 @@ def test_room_designer_canvas_keyboard_edits_parametric_diffuser_blocks(qapp):
         assert diffuser.blank_side_deg is None
     finally:
         dialog.close()
+
+
+def test_room_roundtrip_preserves_exact_throw_terminal_velocity(qapp):
+    from room_designer import DiffuserPlacement, Room, Wall
+
+    room = Room(
+        name="SCD3 exact terminal velocity",
+        walls=[Wall(4.0, 0.0), Wall(3.0, 90.0),
+               Wall(4.0, 180.0), Wall(3.0, 270.0)],
+        diffusers=[
+            DiffuserPlacement(
+                "D1", 1.0, 1.0, throw_m=1.62,
+                family_id="square_scd3",
+                discharge_pattern="1-way",
+                throw_target_velocity_fpm=49.2125984,
+                throw_basis="owner_reviewed_preliminary",
+            )
+        ],
+    )
+    restored = Room.from_dict(room.to_dict())
+    diffuser = restored.diffusers[0]
+    assert diffuser.throw_m == pytest.approx(1.62)
+    assert diffuser.throw_target_velocity_fpm == pytest.approx(49.2125984)
+    assert diffuser.throw_basis == "owner_reviewed_preliminary"
