@@ -204,6 +204,10 @@ def test_parametric_diffuser_patterns_and_rotation_roundtrip_as_named_blocks(tmp
             {"tag": "D5", "x_m": 3.0, "y_m": 0.6, "face_width_m": 0.6,
              "face_height_m": 0.6, "discharge_pattern": "4-way",
              "direction_deg": 45, "rotation_deg": 30},
+            {"tag": "D6", "x_m": 3.5, "y_m": 1.5, "face_width_m": 0.6,
+             "face_height_m": 0.3, "neck_width_m": 0.4, "neck_height_m": 0.2,
+             "dimensions_basis": "nominal_size_proxy",
+             "discharge_pattern": "4-way", "direction_deg": 0, "rotation_deg": 0},
         ],
     }
     path = export_room_dxf(tmp_path / "parametric_scd.dxf", room)
@@ -216,6 +220,7 @@ def test_parametric_diffuser_patterns_and_rotation_roundtrip_as_named_blocks(tmp
         "SCDP_600_2C_45_9999",
         "SCDP_600_3W_45_180",
         "SCDP_600_4W_45_9999",
+        "SCDPR_600x300_4W_0_9999",
     ]
     assert [item.dxf.rotation for item in inserts] == pytest.approx([0, 0, 0, 0, 30])
     for item in inserts:
