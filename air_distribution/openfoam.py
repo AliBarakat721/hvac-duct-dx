@@ -102,11 +102,16 @@ def validate_inputs(
         raise OpenFOAMError("Mesh size must be finite and positive.")
     if settings.end_time <= 0 or settings.write_interval <= 0:
         raise OpenFOAMError("Solver end time and write interval must be positive.")
+    terminal_footprints = []
     for inlet in inlets:
         if not geometry.contains_point(inlet.x_m, inlet.y_m):
             raise OpenFOAMError(f"{inlet.diffuser_id} is outside the room footprint.")
         _finite_positive(inlet.airflow_cfm, f"{inlet.diffuser_id} airflow")
-        _finite_positive(inlet.outlet_diameter_m, f"{inlet.diffuser_id} outlet diameter")
+        diameter = _finite_positive(inlet.outlet_diameter_m, f"{inlet.diffuser_id} outlet diameter")
+        radius = diameter / 2.0
+        if geometry.distance_to_walls(inlet.x_m, inlet.y_m) < radius:
+            raise OpenFOAMError(f"{inlet.diffuser_id} outlet footprint crosses the room boundary.")
+        terminal_footprints.append((inlet.diffuser_id, inlet.x_m, inlet.y_m, radius))
         norm = math.sqrt(inlet.direction_x**2 + inlet.direction_y**2 + inlet.direction_z**2)
         if not math.isclose(norm, 1.0, rel_tol=1e-3, abs_tol=1e-3):
             raise OpenFOAMError(f"{inlet.diffuser_id} direction must be a unit vector.")
@@ -116,7 +121,15 @@ def validate_inputs(
         if not geometry.contains_point(outlet.x_m, outlet.y_m):
             raise OpenFOAMError(f"{outlet.return_id} is outside the room footprint.")
         _finite_positive(outlet.airflow_cfm, f"{outlet.return_id} airflow")
-        _finite_positive(outlet.outlet_diameter_m, f"{outlet.return_id} outlet diameter")
+        diameter = _finite_positive(outlet.outlet_diameter_m, f"{outlet.return_id} outlet diameter")
+        radius = diameter / 2.0
+        if geometry.distance_to_walls(outlet.x_m, outlet.y_m) < radius:
+            raise OpenFOAMError(f"{outlet.return_id} outlet footprint crosses the room boundary.")
+        terminal_footprints.append((outlet.return_id, outlet.x_m, outlet.y_m, radius))
+    for index, first in enumerate(terminal_footprints):
+        for second in terminal_footprints[index + 1:]:
+            if math.hypot(first[1] - second[1], first[2] - second[2]) < first[3] + second[3]:
+                raise OpenFOAMError(f"Terminal patches {first[0]} and {second[0]} overlap.")
     supply = sum(item.airflow_cfm for item in inlets)
     extract = sum(item.airflow_cfm for item in returns)
     if not math.isclose(supply, extract, rel_tol=0.05):
