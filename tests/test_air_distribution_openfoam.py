@@ -1,6 +1,4 @@
 """Regression tests for OpenFOAM room-case input validation and mesh naming."""
-import math
-
 import pytest
 
 from air_distribution.openfoam import (
