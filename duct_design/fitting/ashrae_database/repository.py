@@ -6,6 +6,7 @@ import re
 import sqlite3
 from pathlib import Path
 from typing import Any, Mapping
+from .multiaxis_rebuild import MULTI_AXIS_IMPORT_REVISION, build_multi_axis_overrides
 from .models import (
     AshraeDatabaseError, AshraeEvaluationError, AshraeEvaluation, AshraeFitting,
     AshraeInput, AshraeOutput, default_database_path, _REQUIRED_TABLES,
@@ -67,6 +68,8 @@ class AshraeFittingDatabase:
                     raise AshraeDatabaseError(
                         "ASHRAE database SHA-256 does not match its installed checksum manifest."
                     )
+            self.import_revision = MULTI_AXIS_IMPORT_REVISION
+            self._multi_axis_overrides, self._multi_axis_rebuild_report = build_multi_axis_overrides(self._connection)
         except AshraeDatabaseError:
             if hasattr(self, "_connection"):
                 self._connection.close()
@@ -79,24 +82,42 @@ class AshraeFittingDatabase:
     def audit_summary(self) -> dict[str, Any]:
         """Return source-data completeness counts without modifying the database."""
         leaf_count = int(self._one(
-            "SELECT COUNT(*) FROM Menu m WHERE EXISTS (SELECT 1 FROM Input i WHERE i.Key=m.Key)"
+            "SELECT COUNT(*) FROM Menu m WHERE EXISTS (SELECT 1 FROM Input i WHERE i.Key=m.Key COLLATE NOCASE)"
         )[0])
         missing_output = int(self._one(
             """SELECT COUNT(*) FROM Menu m
-               WHERE EXISTS (SELECT 1 FROM Input i WHERE i.Key=m.Key)
-                 AND NOT EXISTS (SELECT 1 FROM Output o WHERE o.Key=m.Key)"""
+               WHERE EXISTS (SELECT 1 FROM Input i WHERE i.Key=m.Key COLLATE NOCASE)
+                 AND NOT EXISTS (SELECT 1 FROM Output o WHERE o.Key=m.Key COLLATE NOCASE)"""
         )[0])
         missing_equation = int(self._one(
             """SELECT COUNT(*) FROM Menu m
-               WHERE EXISTS (SELECT 1 FROM Input i WHERE i.Key=m.Key)
-                 AND NOT EXISTS (SELECT 1 FROM Equation e WHERE e.Key=m.Key AND e.Equation IS NOT NULL)"""
+               WHERE EXISTS (SELECT 1 FROM Input i WHERE i.Key=m.Key COLLATE NOCASE)
+                 AND NOT EXISTS (SELECT 1 FROM Equation e WHERE e.Key=m.Key COLLATE NOCASE AND e.Equation IS NOT NULL)"""
         )[0])
-        incomplete_multiaxis = int(self._one(
-            """SELECT COUNT(*) FROM TblBlock b
-               WHERE b.RowVar2 IS NOT NULL AND
-                 (SELECT COUNT(DISTINCT d.RowKey2) FROM TblDataPoint d
-                  WHERE d.BlockID=b.BlockID) <= 1"""
-        )[0])
+        multi_axis_blocks = self._all(
+            "SELECT BlockID FROM TblBlock WHERE RowVar2 IS NOT NULL"
+        )
+        incomplete_multiaxis = 0
+        sparse_multiaxis = 0
+        full_grid_multiaxis = 0
+        for block_row in multi_axis_blocks:
+            block_id = int(block_row["BlockID"])
+            points = self._multi_axis_overrides.get(block_id)
+            if points is None:
+                points = self._all(
+                    "SELECT RowKey1, RowKey2, ColKey, Value FROM TblDataPoint WHERE BlockID=?",
+                    (block_id,),
+                )
+            row_1 = {str(point["RowKey1"]) for point in points}
+            row_2 = {str(point["RowKey2"]) for point in points}
+            columns = {str(point["ColKey"]) for point in points}
+            if len(row_2) <= 1:
+                incomplete_multiaxis += 1
+            expected_points = len(row_1) * len(row_2) * len(columns)
+            if expected_points != len(points):
+                sparse_multiaxis += 1
+            else:
+                full_grid_multiaxis += 1
         available_tables = {
             str(row[0]) for row in self._connection.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'"
@@ -105,29 +126,84 @@ class AshraeFittingDatabase:
         # These are logical key relationships in the supplied source schema;
         # they may not be declared as SQLite FOREIGN KEY constraints.
         # Drawing is optional in reduced exports and test fixtures.
-        menu_key_orphans = {
+        key_tables = tuple(
+            table for table in ("Input", "Output", "Equation", "Drawing", "TblFile", "TblBlock")
+            if table in available_tables
+        )
+        menu_key_orphans_exact_case = {
             table: int(self._one(
                 f"SELECT COUNT(*) FROM {table} child "
                 "LEFT JOIN Menu parent ON parent.Key=child.Key "
                 "WHERE child.Key IS NOT NULL AND parent.Key IS NULL"
             )[0])
-            for table in ("Input", "Output", "Equation", "Drawing", "TblFile", "TblBlock")
-            if table in available_tables
+            for table in key_tables
         }
-        declared_fk_violations = [
-            {
-                "table": str(row["table"]),
-                "rowid": row["rowid"],
-                "parent": str(row["parent"]),
-                "fkid": int(row["fkid"]),
-            }
-            for row in self._all("PRAGMA foreign_key_check")
-        ]
-        menu_parent_orphans = int(self._one(
+        menu_key_orphans = {
+            table: int(self._one(
+                f"SELECT COUNT(*) FROM {table} child "
+                "LEFT JOIN Menu parent ON parent.Key=child.Key COLLATE NOCASE "
+                "WHERE child.Key IS NOT NULL AND parent.Key IS NULL"
+            )[0])
+            for table in key_tables
+        }
+        case_only_key_references_by_table = {
+            table: menu_key_orphans_exact_case[table] - menu_key_orphans[table]
+            for table in key_tables
+        }
+        declared_fk_violations = []
+        case_only_fk_references = 0
+        malformed_fk_references = 0
+        unresolved_fk_references = 0
+        fk_key_tables = {"Input", "Output", "Equation", "Drawing", "TblFile"}
+        for row in self._all("PRAGMA foreign_key_check"):
+            table = str(row["table"])
+            key = None
+            if table in fk_key_tables and row["rowid"] is not None:
+                key_row = self._one(
+                    f"SELECT Key FROM {table} WHERE rowid=?", (row["rowid"],)
+                )
+                key = (
+                    str(key_row["Key"])
+                    if key_row is not None and key_row["Key"] is not None
+                    else None
+                )
+            exact_match = bool(
+                self._one("SELECT 1 FROM Menu WHERE Key=?", (key,))
+            ) if key is not None else False
+            casefold_match = bool(
+                self._one("SELECT 1 FROM Menu WHERE Key=? COLLATE NOCASE", (key,))
+            ) if key is not None else False
+            if casefold_match and not exact_match:
+                case_only_fk_references += 1
+            elif not casefold_match:
+                if key is None or len(key.strip()) <= 1:
+                    malformed_fk_references += 1
+                else:
+                    unresolved_fk_references += 1
+            declared_fk_violations.append(
+                {
+                    "table": table,
+                    "rowid": row["rowid"],
+                    "parent": str(row["parent"]),
+                    "fkid": int(row["fkid"]),
+                    "key": key,
+                    "case_insensitive_menu_match": casefold_match and not exact_match,
+                }
+            )
+        menu_parent_orphans_exact_case = int(self._one(
             """SELECT COUNT(*) FROM Menu child
                LEFT JOIN Menu parent ON parent.Key=child.Parent
                WHERE child.Parent IS NOT NULL AND parent.Key IS NULL"""
         )[0])
+        menu_parent_orphans = int(self._one(
+            """SELECT COUNT(*) FROM Menu child
+               LEFT JOIN Menu parent ON parent.Key=child.Parent COLLATE NOCASE
+               WHERE child.Parent IS NOT NULL AND parent.Key IS NULL"""
+        )[0])
+        casefold_duplicate_menu_keys = self._all(
+            """SELECT lower(Key) AS normalized_key, COUNT(*) AS key_count
+               FROM Menu GROUP BY lower(Key) HAVING COUNT(*) > 1"""
+        )
         return {
             "version": self.version,
             "tables_present": tuple(sorted(available_tables)),
@@ -136,10 +212,26 @@ class AshraeFittingDatabase:
             "fittings_missing_outputs": missing_output,
             "fittings_missing_equations": missing_equation,
             "incomplete_multi_axis_table_blocks": incomplete_multiaxis,
+            "sparse_multi_axis_table_blocks": sparse_multiaxis,
+            "full_grid_multi_axis_table_blocks": full_grid_multiaxis,
+            "multi_axis_rebuild": self._multi_axis_rebuild_report,
+            "source_import_revision": self.import_revision,
             "menu_key_orphans_by_table": menu_key_orphans,
             "menu_key_orphan_count": sum(menu_key_orphans.values()),
+            "menu_key_orphans_exact_case_by_table": menu_key_orphans_exact_case,
+            "menu_key_orphan_exact_case_count": sum(menu_key_orphans_exact_case.values()),
+            "case_only_menu_key_references_by_table": case_only_key_references_by_table,
             "menu_parent_orphans": menu_parent_orphans,
+            "menu_parent_orphans_exact_case": menu_parent_orphans_exact_case,
+            "casefold_duplicate_menu_key_groups": len(casefold_duplicate_menu_keys),
+            "casefold_duplicate_menu_key_entries": sum(int(row["key_count"]) for row in casefold_duplicate_menu_keys),
             "declared_foreign_key_violations": len(declared_fk_violations),
+            "declared_foreign_key_violation_breakdown": {
+                "total": len(declared_fk_violations),
+                "case_only_menu_key_references": case_only_fk_references,
+                "malformed_key_references": malformed_fk_references,
+                "unresolved_menu_key_references": unresolved_fk_references,
+            },
             "declared_foreign_key_violation_details": declared_fk_violations,
         }
 
@@ -165,41 +257,42 @@ class AshraeFittingDatabase:
                 'WHERE Parent IS NULL ORDER BY "Order", Key'
             )
         else:
+            parent = self.get_fitting(parent).key
             rows = self._all(
                 'SELECT Key, Label, Title1, "Order" FROM Menu '
                 'WHERE Parent=? ORDER BY "Order", Key', (parent,)
             )
         return [dict(row) for row in rows]
 
+    def _menu_row(self, key: str) -> sqlite3.Row | None:
+        """Resolve exact keys first; reject ambiguous case-insensitive fallbacks."""
+        exact = self._one("SELECT Key, Parent, Label, Title1, Title2 FROM Menu WHERE Key=?", (key,))
+        if exact is not None:
+            return exact
+        matches = self._all("SELECT Key, Parent, Label, Title1, Title2 FROM Menu WHERE Key=? COLLATE NOCASE", (key,))
+        if len(matches) > 1:
+            raise AshraeDatabaseError(f"Ambiguous ASHRAE Menu key {key!r}: multiple keys differ only by case.")
+        return matches[0] if matches else None
+
     def get_fitting(self, key: str) -> AshraeFitting:
-        row = self._one(
-            "SELECT Key, Label, Title1, Title2 FROM Menu WHERE Key=?", (key,)
-        )
+        row = self._menu_row(key)
         if row is None:
             raise KeyError(f"Unknown ASHRAE fitting key: {key}")
+        canonical_key = str(row["Key"])
         path: list[str] = [str(row["Label"])]
-        parent = self._one("SELECT Parent FROM Menu WHERE Key=?", (key,))
-        parent_key = parent["Parent"] if parent else None
-        seen = {key}
+        parent_key = row["Parent"]
+        seen = {canonical_key}
         while parent_key:
+            parent_key = str(parent_key)
             if parent_key in seen:
                 raise AshraeDatabaseError(f"Cycle in ASHRAE Menu hierarchy at {parent_key}")
             seen.add(parent_key)
-            ancestor = self._one(
-                "SELECT Parent, Label FROM Menu WHERE Key=?", (parent_key,)
-            )
+            ancestor = self._menu_row(parent_key)
             if ancestor is None:
-                raise AshraeDatabaseError(
-                    f"Broken ASHRAE Menu hierarchy for {key}: "
-                    f"parent key {parent_key!r} does not exist"
-                )
+                raise AshraeDatabaseError(f"Broken ASHRAE Menu hierarchy for {canonical_key}: parent key {parent_key!r} does not exist")
             path.append(str(ancestor["Label"]))
             parent_key = ancestor["Parent"]
-        return AshraeFitting(
-            key=str(row["Key"]), label=str(row["Label"]),
-            title=row["Title1"], description=row["Title2"],
-            path=tuple(reversed(path)),
-        )
+        return AshraeFitting(key=canonical_key, label=str(row["Label"]), title=row["Title1"], description=row["Title2"], path=tuple(reversed(path)))
 
     def search(self, text: str, limit: int = 50) -> list[AshraeFitting]:
         if not isinstance(limit, int) or not 1 <= limit <= 500:
@@ -207,7 +300,7 @@ class AshraeFittingDatabase:
         term = f"%{text.strip()}%"
         rows = self._all(
             """SELECT m.Key FROM Menu m
-               WHERE EXISTS (SELECT 1 FROM Input i WHERE i.Key=m.Key)
+               WHERE EXISTS (SELECT 1 FROM Input i WHERE i.Key=m.Key COLLATE NOCASE)
                  AND (m.Key LIKE ? OR m.Label LIKE ? OR m.Title1 LIKE ? OR m.Title2 LIKE ?)
                ORDER BY m.Key LIMIT ?""",
             (term, term, term, term, limit),
@@ -215,6 +308,7 @@ class AshraeFittingDatabase:
         return [self.get_fitting(str(row["Key"])) for row in rows]
 
     def fitting_inputs(self, key: str) -> list[AshraeInput]:
+        key = self.get_fitting(key).key
         rows = self._all(
             """SELECT Variable, Prompt, IPUnitID, SIUnitID, IPDefault, SIDefault,
                       IPMinimum, IPMaximum, SIMinimum, SIMaximum
@@ -229,6 +323,7 @@ class AshraeFittingDatabase:
         ) for r in rows]
 
     def fitting_outputs(self, key: str) -> list[AshraeOutput]:
+        key = self.get_fitting(key).key
         rows = self._all(
             """SELECT Variable, Prompt, IPUnitID, SIUnitID
                FROM Output WHERE Key=? ORDER BY CASE WHEN "Order" IS NULL THEN 1 ELSE 0 END, "Order", OutputID""", (key,)
@@ -243,6 +338,7 @@ class AshraeFittingDatabase:
     ) -> AshraeEvaluation:
         """Evaluate ordered equations using an AST allow-list; no eval/exec is used."""
         fitting = self.get_fitting(key)
+        key = fitting.key
         specs = self.fitting_inputs(key)
         if not isinstance(values, Mapping):
             raise AshraeEvaluationError("ASHRAE inputs must be supplied as a variable-to-value mapping.")
@@ -280,7 +376,7 @@ class AshraeFittingDatabase:
             if value is not None:
                 variables[str(item["Variable"])] = float(value)
         equations = self._all(
-            'SELECT "Order", Equation FROM Equation WHERE Key=? '
+            'SELECT "Order", Equation FROM Equation WHERE Key=? COLLATE NOCASE '
             'AND Equation IS NOT NULL ORDER BY CASE WHEN "Order" IS NULL THEN 1 ELSE 0 END, "Order", EquationID', (key,)
         )
         for row in equations:
@@ -349,6 +445,7 @@ class AshraeFittingDatabase:
             },
             unit_system="IP" if imperial else "SI",
             source_sha256=self.sha256,
+            source_import_revision=self.import_revision,
         )
 
     def _table_value(
@@ -364,18 +461,17 @@ class AshraeFittingDatabase:
             raise AshraeEvaluationError(
                 f"Coefficient table segment {segment} not found for {fitting_key}"
             )
-        points = self._all(
-            "SELECT RowKey1, RowKey2, ColKey, Value FROM TblDataPoint WHERE BlockID=?",
-            (block["BlockID"],),
-        )
+        points = self._multi_axis_overrides.get(int(block["BlockID"]))
+        if points is None:
+            points = self._all(
+                "SELECT RowKey1, RowKey2, ColKey, Value FROM TblDataPoint WHERE BlockID=?",
+                (block["BlockID"],),
+            )
         if not points:
             raise AshraeEvaluationError(f"Coefficient table for {fitting_key} is empty")
         if block["RowVar2"]:
-            distinct_outer = self._one(
-                "SELECT COUNT(DISTINCT RowKey2) FROM TblDataPoint WHERE BlockID=?",
-                (block["BlockID"],),
-            )
-            if distinct_outer is not None and int(distinct_outer[0] or 0) <= 1:
+            distinct_outer = len({str(point["RowKey2"]) for point in points})
+            if distinct_outer <= 1:
                 raise AshraeEvaluationError(
                     f"Source table {fitting_key} segment {segment} is incomplete: "
                     f"{block['RowVar2']} has only one stored coordinate; no interpolation is allowed"

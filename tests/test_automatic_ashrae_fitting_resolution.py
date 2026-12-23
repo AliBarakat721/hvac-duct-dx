@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from duct_design.fitting.ashrae_database.multiaxis_rebuild import MULTI_AXIS_IMPORT_REVISION
 from duct_design.fitting.ashrae_database.auto_resolver import (
     FittingResolutionRule,
     resolve_fitting_schedule,
@@ -26,6 +27,7 @@ class _FakeDatabase(AshraeFittingDatabase):
     ):
         self.version = version
         self.sha256 = "b27461a5757f9a8ef72dbf6c69ccb6399fa7e7bddb6fdd810d77080c9ad3879d"
+        self.import_revision = MULTI_AXIS_IMPORT_REVISION
         self._pressure = pressure
         self._label = label
 

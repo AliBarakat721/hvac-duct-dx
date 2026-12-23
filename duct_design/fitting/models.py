@@ -156,6 +156,7 @@ class FittingCoefficient:
     manufacturer: str | None = None
     model_number: str | None = None
     source_unit_system: str | None = None
+    source_import_revision: str | None = None
 
 
 @dataclass(frozen=True)

@@ -12,6 +12,7 @@ from math import isfinite, isclose
 from typing import Any, Mapping, Sequence
 
 from duct_design.fitting.ashrae_database.repository import AshraeFittingDatabase
+from duct_design.fitting.ashrae_database.multiaxis_rebuild import MULTI_AXIS_IMPORT_REVISION
 from duct_design.fitting.ashrae_database.models import AshraeDatabaseError
 from duct_design.fitting.ashrae_database.bridge import fitting_input_from_evaluation
 from duct_design.fitting.engine import calculate_fitting_loss
@@ -41,6 +42,7 @@ class FittingResolutionRule:
     flow_segment_id: str | None = None
     source_version: str = "4.0.0"
     source_sha256: str | None = None
+    source_import_revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -299,6 +301,13 @@ def resolve_fitting_schedule(
             results.append(AutomaticFittingResolution(
                 fitting_id, "SOURCE_CHECKSUM_MISMATCH",
                 "Loaded ASHRAE database SHA-256 does not match the resolver rule.",
+                ashrae_key=rule.ashrae_key,
+            ))
+            continue
+        if rule.source_import_revision is not None and database.import_revision != rule.source_import_revision:
+            results.append(AutomaticFittingResolution(
+                fitting_id, "SOURCE_IMPORT_REVISION_MISMATCH",
+                "Loaded ASHRAE source import revision does not match the resolver rule.",
                 ashrae_key=rule.ashrae_key,
             ))
             continue
@@ -571,6 +580,7 @@ def reviewed_rectangular_90_elbow_rule(*, radius_in: float | None) -> FittingRes
         geometry_literals={"turning_vane_count": 0},
         source_version="4.0.0",
         source_sha256=_REVIEWED_ASHRAE_V4_SHA256,
+        source_import_revision=MULTI_AXIS_IMPORT_REVISION,
     )
 
 
