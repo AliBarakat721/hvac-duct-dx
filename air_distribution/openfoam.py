@@ -65,6 +65,7 @@ class CFDResult:
     sample_count: int
     converged: bool
     elapsed_seconds: float
+    residuals: dict[str, float]
     provenance: str = "OpenFOAM buoyantBoussinesqSimpleFoam; Gmsh mesh"
 
 
@@ -376,6 +377,17 @@ def run_openfoam(
                               stderr=subprocess.STDOUT, timeout=3600, check=False)
     if proc.returncode:
         raise OpenFOAMError(f"OpenFOAM solver failed; inspect {run_log}.")
+    residuals = _parse_solver_residuals(run_log)
+    required_residuals = {"p_rgh", "T", "Ux", "Uy", "Uz"}
+    missing_residuals = sorted(required_residuals - residuals.keys())
+    if missing_residuals:
+        raise OpenFOAMError(
+            "Solver log does not contain final residuals for: "
+            + ", ".join(missing_residuals) + ". Results are not accepted.")
+    if any(residuals[name] > 1e-4 for name in required_residuals):
+        raise OpenFOAMError(
+            "Solver residual acceptance threshold (1e-4) was not met. "
+            "Inspect solver.log; no field data was imported.")
     if progress:
         progress("Exporting velocity and temperature fields")
     sample_csv = export_occupied_zone_samples(case, geometry)
@@ -384,7 +396,19 @@ def run_openfoam(
     cell_count = _mesh_cell_count(case)
     return CFDResult(str(case), cell_count, "buoyantBoussinesqSimpleFoam",
                      str(sample_csv), sum(1 for _ in sample_csv.open()) - 1,
-                     True, time.monotonic() - started)
+                     True, time.monotonic() - started, residuals)
+
+
+def _parse_solver_residuals(log_path: Path) -> dict[str, float]:
+    """Return the last reported final residual for each solved field."""
+    pattern = re.compile(
+        r"Solving for ([A-Za-z0-9_]+), Initial residual = [^,]+, Final residual = ([0-9.eE+-]+)")
+    residuals = {}
+    for field_name, value in pattern.findall(
+            log_path.read_text(encoding="utf-8", errors="replace")):
+        residuals[field_name] = float(value)
+    # Vector U is solved component-wise by the SIMPLE solver.
+    return residuals
 
 
 def _mesh_cell_count(case: Path) -> int:
@@ -422,7 +446,8 @@ def export_occupied_zone_samples(case: Path, geometry: RoomGeometry) -> Path:
             for iy in range(ny + 1):
                 x = min_x + (max_x-min_x) * ix / nx
                 y = min_y + (max_y-min_y) * iy / ny
-                if geometry.contains_point(x, y):
+                if (geometry.contains_point(x, y)
+                        and geometry.distance_to_walls(x, y) >= 0.15):
                     points.append((x,y,z))
     if len(points) < 4:
         raise OpenFOAMError("Occupied-zone sampling grid is insufficient.")
