@@ -2553,7 +2553,8 @@ class RoomDesignerDialog(QDialog):
         active_throw = float(self.active_throw_m)
         placement = place_diffusers_in_geometry(
             self.room.geometry, n_target, min_wall_clearance_m=0.30,
-            min_spacing_m=0.60, throw_t50_m=active_throw,
+            min_spacing_m=0.60, throw_m=active_throw,
+            throw_target_velocity_fpm=self.active_throw_target_velocity_fpm,
             face_half_extent_m=self.face_half_extent_m or 0.0)
         if not placement.success:
             if not self.room.diffusers:
@@ -2643,7 +2644,8 @@ class RoomDesignerDialog(QDialog):
             min_wall_clearance_m=DEFAULT_WALL_CLEARANCE_M,
             min_spacing_m=DEFAULT_MIN_SPACING_M,
             face_half_extent_m=return_face_half_extent_m(size_in),
-            supply_throw_t50_m=self.active_throw_m)
+            supply_throw_m=self.active_throw_m,
+            supply_throw_target_velocity_fpm=self.active_throw_target_velocity_fpm)
         if not result.success:
             preserve_previous_as_stale(
                 "Return diffuser re-placement failed: " + "; ".join(result.errors))
