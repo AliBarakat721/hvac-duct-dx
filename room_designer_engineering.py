@@ -146,6 +146,7 @@ def p4_room_designer_spec(
             "source_printed_page": candidate.get("source_printed_page"),
             "source_table_id": candidate.get("source_table_id"),
             "source_row_id": candidate.get("source_row_id"),
+            "throw_profile_source_bracket": candidate.get("throw_profile_source_bracket"),
             "raw_throw_label": candidate.get("throw_label"),
             "throw_profile_status": candidate.get("throw_profile_status"),
             "throw_direction_factor_range": factor,
