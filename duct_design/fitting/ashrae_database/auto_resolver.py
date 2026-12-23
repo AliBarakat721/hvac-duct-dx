@@ -307,7 +307,13 @@ def resolve_fitting_schedule(
             continue
         if rule.fitting_type != str(item.fitting_type):
             raise AutomaticFittingResolutionError(f"Rule key/type mismatch for {item.fitting_type!r}.")
-        if rule.construction_type is not None and item.construction_type != rule.construction_type:
+        # The reviewed rule is itself an explicit construction choice. When the
+        # schedule also carries a choice, it must agree; None preserves legacy API callers.
+        if (
+            rule.construction_type is not None
+            and item.construction_type is not None
+            and item.construction_type != rule.construction_type
+        ):
             results.append(AutomaticFittingResolution(
                 fitting_id, "CONSTRUCTION_TYPE_MISMATCH",
                 f"Selected construction {item.construction_type!r} does not match reviewed rule {rule.construction_type!r}.",
