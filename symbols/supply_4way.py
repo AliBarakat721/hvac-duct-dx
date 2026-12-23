@@ -24,8 +24,29 @@ def _rot(t, s, angle_deg, k):
             (t * math.sin(a) + s * math.cos(a)) * k)
 
 
-def build(half_m: float, blank_side_deg: int | float | None = None,
-          arrows: bool = True):
+def build(
+    half_m: float,
+    blank_side_deg: int | float | None = None,
+    arrows: bool = True,
+    *,
+    pattern: str | None = None,
+    direction_deg: float = 0.0,
+):
+    """Build a parametric square supply symbol.
+
+    pattern accepts 1-way, 2-way-opposed, 2-way-corner, 3-way, or 4-way.
+    direction_deg is the local discharge direction for one/two-way patterns.
+    The legacy blank-side argument remains supported for existing 3-way blocks.
+    """
+    resolved_pattern = str(pattern or ("3-way" if blank_side_deg is not None else "4-way")).lower()
+    aliases = {"1": "1-way", "2": "2-way-opposed", "3": "3-way", "4": "4-way"}
+    resolved_pattern = aliases.get(resolved_pattern, resolved_pattern)
+    if resolved_pattern not in {"1-way", "2-way-opposed", "2-way-corner", "3-way", "4-way"}:
+        raise ValueError(f"unsupported square supply discharge pattern: {resolved_pattern!r}")
+    if not math.isfinite(float(direction_deg)):
+        raise ValueError("direction_deg must be finite")
+    if blank_side_deg is not None and resolved_pattern != "3-way":
+        raise ValueError("blank_side_deg is only valid for a 3-way discharge pattern")
     k = half_m / REF_OUTER_HALF
     prims = []
     for h in SQUARE_HALF:
@@ -41,11 +62,24 @@ def build(half_m: float, blank_side_deg: int | float | None = None,
     pts = [(-SHAFT_HALF_W, TAIL_S), (SHAFT_HALF_W, TAIL_S),
            (SHAFT_HALF_W, HEAD_BASE_S), (HEAD_HALF_W, HEAD_BASE_S),
            (0, TIP_S), (-HEAD_HALF_W, HEAD_BASE_S), (-SHAFT_HALF_W, HEAD_BASE_S)]
-    for angle in (0, 90, 180, 270):
-        # arrow rotated by `angle` points towards world angle angle + 90
-        if blank_side_deg is not None and \
-                round((angle + 90) % 360) == round(blank_side_deg % 360):
-            continue
+    base_directions = (0, 90, 180, 270)
+    if resolved_pattern == "4-way":
+        directions = base_directions
+    elif resolved_pattern == "3-way":
+        blank = None if blank_side_deg is None else round(float(blank_side_deg)) % 360
+        directions = tuple(
+            angle for angle in base_directions
+            if blank is None or angle != blank
+        )
+    elif resolved_pattern == "2-way-opposed":
+        directions = (float(direction_deg) % 360, (float(direction_deg) + 180) % 360)
+    elif resolved_pattern == "2-way-corner":
+        directions = (float(direction_deg) % 360, (float(direction_deg) + 90) % 360)
+    else:
+        directions = (float(direction_deg) % 360,)
+    for direction in directions:
+        # Existing arrow geometry points at angle + 90 degrees.
+        angle = direction - 90
         prims.append(poly([_rot(t, s, angle, k) for t, s in pts],
                           "SUPPLY_ARROWS", fill="solid"))
     return prims
