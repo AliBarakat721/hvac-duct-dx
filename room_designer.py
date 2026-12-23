@@ -84,6 +84,7 @@ from air_distribution.adpi import (
     uncalculated_air_distribution_assessment,
 )
 from air_distribution.adpi_io import read_adpi_samples_csv
+from air_distribution.openfoam_dialog import OpenFOAMRunDialog
 from hvac_icons import icons
 from symbols.qt_render import (
     component_local_bounds, draw_damper_symbol, draw_indoor_unit_symbol,
@@ -2156,6 +2157,10 @@ class RoomDesignerDialog(QDialog):
         )
         air_layout.addWidget(self.btn_import_adpi)
         self.btn_import_adpi.clicked.connect(self._import_adpi_samples_csv)
+        self.btn_run_openfoam = QPushButton("Generate Room Mesh & Run OpenFOAM CFD")
+        self.btn_run_openfoam.setToolTip("Configure diffuser inlets and return outlets, generate a 3-D room mesh, run thermal CFD, and import velocity/temperature fields.")
+        air_layout.addWidget(self.btn_run_openfoam)
+        self.btn_run_openfoam.clicked.connect(self._run_openfoam_cfd)
         self.lbl_air_distribution = QLabel()
         self.lbl_air_distribution.setWordWrap(True)
         self.lbl_air_distribution.setTextInteractionFlags(
@@ -2937,6 +2942,39 @@ class RoomDesignerDialog(QDialog):
             "The imported field source has not been independently verified.",
         )
 
+    def _run_openfoam_cfd(self):
+        """Run external OpenFOAM CFD without blocking the Room Designer UI."""
+        if not self.room.geometry.is_valid:
+            QMessageBox.warning(self, "Invalid Room Geometry", "Close and validate the room boundary before generating a CFD mesh.")
+            return
+        if self.layout_stale or any(item.stale for item in (*self.room.diffusers, *self.room.returns)):
+            QMessageBox.warning(self, "Stale HVAC Layout", "Resolve stale diffuser / return placements before CFD.")
+            return
+        if not self.room.diffusers or not self.room.returns:
+            QMessageBox.warning(self, "Incomplete Air Distribution", "At least one placed Supply Diffuser and one Return Grille are required.")
+            return
+        cfm_per_diffuser = getattr(self.active_spec, "cfm_per_unit", None)
+        if cfm_per_diffuser is None or float(cfm_per_diffuser) <= 0:
+            cfm_per_diffuser, accepted = QInputDialog.getDouble(self, "Supply Operating Point", "Verified airflow per Supply Diffuser (CFM):", 300.0, 1.0, 100000.0, 1)
+            if not accepted:
+                return
+        dialog = OpenFOAMRunDialog(self.room, float(cfm_per_diffuser), self)
+        if dialog.exec() != QDialog.Accepted or not dialog.samples_path:
+            return
+        try:
+            samples = read_adpi_samples_csv(dialog.samples_path, room_geometry=self.room.geometry)
+            result = calculate_adpi(samples, control_temperature_c=dialog.room_temp.value(), application="mixed_air_cooling")
+        except (ADPIError, OSError, ValueError) as exc:
+            QMessageBox.critical(self, "CFD Result Import Failed", f"OpenFOAM completed, but its field samples failed Room Designer validation. No ADPI result was accepted.\n{exc}")
+            return
+        self._adpi_samples = samples
+        self._adpi_result = result
+        self._adpi_source = f"OpenFOAM CFD: {os.path.basename(dialog.samples_path)}"
+        self._adpi_control_temperature_c = dialog.room_temp.value()
+        self._adpi_input_signature = self._air_distribution_input_signature()
+        self._adpi_restore_warning = ""
+        self.refresh_metrics()
+        QMessageBox.information(self, "OpenFOAM Results Imported", f"Imported {len(samples)} CFD field samples.\nADPI = {result.adpi_percent:.1f}% ({result.comfortable_points}/{result.total_points} points).\nReview mesh quality, solver residuals and boundary conditions before engineering use.")
     def refresh_metrics(self):
         r = self.room
         vol_ft3 = r.volume_m3() * 35.3147
