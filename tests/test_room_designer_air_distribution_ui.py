@@ -48,7 +48,7 @@ def test_room_designer_imports_field_csv_calculates_adpi_and_invalidates_on_desi
             f"P{index + 1},{1 + index * 0.1},1.0,1.1,24.0,0.20,true"
         )
     rows.extend((
-        "P9,1.9,1.0,1.1,26.0,0.20,true",
+        "P9,1.9,1.0,1.1,26.0,0.36,true",
         "P10,2.0,1.0,1.1,24.0,0.36,true",
     ))
     csv_path = tmp_path / "occupied_zone_field.csv"
