@@ -66,6 +66,7 @@ class ProjectEquipmentContext:
     unified_dependencies: dict[str, dict[str, Any]]
     project_key: str | None = None
     cad_drawings: tuple[Any, ...] = ()
+    database_connection: Any | None = None
 
 
 def _finite_positive(value: Any) -> float | None:
