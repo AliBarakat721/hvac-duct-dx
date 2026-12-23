@@ -310,6 +310,7 @@ class CatalogApprovalLedger:
     def is_source_registered(
         self, *, catalog_id: str, source_revision: str,
         dataset: Mapping[str, Any], source_bytes: bytes | None = None,
+        expected_source_sha256: str | None = None,
     ) -> bool:
         """Verify the exact current source archive and normalized dataset without implying approval."""
         catalog_id = _required_text(catalog_id, "catalog_id")
@@ -325,6 +326,12 @@ class CatalogApprovalLedger:
             return False
         return bool(
             source_bytes_sha256(candidate_bytes) == row["source_sha256"]
+            and (
+                expected_source_sha256 is None
+                or row["source_sha256"] == _required_text(
+                    expected_source_sha256, "expected_source_sha256"
+                )
+            )
             and dataset_fingerprint(dataset) == row["dataset_fingerprint"]
             and self.verify_audit_chain()
         )
