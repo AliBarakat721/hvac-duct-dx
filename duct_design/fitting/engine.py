@@ -7,6 +7,7 @@ from dataclasses import replace
 
 from ..engine import CFM_TO_M3_S, IN_TO_M, PA_PER_IN_WG
 from ..air_density import validate_air_density
+from .geometry_consistency import GeometryBinding, GeometryConsistencyError, validate_geometry_consistency
 from .models import (
     CoefficientSource,
     CoefficientValidity,
@@ -284,6 +285,24 @@ def validate_coefficient(coefficient: FittingCoefficient) -> None:
                 raise FittingCalculationError(
                     f"Coefficient {field_name} units must be strings or None."
                 )
+    if not isinstance(coefficient.geometry_bindings, (tuple, list)):
+        raise FittingCalculationError("Coefficient geometry_bindings must be a sequence.")
+    bound_variables: set[str] = set()
+    for binding in coefficient.geometry_bindings:
+        if (
+            not isinstance(binding, (tuple, list))
+            or len(binding) != 3
+            or any(not isinstance(item, str) or not item.strip() for item in binding)
+        ):
+            raise FittingCalculationError(
+                "Coefficient geometry_bindings must contain variable, geometry-field, and source-unit strings."
+            )
+        variable = binding[0]
+        if variable in bound_variables:
+            raise FittingCalculationError(
+                "Coefficient geometry_bindings contains a duplicate equation variable."
+            )
+        bound_variables.add(variable)
     for label, value in (
         ("minimum Reynolds number", coefficient.reynolds_min),
         ("maximum Reynolds number", coefficient.reynolds_max),
@@ -398,6 +417,19 @@ def evaluate_fitting_applicability(
     coefficient = fitting.coefficient
     validate_coefficient(coefficient)
     _validate_geometry(fitting.geometry)
+    if coefficient.evaluation_inputs:
+        try:
+            bindings = tuple(GeometryBinding(*item) for item in coefficient.geometry_bindings)
+            validate_geometry_consistency(
+                dict(coefficient.evaluation_inputs),
+                dict(coefficient.evaluation_input_units),
+                fitting.geometry,
+                bindings,
+            )
+        except (GeometryConsistencyError, TypeError, ValueError) as exc:
+            raise FittingCalculationError(
+                f"ASHRAE source inputs are not proven equivalent to network geometry: {exc}"
+            ) from exc
     if fitting.air_dynamic_viscosity_pa_s is not None and not _positive(
         fitting.air_dynamic_viscosity_pa_s
     ):

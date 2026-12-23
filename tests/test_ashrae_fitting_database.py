@@ -193,6 +193,7 @@ def test_evaluation_bridges_into_existing_typed_network_input(fitting_db):
         fitting_type=FittingType.ELBOW_90_RECTANGULAR,
         reference_velocity=ReferenceVelocity.INLET,
         geometry=FittingGeometry(inlet_width_in=12, inlet_height_in=12),
+        geometry_bindings=(("W", "inlet_width_in", "in"), ("H", "inlet_height_in", "in")),
     )
     assert network_input.coefficient.k == pytest.approx(7.5)
     assert network_input.coefficient.source.value == "CATALOG_REFERENCE"
@@ -328,6 +329,12 @@ def test_qt_fitting_dialog_requires_explicit_output_and_uses_only_zero_legacy_k_
         dialog.density_uncertainty_edit.setText("0.01")
         dialog.velocity_uncertainty_edit.setText("5")
         dialog.uncertainties_independent_checkbox.setChecked(True)
+        dialog._input_binding_combos["W"].setCurrentIndex(
+            dialog._input_binding_combos["W"].findData("inlet_width_in")
+        )
+        dialog._input_binding_combos["H"].setCurrentIndex(
+            dialog._input_binding_combos["H"].findData("inlet_height_in")
+        )
         dialog.geometry_consistency_checkbox.setChecked(True)
         dialog._accept_input()
 
