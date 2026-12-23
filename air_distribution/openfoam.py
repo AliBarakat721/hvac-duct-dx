@@ -12,7 +12,7 @@ import re
 import shutil
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable
 
@@ -65,6 +65,7 @@ class CFDResult:
     converged: bool
     elapsed_seconds: float
     residuals: dict[str, float]
+    input_conditions: dict[str, object]
     provenance: str = "OpenFOAM buoyantBoussinesqSimpleFoam; Gmsh mesh"
 
 
@@ -407,7 +408,13 @@ def run_openfoam(
     cell_count = _mesh_cell_count(case)
     return CFDResult(str(case), cell_count, "buoyantBoussinesqSimpleFoam",
                      str(sample_csv), sum(1 for _ in sample_csv.open()) - 1,
-                     True, time.monotonic() - started, residuals)
+                     True, time.monotonic() - started, residuals, {
+                         "room_vertices": [list(point) for point in geometry.vertices],
+                         "room_height_m": geometry.height_m,
+                         "inlets": [asdict(item) for item in inlets],
+                         "returns": [asdict(item) for item in returns],
+                         "settings": asdict(settings),
+                     })
 
 
 def _parse_solver_residuals(log_path: Path) -> dict[str, float]:
