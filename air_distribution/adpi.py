@@ -170,6 +170,7 @@ def calculate_adpi(
 def uncalculated_air_distribution_assessment() -> dict[str, str]:
     """Explicit status for data that the current room workflow does not calculate."""
     return {
+        "coverage_status": "not_calculated",
         "geometric_coverage_status": "not_calculated",
         "occupied_zone_velocity_status": "not_calculated",
         "adpi_status": "not_calculated",
