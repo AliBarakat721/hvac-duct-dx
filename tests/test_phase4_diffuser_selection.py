@@ -471,3 +471,71 @@ def test_duplicate_airflow_points_in_one_curve_are_rejected_as_ambiguous():
     assert result.status is DiffuserSelectionStatus.NO_CANDIDATE
     assert any("duplicate airflow operating points" in reason
                for reason in result.rejection_reasons)
+
+
+
+def test_2026_catalog_selection_requires_live_source_and_independent_family_approval():
+    import sqlite3
+
+    from catalog.approval import CatalogApprovalLedger
+    from diffuser_selection.service import DiffuserCatalog, DiffuserCatalogRegistry
+
+    connection = sqlite3.connect(":memory:")
+    dataset = {"catalog_id": "al_andalosia_air_outlets_2026",
+               "operating_points": [{"flow": 400, "pressure": 0.12}]}
+    source_bytes = b"exact manufacturer source archive test fixture"
+    record = {
+        "model_id": "AND-TEST", "family": "square_scd1_scd2_supply",
+        "neck_size": "12 x 12", "airflow_cfm": 400,
+        "pressure_basis": "total_pressure", "total_pressure_inwg": 0.12,
+        "verification_status": "transcribed_pending_review",
+        "automatic_selection_approved": False, "family_engine_approved": False,
+        "nc_numeric": None, "throw_max_ft": None,
+    }
+    registry = DiffuserCatalogRegistry((DiffuserCatalog(
+        catalog_id="al_andalosia_air_outlets_2026",
+        manufacturer="Al-Andalosia", version="2026-12-21",
+        records=(record,), enabled=False, source_revision="rev-A",
+        source_bytes=source_bytes, source_dataset=dataset,
+    ),))
+    service = DiffuserSelectionService(registry, approval_connection=connection)
+    request = DiffuserSelectionRequest(
+        room_id="ROOM-1", equipment_id="AHU-1", room_airflow_cfm=400,
+        equipment_airflow_cfm=800,
+        catalog_id="al_andalosia_air_outlets_2026",
+        family="square_scd1_scd2_supply",
+    )
+
+    blocked = service.select(request)
+    assert blocked.status is DiffuserSelectionStatus.NO_CANDIDATE
+    assert any("source-bound supplier verification" in reason
+               for reason in blocked.rejection_reasons)
+
+    ledger = CatalogApprovalLedger(connection)
+    source = {
+        "catalog_id": "al_andalosia_air_outlets_2026",
+        "source_revision": "rev-A", "source_bytes": source_bytes,
+        "dataset": dataset,
+    }
+    ledger.register_source_revision(**source, actor="catalog-owner")
+    ledger.record_supplier_verification(
+        **source, family="square_scd1_scd2_supply",
+        supplier_name="Al-Andalosia", supplier_reference="SUP-2026-01",
+        supplier_revision="Controlled Rev A", test_basis="Written manufacturer confirmation",
+        definitions_confirmed=("Total pressure definition",),
+        evidence_refs=("evidence/supplier-confirmation.pdf",),
+        actor="supplier-contact",
+    )
+    ledger.approve_family(
+        **source, family="square_scd1_scd2_supply",
+        approver="independent-hvac-reviewer",
+        rationale="Reviewed exact family data and source definitions.",
+        evidence_refs=("evidence/engineering-approval.pdf",),
+    )
+
+    selected = service.select(request)
+    assert selected.status is DiffuserSelectionStatus.SELECTED
+    assert selected.candidate["verification_status"] == "verified"
+    assert selected.candidate["automatic_selection_approved"] is True
+    assert selected.candidate["family_engine_approved"] is True
+    connection.close()
