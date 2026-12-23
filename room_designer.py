@@ -785,9 +785,6 @@ class PlanView(QWidget):
         diffuser.stale = True
         diffuser.stale_reason = str(reason)
         self.room.layout_stale = True
-        self.room.layout_validation_errors = list(dict.fromkeys(
-            [*self.room.layout_validation_errors, str(reason)]
-        ))
         if self.on_change:
             self.on_change()
         self.update()
