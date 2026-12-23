@@ -3418,7 +3418,7 @@ class RoomDesignerDialog(QDialog):
         vertical_gradient = assessment.get(
             "vertical_temperature_gradient_max_k_per_m")
         if vertical_gradient is None:
-            f"{vertical_gradient_line}"
+            vertical_gradient_line = "Vertical temperature gradient: NOT EVALUATED\\n"
         else:
             gradient_status = "within" if vertical_gradient < 3.0 else "above"
             vertical_gradient_line = (
@@ -3430,7 +3430,7 @@ class RoomDesignerDialog(QDialog):
             f"{velocity_line}\n"
             f"{adpi_line}\n"
             f"{cfd_line}"
-            "Vertical temperature gradient: NOT EVALUATED\n"
+            f"{vertical_gradient_line}"
             f"Jet interaction: {assessment['jet_interaction_status'].replace('_', ' ').upper()}\n"
             f"{source_line}"
             "This assessment is not proof of ASHRAE Standard 55 compliance."
