@@ -177,3 +177,47 @@ def test_room_export_rejects_invalid_opening(tmp_path):
     room["openings"][0]["offset"] = 3.5
     with pytest.raises(ValueError, match="does not fit"):
         export_room_dxf(tmp_path / "bad.dxf", room)
+
+
+def test_parametric_diffuser_patterns_and_rotation_roundtrip_as_named_blocks(tmp_path):
+    room = {
+        "name": "Parametric SCD Room",
+        "walls": [
+            {"length": 4.0, "angle": 0.0},
+            {"length": 3.0, "angle": 90.0},
+            {"length": 4.0, "angle": 180.0},
+            {"length": 3.0, "angle": 270.0},
+        ],
+        "diffusers": [
+            {"tag": "D1", "x_m": 0.6, "y_m": 0.6, "face_width_m": 0.6,
+             "face_height_m": 0.6, "discharge_pattern": "1-way",
+             "direction_deg": 45, "rotation_deg": 0},
+            {"tag": "D2", "x_m": 1.2, "y_m": 0.6, "face_width_m": 0.6,
+             "face_height_m": 0.6, "discharge_pattern": "2-way-opposed",
+             "direction_deg": 45, "rotation_deg": 0},
+            {"tag": "D3", "x_m": 1.8, "y_m": 0.6, "face_width_m": 0.6,
+             "face_height_m": 0.6, "discharge_pattern": "2-way-corner",
+             "direction_deg": 45, "rotation_deg": 0},
+            {"tag": "D4", "x_m": 2.4, "y_m": 0.6, "face_width_m": 0.6,
+             "face_height_m": 0.6, "discharge_pattern": "3-way",
+             "blank_side_deg": 180, "direction_deg": 45, "rotation_deg": 0},
+            {"tag": "D5", "x_m": 3.0, "y_m": 0.6, "face_width_m": 0.6,
+             "face_height_m": 0.6, "discharge_pattern": "4-way",
+             "direction_deg": 45, "rotation_deg": 30},
+        ],
+    }
+    path = export_room_dxf(tmp_path / "parametric_scd.dxf", room)
+    doc = ezdxf.readfile(path)
+    inserts = list(doc.modelspace().query("INSERT"))
+    names = [item.dxf.name for item in inserts]
+    assert names == [
+        "SCDP_600_1W_45_9999",
+        "SCDP_600_2O_45_9999",
+        "SCDP_600_2C_45_9999",
+        "SCDP_600_3W_45_180",
+        "SCDP_600_4W_45_9999",
+    ]
+    assert [item.dxf.rotation for item in inserts] == pytest.approx([0, 0, 0, 0, 30])
+    for item in inserts:
+        assert len(list(doc.blocks.get(item.dxf.name))) > 0
+        assert symbol_primitives_for_block_name(item.dxf.name) is not None
