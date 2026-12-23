@@ -113,8 +113,8 @@ def _parse_owner_reviewed_scd12_throw(label: Any) -> dict[str, float] | None:
     if not isinstance(label, str):
         return None
     match = re.fullmatch(
-        r"\\s*(\\d+(?:\\.\\d+)?)\\s*-\\s*(\\d+(?:\\.\\d+)?)"
-        r"\\s*-\\s*(\\d+(?:\\.\\d+)?)\\s*",
+        r"\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)"
+        r"\s*-\s*(\d+(?:\.\d+)?)\s*",
         label,
     )
     if match is None:
