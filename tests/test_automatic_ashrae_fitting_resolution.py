@@ -9,6 +9,7 @@ from duct_design.fitting.ashrae_database.auto_resolver import (
     FittingResolutionRule,
     resolve_fitting_schedule,
     reviewed_rectangular_90_elbow_rule,
+    reviewed_rectangular_90_mitered_elbow_rule,
 )
 from duct_design.fitting.ashrae_database.models import (
     AshraeEvaluation,
@@ -45,7 +46,7 @@ class _FakeDatabase(AshraeFittingDatabase):
         assert key == "CR3-1"
         assert set(values) == {"W", "H", "RR", "Theta", "Q"}
         return AshraeEvaluation(
-            fitting=AshraeFitting("CR3-1", self._label, "Elbow", None, ("Rectangular", "Elbow")),
+            fitting=AshraeFitting("CR3-1", self._label, "Smooth Radius Elbow", None, ("Rectangular", "Elbow")),
             inputs=dict(values),
             outputs={"Co": 0.5, **({"Po": self._pressure} if self._pressure is not None else {})},
             units={"Co": "(Co)", **({"Po": "(in. wg)"} if self._pressure is not None else {})},
@@ -75,6 +76,8 @@ def _schedule(*, fitting_type: str = "ELBOW_90_RECTANGULAR", segment_id: str | N
         outlet_width_in=12.0,
         outlet_height_in=12.0,
         location_m=(1.0, 2.0),
+        angle_deg=90.0,
+        construction_type="SMOOTH_RADIUS_NO_VANES",
     )
 
 
@@ -125,6 +128,7 @@ def test_reviewed_elbow_rule_calculates_radius_ratio_from_measured_geometry():
     assert result.fitting_input is not None
     assert result.fitting_input.geometry.radius_in == pytest.approx(18.0)
     assert result.fitting_input.geometry.turning_vane_count == 0
+    assert result.fitting_input.geometry.construction_type == "SMOOTH_RADIUS_NO_VANES"
 
 
 def test_reviewed_elbow_rule_rejects_missing_measured_radius():
@@ -809,3 +813,35 @@ def test_routed_package_returns_empty_for_network_without_fitting_schedule():
     )
     assert package.fitting_inputs_for_network("N") == ()
     assert package.fitting_inputs == ()
+
+def test_reviewed_mitered_rectangular_elbow_resolves_from_cr3_6_with_inlet_velocity():
+    schedule = _schedule()
+    schedule.construction_type = "MITERED_NO_VANES"
+    rule = reviewed_rectangular_90_mitered_elbow_rule()
+    with AshraeFittingDatabase() as database:
+        result = resolve_fitting_schedule(
+            (schedule,), (_network(),), database,
+            {schedule.fitting_id: rule}, air_density_kg_m3=1.2,
+        )[0]
+    assert result.status == "RESOLVED_PROVISIONAL"
+    assert result.ashrae_key == "CR3-6"
+    assert result.coefficient_k is not None and result.coefficient_k > 0
+    assert result.fitting_input is not None
+    assert result.fitting_input.reference_velocity is ReferenceVelocity.INLET
+    assert result.fitting_input.geometry.angle_deg == pytest.approx(90.0)
+    assert result.fitting_input.geometry.radius_in is None
+    assert result.fitting_input.geometry.turning_vane_count == 0
+    assert result.fitting_input.geometry.construction_type == "MITERED_NO_VANES"
+    assert result.fitting_input.coefficient.validity.value == "PROVISIONAL"
+
+
+def test_mitered_rule_rejects_a_schedule_with_a_different_construction():
+    schedule = _schedule()
+    schedule.construction_type = "SMOOTH_RADIUS_NO_VANES"
+    result = resolve_fitting_schedule(
+        (schedule,), (_network(),), _FakeDatabase(),
+        {schedule.fitting_id: reviewed_rectangular_90_mitered_elbow_rule()},
+        air_density_kg_m3=1.2,
+    )[0]
+    assert result.status == "CONSTRUCTION_TYPE_MISMATCH"
+

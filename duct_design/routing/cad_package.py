@@ -56,6 +56,8 @@ class FittingScheduleEntry:
     inlet_segment_id: str | None = None
     outlet_segment_id: str | None = None
     branch_segment_id: str | None = None
+    angle_deg: float | None = None
+    construction_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -596,6 +598,7 @@ def build_routed_cad_package(
                     outlet_shape=source_segment.duct_shape,
                     inlet_segment_id=route.segment_id,
                     outlet_segment_id=route.segment_id,
+                    angle_deg=90.0,
                 ))
 
         # Derive junction fittings only from the explicit P4 graph.
