@@ -36,6 +36,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QDialog,
     QDoubleSpinBox,
     QFileDialog,
@@ -2161,6 +2162,10 @@ class RoomDesignerDialog(QDialog):
         self.btn_run_openfoam.setToolTip("Configure diffuser inlets and return outlets, generate a 3-D room mesh, run thermal CFD, and import velocity/temperature fields.")
         air_layout.addWidget(self.btn_run_openfoam)
         self.btn_run_openfoam.clicked.connect(self._run_openfoam_cfd)
+        self.btn_view_cfd_fields = QPushButton("View CFD Velocity / Temperature Samples")
+        self.btn_view_cfd_fields.setEnabled(bool(self._adpi_samples))
+        self.btn_view_cfd_fields.clicked.connect(self._show_cfd_field_viewer)
+        air_layout.addWidget(self.btn_view_cfd_fields)
         self.lbl_air_distribution = QLabel()
         self.lbl_air_distribution.setWordWrap(True)
         self.lbl_air_distribution.setTextInteractionFlags(
@@ -2929,6 +2934,7 @@ class RoomDesignerDialog(QDialog):
         self._adpi_samples = samples
         self._adpi_result = result
         self._adpi_source = os.path.basename(filename)
+        self.btn_view_cfd_fields.setEnabled(True)
         self._adpi_control_temperature_c = control_temperature
         self._adpi_input_signature = self._air_distribution_input_signature()
         self._adpi_restore_warning = ""
@@ -2975,6 +2981,43 @@ class RoomDesignerDialog(QDialog):
         self._adpi_restore_warning = ""
         self.refresh_metrics()
         QMessageBox.information(self, "OpenFOAM Results Imported", f"Imported {len(samples)} CFD field samples.\nADPI = {result.adpi_percent:.1f}% ({result.comfortable_points}/{result.total_points} points).\nReview mesh quality, solver residuals and boundary conditions before engineering use.")
+    def _show_cfd_field_viewer(self):
+        """Show imported occupied-zone samples without synthetic interpolation."""
+        if not self._adpi_samples:
+            QMessageBox.information(self, "No CFD Field", "Import CFD or measured field samples first.")
+            return
+        if self._adpi_input_signature != self._air_distribution_input_signature():
+            QMessageBox.warning(self, "Stale CFD Field", "Room or HVAC layout changed after this field was calculated. Re-run CFD.")
+            return
+        if not HAS_3D:
+            QMessageBox.information(self, "3-D Viewer Unavailable", "Install the optional room3d dependencies to view the CFD point cloud.")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Room Designer — CFD Field Samples")
+        dialog.resize(900, 700)
+        layout = QVBoxLayout(dialog)
+        selector = QComboBox()
+        selector.addItems(["Velocity Magnitude (m/s)", "Air Temperature (°C)"])
+        layout.addWidget(selector)
+        plotter = QtInteractor(dialog)
+        layout.addWidget(plotter.interactor)
+        points = np.array([(p.x_m, p.y_m, p.z_m) for p in self._adpi_samples], dtype=float)
+        cloud = pv.PolyData(points)
+        cloud["Velocity Magnitude (m/s)"] = np.array([p.local_velocity_m_s for p in self._adpi_samples])
+        cloud["Air Temperature (°C)"] = np.array([p.local_temperature_c for p in self._adpi_samples])
+        def render(field):
+            plotter.clear()
+            plotter.add_mesh(cloud, scalars=field, cmap="viridis", point_size=10, render_points_as_spheres=True, scalar_bar_args={"title": field})
+            plotter.add_axes()
+            plotter.view_isometric()
+            plotter.render()
+        selector.currentTextChanged.connect(render)
+        render(selector.currentText())
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.accept)
+        layout.addWidget(close_button)
+        dialog.exec()
+        plotter.close()
     def refresh_metrics(self):
         r = self.room
         vol_ft3 = r.volume_m3() * 35.3147
@@ -3024,6 +3067,9 @@ class RoomDesignerDialog(QDialog):
                 "Diffuser layout is stale or not fully verified; recalculate "
                 "or resolve the listed validation warnings.")
         assessment = self._air_distribution_assessment_data()
+        if hasattr(self, "btn_view_cfd_fields"):
+            self.btn_view_cfd_fields.setEnabled(
+                bool(self._adpi_samples) and assessment["adpi_status"] != "stale")
         adpi_status = assessment["adpi_status"].replace("_", " ").upper()
         if assessment["occupied_zone_velocity_status"] == "calculated_from_imported_field":
             velocity_line = (
