@@ -133,6 +133,21 @@ def _supply_block_name(diffuser, half_m):
     face_height_mm = max(1, round(2.0 * half_height_m * 1000))
     is_rectangular = face_width_mm != face_height_mm
     face_mm = max(face_width_mm, face_height_mm)
+    neck_width = _value(diffuser, "neck_width_m")
+    neck_height = _value(diffuser, "neck_height_m")
+    neck_half_m = None
+    neck_width_mm = neck_height_mm = None
+    if neck_width is not None or neck_height is not None:
+        neck_width_m = _finite(neck_width if neck_width is not None else neck_height, "diffuser neck width")
+        neck_height_m = _finite(neck_height if neck_height is not None else neck_width, "diffuser neck height")
+        neck_width_mm = max(1, round(neck_width_m * 1000))
+        neck_height_mm = max(1, round(neck_height_m * 1000))
+        if (
+            neck_width_mm != face_width_mm
+            or neck_height_mm != face_height_mm
+        ):
+            neck_half_m = (neck_width_m / 2.0, neck_height_m / 2.0)
+    has_distinct_neck = neck_half_m is not None
     family_id = str(_value(diffuser, "family_id", "") or "").strip().lower()
     if family_id == "round_ccd_supply" or family_id.startswith("round_ccd_"):
         if is_rectangular:
@@ -150,9 +165,9 @@ def _supply_block_name(diffuser, half_m):
     rotation = round(_finite(_value(diffuser, "rotation_deg", 0.0), "diffuser rotation")) % 360
 
     # Preserve the established block names for unchanged legacy 3/4-way files.
-    if pattern == "3-way" and blank_deg is not None and direction == 0 and not is_rectangular:
+    if pattern == "3-way" and blank_deg is not None and direction == 0 and not is_rectangular and not has_distinct_neck:
         return f"SCD3_{face_mm}_{blank_deg}", supply_4way.build(half_m, blank_deg)
-    if pattern == "4-way" and direction == 0 and not is_rectangular:
+    if pattern == "4-way" and direction == 0 and not is_rectangular and not has_distinct_neck:
         return f"SCD4_{face_mm}", supply_4way.build(half_m)
 
     pattern_code = {
@@ -162,14 +177,20 @@ def _supply_block_name(diffuser, half_m):
     if pattern_code is None:
         raise ValueError(f"Unsupported diffuser discharge pattern: {pattern!r}")
     blank_key = 9999 if blank_deg is None else blank_deg
-    name = (
-        f"SCDPR_{face_width_mm}x{face_height_mm}_{pattern_code}_{direction}_{blank_key}"
-        if is_rectangular
-        else f"SCDP_{face_mm}_{pattern_code}_{direction}_{blank_key}"
+    if is_rectangular:
+        size_token = f"SCDPR_{face_width_mm}x{face_height_mm}"
+    elif has_distinct_neck:
+        size_token = f"SCDPN_{face_mm}"
+    else:
+        size_token = f"SCDP_{face_mm}"
+    neck_token = (
+        f"_N{neck_width_mm}x{neck_height_mm}"
+        if has_distinct_neck else ""
     )
+    name = f"{size_token}{neck_token}_{pattern_code}_{direction}_{blank_key}"
     primitives = supply_4way.build(
         (half_width_m, half_height_m), blank_side_deg=blank_deg,
-        pattern=pattern, direction_deg=direction,
+        pattern=pattern, direction_deg=direction, neck_half_m=neck_half_m,
     )
     return name, primitives
 
