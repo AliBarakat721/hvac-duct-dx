@@ -221,3 +221,25 @@ def test_parametric_diffuser_patterns_and_rotation_roundtrip_as_named_blocks(tmp
     for item in inserts:
         assert len(list(doc.blocks.get(item.dxf.name))) > 0
         assert symbol_primitives_for_block_name(item.dxf.name) is not None
+
+
+def test_round_ccd_placement_exports_radial_block(tmp_path):
+    room = {
+        "name": "Round CCD Room",
+        "walls": [
+            {"length": 4.0, "angle": 0.0},
+            {"length": 3.0, "angle": 90.0},
+            {"length": 4.0, "angle": 180.0},
+            {"length": 3.0, "angle": 270.0},
+        ],
+        "diffusers": [
+            {"tag": "D1", "x_m": 2.0, "y_m": 1.5,
+             "family_id": "round_ccd_supply", "face_width_m": 0.30,
+             "face_height_m": 0.30, "rotation_deg": 25.0},
+        ],
+    }
+    doc = ezdxf.readfile(export_room_dxf(tmp_path / "round_ccd.dxf", room))
+    insert = next(doc.modelspace().query("INSERT"))
+    assert insert.dxf.name == "CCD360_300"
+    assert insert.dxf.rotation == pytest.approx(25.0)
+    assert symbol_primitives_for_block_name("CCD360_300") is not None
