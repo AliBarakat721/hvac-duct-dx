@@ -350,7 +350,10 @@ def test_round_ccd_records_are_linked_to_selection_service_and_blocked():
     assert sample["an_ft2"] == 0.785
     assert sample["ak_ft2"] == 0.38
     assert sample["velocity_pressure_inwg"] == 0.007
-    assert sample["total_pressure_inwg"] == 0.026
+    # The source labels 0.026 in.w.g. as total pressure drop. Keep it in
+    # the catalog's pressure_loss basis; do not relabel it as total pressure.
+    assert sample["pressure_loss_inwg"] == 0.026
+    assert sample["total_pressure_inwg"] is None
     assert sample["throw_max_ft"] is None
     assert sample["nc_numeric"] is None
     assert sample["automatic_selection_approved"] is False
