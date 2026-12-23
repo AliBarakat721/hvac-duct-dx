@@ -533,6 +533,7 @@ def test_2026_catalog_selection_requires_live_source_and_independent_family_appr
     preliminary = service.select(request)
     assert preliminary.status is DiffuserSelectionStatus.SELECTED
     assert preliminary.candidate["verification_status"] == "owner_reviewed"
+    assert preliminary.candidate["source_verification_status"] == "transcribed_pending_review"
     assert preliminary.candidate["approval_status"] == "PRELIMINARY"
     assert preliminary.candidate["automatic_selection_approved"] is False
     assert preliminary.candidate["family_engine_approved"] is False
