@@ -99,6 +99,7 @@ class FittingGeometry:
     transition_length_in: float | None = None
     turning_vane_count: int | None = None
     flow_direction: str | None = None
+    construction_type: str | None = None
 
 
 @dataclass(frozen=True)

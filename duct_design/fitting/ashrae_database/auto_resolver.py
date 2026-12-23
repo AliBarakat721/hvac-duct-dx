@@ -16,6 +16,7 @@ from duct_design.fitting.ashrae_database.multiaxis_rebuild import MULTI_AXIS_IMP
 from duct_design.fitting.ashrae_database.models import AshraeDatabaseError
 from duct_design.fitting.ashrae_database.bridge import fitting_input_from_evaluation
 from duct_design.fitting.engine import calculate_fitting_loss
+from duct_design.fitting.geometry_consistency import GeometryBinding
 from duct_design.fitting.models import FittingGeometry, FittingInput, FittingType, ReferenceVelocity
 
 
@@ -43,6 +44,7 @@ class FittingResolutionRule:
     source_version: str = "4.0.0"
     source_sha256: str | None = None
     source_import_revision: str | None = None
+    construction_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -63,7 +65,7 @@ class AutomaticFittingResolution:
 
 _SCHEDULE_FIELDS = {
     "inlet_width_in", "inlet_height_in", "outlet_width_in",
-    "outlet_height_in",
+    "outlet_height_in", "angle_deg",
 }
 _SEGMENT_FIELDS = {"airflow_cfm", "width_in", "height_in"}
 _NUMERIC_GEOMETRY_FIELDS = {
@@ -72,9 +74,13 @@ _NUMERIC_GEOMETRY_FIELDS = {
     "branch_height_in", "branch_diameter_in", "angle_deg", "radius_in",
     "transition_length_in",
 }
-_GEOMETRY_LITERAL_TYPES = {"turning_vane_count": int, "flow_direction": str}
+_GEOMETRY_LITERAL_TYPES = {"turning_vane_count": int, "flow_direction": str, "construction_type": str}
 _REQUIRED_GEOMETRY_BY_FAMILY = {
     "ELBOW_90_RECTANGULAR": ("inlet_width_in", "inlet_height_in", "radius_in", "angle_deg"),
+}
+_REQUIRED_GEOMETRY_BY_CONSTRUCTION = {
+    "SMOOTH_RADIUS_NO_VANES": ("inlet_width_in", "inlet_height_in", "radius_in", "angle_deg"),
+    "MITERED_NO_VANES": ("inlet_width_in", "inlet_height_in", "angle_deg"),
 }
 
 _ALLOWED_FLOW_DIRECTIONS = {"CONVERGING", "DIVERGING", "STRAIGHT", "BRANCH"}
@@ -87,6 +93,7 @@ ASHRAE_IP_STANDARD_AIR_DENSITY_KG_M3 = 1.2013
 
 def _validate_construction_compatibility(
     evaluation: Any, geometry: FittingGeometry, fitting_family: str,
+    construction_type: str | None = None,
 ) -> None:
     """Reject construction literals that contradict the selected source record."""
     description = " ".join(
@@ -102,6 +109,24 @@ def _validate_construction_compatibility(
     with_vanes_match = re.search(
         r"\bwith\s+(?:(\d+)\s+)?(?:turning\s+)?vanes\b", description,
     )
+    if construction_type == "SMOOTH_RADIUS_NO_VANES":
+        if "smooth radius" not in description or not without_vanes:
+            raise AutomaticFittingResolutionError(
+                "CR3-1 requires the source construction 'smooth radius without vanes'."
+            )
+        if vane_count != 0:
+            raise AutomaticFittingResolutionError("CR3-1 requires turning_vane_count=0.")
+    elif construction_type == "MITERED_NO_VANES":
+        if "mitered" not in description or not without_vanes:
+            raise AutomaticFittingResolutionError(
+                "CR3-6 requires the source construction 'mitered without vanes'."
+            )
+        if vane_count != 0:
+            raise AutomaticFittingResolutionError("CR3-6 requires turning_vane_count=0.")
+    elif construction_type is not None:
+        raise AutomaticFittingResolutionError(
+            f"Unsupported reviewed rectangular elbow construction {construction_type!r}."
+        )
     if fitting_family == "ELBOW_90_RECTANGULAR":
         if vane_count is None:
             raise AutomaticFittingResolutionError(
@@ -283,6 +308,19 @@ def resolve_fitting_schedule(
             continue
         if rule.fitting_type != str(item.fitting_type):
             raise AutomaticFittingResolutionError(f"Rule key/type mismatch for {item.fitting_type!r}.")
+        # The reviewed rule is itself an explicit construction choice. When the
+        # schedule also carries a choice, it must agree; None preserves legacy API callers.
+        if (
+            rule.construction_type is not None
+            and item.construction_type is not None
+            and item.construction_type != rule.construction_type
+        ):
+            results.append(AutomaticFittingResolution(
+                fitting_id, "CONSTRUCTION_TYPE_MISMATCH",
+                f"Selected construction {item.construction_type!r} does not match reviewed rule {rule.construction_type!r}.",
+                ashrae_key=rule.ashrae_key,
+            ))
+            continue
         if database.version != rule.source_version:
             results.append(AutomaticFittingResolution(
                 fitting_id, "SOURCE_VERSION_MISMATCH",
@@ -410,7 +448,9 @@ def resolve_fitting_schedule(
                     raise AutomaticFittingResolutionError(f"{field_name} must be a non-empty string literal.")
                 geometry_values[field_name] = literal
             geometry = FittingGeometry(**geometry_values)
-            required = _REQUIRED_GEOMETRY_BY_FAMILY.get(str(item.fitting_type))
+            required = _REQUIRED_GEOMETRY_BY_CONSTRUCTION.get(
+                rule.construction_type, _REQUIRED_GEOMETRY_BY_FAMILY.get(str(item.fitting_type))
+            )
             if str(item.fitting_type) == "ELBOW_90_RECTANGULAR":
                 if rule.engine_fitting_type is not FittingType.ELBOW_90_RECTANGULAR:
                     raise AutomaticFittingResolutionError(
@@ -479,7 +519,7 @@ def resolve_fitting_schedule(
                         )
             evaluation = database.evaluate(rule.ashrae_key, values)
             _validate_construction_compatibility(
-                evaluation, geometry, str(item.fitting_type),
+                evaluation, geometry, str(item.fitting_type), rule.construction_type,
             )
             fitting_input = fitting_input_from_evaluation(
                 evaluation,
@@ -491,6 +531,19 @@ def resolve_fitting_schedule(
                 reference_velocity=rule.reference_velocity,
                 geometry=geometry,
                 coefficient_variable=rule.coefficient_variable,
+                geometry_bindings=tuple(
+                    GeometryBinding(
+                        spec.variable,
+                        (
+                            str(rule.input_bindings[spec.variable])
+                            if isinstance(rule.input_bindings.get(spec.variable), str)
+                            and rule.input_bindings[spec.variable] in _NUMERIC_GEOMETRY_FIELDS
+                            else "__non_geometry__"
+                        ),
+                        str((evaluation.input_units or {}).get(spec.variable) or ""),
+                    )
+                    for spec in specs
+                ),
             )
             loss = calculate_fitting_loss(fitting_input)
             if evaluation.pressure_loss_variable == "Po":
@@ -577,14 +630,47 @@ def reviewed_rectangular_90_elbow_rule(*, radius_in: float | None) -> FittingRes
             "angle_deg": 90.0,
             "radius_in": radius_binding,
         },
-        geometry_literals={"turning_vane_count": 0},
+        geometry_literals={
+            "turning_vane_count": 0,
+            "construction_type": "SMOOTH_RADIUS_NO_VANES",
+        },
         source_version="4.0.0",
         source_sha256=_REVIEWED_ASHRAE_V4_SHA256,
         source_import_revision=MULTI_AXIS_IMPORT_REVISION,
+        construction_type="SMOOTH_RADIUS_NO_VANES",
+    )
+
+
+def reviewed_rectangular_90_mitered_elbow_rule() -> FittingResolutionRule:
+    """Build the source-pinned CR3-6 mapping for a 90° mitered elbow without vanes."""
+    return FittingResolutionRule(
+        fitting_type="ELBOW_90_RECTANGULAR",
+        ashrae_key="CR3-6",
+        coefficient_variable="Co",
+        engine_fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        reference_velocity=ReferenceVelocity.INLET,
+        input_bindings={
+            "W": "inlet_width_in", "H": "inlet_height_in",
+            "Theta": "angle_deg", "Q": "airflow_cfm",
+        },
+        geometry_bindings={
+            "inlet_width_in": "inlet_width_in",
+            "inlet_height_in": "inlet_height_in",
+            "angle_deg": "angle_deg",
+        },
+        geometry_literals={
+            "turning_vane_count": 0,
+            "construction_type": "MITERED_NO_VANES",
+        },
+        source_version="4.0.0",
+        source_sha256=_REVIEWED_ASHRAE_V4_SHA256,
+        source_import_revision=MULTI_AXIS_IMPORT_REVISION,
+        construction_type="MITERED_NO_VANES",
     )
 
 
 __all__ = [
     "AutomaticFittingResolutionError", "FittingResolutionRule",
     "AutomaticFittingResolution", "resolve_fitting_schedule", "reviewed_rectangular_90_elbow_rule",
+    "reviewed_rectangular_90_mitered_elbow_rule",
 ]

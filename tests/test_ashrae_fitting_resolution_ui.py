@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 from dataclasses import replace
+import os
+from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -59,11 +61,13 @@ def test_ashrae_dialog_resolves_reviewed_elbows_and_explains_unsupported_tee():
     app = QApplication.instance() or QApplication([])
     package = _package()
     dialog = AshraeFittingResolutionDialog(package, (_network(),))
-    assert dialog.table.columnCount() == 10
+    assert dialog.table.columnCount() == 11
     dialog._density_edits["SUP-UI"].setText("1.2")
     dialog.radius_confirmation.setChecked(True)
     for fitting in package.fitting_schedule:
         if fitting.fitting_type == "ELBOW_90_RECTANGULAR":
+            combo = dialog._construction_combos[fitting.fitting_id]
+            combo.setCurrentIndex(combo.findData("SMOOTH_RADIUS_NO_VANES"))
             dialog._radius_edits[fitting.fitting_id].setText("18")
     assert dialog.resolve()
     resolved = {item.fitting_id: item for item in dialog.package.fitting_resolutions}
@@ -89,12 +93,51 @@ def test_ashrae_dialog_keeps_other_fitting_results_when_one_radius_is_missing():
     dialog._density_edits["SUP-UI"].setText("1.2")
     dialog.radius_confirmation.setChecked(True)
     elbows = [item for item in package.fitting_schedule if item.fitting_type == "ELBOW_90_RECTANGULAR"]
+    for fitting in elbows:
+        combo = dialog._construction_combos[fitting.fitting_id]
+        combo.setCurrentIndex(combo.findData("SMOOTH_RADIUS_NO_VANES"))
     dialog._radius_edits[elbows[0].fitting_id].setText("18")
     assert dialog.resolve()
     results = {item.fitting_id: item for item in dialog.package.fitting_resolutions}
     assert results[elbows[0].fitting_id].status == "RESOLVED_PROVISIONAL", results[elbows[0].fitting_id].message
     assert results[elbows[1].fitting_id].status == "INSUFFICIENT_DATA"
     assert "explicit numeric input" in results[elbows[1].fitting_id].message
+    dialog.close()
+    app.processEvents()
+
+
+def test_ashrae_dialog_resolves_mitered_elbow_with_cr3_6():
+    app = QApplication.instance() or QApplication([])
+    package = _package()
+    dialog = AshraeFittingResolutionDialog(package, (_network(),))
+    dialog._density_edits["SUP-UI"].setText("1.2")
+    dialog.radius_confirmation.setChecked(True)
+    elbows = [
+        item for item in package.fitting_schedule
+        if item.fitting_type == "ELBOW_90_RECTANGULAR"
+    ]
+    assert len(elbows) == 2
+    assert all(item.angle_deg == 90.0 for item in elbows)
+    assert all(item.construction_type is None for item in elbows)
+    mitered_combo = dialog._construction_combos[elbows[0].fitting_id]
+    mitered_combo.setCurrentIndex(mitered_combo.findData("MITERED_NO_VANES"))
+    smooth_combo = dialog._construction_combos[elbows[1].fitting_id]
+    smooth_combo.setCurrentIndex(smooth_combo.findData("SMOOTH_RADIUS_NO_VANES"))
+    dialog._radius_edits[elbows[1].fitting_id].setText("18")
+    assert dialog.resolve()
+    results = {item.fitting_id: item for item in dialog.package.fitting_resolutions}
+    mitered = results[elbows[0].fitting_id]
+    assert mitered.status == "RESOLVED_PROVISIONAL", mitered.message
+    assert mitered.ashrae_key == "CR3-6"
+    assert mitered.fitting_input.geometry.construction_type == "MITERED_NO_VANES"
+    assert mitered.fitting_input.geometry.radius_in is None
+    artifact_dir = os.environ.get("DUCT_DX_GUI_ARTIFACT_DIR")
+    if artifact_dir:
+        Path(artifact_dir).mkdir(parents=True, exist_ok=True)
+        dialog.show()
+        app.processEvents()
+        screenshot = Path(artifact_dir) / "ashrae-mitered-elbow-resolution-dialog.png"
+        assert dialog.grab().save(str(screenshot))
     dialog.close()
     app.processEvents()
 
@@ -122,15 +165,26 @@ def test_p4_apply_action_requires_complete_resolved_schedule_and_emits_package()
     page._populate_p6_apply_networks()
     assert not page.p6_apply_fittings_button.isEnabled()
 
+    reviewed_schedule = (
+        replace(
+            package.fitting_schedule[0],
+            construction_type="SMOOTH_RADIUS_NO_VANES",
+            angle_deg=90.0,
+        ),
+    )
     with AshraeFittingDatabase() as database:
         resolutions = resolve_fitting_schedule(
-            package.fitting_schedule,
+            reviewed_schedule,
             (network,),
             database,
-            {package.fitting_schedule[0].fitting_id: reviewed_rectangular_90_elbow_rule(radius_in=18.0)},
+            {reviewed_schedule[0].fitting_id: reviewed_rectangular_90_elbow_rule(radius_in=18.0)},
             air_density_kg_m3=1.2,
         )
-    resolved_package = replace(package, fitting_resolutions=resolutions)
+    resolved_package = replace(
+        package,
+        fitting_schedule=reviewed_schedule,
+        fitting_resolutions=resolutions,
+    )
     page._p6_package = resolved_package
     page._populate_p6_apply_networks()
     assert not page.p6_apply_fittings_button.isEnabled()

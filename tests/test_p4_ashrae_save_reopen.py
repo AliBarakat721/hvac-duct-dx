@@ -137,6 +137,7 @@ def test_p4_manual_manufacturer_k_survives_project_save_reopen_and_recalculation
             angle_deg=90.0,
             radius_in=18.0,
             turning_vane_count=0,
+            construction_type="SMOOTH_RADIUS_NO_VANES",
         ),
         manufacturer="Example Manufacturer",
         model_number="M-90",
@@ -175,6 +176,7 @@ def test_p4_manual_manufacturer_k_survives_project_save_reopen_and_recalculation
     assert saved_coefficient["source_unit_system"] == "SI"
     assert saved_coefficient["restrictions"] == "Example applicability restriction"
     assert saved_coefficient["test_standard"] == "Example Test Standard"
+    assert saved_inputs[0]["geometry"]["construction_type"] == "SMOOTH_RADIUS_NO_VANES"
 
     document = create_project_document(
         ctx.cart,
@@ -204,6 +206,7 @@ def test_p4_manual_manufacturer_k_survives_project_save_reopen_and_recalculation
     assert restored_inputs == saved_inputs
     assert restored_inputs[0]["coefficient"]["manufacturer"] == "Example Manufacturer"
     assert restored_inputs[0]["coefficient"]["validity"] == "PROVISIONAL"
+    assert restored_inputs[0]["geometry"]["construction_type"] == "SMOOTH_RADIUS_NO_VANES"
 
     recalculated = recalculate_p4_network(ctx, restored, network_id=network_id)
     recalculated_input = recalculated.p4_state["networks"][network_id][
