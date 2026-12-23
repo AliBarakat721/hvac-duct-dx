@@ -2960,7 +2960,7 @@ class RoomDesignerDialog(QDialog):
             f"Geometric coverage: {assessment['geometric_coverage_status'].replace('_', ' ').upper()}\n"
             f"{velocity_line}\n"
             f"{adpi_line}\n"
-            "Vertical temperature gradient: NOT EVALUATED\\n"
+            "Vertical temperature gradient: NOT EVALUATED\n"
             f"Jet interaction: {assessment['jet_interaction_status'].replace('_', ' ').upper()}\n"
             "Imported sample provenance is not independently verified. "
             "This assessment is not proof of ASHRAE Standard 55 compliance."
