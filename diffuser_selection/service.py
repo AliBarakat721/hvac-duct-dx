@@ -538,6 +538,10 @@ def _operating_point_at_flow(
                 low.get("static_pressure_basis_verified") is True
                 and high.get("static_pressure_basis_verified") is True
             )
+            point["pressure_loss_basis_verified"] = (
+                low.get("pressure_loss_basis_verified") is True
+                and high.get("pressure_loss_basis_verified") is True
+            )
             point["nc_bracket_values"] = [low_nc, high_nc]
             point["curve_bracket_cfm"] = [low_flow, high_flow]
             point["interpolation_fraction"] = fraction
