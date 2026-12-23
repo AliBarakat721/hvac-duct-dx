@@ -2288,6 +2288,13 @@ class RoomDesignerDialog(QDialog):
         active_face_height = (
             float(supplied_face_height) if face_dimensions_verified else nominal_height_m
         )
+        if face_dimensions_verified:
+            if getattr(spec, "kind", "") == "round":
+                self.face_half_extent_m = max(active_face_width, active_face_height) / 2.0
+            else:
+                self.face_half_extent_m = math.hypot(
+                    active_face_width / 2.0, active_face_height / 2.0
+                )
         active_neck_width = getattr(spec, "neck_width_m", None) or nominal_width_m
         active_neck_height = getattr(spec, "neck_height_m", None) or nominal_height_m
         dimensions_basis = (
