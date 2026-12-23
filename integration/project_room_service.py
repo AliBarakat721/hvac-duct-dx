@@ -498,12 +498,26 @@ class ProjectRoomService:
             "provenance": [], "approval": {"state": "IMPORTED", "history": []},
             "stale_reasons": [], "engineering_revision": 0,
             "designer_revision": 0, "mapping_revision": 0,
+            "dependency_results": {},
         }))
 
     def dependency_state(self, room_id: str) -> dict[str, dict[str, Any]]:
         """Return the normalized F5 dependency graph for a canonical room."""
         from integration.dependency_invalidation import graph_for_persistence
         return graph_for_persistence(self.relationship(room_id).get("unified_dependencies"))
+
+    def dependency_result(
+            self, room_id: str, kind: str, *, require_current: bool = True) -> Any:
+        """Return the last persisted dependency result only when its node is current."""
+        import copy
+        if kind not in {"equipment", "diffuser", "duct", "report"}:
+            raise ValueError(f"Unsupported dependency result kind: {kind!r}")
+        relationship = self.relationship(room_id)
+        if require_current and self.dependency_state(room_id)[kind]["status"] != "CURRENT":
+            return None
+        return copy.deepcopy(
+            (relationship.get("dependency_results") or {}).get(kind)
+        )
 
     def record_dependency(
             self, room_id: str, kind: str, *, revision: int,
@@ -518,6 +532,10 @@ class ProjectRoomService:
             input_value=input_value, result_value=result_value, upstream=upstream,
         )
         self._relationships[str(room_id)]["unified_dependencies"] = graph
+        if result_value is not None:
+            self._relationships[str(room_id)].setdefault("dependency_results", {})[
+                str(kind)
+            ] = copy.deepcopy(result_value)
         return copy.deepcopy(graph[kind])
 
     def invalidate_dependencies(self, room_id: str, *, source: str,
