@@ -1,4 +1,4 @@
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 import pytest
 
@@ -9,7 +9,13 @@ from duct_design.fitting.manual_entry import (
     ManualFittingEntryError,
     build_manual_fitting_input,
 )
-from duct_design.fitting.models import FittingGeometry, FittingType, ReferenceVelocity
+from duct_design.fitting.engine import FittingCalculationError, validate_coefficient
+from duct_design.fitting.models import (
+    CoefficientValidity,
+    FittingGeometry,
+    FittingType,
+    ReferenceVelocity,
+)
 from integration.cad_p4_application import _fitting_input_from_dict
 
 
@@ -142,3 +148,23 @@ def test_manual_entry_requires_geometry_for_derived_reference_velocity(network):
             aspect_ratio_min=1.0,
             aspect_ratio_max=2.0,
         )
+
+
+
+def test_manufacturer_coefficients_cannot_be_promoted_to_verified(network):
+    fitting = build(network)
+    forged = replace(
+        fitting.coefficient,
+        validity=CoefficientValidity.VERIFIED,
+    )
+
+    with pytest.raises(FittingCalculationError, match="must remain PROVISIONAL"):
+        validate_coefficient(forged)
+
+
+def test_manufacturer_coefficients_require_complete_source_provenance(network):
+    fitting = build(network)
+    forged = replace(fitting.coefficient, source_page=None)
+
+    with pytest.raises(FittingCalculationError, match="source page/table"):
+        validate_coefficient(forged)

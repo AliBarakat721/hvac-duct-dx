@@ -659,9 +659,14 @@ class ManualFittingInputDialog(QDialog):
         source_form.addRow("Source document / catalog", self.document_edit)
         source_form.addRow("Page / table / figure", self.page_edit)
         source_form.addRow("Test standard (if stated)", self.standard_edit)
-        source_form.addRow("Source unit system", self.unit_system_combo)
+        source_form.addRow("Source unit system (applicability limits only)", self.unit_system_combo)
         source_form.addRow("Applicability restrictions", self.restrictions_edit)
         layout.addWidget(source)
+        layout.addWidget(QLabel(
+            "Geometry is entered in inches/degrees, air density in kg/m³, and explicit "
+            "reference velocity in FPM. The source unit selector only converts "
+            "applicability limits from the cited catalog."
+        ))
 
         geometry_group = QGroupBox("Actual network fitting geometry (canonical inches / degrees)")
         geometry_form = QFormLayout(geometry_group)
