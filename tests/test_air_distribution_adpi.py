@@ -6,7 +6,7 @@ from air_distribution.adpi import (
     ADPIError,
     OccupiedZonePoint,
     calculate_adpi,
-    effective_draft_temperature_c,
+    effective_draft_temperature_k,
     uncalculated_air_distribution_assessment,
 )
 
@@ -28,16 +28,16 @@ def _point(temperature, velocity, point_id="P1", x=1.0, y=1.0, z=1.1):
 
 
 def test_effective_draft_temperature_uses_ashrae_ch57_si_equation():
-    assert effective_draft_temperature_c(
+    assert effective_draft_temperature_k(
         local_temperature_c=24.0,
         control_temperature_c=24.0,
         local_velocity_m_s=0.15,
     ) == pytest.approx(0.0)
 
 
-def test_effective_draft_temperature_combines_temperature_and_velocity():
+def test_effective_draft_temperature_kombines_temperature_and_velocity():
     expected = (25.0 - 24.0) - 7.73 * (0.25 - 0.15)
-    assert effective_draft_temperature_c(
+    assert effective_draft_temperature_k(
         local_temperature_c=25.0,
         control_temperature_c=24.0,
         local_velocity_m_s=0.25,
