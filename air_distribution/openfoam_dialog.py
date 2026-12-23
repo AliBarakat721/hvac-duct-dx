@@ -225,4 +225,9 @@ class OpenFOAMRunDialog(QDialog):
                 "Wait for the CFD process to finish before closing this window.")
             event.ignore()
             return
-        super().closeEvent(event)
+        if self.samples_path:
+            self.accept()
+            event.accept()
+            return
+        self.reject()
+        event.accept()
