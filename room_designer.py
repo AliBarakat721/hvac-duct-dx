@@ -182,6 +182,31 @@ class DiffuserPlacement:
     diffuser_option_key: str = ""
     diffuser_operating_point_signature: str = ""
 
+    def __post_init__(self):
+        legacy_pattern = str(self.pattern or "").strip().lower()
+        if self.discharge_pattern == "4-way" and legacy_pattern in {
+            "1-way", "2-way-opposed", "2-way-corner", "3-way"
+        }:
+            self.discharge_pattern = legacy_pattern
+        allowed = {"1-way", "2-way-opposed", "2-way-corner", "3-way", "4-way"}
+        self.discharge_pattern = str(self.discharge_pattern or "4-way").lower()
+        if self.discharge_pattern not in allowed:
+            raise ValueError(f"unsupported diffuser discharge pattern: {self.discharge_pattern!r}")
+        for field_name in ("direction_deg", "rotation_deg"):
+            value = float(getattr(self, field_name))
+            if not math.isfinite(value):
+                raise ValueError(f"diffuser {field_name} must be finite")
+            setattr(self, field_name, value % 360.0)
+        for field_name in ("face_width_m", "face_height_m", "neck_width_m", "neck_height_m"):
+            value = getattr(self, field_name)
+            if value is not None:
+                value = float(value)
+                if not math.isfinite(value) or value <= 0:
+                    raise ValueError(f"diffuser {field_name} must be finite and positive")
+                setattr(self, field_name, value)
+        if self.discharge_pattern == "3-way" and self.blank_side_deg is None:
+            self.blank_side_deg = 180
+
 
 @dataclass
 class ReturnPlacement:
