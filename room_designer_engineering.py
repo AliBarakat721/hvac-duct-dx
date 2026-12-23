@@ -30,6 +30,122 @@ def _positive(value: Any) -> float | None:
     return number if math.isfinite(number) and number > 0 else None
 
 
+@dataclass(frozen=True)
+class P4RoomDesignerSpec:
+    """Adapter from the Phase 4 result contract to Room Designer's spec API."""
+
+    model: str
+    size_label: str
+    qty: int
+    cfm_per_unit: float
+    kind: str
+    family_id: str
+    discharge_pattern: str
+    throw_t50_ft: float | None
+    throw_t100_ft: float | None
+    throw_basis_verified: bool
+    throw_data_complete: bool
+    verification_status: str
+    throw_profile_status: str
+    throw_profile_points_ft: dict[str, float]
+    throw_direction_factor_range: dict[str, float]
+    source: dict[str, Any]
+    warnings: tuple[str, ...] = ()
+
+
+def p4_room_designer_spec(
+    result: object,
+    *,
+    discharge_pattern: str | None = None,
+) -> P4RoomDesignerSpec:
+    """Convert a selected P4 candidate without losing family or throw provenance.
+
+    SCD1/SCD2 requires an explicit discharge pattern. Its user-reviewed throw
+    mapping and direction factor are preliminary only; they never become
+    manufacturer verification or engineering approval.
+    """
+    payload = result.as_dict() if hasattr(result, "as_dict") else dict(result or {})
+    if str(payload.get("status") or "").casefold() not in {"selected", "selected_candidate"}:
+        raise ValueError("A current selected Phase 4 diffuser result is required.")
+    candidate = dict(payload.get("candidate") or {})
+    family = str(candidate.get("family") or payload.get("family") or "").strip().lower()
+    if family == "square_scd1_scd2_return":
+        raise ValueError("A return diffuser cannot be used as a supply placement.")
+    allowed_patterns = {"1-way", "2-way-opposed", "2-way-corner", "3-way", "4-way"}
+    variant_pattern = {
+        "one_way": "1-way",
+        "two_way": "2-way-opposed",
+        "three_way": "3-way",
+    }
+    pattern = str(discharge_pattern or variant_pattern.get(
+        str(candidate.get("variant") or "").strip().lower(), ""
+    )).strip().lower()
+    if family == "square_scd1_scd2_supply" and pattern not in allowed_patterns:
+        raise ValueError(
+            "SCD1/SCD2 needs an explicit 1-way, 2-way, 3-way, or 4-way discharge pattern."
+        )
+    if family == "square_scd3" and pattern not in allowed_patterns:
+        raise ValueError("SCD3 needs its explicit catalog discharge variant.")
+    if family not in {
+        "square_scd1_scd2_supply", "square_scd3", "round_ccd_supply",
+        "square_scd1_scd2_return",
+    }:
+        raise ValueError(f"Unsupported Phase 4 Room Designer family: {family!r}")
+
+    kind = "round" if family == "round_ccd_supply" else (
+        "square3" if family == "square_scd3" else "square"
+    )
+    points = {
+        str(key): float(value)
+        for key, value in dict(candidate.get("throw_profile_points_ft") or {}).items()
+        if _positive(value) is not None
+    }
+    factor_ranges = dict(candidate.get("throw_direction_factor_ranges") or {})
+    factor = dict(factor_ranges.get(pattern) or {})
+    throw_t50 = _positive(points.get("50.0"))
+    if family == "square_scd1_scd2_supply":
+        if throw_t50 is None or _positive(factor.get("max")) is None:
+            raise ValueError(
+                "The selected SCD1/SCD2 operating point has no valid owner-reviewed T50 profile."
+            )
+        # Conservative upper factor for preliminary coverage only.
+        throw_t50 *= float(factor["max"])
+    else:
+        throw_t50 = None
+
+    return P4RoomDesignerSpec(
+        model=str(candidate.get("model_id") or payload.get("model_id") or "P4 diffuser"),
+        size_label=str(candidate.get("neck_size") or payload.get("neck_size") or ""),
+        qty=int(payload.get("quantity") or 1),
+        cfm_per_unit=float(payload.get("airflow_per_diffuser_cfm") or 0.0),
+        kind=kind,
+        family_id=family,
+        discharge_pattern=pattern or "4-way",
+        throw_t50_ft=throw_t50,
+        throw_t100_ft=_positive(points.get("100.0")),
+        throw_basis_verified=False,
+        throw_data_complete=bool(points),
+        verification_status=str(candidate.get("verification_status") or "not_verified"),
+        throw_profile_status=str(candidate.get("throw_profile_status") or "not_verified"),
+        throw_profile_points_ft=points,
+        throw_direction_factor_range=factor,
+        source={
+            "catalog_id": payload.get("catalog_id"),
+            "catalog_version": payload.get("catalog_version"),
+            "source_pdf": candidate.get("source_pdf"),
+            "source_pdf_sha256": candidate.get("source_pdf_sha256"),
+            "source_pdf_page": candidate.get("source_pdf_page"),
+            "source_printed_page": candidate.get("source_printed_page"),
+            "source_table_id": candidate.get("source_table_id"),
+            "source_row_id": candidate.get("source_row_id"),
+            "raw_throw_label": candidate.get("throw_label"),
+            "throw_profile_status": candidate.get("throw_profile_status"),
+            "throw_direction_factor_range": factor,
+        },
+        warnings=tuple(str(item) for item in payload.get("warnings", ())),
+    )
+
+
 def resolve_room_designer_throw(spec: object, *, mounting_height_m: float) -> ThrowDecision:
     """Resolve the 50 fpm placement distance without relabelling vendor data.
 
@@ -63,11 +179,58 @@ def resolve_room_designer_throw(spec: object, *, mounting_height_m: float) -> Th
             )
 
     kind = str(getattr(spec, "kind", "")).strip().casefold()
-    family = {
-        "round": "ccd-supply",
-        "square": "4scd",
-        "square3": "3scd",
-    }.get(kind)
+    family_id = str(getattr(spec, "family_id", "") or "").strip().casefold()
+    discharge_pattern = str(getattr(spec, "discharge_pattern", "") or "").strip().casefold()
+
+    if family_id == "square_scd1_scd2_supply":
+        if (
+            getattr(spec, "throw_profile_status", "") != "owner_reviewed"
+            or discharge_pattern not in {"1-way", "2-way-opposed", "2-way-corner", "3-way", "4-way"}
+        ):
+            return ThrowDecision(None, "throw_profile_not_verified", {}, (
+                "SCD1/SCD2 requires an owner-reviewed three-velocity throw profile and an explicit discharge pattern.",
+            ))
+        throw_ft = _positive(getattr(spec, "throw_t50_ft", None))
+        if throw_ft is None:
+            return ThrowDecision(None, "owner_reviewed_throw_unavailable", {}, (
+                "The selected SCD1/SCD2 operating point has no valid T50 value.",
+            ))
+        factor = dict(getattr(spec, "throw_direction_factor_range", {}) or {})
+        return ThrowDecision(
+            throw_ft * 0.3048,
+            "owner_reviewed_preliminary",
+            {
+                "method": "owner_reviewed_SCD1_SCD2_catalog_throw",
+                "base_throw_t50_ft": getattr(spec, "throw_profile_points_ft", {}).get("50.0"),
+                "direction_factor_range": factor,
+                "applied_direction_factor": factor.get("max"),
+                "discharge_pattern": discharge_pattern,
+                "throw_profile_status": "owner_reviewed",
+                "verification_status": "not_manufacturer_verified",
+                "approval_status": "PRELIMINARY",
+                "target_velocity_fpm": 50.0,
+                "source": dict(getattr(spec, "source", {}) or {}),
+            },
+            (
+                "SCD1/SCD2 T150/T100/T50 label mapping and direction factors are owner-reviewed, not manufacturer-verified.",
+                "The conservative upper direction factor was used for preliminary coverage only; engineering approval remains blocked.",
+            ),
+        )
+
+    if family_id in {"square_scd1_scd2_return", "square_scd3"}:
+        return ThrowDecision(None, "unsupported_family_throw_basis", {}, (
+            "This catalog family has no approved T50 profile; generic square Kc3 is not inferred.",
+        ))
+    if family_id == "round_ccd_supply":
+        family = "ccd-supply"
+    elif family_id in {"4scd", "square_scd4_supply"} and discharge_pattern == "4-way":
+        family = "4scd"
+    elif not family_id and kind == "round":
+        family = "ccd-supply"
+    else:
+        return ThrowDecision(None, "unsupported_family_variant", {}, (
+            "A square diffuser cannot be mapped to generic 4-way ASHRAE coefficients without an explicit supported 4-way family identity.",
+        ))
     airflow = _positive(getattr(spec, "cfm_per_unit", None))
     size = str(getattr(spec, "size_label", "") or "").strip()
     if family is None or airflow is None or not size:
@@ -208,6 +371,8 @@ def room_layout_apply_blockers(
 
 __all__ = [
     "ThrowDecision",
+    "P4RoomDesignerSpec",
+    "p4_room_designer_spec",
     "resolve_room_designer_throw",
     "room_layout_apply_blockers",
 ]
