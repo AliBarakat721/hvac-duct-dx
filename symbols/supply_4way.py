@@ -88,6 +88,8 @@ def build(
             neck_half_width, neck_half_height = map(float, neck_half_m)
             if not all(math.isfinite(value) and value > 0 for value in (neck_half_width, neck_half_height)):
                 raise ValueError("neck half-width and half-height must be finite and positive")
+            if neck_half_width > half_width_m or neck_half_height > half_height_m:
+                raise ValueError("neck dimensions cannot exceed diffuser face dimensions")
             scaled.append(poly([
                 (-neck_half_width, -neck_half_height),
                 (neck_half_width, -neck_half_height),
@@ -123,6 +125,8 @@ def build(
         neck_half_width, neck_half_height = map(float, neck_half_m)
         if not all(math.isfinite(value) and value > 0 for value in (neck_half_width, neck_half_height)):
             raise ValueError("neck half-width and half-height must be finite and positive")
+        if neck_half_width > half_width_m or neck_half_height > half_height_m:
+            raise ValueError("neck dimensions cannot exceed diffuser face dimensions")
         scaled.append(poly([
             (-neck_half_width, -neck_half_height),
             (neck_half_width, -neck_half_height),
