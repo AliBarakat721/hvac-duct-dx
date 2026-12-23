@@ -2940,7 +2940,7 @@ class RoomDesignerDialog(QDialog):
         self.lbl_air_distribution.setText(
             "Throw: preliminary screening only\n"
             f"Geometric coverage: {assessment['geometric_coverage_status'].replace('_', ' ').upper()}\n"
-            f"{velocity_line}\\n"
+            f"{velocity_line}\n"
             f"{adpi_line}\n"
             f"Jet interaction: {assessment['jet_interaction_status'].replace('_', ' ').upper()}\n"
             "Imported sample provenance is not independently verified. "
