@@ -134,7 +134,7 @@ def validate_inputs(
                 raise OpenFOAMError(f"Terminal patches {first[0]} and {second[0]} overlap.")
     supply = sum(item.airflow_cfm for item in inlets)
     extract = sum(item.airflow_cfm for item in returns)
-    if not math.isclose(supply, extract, rel_tol=0.05):
+    if not math.isclose(supply, extract, rel_tol=0.005):
         raise OpenFOAMError(
             f"Supply/return imbalance: {supply:.1f} vs {extract:.1f} CFM. "
             "Balance the mass flow within 5% before solving.")
