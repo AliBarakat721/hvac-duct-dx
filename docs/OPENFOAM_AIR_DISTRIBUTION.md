@@ -37,7 +37,7 @@ so the Qt interface remains responsive.
 
 - Supply diffuser: fixed velocity inlet computed from the entered CFM and
   circular effective outlet diameter; direction vector is entered in X/Y with
-  downward Z; fixed supply temperature.
+  full X/Y/Z vector with a downward component; fixed supply temperature. Each diffuser is currently represented by one uniform vector, not a multi-way radial / swirl discharge profile.
 - Return grille: fixed upward outlet velocity computed from entered return CFM
   and effective outlet diameter; pressure is zero-gradient at the outlet.
 - Room envelope: no-slip walls, flux-consistent kinematic pressure boundary, and adiabatic temperature boundary.
