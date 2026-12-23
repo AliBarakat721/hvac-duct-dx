@@ -3157,11 +3157,44 @@ class RoomDesignerDialog(QDialog):
             messages.append(
                 "Throw screening: "
                 f"{screening.get('method')} | "
-                f"Kc3={screening.get('kc3', 'manufacturer basis')} | "
-                f"Ao={screening.get('ao_m2', '—')} m² "
+                + (
+                    f"Kc3={screening.get('kc3')} | "
+                    if screening.get("kc3") is not None else ""
+                )
+                + f"Ao={screening.get('ao_m2', '—')} m² "
                 f"({screening.get('ao_basis', '—')}) | "
-                f"50 fpm Throw={screening.get('throw_m', '—')} m."
+                f"50 fpm Throw={screening.get('throw_m', self.active_throw_m)} m."
             )
+        if screening.get("throw_profile_status") == "owner_reviewed":
+            factor = screening.get("direction_factor_range") or {}
+            source = screening.get("source") or {}
+            messages.append(
+                "Throw evidence: OWNER REVIEWED — preliminary distribution only; "
+                "not manufacturer-verified and not an engineering approval."
+            )
+            if factor:
+                messages.append(
+                    "Discharge factor range: "
+                    f"{factor.get('min')}–{factor.get('max')} "
+                    f"(applied conservative upper bound {screening.get('applied_direction_factor')})."
+                )
+            if source:
+                messages.append(
+                    "Throw source: "
+                    f"{source.get('source_pdf', '—')} | PDF page "
+                    f"{source.get('source_pdf_page', '—')} | "
+                    f"{source.get('source_table_id', '—')} / "
+                    f"{source.get('source_row_id', '—')}."
+                )
+        elif screening.get("verification_status") == "generic_standard_reference_not_product_verified":
+            messages.append(
+                "Throw evidence: GENERIC ASHRAE ESTIMATE — preliminary only; "
+                "not manufacturer product verification."
+            )
+        elif screening.get("verification_status") == "verified":
+            messages.append("Throw evidence: MANUFACTURER VERIFIED for the recorded operating point.")
+        elif screening:
+            messages.append("Throw evidence: NOT VERIFIED — engineering approval is blocked.")
         messages.extend(self.pattern_warnings)
         messages.extend(self.return_warnings)
         messages.extend(self._return_layout_validation_errors())
