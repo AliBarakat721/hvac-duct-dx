@@ -2188,6 +2188,11 @@ class RoomDesignerDialog(QDialog):
                 self.plan.active_family_id = "square_scd1_scd2_supply"
                 self.plan.active_discharge_pattern = "4-way"
                 self.plan.active_throw_target_velocity_fpm = 50.0
+                self.plan.active_face_width_m = None
+                self.plan.active_face_height_m = None
+                self.plan.active_neck_width_m = None
+                self.plan.active_neck_height_m = None
+                self.plan.active_dimensions_basis = "nominal_size_proxy"
                 self.plan.active_throw_base_t50_ft = None
                 self.plan.active_throw_direction_factor_ranges = {}
                 self.plan.active_throw_basis = "legacy_unverified"
