@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 from dataclasses import replace
+import os
+from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -115,6 +117,8 @@ def test_ashrae_dialog_resolves_mitered_elbow_with_cr3_6():
         if item.fitting_type == "ELBOW_90_RECTANGULAR"
     ]
     assert len(elbows) == 2
+    assert all(item.angle_deg == 90.0 for item in elbows)
+    assert all(item.construction_type is None for item in elbows)
     mitered_combo = dialog._construction_combos[elbows[0].fitting_id]
     mitered_combo.setCurrentIndex(mitered_combo.findData("MITERED_NO_VANES"))
     smooth_combo = dialog._construction_combos[elbows[1].fitting_id]
@@ -127,6 +131,13 @@ def test_ashrae_dialog_resolves_mitered_elbow_with_cr3_6():
     assert mitered.ashrae_key == "CR3-6"
     assert mitered.fitting_input.geometry.construction_type == "MITERED_NO_VANES"
     assert mitered.fitting_input.geometry.radius_in is None
+    artifact_dir = os.environ.get("DUCT_DX_GUI_ARTIFACT_DIR")
+    if artifact_dir:
+        Path(artifact_dir).mkdir(parents=True, exist_ok=True)
+        dialog.show()
+        app.processEvents()
+        screenshot = Path(artifact_dir) / "ashrae-mitered-elbow-resolution-dialog.png"
+        assert dialog.grab().save(str(screenshot))
     dialog.close()
     app.processEvents()
 
