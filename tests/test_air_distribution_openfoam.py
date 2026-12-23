@@ -163,7 +163,9 @@ def test_openfoam_orchestration_accepts_only_checked_case(tmp_path, terminals, g
                 "Solving for Uy, Initial residual = 0.1, Final residual = 1e-6\n"
                 "Solving for Uz, Initial residual = 0.1, Final residual = 1e-6\n"
                 "Solving for p_rgh, Initial residual = 0.1, Final residual = 1e-6\n"
-                "Solving for T, Initial residual = 0.1, Final residual = 1e-6\n")
+                "Solving for T, Initial residual = 0.1, Final residual = 1e-6\n"
+                "Solving for k, Initial residual = 0.1, Final residual = 1e-6\n"
+                "Solving for epsilon, Initial residual = 0.1, Final residual = 1e-6\n")
         return subprocess.CompletedProcess(command, 0, "", "")
 
     def fake_export(case, room):
