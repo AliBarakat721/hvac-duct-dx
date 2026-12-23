@@ -295,6 +295,7 @@ class AshraeFittingDatabase:
         return [self.get_fitting(str(row["Key"])) for row in rows]
 
     def fitting_inputs(self, key: str) -> list[AshraeInput]:
+        key = self.get_fitting(key).key
         rows = self._all(
             """SELECT Variable, Prompt, IPUnitID, SIUnitID, IPDefault, SIDefault,
                       IPMinimum, IPMaximum, SIMinimum, SIMaximum
@@ -309,6 +310,7 @@ class AshraeFittingDatabase:
         ) for r in rows]
 
     def fitting_outputs(self, key: str) -> list[AshraeOutput]:
+        key = self.get_fitting(key).key
         rows = self._all(
             """SELECT Variable, Prompt, IPUnitID, SIUnitID
                FROM Output WHERE Key=? ORDER BY CASE WHEN "Order" IS NULL THEN 1 ELSE 0 END, "Order", OutputID""", (key,)
