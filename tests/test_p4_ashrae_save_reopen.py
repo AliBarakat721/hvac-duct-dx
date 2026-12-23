@@ -6,6 +6,7 @@ import copy
 
 import pytest
 
+from duct_design.fitting.manual_entry import build_manual_fitting_input
 from duct_design.fitting.database import (
     AshraeFittingDatabase,
     fitting_input_from_evaluation,
@@ -110,6 +111,107 @@ def test_p4_ashrae_fitting_inputs_survive_project_save_reopen_and_recalculation(
     assert recalculated_snapshot["input_fingerprint"] == restored_snapshot["input_fingerprint"]
     assert recalculated_snapshot["fitting_results"][0]["fitting_id"] == "FIT-ASHRAE-ROUNDTRIP"
 
+
+
+def test_p4_manual_manufacturer_k_survives_project_save_reopen_and_recalculation(tmp_path):
+    service, ctx, p4_state, _, _, _ = _build_full_project()
+    network_id = "SUP-1"
+    network = p4_state["networks"][network_id]["network"]
+    segment_id = network["segments"][0]["segment_id"]
+    manual_network = {
+        "segments": [
+            {"segment_id": segment_id, "airflow_cfm": 0.0, "fitting_k": 0.0}
+        ]
+    }
+    fitting = build_manual_fitting_input(
+        manual_network,
+        fitting_id="FIT-MANUFACTURER-ROUNDTRIP",
+        segment_id=segment_id,
+        fitting_type=FittingType.ELBOW_90_RECTANGULAR,
+        reference_velocity=ReferenceVelocity.INLET,
+        coefficient_k=0.42,
+        air_density_kg_m3=1.204,
+        geometry=FittingGeometry(
+            inlet_width_in=12.0,
+            inlet_height_in=12.0,
+            angle_deg=90.0,
+            radius_in=18.0,
+            turning_vane_count=0,
+        ),
+        manufacturer="Example Manufacturer",
+        model_number="M-90",
+        source_document="Example Technical Catalog",
+        source_page="p. 14, Table 5",
+        unit_system="SI",
+        restrictions="Example applicability restriction",
+        test_standard="Example Test Standard",
+    )
+    fitting = replace(
+        fitting,
+        air_density_kg_m3=(1.204 / 16.01846),
+        air_density_unit="lb/ft³",
+    )
+    calculated = recalculate_p4_network(
+        ctx,
+        p4_state,
+        network_id=network_id,
+        fittings=(fitting,),
+        fan_boundary=FanBoundaryInput(
+            air_density_kg_m3=(1.204 / 16.01846),
+            air_density_unit="lb/ft³",
+        ),
+    )
+    saved_inputs = calculated.p4_state["networks"][network_id]["result_snapshot"][
+        "provenance"
+    ]["calculation_inputs"]["fittings"]
+    assert len(saved_inputs) == 1
+    saved_coefficient = saved_inputs[0]["coefficient"]
+    assert saved_coefficient["source"] == "MANUFACTURER"
+    assert saved_coefficient["validity"] == "PROVISIONAL"
+    assert saved_coefficient["manufacturer"] == "Example Manufacturer"
+    assert saved_coefficient["model_number"] == "M-90"
+    assert saved_coefficient["source_document"] == "Example Technical Catalog"
+    assert saved_coefficient["source_page"] == "p. 14, Table 5"
+    assert saved_coefficient["source_unit_system"] == "SI"
+    assert saved_coefficient["restrictions"] == "Example applicability restriction"
+    assert saved_coefficient["test_standard"] == "Example Test Standard"
+
+    document = create_project_document(
+        ctx.cart,
+        _settings(),
+        systems=[
+            {"system_id": "SYS-1", "name": "SYS-1", "total_btu": 36000.0, "sensible_btu": 28000.0, "cfm": 896.0, "heating_btu": 0.0, "esp": 0.25, "status": "Added", "model": "53QDMT60-518"},
+            {"system_id": "SYS-2", "name": "SYS-2", "total_btu": 24000.0, "sensible_btu": 18000.0, "cfm": 500.0, "heating_btu": 0.0, "esp": 0.25, "status": "Added", "model": "53QDMT60-518"},
+        ],
+        project_name="P4 manufacturer fitting round trip",
+        selections=list(ctx.confirmed_selections.values()),
+        engineering_data={
+            "unified_dependencies": ctx.unified_dependencies,
+            "unified_room_registry": service.to_dict(),
+            "project_components": ctx.project_components,
+            "project_relationships": ctx.project_relationships.to_dict(),
+            "p4_state": calculated.p4_state,
+        },
+    )
+    project_path = tmp_path / "p4-manufacturer-roundtrip.ductdx"
+    save_project(project_path, document)
+
+    reopened = load_project(project_path)
+    restored = restore_p4_state(reopened)
+    restored_inputs = restored["networks"][network_id]["result_snapshot"][
+        "provenance"
+    ]["calculation_inputs"]["fittings"]
+    assert restored_inputs == saved_inputs
+    assert restored_inputs[0]["coefficient"]["manufacturer"] == "Example Manufacturer"
+    assert restored_inputs[0]["coefficient"]["validity"] == "PROVISIONAL"
+
+    recalculated = recalculate_p4_network(ctx, restored, network_id=network_id)
+    recalculated_input = recalculated.p4_state["networks"][network_id][
+        "result_snapshot"
+    ]["provenance"]["calculation_inputs"]["fittings"][0]
+    assert recalculated_input["coefficient"]["source"] == "MANUFACTURER"
+    assert recalculated_input["coefficient"]["source_page"] == "p. 14, Table 5"
+    assert recalculated_input["coefficient"]["validity"] == "PROVISIONAL"
 
 def test_p4_recalculation_applies_routed_package_as_one_complete_fitting_set(tmp_path):
     database_path = tmp_path / "ashrae_duct.sqlite"
