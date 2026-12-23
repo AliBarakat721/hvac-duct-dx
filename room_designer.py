@@ -755,8 +755,15 @@ class PlanView(QWidget):
                 Qt.Key_4: ("4-way", None),
             }
             if key in pattern_keys:
-                pattern, default_blank = pattern_keys[key]
                 diffuser = self.room.diffusers[self.selected_diffuser_idx]
+                if diffuser.family_id == "round_ccd_supply":
+                    QToolTip.showText(
+                        self.mapToGlobal(self.rect().center()),
+                        "Round CCD is a fixed radial 360° discharge block; use R to rotate its CAD orientation.",
+                        self,
+                    )
+                    return
+                pattern, default_blank = pattern_keys[key]
                 diffuser.discharge_pattern = pattern
                 diffuser.pattern = pattern
                 if pattern == "3-way" and diffuser.blank_side_deg is None:
