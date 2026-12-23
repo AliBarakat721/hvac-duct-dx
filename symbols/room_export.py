@@ -9,7 +9,7 @@ import ezdxf
 
 from room_geometry import RoomGeometry
 
-from . import return_4way, supply_4way
+from . import return_4way, round_ccd, supply_4way
 from .dxf_render import insert, write_block
 from . import damper, indoor_unit
 from .primitives import centered
@@ -126,6 +126,9 @@ def _write_walls_and_openings(msp, data, geometry):
 
 def _supply_block_name(diffuser, half_m):
     face_mm = max(1, round(2.0 * half_m * 1000))
+    family_id = str(_value(diffuser, "family_id", "") or "").strip().lower()
+    if family_id == "round_ccd_supply" or family_id.startswith("round_ccd_"):
+        return f"CCD360_{face_mm}", round_ccd.build(half_m)
     pattern = str(_value(diffuser, "discharge_pattern", "") or "").lower()
     legacy_pattern = str(_value(diffuser, "pattern", "") or "").lower()
     blank = _value(diffuser, "blank_side_deg")
