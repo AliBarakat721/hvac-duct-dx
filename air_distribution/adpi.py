@@ -38,7 +38,7 @@ class ADPIResult:
     target_percent: float
     application: str
     status: str
-    effective_draft_temperatures_c: tuple[float, ...]
+    effective_draft_temperatures_k: tuple[float, ...]
     sample_point_ids: tuple[str, ...]
     reference: str = (
         "2023 ASHRAE Handbook—HVAC Applications, Chapter 58, ADPI criteria; "
@@ -46,13 +46,13 @@ class ADPIResult:
     )
 
 
-def effective_draft_temperature_c(
+def effective_draft_temperature_k(
     *,
     local_temperature_c: float,
     control_temperature_c: float,
     local_velocity_m_s: float,
 ) -> float:
-    """Calculate ted = (tx - tc) - 7.73 * (Vx - 0.15), in °C."""
+    """Calculate ted = (tx - tc) - 7.73 * (Vx - 0.15), in K."""
     values = {
         "local_temperature_c": local_temperature_c,
         "control_temperature_c": control_temperature_c,
@@ -146,7 +146,7 @@ def calculate_adpi(
             raise ADPIError(f"point {index + 1} velocity must be numeric") from exc
         if not math.isfinite(velocity) or velocity < 0:
             raise ADPIError(f"point {index + 1} velocity must be finite and non-negative")
-        ted = effective_draft_temperature_c(
+        ted = effective_draft_temperature_k(
             local_temperature_c=point.local_temperature_c,
             control_temperature_c=control_temperature_c,
             local_velocity_m_s=velocity,
@@ -163,7 +163,7 @@ def calculate_adpi(
         target_percent=target,
         application=application,
         status="meets_target" if percentage >= target else "below_target",
-        effective_draft_temperatures_c=tuple(draft_temperatures),
+        effective_draft_temperatures_k=tuple(draft_temperatures),
         sample_point_ids=tuple(point_ids),
     )
 
@@ -186,6 +186,6 @@ __all__ = [
     "ADPIResult",
     "OccupiedZonePoint",
     "calculate_adpi",
-    "effective_draft_temperature_c",
+    "effective_draft_temperature_k",
     "uncalculated_air_distribution_assessment",
 ]
