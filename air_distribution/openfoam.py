@@ -289,7 +289,8 @@ def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
                      for item in inlets)
     mean_inlet_velocity = inlet_flow / inlet_area
     turbulent_k = 1.5 * (settings.turbulence_intensity * mean_inlet_velocity) ** 2
-    turbulent_length = max(0.01, 0.07 * settings.room_control_temperature_c / 24.0)
+    mean_outlet_diameter = sum(item.outlet_diameter_m for item in inlets) / len(inlets)
+    turbulent_length = max(0.001, 0.07 * mean_outlet_diameter)
     turbulent_epsilon = (0.09 ** 0.75) * turbulent_k ** 1.5 / turbulent_length
     for field_name, dimensions, internal, wall_type in (
         ("k", "[0 2 -2 0 0 0 0]", f"{turbulent_k:.8g}", "kqRWallFunction"),
