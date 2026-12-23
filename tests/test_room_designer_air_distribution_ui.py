@@ -101,3 +101,38 @@ def test_room_designer_imports_field_csv_calculates_adpi_and_invalidates_on_desi
         assert "ADPI: STALE" in dialog.lbl_air_distribution.text()
     finally:
         dialog.close()
+
+
+def test_room_designer_canvas_keyboard_edits_parametric_diffuser_blocks(qapp):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    from room_designer import DiffuserPlacement, Room, Wall
+
+    room = Room(
+        name="Parametric block edit",
+        walls=[Wall(4.0, 0.0), Wall(3.0, 90.0),
+               Wall(4.0, 180.0), Wall(3.0, 270.0)],
+        diffusers=[DiffuserPlacement("D1", 1.0, 1.0)],
+    )
+    dialog = RoomDesignerDialog(room_data=room.to_dict(), system_cfm=800.0)
+    try:
+        plan = dialog.plan
+        plan.selected_diffuser_idx = 0
+
+        plan.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_2, Qt.NoModifier, "2"))
+        diffuser = plan.room.diffusers[0]
+        assert diffuser.discharge_pattern == "2-way-opposed"
+        assert diffuser.stale is True
+
+        plan.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_R, Qt.NoModifier, "r"))
+        assert diffuser.rotation_deg == pytest.approx(90.0)
+
+        plan.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_3, Qt.NoModifier, "3"))
+        assert diffuser.discharge_pattern == "3-way"
+        assert diffuser.blank_side_deg == 180
+
+        plan.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_4, Qt.NoModifier, "4"))
+        assert diffuser.discharge_pattern == "4-way"
+        assert diffuser.blank_side_deg is None
+    finally:
+        dialog.close()
