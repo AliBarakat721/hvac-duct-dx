@@ -3107,6 +3107,11 @@ class RoomDesignerDialog(QDialog):
         assessment = uncalculated_air_distribution_assessment()
         if self._adpi_result is None:
             return assessment
+        verification_status = (
+            "openfoam_solver_output_not_independently_validated"
+            if self._cfd_result_metadata else
+            "user_supplied_samples_not_independently_verified"
+        )
         sample_records = [
             {
                 "point_id": point.point_id,
@@ -3122,8 +3127,7 @@ class RoomDesignerDialog(QDialog):
             assessment["adpi_status"] = "stale"
             assessment["adpi_source"] = self._adpi_source
             assessment["adpi_samples"] = sample_records
-            assessment["adpi_verification_status"] = (
-                "user_supplied_samples_not_independently_verified")
+            assessment["adpi_verification_status"] = verification_status
             return assessment
         velocity_compliant = sum(
             point.local_velocity_m_s < 0.25 for point in self._adpi_samples)
@@ -3143,8 +3147,7 @@ class RoomDesignerDialog(QDialog):
             "adpi_sample_point_ids": list(self._adpi_result.sample_point_ids),
             "adpi_samples": sample_records,
             "adpi_reference": self._adpi_result.reference,
-            "adpi_verification_status": (
-                "user_supplied_samples_not_independently_verified"),
+            "adpi_verification_status": verification_status,
             "cfd_metadata": dict(self._cfd_result_metadata),
         })
         return assessment
