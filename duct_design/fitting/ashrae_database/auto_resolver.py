@@ -16,6 +16,7 @@ from duct_design.fitting.ashrae_database.multiaxis_rebuild import MULTI_AXIS_IMP
 from duct_design.fitting.ashrae_database.models import AshraeDatabaseError
 from duct_design.fitting.ashrae_database.bridge import fitting_input_from_evaluation
 from duct_design.fitting.engine import calculate_fitting_loss
+from duct_design.fitting.geometry_consistency import GeometryBinding
 from duct_design.fitting.models import FittingGeometry, FittingInput, FittingType, ReferenceVelocity
 
 
@@ -530,6 +531,19 @@ def resolve_fitting_schedule(
                 reference_velocity=rule.reference_velocity,
                 geometry=geometry,
                 coefficient_variable=rule.coefficient_variable,
+                geometry_bindings=tuple(
+                    GeometryBinding(
+                        spec.variable,
+                        (
+                            str(rule.input_bindings[spec.variable])
+                            if isinstance(rule.input_bindings.get(spec.variable), str)
+                            and rule.input_bindings[spec.variable] in _NUMERIC_GEOMETRY_FIELDS
+                            else "__non_geometry__"
+                        ),
+                        str((evaluation.input_units or {}).get(spec.variable) or ""),
+                    )
+                    for spec in specs
+                ),
             )
             loss = calculate_fitting_loss(fitting_input)
             if evaluation.pressure_loss_variable == "Po":
