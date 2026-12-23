@@ -197,7 +197,10 @@ def test_source_change_invalidates_supplier_verification_before_family_approval(
         **source,
         "source_revision": "rev-B",
         "source_bytes": b"another source archive revision B",
-        "fingerprint": hashlib.sha256(b"dataset-rev-b").hexdigest(),
+        "dataset": {
+            "catalog_id": "demo",
+            "operating_points": [{"flow": 401}],
+        },
         "actor": "catalog-owner",
     }
     assert ledger.register_source_revision(**changed)
