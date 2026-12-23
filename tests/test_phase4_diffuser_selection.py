@@ -490,6 +490,16 @@ def test_2026_catalog_selection_requires_live_source_and_independent_family_appr
         "pressure_basis": "total_pressure", "total_pressure_inwg": 0.12,
         "verification_status": "transcribed_pending_review",
         "throw_label": "3-4-8",
+        "throw_profile_status": "owner_reviewed",
+        "throw_profile_points_ft": {"150.0": 3.0, "100.0": 4.0, "50.0": 8.0},
+        "throw_t150_ft": 3.0, "throw_t100_ft": 4.0, "throw_t50_ft": 8.0,
+        "throw_direction_factor_ranges": {
+            "1-way": {"min": 1.40, "max": 1.50},
+            "2-way-opposed": {"min": 1.20, "max": 1.30},
+            "2-way-corner": {"min": 1.20, "max": 1.30},
+            "3-way": {"min": 1.10, "max": 1.20},
+            "4-way": {"min": 1.00, "max": 1.00},
+        },
         "automatic_selection_approved": False, "family_engine_approved": False,
         "nc_numeric": None, "throw_max_ft": None,
     }
@@ -545,3 +555,13 @@ def test_2026_catalog_selection_requires_live_source_and_independent_family_appr
     }
     assert selected.candidate["throw_basis_verified"] is False
     connection.close()
+
+
+def test_scd12_throw_label_parser_preserves_owner_reviewed_velocity_order():
+    from diffuser_selection.service import _parse_owner_reviewed_scd12_throw
+
+    assert _parse_owner_reviewed_scd12_throw("3-4-8") == {
+        "150.0": 3.0, "100.0": 4.0, "50.0": 8.0,
+    }
+    assert _parse_owner_reviewed_scd12_throw("3-4") is None
+    assert _parse_owner_reviewed_scd12_throw("0-4-8") is None
