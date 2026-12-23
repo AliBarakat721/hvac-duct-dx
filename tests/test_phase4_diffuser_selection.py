@@ -529,6 +529,15 @@ def test_2026_catalog_selection_requires_live_source_and_independent_family_appr
         "dataset": dataset,
     }
     ledger.register_source_revision(**source, actor="catalog-owner")
+
+    preliminary = service.select(request)
+    assert preliminary.status is DiffuserSelectionStatus.SELECTED
+    assert preliminary.candidate["verification_status"] == "owner_reviewed"
+    assert preliminary.candidate["approval_status"] == "PRELIMINARY"
+    assert preliminary.candidate["automatic_selection_approved"] is False
+    assert preliminary.candidate["family_engine_approved"] is False
+    assert any("preliminary use only" in warning for warning in preliminary.warnings)
+
     ledger.record_supplier_verification(
         **source, family="square_scd1_scd2_supply",
         supplier_name="Al-Andalosia", supplier_reference="SUP-2026-01",
