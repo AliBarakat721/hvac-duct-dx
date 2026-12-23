@@ -19,11 +19,14 @@ class ADPIError(ValueError):
 
 @dataclass(frozen=True)
 class OccupiedZonePoint:
-    """A local occupied-zone sample from measurement or a validated model."""
+    """A traceable occupied-zone sample from measurement or a validated model."""
 
+    point_id: str
+    x_m: float
+    y_m: float
+    z_m: float
     local_temperature_c: float
     local_velocity_m_s: float
-    point_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -34,6 +37,7 @@ class ADPIResult:
     target_percent: float
     status: str
     effective_draft_temperatures_c: tuple[float, ...]
+    sample_point_ids: tuple[str, ...]
     reference: str = (
         "2015 ASHRAE Handbook—HVAC Applications, Chapter 57, "
         "printed page 57.6, Equation (2)"
@@ -102,6 +106,7 @@ def calculate_adpi(
         raise ADPIError("at least one occupied-zone sample is required")
 
     draft_temperatures: list[float] = []
+    point_ids: list[str] = []
     comfortable = 0
     for index, point in enumerate(samples):
         if not isinstance(point, OccupiedZonePoint):
@@ -109,6 +114,22 @@ def calculate_adpi(
                 f"point {index + 1} must be an OccupiedZonePoint; "
                 "unstructured or partial samples are not accepted"
             )
+        point_id = point.point_id
+        if not isinstance(point_id, str) or not point_id.strip():
+            raise ADPIError(f"point {index + 1} must have a non-empty point_id")
+        if point_id in point_ids:
+            raise ADPIError(f"duplicate occupied-zone point_id: {point_id}")
+        point_ids.append(point_id)
+        for coordinate_name in ("x_m", "y_m", "z_m"):
+            coordinate = getattr(point, coordinate_name)
+            if isinstance(coordinate, bool):
+                raise ADPIError(f"point {point_id} {coordinate_name} must be finite")
+            try:
+                coordinate = float(coordinate)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ADPIError(f"point {point_id} {coordinate_name} must be numeric") from exc
+            if not math.isfinite(coordinate):
+                raise ADPIError(f"point {point_id} {coordinate_name} must be finite")
         velocity = point.local_velocity_m_s
         if isinstance(velocity, bool):
             raise ADPIError(f"point {index + 1} velocity must be finite")
@@ -135,6 +156,7 @@ def calculate_adpi(
         target_percent=target,
         status="meets_target" if percentage >= target else "below_target",
         effective_draft_temperatures_c=tuple(draft_temperatures),
+        sample_point_ids=tuple(point_ids),
     )
 
 
