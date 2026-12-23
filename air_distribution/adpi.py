@@ -40,8 +40,8 @@ class ADPIResult:
     effective_draft_temperatures_c: tuple[float, ...]
     sample_point_ids: tuple[str, ...]
     reference: str = (
-        "2015 ASHRAE Handbook—HVAC Applications, Chapter 57, "
-        "printed page 57.6, Equation (2)"
+        "2023 ASHRAE Handbook—HVAC Applications, Chapter 58, "
+        "Air Distribution Performance Index, Equation (2)"
     )
 
 
@@ -86,8 +86,8 @@ def calculate_adpi(
 ) -> ADPIResult:
     """Calculate ADPI from a complete set of occupied-zone samples.
 
-    A point is counted as comfortable when -1.5 < ted < +1.0 °C and
-    local air velocity is strictly below 0.35 m/s. The supplied points must
+    A point is counted as comfortable when -1.7 < ted < +1.1 K and
+    local air velocity is strictly below 0.36 m/s. The supplied points must
     represent the intended occupied-zone sampling grid; this function does
     not generate samples or establish that a CFD model is valid.
     """
@@ -151,7 +151,7 @@ def calculate_adpi(
             local_velocity_m_s=velocity,
         )
         draft_temperatures.append(ted)
-        if -1.5 < ted < 1.0 and velocity < 0.35:
+        if -1.7 < ted < 1.1 and velocity < 0.36:
             comfortable += 1
 
     percentage = comfortable / len(samples) * 100.0
