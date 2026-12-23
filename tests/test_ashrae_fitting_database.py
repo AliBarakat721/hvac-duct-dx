@@ -193,6 +193,7 @@ def test_evaluation_bridges_into_existing_typed_network_input(fitting_db):
         fitting_type=FittingType.ELBOW_90_RECTANGULAR,
         reference_velocity=ReferenceVelocity.INLET,
         geometry=FittingGeometry(inlet_width_in=12, inlet_height_in=12),
+        geometry_bindings=(("W", "inlet_width_in", "in"), ("H", "inlet_height_in", "in")),
     )
     assert network_input.coefficient.k == pytest.approx(7.5)
     assert network_input.coefficient.source.value == "CATALOG_REFERENCE"
