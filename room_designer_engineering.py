@@ -150,6 +150,7 @@ def p4_room_designer_spec(
             "throw_profile_source_bracket": candidate.get("throw_profile_source_bracket"),
             "raw_throw_label": candidate.get("throw_label"),
             "throw_profile_status": candidate.get("throw_profile_status"),
+            "throw_profile_review_basis": candidate.get("throw_profile_review_basis"),
             "throw_direction_factor_range": factor,
         },
         warnings=tuple(str(item) for item in payload.get("warnings", ())),
