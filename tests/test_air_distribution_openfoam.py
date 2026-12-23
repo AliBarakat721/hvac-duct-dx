@@ -153,25 +153,25 @@ def test_openfoam_orchestration_accepts_only_checked_case(tmp_path, terminals, g
             mesh.mkdir(parents=True, exist_ok=True)
             patches = ["supply_D1", "supply_D2", "return_R1", "return_R2", "walls", "floor", "ceiling"]
             (mesh / "boundary").write_text(
-                str(len(patches)) + "\\n(\\n" + "\\n".join(
-                    f"{name}\\n{{\\n type patch;\\n nFaces 1;\\n startFace 0;\\n}}"
-                    for name in patches) + "\\n)\\n")
-            (mesh / "owner").write_text("FoamFile\\n{ class labelList; }\\n123\\n(\\n0\\n)\\n")
+                str(len(patches)) + "\n(\n" + "\n".join(
+                    f"{name}\n{{\n type patch;\n nFaces 1;\n startFace 0;\n}}"
+                    for name in patches) + "\n)\n")
+            (mesh / "owner").write_text("FoamFile\n{ class labelList; }\n123\n(\n0\n)\n")
         elif command[0] == "buoyantBoussinesqSimpleFoam":
             stdout.write(
-                "Solving for Ux, Initial residual = 0.1, Final residual = 1e-6\\n"
-                "Solving for Uy, Initial residual = 0.1, Final residual = 1e-6\\n"
-                "Solving for Uz, Initial residual = 0.1, Final residual = 1e-6\\n"
-                "Solving for p_rgh, Initial residual = 0.1, Final residual = 1e-6\\n"
-                "Solving for T, Initial residual = 0.1, Final residual = 1e-6\\n")
+                "Solving for Ux, Initial residual = 0.1, Final residual = 1e-6\n"
+                "Solving for Uy, Initial residual = 0.1, Final residual = 1e-6\n"
+                "Solving for Uz, Initial residual = 0.1, Final residual = 1e-6\n"
+                "Solving for p_rgh, Initial residual = 0.1, Final residual = 1e-6\n"
+                "Solving for T, Initial residual = 0.1, Final residual = 1e-6\n")
         return subprocess.CompletedProcess(command, 0, "", "")
 
     def fake_export(case, room):
         result = Path(case) / "room_designer_field_samples.csv"
         result.write_text(
-            "point_id,x_m,y_m,z_m,local_temperature_c,local_velocity_m_s,occupied_zone\\n"
-            "P1,1,1,0.1,22,0.12,true\\nP2,2,2,1.1,23,0.18,true\\n"
-            "P3,3,2,1.7,24,0.2,true\\nP4,4,3,1.1,23,0.16,true\\n")
+            "point_id,x_m,y_m,z_m,local_temperature_c,local_velocity_m_s,occupied_zone\n"
+            "P1,1,1,0.1,22,0.12,true\nP2,2,2,1.1,23,0.18,true\n"
+            "P3,3,2,1.7,24,0.2,true\nP4,4,3,1.1,23,0.16,true\n")
         return result
 
     monkeypatch.setattr(openfoam.subprocess, "run", fake_run)
@@ -186,4 +186,4 @@ def test_openfoam_orchestration_accepts_only_checked_case(tmp_path, terminals, g
     assert (Path(result.case_directory) / "checkMesh.log").is_file()
     assert (Path(result.case_directory) / "room_designer_cfd_manifest.json").is_file()
     boundary = (Path(result.case_directory) / "constant" / "polyMesh" / "boundary").read_text()
-    assert "walls\\n{\\n type wall;" in boundary
+    assert "walls\n{\n type wall;" in boundary
