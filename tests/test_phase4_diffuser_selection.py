@@ -489,6 +489,7 @@ def test_2026_catalog_selection_requires_live_source_and_independent_family_appr
         "neck_size": "12 x 12", "airflow_cfm": 400,
         "pressure_basis": "total_pressure", "total_pressure_inwg": 0.12,
         "verification_status": "transcribed_pending_review",
+        "throw_label": "3-4-8",
         "automatic_selection_approved": False, "family_engine_approved": False,
         "nc_numeric": None, "throw_max_ft": None,
     }
@@ -538,4 +539,9 @@ def test_2026_catalog_selection_requires_live_source_and_independent_family_appr
     assert selected.candidate["verification_status"] == "verified"
     assert selected.candidate["automatic_selection_approved"] is True
     assert selected.candidate["family_engine_approved"] is True
+    assert selected.candidate["throw_profile_status"] == "owner_reviewed"
+    assert selected.candidate["throw_profile_points_ft"] == {
+        "150.0": 3.0, "100.0": 4.0, "50.0": 8.0,
+    }
+    assert selected.candidate["throw_basis_verified"] is False
     connection.close()
