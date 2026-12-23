@@ -137,3 +137,33 @@ def test_pressure_assessment_requires_limit_for_enforced_modes():
             basis="total",
             mode="hard_limit",
         )
+
+
+def test_pressure_loss_requires_explicit_verified_basis():
+    unverified = assess_pressure(
+        {"pressure_loss_inwg": 0.12},
+        basis="pressure_loss", mode="hard_limit", limit_inwg=0.20,
+    )
+    assert unverified.compliant is False
+    assert "pressure_loss pressure is missing" in unverified.rejection_reason
+
+    verified = assess_pressure(
+        {"pressure_loss_inwg": 0.12, "pressure_loss_basis_verified": True},
+        basis="pressure_loss", mode="hard_limit", limit_inwg=0.20,
+    )
+    assert verified.compliant is True
+    assert verified.value_inwg == pytest.approx(0.12)
+
+
+def test_typed_pressure_loss_is_not_mislabeled_as_total_pressure_drop():
+    result = _service({
+        "pressure_loss_inwg": 0.12,
+        "pressure_loss_basis_verified": True,
+    }).select(_request(
+        max_pressure_drop_inwg=0.20,
+        pressure_basis="pressure_loss",
+    ))
+    assert result.status is DiffuserSelectionStatus.SELECTED
+    assert result.pressure_drop_inwg is None
+    assert result.candidate["pressure_value_inwg"] == pytest.approx(0.12)
+    assert result.candidate["pressure_value_basis"] == "pressure_loss"
