@@ -189,3 +189,8 @@ def test_openfoam_orchestration_accepts_only_checked_case(tmp_path, terminals, g
     assert (Path(result.case_directory) / "room_designer_cfd_manifest.json").is_file()
     boundary = (Path(result.case_directory) / "constant" / "polyMesh" / "boundary").read_text()
     assert "walls\n{\n type wall;" in boundary
+
+
+def test_mesh_must_resolve_smallest_terminal_diameter(geometry, terminals):
+    with pytest.raises(OpenFOAMError, match="3 cells across"):
+        validate_inputs(geometry, *terminals, CFDSettings(mesh_size_m=0.1))
