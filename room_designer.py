@@ -36,6 +36,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QDialog,
     QDoubleSpinBox,
     QFileDialog,
@@ -82,8 +83,10 @@ from room_geometry import CLOSURE_TOLERANCE_M, RoomGeometry
 from air_distribution.adpi import (
     ADPIError, OccupiedZonePoint, calculate_adpi,
     uncalculated_air_distribution_assessment,
+    maximum_vertical_temperature_gradient_k_per_m,
 )
 from air_distribution.adpi_io import read_adpi_samples_csv
+from air_distribution.openfoam_dialog import OpenFOAMRunDialog
 from hvac_icons import icons
 from symbols.qt_render import (
     component_local_bounds, draw_damper_symbol, draw_indoor_unit_symbol,
@@ -2013,6 +2016,7 @@ class RoomDesignerDialog(QDialog):
         self._adpi_control_temperature_c = None
         self._adpi_input_signature = None
         self._adpi_restore_warning = ""
+        self._cfd_result_metadata = {}
         self.pattern_warnings: list[str] = []
         self.return_warnings: list[str] = []
         self.layout_validation_errors = list(
@@ -2084,6 +2088,47 @@ class RoomDesignerDialog(QDialog):
             return
         if saved_status not in {"meets_target", "below_target"}:
             return
+        cfd_metadata = saved.get("cfd_metadata") or {}
+        cfd_inputs = cfd_metadata.get("input_conditions") or {}
+        if cfd_inputs:
+            saved_vertices = cfd_inputs.get("room_vertices")
+            current_vertices = [list(point) for point in self.room.geometry.vertices]
+            saved_height = cfd_inputs.get("room_height_m")
+            if (saved_vertices != current_vertices or saved_height is None
+                    or not math.isclose(float(saved_height), self.room.height,
+                                        rel_tol=0.0, abs_tol=1e-6)):
+                self._adpi_restore_warning = (
+                    "Saved OpenFOAM field belongs to a different room geometry; "
+                    "re-run CFD before using its ADPI result.")
+                return
+            current_inlets = {item.tag: item for item in self.room.diffusers}
+            current_returns = {item.tag: item for item in self.room.returns}
+            saved_inlets = cfd_inputs.get("inlets", [])
+            saved_returns = cfd_inputs.get("returns", [])
+            if ({record.get("diffuser_id") for record in saved_inlets} != set(current_inlets)
+                    or {record.get("return_id") for record in saved_returns} != set(current_returns)):
+                self._adpi_restore_warning = (
+                    "Saved OpenFOAM field belongs to a different diffuser / return count; "
+                    "re-run CFD before using its ADPI result.")
+                return
+            for record in saved_inlets:
+                placement = current_inlets.get(record.get("diffuser_id"))
+                if (placement is None
+                        or not math.isclose(placement.x_m, float(record["x_m"]), rel_tol=0.0, abs_tol=1e-6)
+                        or not math.isclose(placement.y_m, float(record["y_m"]), rel_tol=0.0, abs_tol=1e-6)):
+                    self._adpi_restore_warning = (
+                        "Saved OpenFOAM field belongs to a different diffuser layout; "
+                        "re-run CFD before using its ADPI result.")
+                    return
+            for record in saved_returns:
+                placement = current_returns.get(record.get("return_id"))
+                if (placement is None
+                        or not math.isclose(placement.x_m, float(record["x_m"]), rel_tol=0.0, abs_tol=1e-6)
+                        or not math.isclose(placement.y_m, float(record["y_m"]), rel_tol=0.0, abs_tol=1e-6)):
+                    self._adpi_restore_warning = (
+                        "Saved OpenFOAM field belongs to a different return layout; "
+                        "re-run CFD before using its ADPI result.")
+                    return
         records = saved.get("adpi_samples")
         if not isinstance(records, list) or not records:
             self._adpi_restore_warning = (
@@ -2114,6 +2159,7 @@ class RoomDesignerDialog(QDialog):
         self._adpi_samples = samples
         self._adpi_result = result
         self._adpi_source = str(saved.get("adpi_source") or "saved field samples")
+        self._cfd_result_metadata = dict(saved.get("cfd_metadata") or {})
         self._adpi_control_temperature_c = control_temperature
         self._adpi_input_signature = self._air_distribution_input_signature()
         self._adpi_restore_warning = ""
@@ -2473,6 +2519,14 @@ class RoomDesignerDialog(QDialog):
         )
         air_layout.addWidget(self.btn_import_adpi)
         self.btn_import_adpi.clicked.connect(self._import_adpi_samples_csv)
+        self.btn_run_openfoam = QPushButton("Generate Room Mesh & Run OpenFOAM CFD")
+        self.btn_run_openfoam.setToolTip("Configure diffuser inlets and return outlets, generate a 3-D room mesh, run thermal CFD, and import velocity/temperature fields.")
+        air_layout.addWidget(self.btn_run_openfoam)
+        self.btn_run_openfoam.clicked.connect(self._run_openfoam_cfd)
+        self.btn_view_cfd_fields = QPushButton("View CFD Velocity / Temperature Samples")
+        self.btn_view_cfd_fields.setEnabled(bool(self._adpi_samples))
+        self.btn_view_cfd_fields.clicked.connect(self._show_cfd_field_viewer)
+        air_layout.addWidget(self.btn_view_cfd_fields)
         self.lbl_air_distribution = QLabel()
         self.lbl_air_distribution.setWordWrap(True)
         self.lbl_air_distribution.setTextInteractionFlags(
@@ -2631,8 +2685,7 @@ class RoomDesignerDialog(QDialog):
         active_throw = float(self.active_throw_m)
         placement = place_diffusers_in_geometry(
             self.room.geometry, n_target, min_wall_clearance_m=0.30,
-            min_spacing_m=0.60, throw_m=active_throw,
-            throw_target_velocity_fpm=self.active_throw_target_velocity_fpm,
+            min_spacing_m=0.60, throw_t50_m=active_throw,
             face_half_extent_m=self.face_half_extent_m or 0.0)
         if not placement.success:
             if not self.room.diffusers:
@@ -2722,8 +2775,7 @@ class RoomDesignerDialog(QDialog):
             min_wall_clearance_m=DEFAULT_WALL_CLEARANCE_M,
             min_spacing_m=DEFAULT_MIN_SPACING_M,
             face_half_extent_m=return_face_half_extent_m(size_in),
-            supply_throw_m=self.active_throw_m,
-            supply_throw_target_velocity_fpm=self.active_throw_target_velocity_fpm)
+            supply_throw_t50_m=self.active_throw_m)
         if not result.success:
             preserve_previous_as_stale(
                 "Return diffuser re-placement failed: " + "; ".join(result.errors))
@@ -3128,11 +3180,8 @@ class RoomDesignerDialog(QDialog):
             repr(self.active_throw_calculation),
             tuple(
                 (
-                    item.id, item.x_m, item.y_m, item.throw_m,
-                    item.throw_target_velocity_fpm, item.pattern, item.discharge_pattern, item.direction_deg,
-                    item.rotation_deg, item.family_id, item.blank_side_deg,
-                    item.face_width_m, item.face_height_m,
-                    item.neck_width_m, item.neck_height_m, item.stale,
+                    item.id, item.x_m, item.y_m, item.throw_t50_m,
+                    item.pattern, item.blank_side_deg, item.stale,
                     item.throw_basis, item.diffuser_option_key,
                     item.diffuser_operating_point_signature,
                     item.geometry_revision,
@@ -3155,6 +3204,11 @@ class RoomDesignerDialog(QDialog):
         assessment = uncalculated_air_distribution_assessment()
         if self._adpi_result is None:
             return assessment
+        verification_status = (
+            "openfoam_solver_output_not_independently_validated"
+            if self._cfd_result_metadata else
+            "user_supplied_samples_not_independently_verified"
+        )
         sample_records = [
             {
                 "point_id": point.point_id,
@@ -3170,12 +3224,18 @@ class RoomDesignerDialog(QDialog):
             assessment["adpi_status"] = "stale"
             assessment["adpi_source"] = self._adpi_source
             assessment["adpi_samples"] = sample_records
-            assessment["adpi_verification_status"] = (
-                "user_supplied_samples_not_independently_verified")
+            assessment["adpi_verification_status"] = verification_status
             return assessment
         velocity_compliant = sum(
             point.local_velocity_m_s < 0.25 for point in self._adpi_samples)
+        vertical_gradient = maximum_vertical_temperature_gradient_k_per_m(
+            self._adpi_samples)
         assessment.update({
+            "vertical_temperature_gradient_status": (
+                "calculated_from_sampled_vertical_pairs"
+                if vertical_gradient is not None else "not_evaluated"),
+            "vertical_temperature_gradient_max_k_per_m": vertical_gradient,
+            "vertical_temperature_gradient_limit_k_per_m": 3.0,
             "occupied_zone_velocity_status": "calculated_from_imported_field",
             "occupied_zone_velocity_below_0_25_m_s_percent": (
                 velocity_compliant / len(self._adpi_samples) * 100.0),
@@ -3191,8 +3251,8 @@ class RoomDesignerDialog(QDialog):
             "adpi_sample_point_ids": list(self._adpi_result.sample_point_ids),
             "adpi_samples": sample_records,
             "adpi_reference": self._adpi_result.reference,
-            "adpi_verification_status": (
-                "user_supplied_samples_not_independently_verified"),
+            "adpi_verification_status": verification_status,
+            "cfd_metadata": dict(self._cfd_result_metadata),
         })
         return assessment
 
@@ -3247,6 +3307,8 @@ class RoomDesignerDialog(QDialog):
         self._adpi_samples = samples
         self._adpi_result = result
         self._adpi_source = os.path.basename(filename)
+        self._cfd_result_metadata = {}
+        self.btn_view_cfd_fields.setEnabled(True)
         self._adpi_control_temperature_c = control_temperature
         self._adpi_input_signature = self._air_distribution_input_signature()
         self._adpi_restore_warning = ""
@@ -3260,6 +3322,103 @@ class RoomDesignerDialog(QDialog):
             "The imported field source has not been independently verified.",
         )
 
+    def _run_openfoam_cfd(self):
+        """Run external OpenFOAM CFD without blocking the Room Designer UI."""
+        if not self.room.geometry.is_valid:
+            QMessageBox.warning(self, "Invalid Room Geometry", "Close and validate the room boundary before generating a CFD mesh.")
+            return
+        if self.layout_stale or any(item.stale for item in (*self.room.diffusers, *self.room.returns)):
+            QMessageBox.warning(self, "Stale HVAC Layout", "Resolve stale diffuser / return placements before CFD.")
+            return
+        if not self.room.diffusers or not self.room.returns:
+            QMessageBox.warning(self, "Incomplete Air Distribution", "At least one placed Supply Diffuser and one Return Grille are required.")
+            return
+        cfm_per_diffuser = getattr(self.active_spec, "cfm_per_unit", None)
+        if cfm_per_diffuser is None or float(cfm_per_diffuser) <= 0:
+            cfm_per_diffuser, accepted = QInputDialog.getDouble(self, "Supply Operating Point", "Verified airflow per Supply Diffuser (CFM):", 300.0, 1.0, 100000.0, 1)
+            if not accepted:
+                return
+        dialog = OpenFOAMRunDialog(self.room, float(cfm_per_diffuser), self)
+        if dialog.exec() != QDialog.Accepted or not dialog.samples_path:
+            return
+        try:
+            samples = read_adpi_samples_csv(dialog.samples_path, room_geometry=self.room.geometry)
+            result = calculate_adpi(samples, control_temperature_c=dialog.room_temp.value(), application="mixed_air_cooling")
+        except (ADPIError, OSError, ValueError) as exc:
+            QMessageBox.critical(self, "CFD Result Import Failed", f"OpenFOAM completed, but its field samples failed Room Designer validation. No ADPI result was accepted.\n{exc}")
+            return
+        self._adpi_samples = samples
+        self._adpi_result = result
+        self._adpi_source = f"OpenFOAM CFD: {os.path.basename(dialog.samples_path)}"
+        self._cfd_result_metadata = {
+            "case_directory": dialog.result.case_directory,
+            "solver": dialog.result.solver,
+            "mesh_cells": dialog.result.mesh_cells,
+            "sample_count": dialog.result.sample_count,
+            "elapsed_seconds": dialog.result.elapsed_seconds,
+            "residuals": dict(dialog.result.residuals),
+            "input_conditions": dict(dialog.result.input_conditions),
+            "provenance": dialog.result.provenance,
+            "solver_converged": dialog.result.converged,
+        }
+        self._adpi_control_temperature_c = dialog.room_temp.value()
+        self._adpi_input_signature = self._air_distribution_input_signature()
+        self._adpi_restore_warning = ""
+        self.refresh_metrics()
+        QMessageBox.information(self, "OpenFOAM Results Imported", f"Imported {len(samples)} CFD field samples.\nADPI = {result.adpi_percent:.1f}% ({result.comfortable_points}/{result.total_points} points).\nReview mesh quality, solver residuals and boundary conditions before engineering use.")
+    def _show_cfd_field_viewer(self):
+        """Show imported occupied-zone samples without synthetic interpolation."""
+        if not self._adpi_samples:
+            QMessageBox.information(self, "No CFD Field", "Import CFD or measured field samples first.")
+            return
+        if self._adpi_input_signature != self._air_distribution_input_signature():
+            QMessageBox.warning(self, "Stale CFD Field", "Room or HVAC layout changed after this field was calculated. Re-run CFD.")
+            return
+        if not HAS_3D:
+            QMessageBox.information(self, "3-D Viewer Unavailable", "Install the optional room3d dependencies to view the CFD point cloud.")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Room Designer — CFD Field Samples")
+        dialog.resize(900, 700)
+        layout = QVBoxLayout(dialog)
+        selector = QComboBox()
+        selector.addItems(["Velocity Magnitude (m/s)", "Air Temperature (°C)"])
+        layout.addWidget(selector)
+        plotter = QtInteractor(dialog)
+        layout.addWidget(plotter.interactor)
+        points = np.array([(p.x_m, p.y_m, p.z_m) for p in self._adpi_samples], dtype=float)
+        cloud = pv.PolyData(points)
+        cloud["Velocity Magnitude (m/s)"] = np.array([p.local_velocity_m_s for p in self._adpi_samples])
+        cloud["Air Temperature (°C)"] = np.array([p.local_temperature_c for p in self._adpi_samples])
+        def render(field):
+            plotter.clear()
+            plotter.add_mesh(cloud, scalars=field, cmap="viridis",
+                             point_size=10, render_points_as_spheres=True,
+                             scalar_bar_args={"title": field})
+            footprint = np.asarray(self.room.geometry.vertices, dtype=float)
+            floor_points = np.column_stack((footprint, np.zeros(len(footprint), dtype=float)))
+            ceiling_points = np.column_stack((footprint, np.full(len(footprint), self.room.height)))
+            plotter.add_mesh(pv.lines_from_points(floor_points, close=True), color="#aab4c3", line_width=2, label="Room boundary")
+            plotter.add_mesh(pv.lines_from_points(ceiling_points, close=True), color="#aab4c3", line_width=2)
+            for floor_point, ceiling_point in zip(floor_points, ceiling_points, strict=True):
+                plotter.add_mesh(pv.Line(floor_point, ceiling_point), color="#778399", line_width=1)
+            if self.room.diffusers:
+                supply_points = np.asarray([(item.x_m, item.y_m, self.room.height) for item in self.room.diffusers], dtype=float)
+                plotter.add_mesh(pv.PolyData(supply_points), color="#f59e0b", point_size=15, render_points_as_spheres=True, label="Supply diffusers")
+            if self.room.returns:
+                return_points = np.asarray([(item.x_m, item.y_m, self.room.height) for item in self.room.returns], dtype=float)
+                plotter.add_mesh(pv.PolyData(return_points), color="#38bdf8", point_size=15, render_points_as_spheres=True, label="Return grilles")
+            plotter.add_axes()
+            plotter.add_legend()
+            plotter.view_isometric()
+            plotter.render()
+        selector.currentTextChanged.connect(render)
+        render(selector.currentText())
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.accept)
+        layout.addWidget(close_button)
+        dialog.exec()
+        plotter.close()
     def refresh_metrics(self):
         r = self.room
         vol_ft3 = r.volume_m3() * 35.3147
@@ -3355,6 +3514,9 @@ class RoomDesignerDialog(QDialog):
                 "Diffuser layout is stale or not fully verified; recalculate "
                 "or resolve the listed validation warnings.")
         assessment = self._air_distribution_assessment_data()
+        if hasattr(self, "btn_view_cfd_fields"):
+            self.btn_view_cfd_fields.setEnabled(
+                bool(self._adpi_samples) and assessment["adpi_status"] != "stale")
         adpi_status = assessment["adpi_status"].replace("_", " ").upper()
         if assessment["occupied_zone_velocity_status"] == "calculated_from_imported_field":
             velocity_line = (
@@ -3378,15 +3540,41 @@ class RoomDesignerDialog(QDialog):
                 "ADPI: NOT CALCULATED — import measured or validated "
                 "occupied-zone temperature and velocity samples"
             )
+        if assessment["adpi_status"] == "stale":
+            cfd_line = "CFD: STALE — room or HVAC layout changed; re-run CFD\n"
+        elif self._cfd_result_metadata.get("solver_converged"):
+            residuals = self._cfd_result_metadata.get("residuals", {})
+            maximum_residual = max(residuals.values(), default=0.0)
+            cfd_line = (
+                f"CFD: OPENFOAM FIELD IMPORTED | "
+                f"{self._cfd_result_metadata.get('mesh_cells', 0):,} cells | "
+                f"max residual {maximum_residual:.2e}\n"
+            )
+        else:
+            cfd_line = "CFD: NOT RUN — imported field samples only\n"
+        source_line = (
+            "CFD model is not independently validated against manufacturer data or measurements. "
+            if self._cfd_result_metadata else
+            "Imported sample provenance is not independently verified. "
+        )
+        vertical_gradient = assessment.get(
+            "vertical_temperature_gradient_max_k_per_m")
+        if vertical_gradient is None:
+            vertical_gradient_line = "Vertical temperature gradient: NOT EVALUATED\n"
+        else:
+            gradient_status = "within" if vertical_gradient < 3.0 else "above"
+            vertical_gradient_line = (
+                f"Vertical temperature gradient: {vertical_gradient:.2f} K/m "
+                f"({gradient_status} 3.0 K/m screening limit)\n")
         self.lbl_air_distribution.setText(
             "Throw: preliminary screening only\n"
             f"Geometric coverage: {assessment['geometric_coverage_status'].replace('_', ' ').upper()}\n"
             f"{velocity_line}\n"
             f"{adpi_line}\n"
-            "Vertical temperature gradient: NOT EVALUATED\n"
-            "Internal CFD: NOT IMPLEMENTED — imported field data only.\n"
+            f"{cfd_line}"
+            f"{vertical_gradient_line}"
             f"Jet interaction: {assessment['jet_interaction_status'].replace('_', ' ').upper()}\n"
-            "Imported sample provenance is not independently verified. "
+            f"{source_line}"
             "This assessment is not proof of ASHRAE Standard 55 compliance."
         )
         self.lbl_warn.setText("\n".join(messages))

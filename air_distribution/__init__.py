@@ -70,4 +70,5 @@ __all__ = [
     "direction_from_yaw_pitch", "slot_jet_entrainment_ratio",
     "zone3_jet_decay", "zone4_50fpm_throw_estimate",
     "evaluate_selected_diffuser_screening",
+    "maximum_vertical_temperature_gradient_k_per_m",
 ]

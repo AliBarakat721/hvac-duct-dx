@@ -7,6 +7,7 @@ from air_distribution.adpi import (
     OccupiedZonePoint,
     calculate_adpi,
     effective_draft_temperature_k,
+    maximum_vertical_temperature_gradient_k_per_m,
     uncalculated_air_distribution_assessment,
 )
 
@@ -160,3 +161,19 @@ def test_adpi_rejects_non_cooling_or_unmixed_application():
             control_temperature_c=24.0,
             application="heating",
         )
+
+
+def test_vertical_temperature_gradient_uses_only_paired_plan_locations():
+    points = (
+        _point(22.0, 0.1, "low", x=1, y=1, z=0.1),
+        _point(23.5, 0.1, "mid", x=1, y=1, z=1.1),
+        _point(24.1, 0.1, "high", x=1, y=1, z=1.7),
+        _point(24.0, 0.1, "unpaired", x=2, y=2, z=0.1),
+    )
+    assert maximum_vertical_temperature_gradient_k_per_m(points) == pytest.approx(1.5)
+
+
+def test_vertical_temperature_gradient_is_not_invented_without_vertical_pairs():
+    points = (_point(22, 0.1, "P1", x=1, y=1, z=1.1),
+              _point(23, 0.1, "P2", x=2, y=2, z=1.1))
+    assert maximum_vertical_temperature_gradient_k_per_m(points) is None
