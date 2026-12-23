@@ -253,6 +253,8 @@ def validate_coefficient(coefficient: FittingCoefficient) -> None:
             )
     if coefficient.evaluation_unit_system not in (None, "IP", "SI"):
         raise FittingCalculationError("Coefficient evaluation_unit_system must be IP or SI.")
+    if coefficient.source_unit_system not in (None, "IP", "SI"):
+        raise FittingCalculationError("Coefficient source_unit_system must be IP or SI.")
     for field_name, numeric_values in (
         ("evaluation_inputs", True),
         ("evaluation_outputs", True),
@@ -291,8 +293,6 @@ def validate_coefficient(coefficient: FittingCoefficient) -> None:
         ("maximum airflow", coefficient.airflow_max_cfm),
         ("minimum velocity", coefficient.velocity_min_fpm),
         ("maximum velocity", coefficient.velocity_max_fpm),
-        ("minimum angle", coefficient.angle_min_deg),
-        ("maximum angle", coefficient.angle_max_deg),
         ("minimum radius", coefficient.radius_min_in),
         ("maximum radius", coefficient.radius_max_in),
         ("minimum transition length", coefficient.transition_length_min_in),
@@ -306,6 +306,26 @@ def validate_coefficient(coefficient: FittingCoefficient) -> None:
     ):
         if value is not None and not _positive(value):
             raise FittingCalculationError(f"{label} must be finite and positive when supplied.")
+    for label, value in (
+        ("minimum angle", coefficient.angle_min_deg),
+        ("maximum angle", coefficient.angle_max_deg),
+    ):
+        if value is not None and not _nonnegative(value):
+            raise FittingCalculationError(
+                f"{label} must be finite and non-negative when supplied."
+            )
+        if value is not None and value > 180:
+            raise FittingCalculationError(f"{label} cannot exceed 180 degrees.")
+    for label, value in (
+        ("manufacturer", coefficient.manufacturer),
+        ("model number", coefficient.model_number),
+    ):
+        if value is not None and (
+            not isinstance(value, str) or not value.strip()
+        ):
+            raise FittingCalculationError(
+                f"Coefficient {label} must be non-empty when supplied."
+            )
     if coefficient.standard_uncertainty_k is not None and not _nonnegative(
         coefficient.standard_uncertainty_k
     ):
