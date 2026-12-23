@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QThread, Signal, Qt
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
     QGroupBox, QLabel, QMessageBox, QPushButton, QProgressBar,
@@ -74,7 +74,7 @@ class OpenFOAMRunDialog(QDialog):
             for col, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 if col == 0:
-                    item.setFlags(item.flags() & ~item.flags().ItemIsEditable)
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 self.inlet_table.setItem(row, col, item)
         self.inlet_table.horizontalHeader().setStretchLastSection(True)
         inlet_box = QGroupBox("Supply Diffuser Inlet Conditions")
