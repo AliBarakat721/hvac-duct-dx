@@ -45,7 +45,7 @@ so the Qt interface remains responsive.
 - Turbulence: steady RANS k-epsilon with OpenFOAM wall functions.
 - Gravity: vertical downward, Boussinesq buoyancy; pressure and turbulent thermal diffusivity fields use the solver's kinematic units.
 
-Supply and return flow totals must balance within 0.5%. Circular outlet footprints
+The target mesh size must provide at least three cells across the smallest terminal effective diameter. Supply and return flow totals must balance within 0.5%. Circular outlet footprints
 must remain inside the room ceiling and must not overlap. The mesh is generated
 from the actual closed room polygon extruded to the Room Designer ceiling height;
 the diffuser and return footprints are separate named ceiling patches.
