@@ -307,6 +307,28 @@ class CatalogApprovalLedger:
                 "approval source identity does not match the registered current revision"
             )
 
+    def is_source_registered(
+        self, *, catalog_id: str, source_revision: str,
+        dataset: Mapping[str, Any], source_bytes: bytes | None = None,
+    ) -> bool:
+        """Verify the exact current source archive and normalized dataset without implying approval."""
+        catalog_id = _required_text(catalog_id, "catalog_id")
+        source_revision = _required_text(source_revision, "source_revision")
+        row = self._execute(
+            f"SELECT * FROM {_SOURCE_TABLE} WHERE catalog_id=?", (catalog_id,)
+        ).fetchone()
+        if row is None or row["source_revision"] != source_revision:
+            return False
+        registered_bytes = bytes(row["source_bytes"] or b"")
+        candidate_bytes = registered_bytes if source_bytes is None else source_bytes
+        if not candidate_bytes:
+            return False
+        return bool(
+            source_bytes_sha256(candidate_bytes) == row["source_sha256"]
+            and dataset_fingerprint(dataset) == row["dataset_fingerprint"]
+            and self.verify_audit_chain()
+        )
+
     def record_supplier_verification(
         self, *, catalog_id: str, family: str, source_revision: str,
         source_bytes: bytes, dataset: Mapping[str, Any], supplier_name: str,
