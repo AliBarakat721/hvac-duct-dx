@@ -2166,9 +2166,13 @@ class RoomDesignerDialog(QDialog):
                 and base_throw_ft is not None
                 else float(self.active_throw_m)
             )
+            target_velocity_fpm = float(
+                decision.metadata.get("target_velocity_fpm", 50.0)
+            )
             self.active_operating_point_signature = (
                 f"{self.active_option_key}|CFM={float(spec.cfm_per_unit):.6f}"
                 f"|BASE_THROW={base_throw_m:.6f}"
+                f"|TARGET_VELOCITY_FPM={target_velocity_fpm:.6f}"
                 f"|FAMILY={self.active_family_id}"
                 f"|BASIS={self.active_throw_basis}"
                 f"|HEIGHT={float(self.room.height):.6f}"
@@ -3182,7 +3186,8 @@ class RoomDesignerDialog(QDialog):
                 )
                 + f"Ao={screening.get('ao_m2', '—')} m² "
                 f"({screening.get('ao_basis', '—')}) | "
-                f"50 fpm Throw={screening.get('throw_m', self.active_throw_m)} m."
+                f"{float(screening.get('target_velocity_fpm', 50.0)):.2f} fpm Throw="
+                f"{screening.get('throw_m', self.active_throw_m)} m."
             )
         if screening.get("throw_profile_status") == "owner_reviewed":
             factor = screening.get("direction_factor_range") or {}
