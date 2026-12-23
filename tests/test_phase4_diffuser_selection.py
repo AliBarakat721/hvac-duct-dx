@@ -565,3 +565,19 @@ def test_scd12_throw_label_parser_preserves_owner_reviewed_velocity_order():
     }
     assert _parse_owner_reviewed_scd12_throw("3-4") is None
     assert _parse_owner_reviewed_scd12_throw("0-4-8") is None
+
+
+def test_scd3_throw_points_preserve_exact_terminal_velocity_units():
+    from diffuser_selection.service import _parse_scd3_throw_points
+
+    points = [
+        {"terminal_velocity_value": 0.25, "terminal_velocity_unit": "m/s",
+         "distance_value": 1.62, "distance_unit": "m"},
+        {"terminal_velocity_value": 0.10, "terminal_velocity_unit": "m/s",
+         "distance_value": 4.50, "distance_unit": "m"},
+    ]
+    assert _parse_scd3_throw_points(points) == {"0.25": 1.62, "0.10": 4.5}
+    assert _parse_scd3_throw_points([
+        {"terminal_velocity_value": 0.25, "terminal_velocity_unit": "m/s",
+         "distance_value": 1.62, "distance_unit": "m"},
+    ]) is None
