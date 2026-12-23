@@ -49,7 +49,7 @@ def test_adpi_counts_only_points_meeting_both_criteria():
         _point(24.0, 0.20, "P1"),
         _point(24.5, 0.30, "P2"),
         _point(26.0, 0.20, "P3"),
-        _point(24.0, 0.35, "P4"),
+        _point(24.0, 0.36, "P4"),
     )
     result = _calculate(points, control_temperature_c=24.0)
 
@@ -58,16 +58,16 @@ def test_adpi_counts_only_points_meeting_both_criteria():
     assert result.sample_point_ids == ("P1", "P2", "P3", "P4")
     assert result.adpi_percent == pytest.approx(50.0)
     assert result.status == "below_target"
-    assert result.reference.endswith("page 57.6, Equation (2)")
+    assert result.reference.endswith("Air Distribution Performance Index, Equation (2)")
 
 
 def test_adpi_uses_strict_effective_draft_temperature_bounds():
     points = (
-        _point(22.5, 0.15, "lower-bound"),
-        _point(25.0, 0.15, "upper-bound"),
-        _point(24.0, 0.15, "inside"),
+        _point(-1.7, 0.15, "lower-bound"),
+        _point(1.1, 0.15, "upper-bound"),
+        _point(0.0, 0.15, "inside"),
     )
-    result = _calculate(points, control_temperature_c=24.0)
+    result = _calculate(points, control_temperature_c=0.0)
     assert result.comfortable_points == 1
     assert result.adpi_percent == pytest.approx(100.0 / 3.0)
 
