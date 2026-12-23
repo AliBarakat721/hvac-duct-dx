@@ -28,7 +28,7 @@ class _SolverThread(QThread):
     def run(self):
         try:
             result = run_openfoam(*self.args, progress=self.progress.emit)
-        except (OpenFOAMError, OSError, ValueError, RuntimeError) as exc:
+        except Exception as exc:
             self.failed.emit(str(exc))
         else:
             self.completed.emit(result)
