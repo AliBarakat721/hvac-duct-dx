@@ -529,6 +529,20 @@ def test_2026_catalog_selection_requires_live_source_and_independent_family_appr
         "dataset": dataset,
     }
     ledger.register_source_revision(**source, actor="catalog-owner")
+    assert ledger.is_source_registered(
+        catalog_id=source["catalog_id"],
+        source_revision=source["source_revision"],
+        dataset=source["dataset"],
+        source_bytes=None,
+        expected_source_sha256=source["source_sha256"],
+    )
+    assert not ledger.is_source_registered(
+        catalog_id=source["catalog_id"],
+        source_revision=source["source_revision"],
+        dataset=source["dataset"],
+        source_bytes=None,
+        expected_source_sha256="0" * 64,
+    )
 
     preliminary = service.select(request)
     assert preliminary.status is DiffuserSelectionStatus.SELECTED
