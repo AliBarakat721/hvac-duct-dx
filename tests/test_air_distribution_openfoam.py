@@ -120,6 +120,11 @@ def test_case_files_apply_supply_and_return_velocity_boundaries(tmp_path, termin
     assert "walls { type zeroGradient; }" in temperature
     assert (tmp_path / "0" / "k").is_file()
     assert (tmp_path / "0" / "epsilon").is_file()
+    pressure = (tmp_path / "0" / "p_rgh").read_text()
+    alphat = (tmp_path / "0" / "alphat").read_text()
+    assert "dimensions [0 2 -2 0 0 0 0]" in pressure
+    assert "dimensions [0 2 -1 0 0 0 0]" in alphat
+    assert "fixedFluxPressure" in pressure
 
 
 def test_overlapping_terminal_patches_are_rejected(geometry):
