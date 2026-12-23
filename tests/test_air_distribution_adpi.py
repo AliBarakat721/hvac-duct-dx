@@ -44,6 +44,17 @@ def test_adpi_counts_only_points_meeting_both_criteria():
     assert result.reference.endswith("page 57.6, Equation (2)")
 
 
+def test_adpi_uses_strict_effective_draft_temperature_bounds():
+    points = (
+        OccupiedZonePoint(22.5, 0.15, "lower-bound"),
+        OccupiedZonePoint(25.0, 0.15, "upper-bound"),
+        OccupiedZonePoint(24.0, 0.15, "inside"),
+    )
+    result = calculate_adpi(points, control_temperature_c=24.0)
+    assert result.comfortable_points == 1
+    assert result.adpi_percent == pytest.approx(100.0 / 3.0)
+
+
 def test_adpi_meets_eighty_percent_target():
     points = tuple(OccupiedZonePoint(24.0, 0.20) for _ in range(8))
     points += (OccupiedZonePoint(26.0, 0.20), OccupiedZonePoint(24.0, 0.36))
