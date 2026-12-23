@@ -216,6 +216,10 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
             "throw_profile_status": (
                 "owner_reviewed" if owner_reviewed_throw else "not_verified"
             ),
+            "throw_profile_review_basis": (
+                "user_confirmed_T150_T100_T50_label_order_and_direction_factor_ranges"
+                if owner_reviewed_throw else None
+            ),
             "source_throw_points": list(throw_points or ()),
             "verification_status": point.get("verification_status"),
             "source_data_user_reviewed": point.get("family") in OWNER_REVIEWED_FAMILIES,
