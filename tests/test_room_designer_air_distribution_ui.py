@@ -63,6 +63,7 @@ def test_room_designer_imports_field_csv_calculates_adpi_and_invalidates_on_desi
         lambda *args, **kwargs: (24.0, True),
     )
     monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: None)
+    monkeypatch.setattr(QMessageBox, "question", lambda *args, **kwargs: QMessageBox.Yes)
 
     dialog = RoomDesignerDialog(system_name="ADPI import test", system_cfm=800.0)
     try:
