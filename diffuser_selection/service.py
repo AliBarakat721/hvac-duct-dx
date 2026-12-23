@@ -99,6 +99,36 @@ class DiffuserCatalogRegistry:
         return tuple(sorted(values, key=lambda item: (item.catalog_id, item.version)))
 
 
+_SCD12_THROW_FACTOR_RANGES = {
+    "1-way": (1.40, 1.50),
+    "2-way-opposed": (1.20, 1.30),
+    "2-way-corner": (1.20, 1.30),
+    "3-way": (1.10, 1.20),
+    "4-way": (1.00, 1.00),
+}
+
+
+def _parse_owner_reviewed_scd12_throw(label: Any) -> dict[str, float] | None:
+    """Map the owner-confirmed three-part SCD1/SCD2 label to 150/100/50 FPM."""
+    if not isinstance(label, str):
+        return None
+    match = re.fullmatch(
+        r"\\s*(\\d+(?:\\.\\d+)?)\\s*-\\s*(\\d+(?:\\.\\d+)?)"
+        r"\\s*-\\s*(\\d+(?:\\.\\d+)?)\\s*",
+        label,
+    )
+    if match is None:
+        return None
+    values = tuple(float(value) for value in match.groups())
+    if any(not math.isfinite(value) or value <= 0 for value in values):
+        return None
+    return {
+        "150.0": values[0],
+        "100.0": values[1],
+        "50.0": values[2],
+    }
+
+
 def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
     """Normalize source fields for review without promoting them to candidates.
 
@@ -129,9 +159,16 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
         sound = point.get("sound_value")
         nc_numeric = _number(sound) if point.get("sound_metric") == "NC" else None
         source = point.get("source") or {}
+        family = point.get("family")
+        throw_label = point.get("throw_label")
+        owner_reviewed_throw = (
+            _parse_owner_reviewed_scd12_throw(throw_label)
+            if family == "square_scd1_scd2_supply" else None
+        )
+        throw_points = point.get("throw_points")
         records.append({
             "model_id": point.get("model_id"),
-            "family": point.get("family"),
+            "family": family,
             "variant": point.get("variant"),
             "neck_size": point.get("size_label"),
             "neck_velocity_fpm": (
@@ -166,7 +203,20 @@ def _al_andalosia_2026_selection_records() -> tuple[Mapping[str, Any], ...]:
             "nc_numeric": nc_numeric,
             "nc_label": str(sound) if sound is not None else None,
             "throw_max_ft": None,
-            "throw_label": point.get("throw_label"),
+            "throw_label": throw_label,
+            "throw_profile_points_ft": owner_reviewed_throw,
+            "throw_t150_ft": owner_reviewed_throw.get("150.0") if owner_reviewed_throw else None,
+            "throw_t100_ft": owner_reviewed_throw.get("100.0") if owner_reviewed_throw else None,
+            "throw_t50_ft": owner_reviewed_throw.get("50.0") if owner_reviewed_throw else None,
+            "throw_direction_factor_ranges": (
+                {key: {"min": value[0], "max": value[1]}
+                 for key, value in _SCD12_THROW_FACTOR_RANGES.items()}
+                if owner_reviewed_throw else None
+            ),
+            "throw_profile_status": (
+                "owner_reviewed" if owner_reviewed_throw else "not_verified"
+            ),
+            "source_throw_points": list(throw_points or ()),
             "verification_status": point.get("verification_status"),
             "source_data_user_reviewed": point.get("family") in OWNER_REVIEWED_FAMILIES,
             "family_engine_approved": point.get("family_engine_approved") is True,
@@ -350,8 +400,8 @@ def _operating_point_at_flow(
             point = dict(low)
             for field in (
                 "total_pressure_inwg", "static_pressure_inwg", "pressure_loss_inwg",
-                "throw_min_ft", "throw_max_ft", "neck_velocity_fpm",
-                "calculator_airflow_cfm",
+                "throw_min_ft", "throw_max_ft", "throw_t150_ft", "throw_t100_ft",
+                "throw_t50_ft", "neck_velocity_fpm", "calculator_airflow_cfm",
             ):
                 low_value = _number(low.get(field))
                 high_value = _number(high.get(field))
@@ -383,6 +433,20 @@ def _operating_point_at_flow(
             point["throw_basis_verified"] = (
                 low.get("throw_basis_verified") is True
                 and high.get("throw_basis_verified") is True
+            )
+            point["throw_profile_status"] = (
+                "owner_reviewed"
+                if low.get("throw_profile_status") == "owner_reviewed"
+                and high.get("throw_profile_status") == "owner_reviewed"
+                else "not_verified"
+            )
+            point["throw_profile_points_ft"] = (
+                {
+                    "150.0": point.get("throw_t150_ft"),
+                    "100.0": point.get("throw_t100_ft"),
+                    "50.0": point.get("throw_t50_ft"),
+                }
+                if point.get("throw_profile_status") == "owner_reviewed" else None
             )
             point["interpolation_approval_policy"] = "both_bracketing_operating_points_must_be_approved"
             # NC is not linearly interpolated: it is logarithmic/acoustic and
