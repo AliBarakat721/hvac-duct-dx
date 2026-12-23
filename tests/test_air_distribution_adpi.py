@@ -11,6 +11,11 @@ from air_distribution.adpi import (
 )
 
 
+def _calculate(points, **kwargs):
+    return calculate_adpi(
+        points, application="mixed_air_cooling", **kwargs)
+
+
 def _point(temperature, velocity, point_id="P1", x=1.0, y=1.0, z=1.1):
     return OccupiedZonePoint(
         point_id=point_id,
@@ -46,7 +51,7 @@ def test_adpi_counts_only_points_meeting_both_criteria():
         _point(26.0, 0.20, "P3"),
         _point(24.0, 0.35, "P4"),
     )
-    result = calculate_adpi(points, control_temperature_c=24.0)
+    result = _calculate(points, control_temperature_c=24.0)
 
     assert result.comfortable_points == 2
     assert result.total_points == 4
@@ -62,7 +67,7 @@ def test_adpi_uses_strict_effective_draft_temperature_bounds():
         _point(25.0, 0.15, "upper-bound"),
         _point(24.0, 0.15, "inside"),
     )
-    result = calculate_adpi(points, control_temperature_c=24.0)
+    result = _calculate(points, control_temperature_c=24.0)
     assert result.comfortable_points == 1
     assert result.adpi_percent == pytest.approx(100.0 / 3.0)
 
@@ -70,7 +75,7 @@ def test_adpi_uses_strict_effective_draft_temperature_bounds():
 def test_adpi_meets_eighty_percent_target():
     points = tuple(_point(24.0, 0.20, f"P{i}") for i in range(8))
     points += (_point(26.0, 0.20, "P8"), _point(24.0, 0.36, "P9"))
-    result = calculate_adpi(points, control_temperature_c=24.0)
+    result = _calculate(points, control_temperature_c=24.0)
     assert result.adpi_percent == pytest.approx(80.0)
     assert result.status == "meets_target"
 
@@ -78,7 +83,7 @@ def test_adpi_meets_eighty_percent_target():
 @pytest.mark.parametrize("velocity", [-0.01, math.nan, math.inf, True])
 def test_adpi_rejects_invalid_velocity(velocity):
     with pytest.raises(ADPIError):
-        calculate_adpi(
+        _calculate(
             (_point(24.0, velocity),),
             control_temperature_c=24.0,
         )
@@ -87,7 +92,7 @@ def test_adpi_rejects_invalid_velocity(velocity):
 @pytest.mark.parametrize("temperature", [math.nan, math.inf, True, "bad"])
 def test_adpi_rejects_invalid_temperature(temperature):
     with pytest.raises(ADPIError):
-        calculate_adpi(
+        _calculate(
             (_point(temperature, 0.2),),
             control_temperature_c=24.0,
         )
@@ -95,19 +100,19 @@ def test_adpi_rejects_invalid_temperature(temperature):
 
 def test_adpi_requires_complete_non_empty_sample_set():
     with pytest.raises(ADPIError, match="at least one"):
-        calculate_adpi((), control_temperature_c=24.0)
+        _calculate((), control_temperature_c=24.0)
     with pytest.raises(ADPIError, match="OccupiedZonePoint"):
-        calculate_adpi(({"temperature": 24.0},), control_temperature_c=24.0)
+        _calculate(({"temperature": 24.0},), control_temperature_c=24.0)
 
 
 def test_adpi_rejects_invalid_control_temperature_and_target():
     with pytest.raises(ADPIError):
-        calculate_adpi(
+        _calculate(
             (_point(24.0, 0.2),),
             control_temperature_c=math.nan,
         )
     with pytest.raises(ADPIError):
-        calculate_adpi(
+        _calculate(
             (_point(24.0, 0.2),),
             control_temperature_c=24.0,
             target_percent=101,
@@ -127,12 +132,12 @@ def test_room_designer_assessment_does_not_claim_uncomputed_results():
 
 def test_adpi_rejects_missing_or_duplicate_point_identity():
     with pytest.raises(ADPIError, match="point_id"):
-        calculate_adpi(
+        _calculate(
             (_point(24.0, 0.2, ""),),
             control_temperature_c=24.0,
         )
     with pytest.raises(ADPIError, match="duplicate"):
-        calculate_adpi(
+        _calculate(
             (_point(24.0, 0.2, "P1"), _point(24.0, 0.2, "P1")),
             control_temperature_c=24.0,
         )
@@ -140,7 +145,16 @@ def test_adpi_rejects_missing_or_duplicate_point_identity():
 
 def test_adpi_rejects_non_finite_sample_coordinates():
     with pytest.raises(ADPIError, match="x_m"):
-        calculate_adpi(
+        _calculate(
             (_point(24.0, 0.2, x=math.nan),),
             control_temperature_c=24.0,
+        )
+
+
+def test_adpi_rejects_non_cooling_or_unmixed_application():
+    with pytest.raises(ADPIError, match="mixed-air cooling"):
+        calculate_adpi(
+            (_point(24.0, 0.2),),
+            control_temperature_c=24.0,
+            application="heating",
         )
