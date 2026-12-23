@@ -72,6 +72,8 @@ def test_room_designer_imports_field_csv_calculates_adpi_and_invalidates_on_desi
         assert assessment["adpi_status"] == "meets_target"
         assert assessment["adpi_percent"] == pytest.approx(80.0)
         assert assessment["adpi_sample_count"] == 10
+        assert len(assessment["adpi_samples"]) == 10
+        assert assessment["adpi_samples"][0]["point_id"] == "P1"
         assert assessment["adpi_source"] == "occupied_zone_field.csv"
         assert "ADPI: 80.0%" in dialog.lbl_air_distribution.text()
 
