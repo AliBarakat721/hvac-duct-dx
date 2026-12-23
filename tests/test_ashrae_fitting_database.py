@@ -178,6 +178,8 @@ def test_audit_summary_reports_catalog_completeness(fitting_db):
     assert audit["fittings_missing_outputs"] == 0
     assert audit["fittings_missing_equations"] == 0
     assert audit["incomplete_multi_axis_table_blocks"] == 0
+    assert audit["sparse_multi_axis_table_blocks"] == 0
+    assert audit["source_import_revision"] == fitting_db.import_revision
 
 
 def test_evaluation_bridges_into_existing_typed_network_input(fitting_db):
@@ -198,6 +200,7 @@ def test_evaluation_bridges_into_existing_typed_network_input(fitting_db):
     assert network_input.coefficient.source.value == "CATALOG_REFERENCE"
     assert network_input.coefficient.validity.value == "PROVISIONAL"
     assert network_input.coefficient.source_version == "test-1"
+    assert network_input.coefficient.source_import_revision == fitting_db.import_revision
     assert network_input.coefficient.evaluation_unit_system == "IP"
     assert dict(network_input.coefficient.evaluation_inputs) == {"X": 5.0, "Y": 5.0}
     assert dict(network_input.coefficient.evaluation_input_units) == {

@@ -56,6 +56,7 @@ def coefficient_from_evaluation(
         source_document="ASHRAE Duct Fitting Database",
         coefficient_definition=variable,
         source_version=evaluation.source_version,
+        source_import_revision=evaluation.source_import_revision,
         source_database_sha256=evaluation.source_sha256,
         evaluation_unit_system=evaluation.unit_system,
         evaluation_inputs=tuple(sorted(

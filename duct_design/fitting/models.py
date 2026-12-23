@@ -148,6 +148,7 @@ class FittingCoefficient:
     reference_diameter_max_in: float | None = None
     source_version: str | None = None
     source_database_sha256: str | None = None
+    source_import_revision: str | None = None
     evaluation_unit_system: str | None = None
     evaluation_inputs: tuple[tuple[str, float], ...] = ()
     evaluation_input_units: tuple[tuple[str, str | None], ...] = ()
