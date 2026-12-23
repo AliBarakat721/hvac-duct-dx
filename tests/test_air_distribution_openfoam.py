@@ -1,9 +1,10 @@
 """Regression tests for OpenFOAM room-case input validation and mesh naming."""
 import pytest
+from pathlib import Path
 
 from air_distribution.openfoam import (
     CFDSettings, DiffuserInlet, OpenFOAMError, ReturnOutlet,
-    _gmsh_geometry, validate_inputs,
+    _gmsh_geometry, _parse_solver_residuals, validate_inputs,
 )
 from room_geometry import RoomGeometry
 
@@ -95,3 +96,13 @@ def test_direction_vector_must_be_normalized(geometry, terminals):
     inlets = (DiffuserInlet("D1", 1, 1, 600, 0.15, 1, 0, -1),)
     with pytest.raises(OpenFOAMError, match="unit vector"):
         validate_inputs(geometry, inlets, returns, CFDSettings())
+
+
+def test_solver_residual_parser_uses_last_iteration(tmp_path):
+    log = tmp_path / "solver.log"
+    log.write_text(
+        "Solving for Ux, Initial residual = 0.1, Final residual = 0.001\n"
+        "Solving for Ux, Initial residual = 0.01, Final residual = 0.00001\n"
+        "Solving for p_rgh, Initial residual = 0.2, Final residual = 0.00002\n"
+    )
+    assert _parse_solver_residuals(log) == {"Ux": 1e-5, "p_rgh": 2e-5}
