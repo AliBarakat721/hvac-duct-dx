@@ -591,3 +591,16 @@ def test_scd3_throw_points_preserve_exact_terminal_velocity_units():
         {"terminal_velocity_value": 0.25, "terminal_velocity_unit": "m/s",
          "distance_value": 1.62, "distance_unit": "m"},
     ]) is None
+
+
+def test_diffuser_catalog_rejects_manifest_digest_that_does_not_match_source_bytes():
+    with pytest.raises(ValueError, match="does not match the exact source_bytes"):
+        DiffuserCatalog(
+            catalog_id="al_andalosia_air_outlets_2026",
+            manufacturer="Al-Andalosia",
+            version="mismatch",
+            records=(),
+            source_sha256="0" * 64,
+            source_bytes=b"actual source archive bytes",
+        )
+
