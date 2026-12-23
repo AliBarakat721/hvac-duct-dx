@@ -2022,6 +2022,7 @@ class RoomDesignerDialog(QDialog):
         if spec is None:
             self.active_spec = None
             self.active_throw_m = None
+            self.active_family_id = "square_scd1_scd2_supply"
             self.active_throw_basis = "legacy_unverified"
             self.active_option_key = ""
             self.active_operating_point_signature = ""
@@ -2044,6 +2045,7 @@ class RoomDesignerDialog(QDialog):
                 type(spec).__name__)
             self.active_spec = None
             self.active_throw_m = None
+            self.active_family_id = "square_scd1_scd2_supply"
             self.active_throw_basis = "legacy_unverified"
             self.active_option_key = ""
             self.active_operating_point_signature = ""
@@ -2064,6 +2066,20 @@ class RoomDesignerDialog(QDialog):
         decision = resolve_room_designer_throw(
             spec, mounting_height_m=float(self.room.height))
         self.active_spec = spec
+        family_text = " ".join(
+            str(getattr(spec, name, "") or "")
+            for name in ("family_id", "family", "model_id", "model", "kind")
+        ).strip().lower()
+        if "round_ccd" in family_text or (
+            "ccd" in family_text and "square" not in family_text
+        ):
+            self.active_family_id = "round_ccd_supply"
+        elif "square_scd3" in family_text or "3scd" in family_text:
+            self.active_family_id = "square_scd3"
+        elif "square_scd1_scd2_return" in family_text:
+            self.active_family_id = "square_scd1_scd2_return"
+        else:
+            self.active_family_id = "square_scd1_scd2_supply"
         self.active_throw_m = decision.throw_m
         self.active_throw_calculation = {
             "status": decision.status,
@@ -2107,6 +2123,7 @@ class RoomDesignerDialog(QDialog):
         self.face_half_extent_m = diffuser_face_half_extent_m(spec)
         if hasattr(self, "plan"):
             self.plan.active_throw_m = self.active_throw_m
+            self.plan.active_family_id = self.active_family_id
             self.plan.active_throw_basis = self.active_throw_basis
             self.plan.active_option_key = self.active_option_key
             self.plan.active_operating_point_signature = (
