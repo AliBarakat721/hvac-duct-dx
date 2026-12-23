@@ -23,6 +23,7 @@ def test_room_designer_exposes_unverified_air_distribution_states(qapp):
         assert "Occupied-zone velocity: NOT CALCULATED" in label
         assert "ADPI: NOT CALCULATED" in label
         assert "Jet interaction: NOT VERIFIED" in label
+        assert "Vertical temperature gradient: NOT EVALUATED" in label
 
         result = dialog.get_result_data()
         assessment = result["air_distribution_assessment"]
@@ -30,6 +31,7 @@ def test_room_designer_exposes_unverified_air_distribution_states(qapp):
         assert assessment["coverage_status"] == "not_calculated"
         assert assessment["geometric_coverage_status"] == "not_calculated"
         assert assessment["occupied_zone_velocity_status"] == "not_calculated"
+        assert assessment["vertical_temperature_gradient_status"] == "not_calculated"
         assert assessment["adpi_status"] == "not_calculated"
         assert assessment["jet_interaction_status"] == "not_verified"
         assert result["engineering_status"] == "PRELIMINARY"
