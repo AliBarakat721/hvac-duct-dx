@@ -80,7 +80,17 @@ jobs:
       - name: Run tests
         env:
           QT_QPA_PLATFORM: offscreen
+          DUCT_DX_GUI_ARTIFACT_DIR: ${{ runner.temp }}/duct-dx-gui-artifacts
         run: python -m pytest -q -rs
+
+      - name: Upload fitting authoring GUI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fitting-authoring-gui-${{ matrix.python-version }}
+          path: ${{ runner.temp }}/duct-dx-gui-artifacts
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Benchmark synchronous real-world DXF baseline
         env:

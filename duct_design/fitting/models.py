@@ -105,8 +105,9 @@ class FittingGeometry:
 class FittingCoefficient:
     """A coefficient with provenance, applicability limits, and source evaluation evidence.
 
-    ASHRAE-backed coefficients retain their source version, evaluated inputs/outputs,
-    unit system, and units so the coefficient can be audited after project reload.
+    ASHRAE-backed coefficients retain their source version and evaluated inputs/outputs.
+    Manual coefficients retain source_unit_system separately from evaluation_unit_system;
+    the latter is reserved for actual equation/database evaluations.
     """
 
     coefficient_id: str
@@ -152,6 +153,9 @@ class FittingCoefficient:
     evaluation_input_units: tuple[tuple[str, str | None], ...] = ()
     evaluation_outputs: tuple[tuple[str, float], ...] = ()
     evaluation_output_units: tuple[tuple[str, str | None], ...] = ()
+    manufacturer: str | None = None
+    model_number: str | None = None
+    source_unit_system: str | None = None
 
 
 @dataclass(frozen=True)
