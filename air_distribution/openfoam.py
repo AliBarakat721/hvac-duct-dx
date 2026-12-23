@@ -9,11 +9,10 @@ from __future__ import annotations
 import csv
 import json
 import math
-import os
 import shutil
 import subprocess
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
@@ -244,10 +243,11 @@ def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
     u_boundary.extend([
         "walls { type noSlip; }", "floor { type noSlip; }",
         "ceiling { type noSlip; }"])
+    # Envelope surfaces are adiabatic until explicit construction U-values / heat-flux boundary data are supplied.
     t_boundary.extend([
-        f"walls {{ type fixedValue; value uniform {settings.room_control_temperature_c+273.15:.8g}; }}",
-        f"floor {{ type fixedValue; value uniform {settings.room_control_temperature_c+273.15:.8g}; }}",
-        f"ceiling {{ type fixedValue; value uniform {settings.room_control_temperature_c+273.15:.8g}; }}"])
+        "walls { type zeroGradient; }",
+        "floor { type zeroGradient; }",
+        "ceiling { type zeroGradient; }"])
     p_boundary.extend([
         "walls { type zeroGradient; }", "floor { type zeroGradient; }",
         "ceiling { type zeroGradient; }"])
