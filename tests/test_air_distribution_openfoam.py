@@ -4,7 +4,7 @@ from pathlib import Path
 
 from air_distribution.openfoam import (
     CFDSettings, DiffuserInlet, OpenFOAMError, ReturnOutlet,
-    _gmsh_geometry, _parse_solver_residuals, validate_inputs,
+    _case_files, _gmsh_geometry, _parse_solver_residuals, validate_inputs,
 )
 from room_geometry import RoomGeometry
 
@@ -106,3 +106,17 @@ def test_solver_residual_parser_uses_last_iteration(tmp_path):
         "Solving for p_rgh, Initial residual = 0.2, Final residual = 0.00002\n"
     )
     assert _parse_solver_residuals(log) == {"Ux": 1e-5, "p_rgh": 2e-5}
+
+
+def test_case_files_apply_supply_and_return_velocity_boundaries(tmp_path, terminals):
+    inlets, returns = terminals
+    _case_files(tmp_path, inlets, returns, CFDSettings())
+    velocity = (tmp_path / "0" / "U").read_text()
+    temperature = (tmp_path / "0" / "T").read_text()
+    assert "supply_D1 { type fixedValue;" in velocity
+    assert "return_R1 { type fixedValue;" in velocity
+    assert "walls { type noSlip; }" in velocity
+    assert "supply_D1 { type fixedValue;" in temperature
+    assert "walls { type zeroGradient; }" in temperature
+    assert (tmp_path / "0" / "k").is_file()
+    assert (tmp_path / "0" / "epsilon").is_file()
