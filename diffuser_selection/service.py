@@ -509,6 +509,7 @@ def _operating_point_at_flow(
                     "source_table_id": source_point.get("source_table_id"),
                     "source_row_id": source_point.get("source_row_id"),
                     "throw_label": source_point.get("throw_label"),
+                    "throw_points": source_point.get("source_throw_points"),
                 }
                 for source_point in (low, high)
             )
