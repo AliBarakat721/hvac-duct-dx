@@ -3399,6 +3399,15 @@ class RoomDesignerDialog(QDialog):
             if self._cfd_result_metadata else
             "Imported sample provenance is not independently verified. "
         )
+        vertical_gradient = assessment.get(
+            "vertical_temperature_gradient_max_k_per_m")
+        if vertical_gradient is None:
+            vertical_gradient_line = "Vertical temperature gradient: NOT EVALUATED\\n"
+        else:
+            gradient_status = "within" if vertical_gradient < 3.0 else "above"
+            vertical_gradient_line = (
+                f"Vertical temperature gradient: {vertical_gradient:.2f} K/m "
+                f"({gradient_status} 3.0 K/m screening limit)\\n")
         self.lbl_air_distribution.setText(
             "Throw: preliminary screening only\n"
             f"Geometric coverage: {assessment['geometric_coverage_status'].replace('_', ' ').upper()}\n"
