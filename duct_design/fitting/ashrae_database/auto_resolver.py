@@ -105,6 +105,10 @@ def _validate_construction_compatibility(
         )
     ).casefold()
     vane_count = geometry.turning_vane_count
+    without_vanes = bool(re.search(r"\bwithout\s+(?:turning\s+)?vanes\b", description))
+    with_vanes_match = re.search(
+        r"\bwith\s+(?:(\d+)\s+)?(?:turning\s+)?vanes\b", description,
+    )
     if construction_type == "SMOOTH_RADIUS_NO_VANES":
         if "smooth radius" not in description or not without_vanes:
             raise AutomaticFittingResolutionError(
@@ -123,10 +127,6 @@ def _validate_construction_compatibility(
         raise AutomaticFittingResolutionError(
             f"Unsupported reviewed rectangular elbow construction {construction_type!r}."
         )
-    without_vanes = bool(re.search(r"\bwithout\s+(?:turning\s+)?vanes\b", description))
-    with_vanes_match = re.search(
-        r"\bwith\s+(?:(\d+)\s+)?(?:turning\s+)?vanes\b", description,
-    )
     if fitting_family == "ELBOW_90_RECTANGULAR":
         if vane_count is None:
             raise AutomaticFittingResolutionError(
