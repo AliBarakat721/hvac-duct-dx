@@ -1801,6 +1801,7 @@ class RoomDesignerDialog(QDialog):
         self._adpi_control_temperature_c = None
         self._adpi_input_signature = None
         self._adpi_restore_warning = ""
+        self._cfd_result_metadata = {}
         self.pattern_warnings: list[str] = []
         self.return_warnings: list[str] = []
         self.layout_validation_errors = list(
@@ -1902,6 +1903,7 @@ class RoomDesignerDialog(QDialog):
         self._adpi_samples = samples
         self._adpi_result = result
         self._adpi_source = str(saved.get("adpi_source") or "saved field samples")
+        self._cfd_result_metadata = dict(saved.get("cfd_metadata") or {})
         self._adpi_control_temperature_c = control_temperature
         self._adpi_input_signature = self._air_distribution_input_signature()
         self._adpi_restore_warning = ""
@@ -2880,6 +2882,7 @@ class RoomDesignerDialog(QDialog):
             "adpi_reference": self._adpi_result.reference,
             "adpi_verification_status": (
                 "user_supplied_samples_not_independently_verified"),
+            "cfd_metadata": dict(self._cfd_result_metadata),
         })
         return assessment
 
@@ -2934,6 +2937,7 @@ class RoomDesignerDialog(QDialog):
         self._adpi_samples = samples
         self._adpi_result = result
         self._adpi_source = os.path.basename(filename)
+        self._cfd_result_metadata = {}
         self.btn_view_cfd_fields.setEnabled(True)
         self._adpi_control_temperature_c = control_temperature
         self._adpi_input_signature = self._air_distribution_input_signature()
@@ -2976,6 +2980,17 @@ class RoomDesignerDialog(QDialog):
         self._adpi_samples = samples
         self._adpi_result = result
         self._adpi_source = f"OpenFOAM CFD: {os.path.basename(dialog.samples_path)}"
+        self._cfd_result_metadata = {
+            "case_directory": dialog.result.case_directory,
+            "solver": dialog.result.solver,
+            "mesh_cells": dialog.result.mesh_cells,
+            "sample_count": dialog.result.sample_count,
+            "elapsed_seconds": dialog.result.elapsed_seconds,
+            "residuals": dict(dialog.result.residuals),
+            "input_conditions": dict(dialog.result.input_conditions),
+            "provenance": dialog.result.provenance,
+            "solver_converged": dialog.result.converged,
+        }
         self._adpi_control_temperature_c = dialog.room_temp.value()
         self._adpi_input_signature = self._air_distribution_input_signature()
         self._adpi_restore_warning = ""
