@@ -29,7 +29,8 @@ so the Qt interface remains responsive.
    in the generated case directory.
 7. Close the solver dialog to import the validated occupied-zone CSV into Room
    Designer. The existing ADPI implementation then evaluates the field.
-8. Use **View CFD Velocity / Temperature Samples** to inspect the 3-D sample
+8. Room Designer also reports the maximum vertical temperature gradient only where samples are vertically paired at the same plan coordinates; otherwise it remains NOT EVALUATED.
+9. Use **View CFD Velocity / Temperature Samples** to inspect the 3-D sample
    cloud. It displays sampled cell-interpolated points; it does not invent a
    continuous contour between samples.
 
