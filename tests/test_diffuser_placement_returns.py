@@ -229,3 +229,28 @@ def test_cad_records_keep_supply_orientation(qapp):
     assert (kept["id"], kept["pattern"], kept["blank_side_deg"]) == (
         "a", "3-way", 270)
     assert new["pattern"] == "" and new["blank_side_deg"] is None
+
+
+def test_non_50fpm_throw_distance_is_preserved_without_t50_label():
+    geometry = _rect(8.0, 6.0)
+    result = place_diffusers_in_geometry(
+        geometry, 2, min_wall_clearance_m=0.30, min_spacing_m=0.60,
+        throw_m=1.62, throw_target_velocity_fpm=49.2125984,
+        face_half_extent_m=0.10,
+    )
+    assert result.success
+    assert result.throw_m == pytest.approx(1.62)
+    assert result.throw_target_velocity_fpm == pytest.approx(49.2125984)
+    assert result.throw_t50_m is None
+
+
+def test_return_short_circuit_warning_uses_exact_supply_terminal_velocity():
+    geometry = _rect(3.0, 3.0)
+    result = place_return_diffusers(
+        geometry, 1, [(1.5, 1.5)],
+        supply_throw_m=5.0,
+        supply_throw_target_velocity_fpm=49.2125984,
+    )
+    assert result.success
+    assert "49.21 fpm throw distance" in result.warnings[0]
+    assert "T50" not in result.warnings[0]
