@@ -8,6 +8,7 @@ blank_side_deg: world angle (0/90/180/270) of a blanked side -> that arrow is
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from .primitives import line, poly
 
@@ -24,8 +25,21 @@ def _rot(t, s, angle_deg, k):
             (t * math.sin(a) + s * math.cos(a)) * k)
 
 
+def _scale_primitives(primitives, scale_x: float, scale_y: float):
+    if abs(scale_x - 1.0) < 1e-9 and abs(scale_y - 1.0) < 1e-9:
+        return primitives
+    return [
+        replace(
+            primitive,
+            pts=tuple((x * scale_x, y * scale_y) for x, y in primitive.pts),
+            radius=primitive.radius * max(scale_x, scale_y),
+        )
+        for primitive in primitives
+    ]
+
+
 def build(
-    half_m: float,
+    half_m: float | tuple[float, float],
     blank_side_deg: int | float | None = None,
     arrows: bool = True,
     *,
@@ -49,7 +63,15 @@ def build(
         raise ValueError("blank_side_deg is only valid for a 3-way discharge pattern")
     if resolved_pattern == "3-way" and blank_side_deg is None:
         raise ValueError("3-way discharge requires an explicit blank-side direction")
-    k = half_m / REF_OUTER_HALF
+    if isinstance(half_m, (tuple, list)) and len(half_m) == 2:
+        half_width_m, half_height_m = float(half_m[0]), float(half_m[1])
+    else:
+        half_width_m = half_height_m = float(half_m)
+    if not all(math.isfinite(value) and value > 0 for value in (half_width_m, half_height_m)):
+        raise ValueError("diffuser half-width and half-height must be finite and positive")
+    base_half_m = max(half_width_m, half_height_m)
+    scale_x, scale_y = half_width_m / base_half_m, half_height_m / base_half_m
+    k = base_half_m / REF_OUTER_HALF
     prims = []
     for h in SQUARE_HALF:
         h *= k
@@ -60,7 +82,7 @@ def build(
     prims.append(line((-hi, -hi), (hi, hi), "SUPPLY_DIFFUSER"))
     prims.append(line((-hi, hi), (hi, -hi), "SUPPLY_DIFFUSER"))
     if not arrows:
-        return prims
+        return _scale_primitives(prims, scale_x, scale_y)
     pts = [(-SHAFT_HALF_W, TAIL_S), (SHAFT_HALF_W, TAIL_S),
            (SHAFT_HALF_W, HEAD_BASE_S), (HEAD_HALF_W, HEAD_BASE_S),
            (0, TIP_S), (-HEAD_HALF_W, HEAD_BASE_S), (-SHAFT_HALF_W, HEAD_BASE_S)]
@@ -84,4 +106,4 @@ def build(
         angle = direction - 90
         prims.append(poly([_rot(t, s, angle, k) for t, s in pts],
                           "SUPPLY_ARROWS", fill="solid"))
-    return prims
+    return _scale_primitives(prims, scale_x, scale_y)
