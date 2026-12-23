@@ -477,6 +477,7 @@ def test_p4_scd3_uses_printed_0_25m_s_throw_without_rounding_to_50fpm():
     assert decision.status == "owner_reviewed_preliminary"
     assert decision.throw_m == pytest.approx(1.62)
     assert decision.metadata["target_velocity_m_s"] == pytest.approx(0.25)
-    assert decision.metadata["target_velocity_fpm"] == pytest.approx(0.25 / 0.3048)
+    assert decision.metadata["target_velocity_fpm"] == pytest.approx(0.25 / 0.3048 * 60.0)
+    assert decision.metadata["target_velocity_fpm"] == pytest.approx(49.2125984)
     assert decision.metadata["target_velocity_fpm"] != pytest.approx(50.0)
     assert decision.metadata["approval_status"] == "PRELIMINARY"
