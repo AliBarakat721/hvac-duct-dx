@@ -4,7 +4,7 @@ from __future__ import annotations
 from functools import lru_cache
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen, QTransform
 
 from . import damper, indoor_unit, return_4way, round_ccd, supply_4way
 from .primitives import LAYER_COLORS, bbox as primitive_bbox
@@ -139,15 +139,32 @@ def draw_supply_symbol(
     pattern=None, direction_deg=0.0, rotation_deg=0.0,
 ) -> bool:
     """Draw a parametric SCD symbol; omitted pattern preserves legacy 3/4-way behavior."""
-    outer_px = 2 * half_m * px_per_m
+    if isinstance(half_m, (tuple, list)) and len(half_m) == 2:
+        half_width_m, half_height_m = float(half_m[0]), float(half_m[1])
+    else:
+        half_width_m = half_height_m = float(half_m)
+    if (
+        not all(math.isfinite(value) and value > 0
+                for value in (half_width_m, half_height_m))
+    ):
+        return False
+    base_half_m = max(half_width_m, half_height_m)
+    outer_px = 2 * base_half_m * px_per_m
     if outer_px < MIN_SYMBOL_PX:
         return False
     blank = None if blank_side_deg is None else int(round(blank_side_deg)) % 360
     direction_key = round(float(direction_deg) * 1000)
     paths = _supply_paths(
-        round(half_m * 10000), blank, _arrows_ok(show_arrows, outer_px),
+        round(base_half_m * 10000), blank, _arrows_ok(show_arrows, outer_px),
         pattern, direction_key,
     )
+    if abs(half_width_m - half_height_m) > 1e-9:
+        transform = QTransform()
+        transform.scale(half_width_m / base_half_m, half_height_m / base_half_m)
+        paths = [
+            (layer, transform.map(path), fill)
+            for layer, path, fill in paths
+        ]
     draw_paths(painter, paths, center, px_per_m, rotation_deg)
     return True
 
