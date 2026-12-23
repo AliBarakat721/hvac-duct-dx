@@ -421,7 +421,9 @@ def run_room_diffuser_selection(
             ),
         },
     )
-    service = diffuser_service or DiffuserSelectionService()
+    service = diffuser_service or DiffuserSelectionService(
+        approval_connection=getattr(ctx, "database_connection", None),
+    )
     result = service.select(
         request,
         room_registry=ctx.project_room_service if ctx.project_room_service.has_rooms else None,
