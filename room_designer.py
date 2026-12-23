@@ -80,7 +80,8 @@ from placement_engine import (
 )
 from room_geometry import CLOSURE_TOLERANCE_M, RoomGeometry
 from air_distribution.adpi import (
-    ADPIError, calculate_adpi, uncalculated_air_distribution_assessment,
+    ADPIError, OccupiedZonePoint, calculate_adpi,
+    uncalculated_air_distribution_assessment,
 )
 from air_distribution.adpi_io import read_adpi_samples_csv
 from hvac_icons import icons
@@ -1797,6 +1798,7 @@ class RoomDesignerDialog(QDialog):
         self._adpi_source = ""
         self._adpi_control_temperature_c = None
         self._adpi_input_signature = None
+        self._adpi_restore_warning = ""
         self.pattern_warnings: list[str] = []
         self.return_warnings: list[str] = []
         self.layout_validation_errors = list(
@@ -1846,12 +1848,61 @@ class RoomDesignerDialog(QDialog):
         self._syncing = False
         self._3d_dirty = True
         self._last_geometry_signature = self._geometry_signature()
+        self._restore_adpi_assessment(room_data)
         self._canvas_refresh_timer = QTimer(self)
         self._canvas_refresh_timer.setSingleShot(True)
         self._canvas_refresh_timer.setInterval(50)
         self._canvas_refresh_timer.timeout.connect(
             self._flush_canvas_refresh)
         self.build_ui()
+
+    def _restore_adpi_assessment(self, room_data):
+        if not isinstance(room_data, dict):
+            return
+        saved = room_data.get("air_distribution_assessment")
+        if not isinstance(saved, dict):
+            return
+        saved_status = saved.get("adpi_status")
+        if saved_status == "stale":
+            self._adpi_restore_warning = (
+                "Saved ADPI samples were stale for the previous design; "
+                "re-import field data to calculate ADPI.")
+            return
+        if saved_status not in {"meets_target", "below_target"}:
+            return
+        records = saved.get("adpi_samples")
+        if not isinstance(records, list) or not records:
+            self._adpi_restore_warning = (
+                "Saved ADPI result has no sample records; re-import the field CSV.")
+            return
+        try:
+            samples = tuple(OccupiedZonePoint(**record) for record in records)
+            for point in samples:
+                if not self.room.geometry.contains_point(point.x_m, point.y_m):
+                    raise ADPIError(
+                        f"saved ADPI point {point.point_id} is outside the room footprint")
+                if not 0.0 <= float(point.z_m) <= self.room.height:
+                    raise ADPIError(
+                        f"saved ADPI point {point.point_id} is outside the room height")
+            control_temperature = float(saved["adpi_control_temperature_c"])
+            application = saved["adpi_application"]
+            result = calculate_adpi(
+                samples,
+                control_temperature_c=control_temperature,
+                application=application,
+            )
+        except (ADPIError, KeyError, TypeError, ValueError) as exc:
+            self._adpi_restore_warning = (
+                "Saved ADPI samples could not be restored safely; "
+                f"re-import the field CSV. Details: {exc}")
+            return
+
+        self._adpi_samples = samples
+        self._adpi_result = result
+        self._adpi_source = str(saved.get("adpi_source") or "saved field samples")
+        self._adpi_control_temperature_c = control_temperature
+        self._adpi_input_signature = self._air_distribution_input_signature()
+        self._adpi_restore_warning = ""
 
     def done(self, result):
         self._canvas_refresh_timer.stop()
@@ -2875,6 +2926,7 @@ class RoomDesignerDialog(QDialog):
         self._adpi_source = os.path.basename(filename)
         self._adpi_control_temperature_c = control_temperature
         self._adpi_input_signature = self._air_distribution_input_signature()
+        self._adpi_restore_warning = ""
         self.refresh_metrics()
         QMessageBox.information(
             self,
@@ -2926,6 +2978,8 @@ class RoomDesignerDialog(QDialog):
         messages.extend(self.pattern_warnings)
         messages.extend(self.return_warnings)
         messages.extend(self._return_layout_validation_errors())
+        if self._adpi_restore_warning:
+            messages.append(self._adpi_restore_warning)
         messages = list(dict.fromkeys(messages))
         if self.layout_stale:
             messages.append(
