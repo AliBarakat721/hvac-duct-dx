@@ -138,10 +138,12 @@ def _write(path: Path, value: str) -> None:
 
 def _gmsh_geometry(geometry: RoomGeometry, inlets, returns, mesh_size: float) -> str:
     points = geometry.vertices
+    min_x, max_x, min_y, max_y = geometry.bounding_box
+    eps = max(1e-5, mesh_size * 1e-3)
     lines = [
         'SetFactory("OpenCASCADE");',
         f"lc = {mesh_size:.8g};",
-        "Point(1) = {%s, %s, 0, lc};" % (points[0][0], points[0][1]),
+        f"Point(1) = {{{points[0][0]}, {points[0][1]}, 0, lc}};",
     ]
     for index, (x, y) in enumerate(points[1:], 2):
         lines.append(f"Point({index}) = {{{x:.9g}, {y:.9g}, 0, lc}};")
@@ -151,15 +153,13 @@ def _gmsh_geometry(geometry: RoomGeometry, inlets, returns, mesh_size: float) ->
     lines.extend([
         f"Curve Loop(1) = {{{', '.join(str(i) for i in range(1,n+1))}}};",
         "Plane Surface(1) = {1};",
-        f"out[] = Extrude {{0, 0, {geometry.height_m:.9g}}} {{ Surface{{1}}; Layers{{1}}; }};",
-        "roomVolume = out[1];",
+        f"out[] = Extrude {{0, 0, {geometry.height_m:.9g}}} {{ Surface{{1}}; }};",
         "topSurface = out[0];",
+        "roomVolume = out[1];",
     ])
-    # Circular ceiling cut-outs are fragmented into independently named inlet
-    # and outlet patches. They remain real boundary faces in the 3-D mesh.
     disk_tags = []
-    next_tag = 100
     patch_specs = []
+    next_tag = 100
     for kind, items in (("supply", inlets), ("return", returns)):
         for item in items:
             radius = item.outlet_diameter_m / 2.0
@@ -168,25 +168,47 @@ def _gmsh_geometry(geometry: RoomGeometry, inlets, returns, mesh_size: float) ->
                 f"{geometry.height_m:.9g}, {radius:.9g}, {radius:.9g}}};")
             disk_tags.append(next_tag)
             patch_specs.append((kind, item.diffuser_id if kind == "supply"
-                                else item.return_id, next_tag, item.x_m, item.y_m))
+                                else item.return_id, item.x_m, item.y_m, radius))
             next_tag += 1
-    if disk_tags:
+    lines.append(
+        "frag[] = BooleanFragments{ Surface{topSurface}; Delete; }"
+        f"{{ Surface{{{', '.join(map(str, disk_tags))}}}; Delete; }};")
+    # The room volume is queried geometrically after the OCC fragmentation;
+    # patch faces are then selected by their physical inlet/outlet footprints.
+    lines.extend([
+        f"Physical Volume(\"room\") = Volume In BoundingBox "
+        f"{{{min_x-eps}, {min_y-eps}, -{eps}, {max_x+eps}, {max_y+eps}, "
+        f"{geometry.height_m+eps}}};",
+        f"floor[] = Surface In BoundingBox {{{min_x-eps}, {min_y-eps}, -{eps}, "
+        f"{max_x+eps}, {max_y+eps}, {eps}}};",
+        f"walls[] = Surface In BoundingBox {{{min_x-eps}, {min_y-eps}, {eps}, "
+        f"{max_x+eps}, {max_y+eps}, {geometry.height_m-eps}}};",
+        f"top[] = Surface In BoundingBox {{{min_x-eps}, {min_y-eps}, "
+        f"{geometry.height_m-eps}, {max_x+eps}, {max_y+eps}, "
+        f"{geometry.height_m+eps}}};",
+    ])
+    patch_vars = []
+    for index, (kind, ident, x, y, radius) in enumerate(patch_specs):
+        var = f"patch{index}"
         lines.append(
-            "frag[] = BooleanFragments{ Surface{topSurface}; Delete; }"
-            f"{{ Surface{{{', '.join(map(str, disk_tags))}}}; Delete; }};")
-        lines.append("roomVolume = roomVolume;")
-        lines.append("Physical Volume(\"room\") = {roomVolume};")
-        # Boolean fragment surface IDs are resolved by their centers of mass
-        # below in a Gmsh post-processing script, not guessed from tag order.
-        lines.append("Mesh.MshFileVersion = 2.2;")
-        lines.append("Mesh.Algorithm3D = 1;")
-        lines.append("Mesh.MeshSizeMin = lc; Mesh.MeshSizeMax = lc;")
-        lines.append("Mesh 3;")
-        lines.append('Save "room_mesh.msh";')
-        lines.append('Save "room_mesh.geo_unrolled";')
-        lines.append("// PATCH_METADATA " + json.dumps(patch_specs))
-        return "\n".join(lines) + "\n"
-    raise OpenFOAMError("At least one inlet and return patch are required.")
+            f"{var}[] = Surface In BoundingBox {{{x-radius-eps}, {y-radius-eps}, "
+            f"{geometry.height_m-eps}, {x+radius+eps}, {y+radius+eps}, "
+            f"{geometry.height_m+eps}}};")
+        lines.append(f"Physical Surface(\"{kind}_{ident}\") = {{{var}[]}};")
+        patch_vars.append(var)
+    subtraction = "".join(f" top[] -= {var}[];" for var in patch_vars)
+    lines.append(subtraction)
+    lines.extend([
+        'Physical Surface("floor") = {floor[]};',
+        'Physical Surface("walls") = {walls[]};',
+        'Physical Surface("ceiling") = {top[]};',
+        "Mesh.MshFileVersion = 2.2;",
+        "Mesh.Algorithm3D = 1;",
+        "Mesh.MeshSizeMin = lc; Mesh.MeshSizeMax = lc;",
+        "Mesh 3;",
+        'Save "room_mesh.msh";',
+    ])
+    return "\\n".join(lines) + "\\n"
 
 
 def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
@@ -270,7 +292,7 @@ def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
            "T { solver smoothSolver; smoother symGaussSeidel; tolerance 1e-7; relTol 0.1; } "
            "k { solver smoothSolver; smoother symGaussSeidel; tolerance 1e-7; relTol 0.1; } "
            "epsilon { solver smoothSolver; smoother symGaussSeidel; tolerance 1e-7; relTol 0.1; } "
-           " "(p_rgh|U|T)Final { $ (p_rgh|U|T); relTol 0; } } "
+           "p_rghFinal { $p_rgh; relTol 0; } UFinal { $U; relTol 0; } TFinal { $T; relTol 0; } } "
            "PIMPLE { momentumPredictor yes; nNonOrthogonalCorrectors 0; } "
            "relaxationFactors { fields { p_rgh 0.3; } equations { U 0.7; T 0.7; } }\n")
 
