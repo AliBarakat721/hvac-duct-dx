@@ -27,6 +27,7 @@ def test_room_designer_exposes_unverified_air_distribution_states(qapp):
         result = dialog.get_result_data()
         assessment = result["air_distribution_assessment"]
         assert result["room_dict"]["air_distribution_assessment"] == assessment
+        assert assessment["coverage_status"] == "not_calculated"
         assert assessment["geometric_coverage_status"] == "not_calculated"
         assert assessment["occupied_zone_velocity_status"] == "not_calculated"
         assert assessment["adpi_status"] == "not_calculated"
