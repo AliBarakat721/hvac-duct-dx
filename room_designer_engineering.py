@@ -175,6 +175,7 @@ def p4_room_designer_spec(
             "raw_throw_label": candidate.get("throw_label"),
             "throw_profile_status": candidate.get("throw_profile_status"),
             "throw_profile_review_basis": candidate.get("throw_profile_review_basis"),
+            "source_verification_status": candidate.get("source_verification_status"),
             "throw_profile_points_m": scd3_points_m,
             "throw_direction_factor_range": factor,
         },
