@@ -168,6 +168,40 @@ def calculate_adpi(
     )
 
 
+def maximum_vertical_temperature_gradient_k_per_m(
+    points: Iterable[OccupiedZonePoint],
+    *,
+    xy_tolerance_m: float = 0.005,
+) -> float | None:
+    """Return the maximum sampled vertical temperature gradient in K/m.
+
+    Only vertically paired samples at the same plan coordinate are compared.
+    No interpolation is performed; None means the supplied field has no valid
+    vertical pairs and the criterion cannot be evaluated.
+    """
+    tolerance = float(xy_tolerance_m)
+    if not math.isfinite(tolerance) or tolerance <= 0:
+        raise ADPIError("xy_tolerance_m must be finite and positive")
+    columns: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    for point in points:
+        values = (point.x_m, point.y_m, point.z_m, point.local_temperature_c)
+        try:
+            x, y, z, temperature = (float(value) for value in values)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ADPIError("vertical gradient samples must be numeric") from exc
+        if not all(math.isfinite(value) for value in (x, y, z, temperature)):
+            raise ADPIError("vertical gradient samples must be finite")
+        key = (round(x / tolerance), round(y / tolerance))
+        columns.setdefault(key, []).append((z, temperature))
+    gradients = []
+    for column in columns.values():
+        ordered = sorted(column)
+        for (z1, t1), (z2, t2) in zip(ordered, ordered[1:]):
+            delta_z = z2 - z1
+            if delta_z > 1e-9:
+                gradients.append(abs(t2 - t1) / delta_z)
+    return max(gradients) if gradients else None
+
 def uncalculated_air_distribution_assessment() -> dict[str, str]:
     """Explicit status for data that the current room workflow does not calculate."""
     return {
@@ -188,4 +222,5 @@ __all__ = [
     "calculate_adpi",
     "effective_draft_temperature_k",
     "uncalculated_air_distribution_assessment",
+    "maximum_vertical_temperature_gradient_k_per_m",
 ]
