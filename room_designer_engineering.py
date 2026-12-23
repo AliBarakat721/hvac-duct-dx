@@ -133,7 +133,7 @@ def p4_room_designer_spec(
     )
     scd3_target_m_s = 0.25 if scd3_throw_m is not None else None
     scd3_target_fpm = (
-        scd3_target_m_s / 0.3048
+        scd3_target_m_s / 0.3048 * 60.0
         if scd3_target_m_s is not None else None
     )
 
