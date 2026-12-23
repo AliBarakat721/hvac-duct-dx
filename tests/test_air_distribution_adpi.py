@@ -121,6 +121,7 @@ def test_adpi_rejects_invalid_control_temperature_and_target():
 
 def test_room_designer_assessment_does_not_claim_uncomputed_results():
     assert uncalculated_air_distribution_assessment() == {
+        "coverage_status": "not_calculated",
         "geometric_coverage_status": "not_calculated",
         "occupied_zone_velocity_status": "not_calculated",
         "adpi_status": "not_calculated",
