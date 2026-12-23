@@ -643,6 +643,8 @@ class PlanView(QWidget):
         self.last_component_placement_error = ""
         self.active_throw_m = None
         self.active_family_id = "square_scd1_scd2_supply"
+        self.active_throw_base_t50_ft = None
+        self.active_throw_direction_factor_ranges = {}
         self.active_throw_basis = "legacy_unverified"
         self.active_option_key = ""
         self.active_operating_point_signature = ""
@@ -2040,6 +2042,8 @@ class RoomDesignerDialog(QDialog):
             if hasattr(self, "plan"):
                 self.plan.active_throw_m = None
                 self.plan.active_family_id = "square_scd1_scd2_supply"
+                self.plan.active_throw_base_t50_ft = None
+                self.plan.active_throw_direction_factor_ranges = {}
                 self.plan.active_throw_basis = "legacy_unverified"
                 self.plan.active_option_key = ""
                 self.plan.active_operating_point_signature = ""
@@ -2064,6 +2068,8 @@ class RoomDesignerDialog(QDialog):
             if hasattr(self, "plan"):
                 self.plan.active_throw_m = None
                 self.plan.active_family_id = "square_scd1_scd2_supply"
+                self.plan.active_throw_base_t50_ft = None
+                self.plan.active_throw_direction_factor_ranges = {}
                 self.plan.active_throw_basis = "legacy_unverified"
                 self.plan.active_option_key = ""
                 self.plan.active_operating_point_signature = ""
@@ -2102,9 +2108,16 @@ class RoomDesignerDialog(QDialog):
             decision.metadata.get("method") or decision.status
         )
         if self.active_throw_m is not None:
+            base_throw_m = (
+                float(getattr(spec, "base_throw_t50_ft")) * 0.3048
+                if self.active_family_id == "square_scd1_scd2_supply"
+                and _is_finite_positive(getattr(spec, "base_throw_t50_ft", None))
+                else float(self.active_throw_m)
+            )
             self.active_operating_point_signature = (
                 f"{self.active_option_key}|CFM={float(spec.cfm_per_unit):.6f}"
-                f"|THROW={float(self.active_throw_m):.6f}"
+                f"|BASE_THROW={base_throw_m:.6f}"
+                f"|FAMILY={self.active_family_id}"
                 f"|BASIS={self.active_throw_basis}"
                 f"|HEIGHT={float(self.room.height):.6f}"
             )
@@ -2133,6 +2146,10 @@ class RoomDesignerDialog(QDialog):
         if hasattr(self, "plan"):
             self.plan.active_throw_m = self.active_throw_m
             self.plan.active_family_id = self.active_family_id
+            self.plan.active_throw_base_t50_ft = getattr(spec, "base_throw_t50_ft", None)
+            self.plan.active_throw_direction_factor_ranges = dict(
+                getattr(spec, "throw_direction_factor_ranges", {}) or {}
+            )
             self.plan.active_throw_basis = self.active_throw_basis
             self.plan.active_option_key = self.active_option_key
             self.plan.active_operating_point_signature = (
