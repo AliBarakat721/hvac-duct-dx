@@ -228,6 +228,19 @@ def test_parametric_diffuser_patterns_and_rotation_roundtrip_as_named_blocks(tmp
         assert symbol_primitives_for_block_name(item.dxf.name) is not None
 
 
+def test_rectangular_block_catalog_rebuilds_separate_neck_opening():
+    primitives = symbol_primitives_for_block_name(
+        "SCDPR_600X300_N400X200_4W_0_9999"
+    )
+    assert primitives is not None
+    assert any(
+        primitive.kind == "poly"
+        and round(max(abs(x) for x, _ in primitive.pts), 6) == 0.2
+        and round(max(abs(y) for _, y in primitive.pts), 6) == 0.1
+        for primitive in primitives
+    )
+
+
 def test_round_ccd_placement_exports_radial_block(tmp_path):
     room = {
         "name": "Round CCD Room",
