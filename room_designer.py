@@ -708,6 +708,31 @@ class PlanView(QWidget):
         if key == Qt.Key_R and self.selected_component:
             self.rotate_selected_component()
             return
+        if 0 <= self.selected_diffuser_idx < len(self.room.diffusers):
+            if key == Qt.Key_R:
+                diffuser = self.room.diffusers[self.selected_diffuser_idx]
+                diffuser.rotation_deg = (float(diffuser.rotation_deg) + 90.0) % 360.0
+                self._mark_diffuser_block_stale(diffuser, "Diffuser block rotation changed.")
+                return
+            pattern_keys = {
+                Qt.Key_1: ("1-way", None),
+                Qt.Key_2: ("2-way-opposed", None),
+                Qt.Key_3: ("3-way", 180),
+                Qt.Key_4: ("4-way", None),
+            }
+            if key in pattern_keys:
+                pattern, default_blank = pattern_keys[key]
+                diffuser = self.room.diffusers[self.selected_diffuser_idx]
+                diffuser.discharge_pattern = pattern
+                diffuser.pattern = pattern
+                if pattern == "3-way" and diffuser.blank_side_deg is None:
+                    diffuser.blank_side_deg = default_blank
+                elif pattern != "3-way":
+                    diffuser.blank_side_deg = None
+                self._mark_diffuser_block_stale(
+                    diffuser, f"Diffuser discharge pattern changed to {pattern}."
+                )
+                return
 
         if key in (Qt.Key_Delete, Qt.Key_Backspace) and self.selected_wall_idx >= 0:
             self.delete_selected_wall()
@@ -755,6 +780,17 @@ class PlanView(QWidget):
                     return
 
         super().keyPressEvent(event)
+
+    def _mark_diffuser_block_stale(self, diffuser, reason):
+        diffuser.stale = True
+        diffuser.stale_reason = str(reason)
+        self.room.layout_stale = True
+        self.room.layout_validation_errors = list(dict.fromkeys(
+            [*self.room.layout_validation_errors, str(reason)]
+        ))
+        if self.on_change:
+            self.on_change()
+        self.update()
 
     def add_wall_with_exact_length(self, exact_len):
         if exact_len <= 0:
@@ -2016,6 +2052,10 @@ class RoomDesignerDialog(QDialog):
         tb = QToolBar("Drafting Tools")
         self.btn_draw = QPushButton("✏️ Draw Wall")
         self.btn_select = QPushButton("✋ Select / Edit")
+        self.btn_select.setToolTip(
+            "Select a diffuser, then press 1/2/3/4 to change its discharge pattern; "
+            "press R to rotate it 90°. Right-click deletes the selected diffuser."
+        )
         self.btn_pick_close = QPushButton("🔒 Close to Point")
         self.btn_del_wall = QPushButton("🗑️ Delete Wall (Del)")
         self.btn_door = QPushButton("🚪 Place Door")
