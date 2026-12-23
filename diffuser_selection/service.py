@@ -448,6 +448,19 @@ def _operating_point_at_flow(
                 }
                 if point.get("throw_profile_status") == "owner_reviewed" else None
             )
+            point["throw_profile_source_bracket"] = tuple(
+                {
+                    "airflow_cfm": source_point.get("airflow_cfm"),
+                    "source_pdf": source_point.get("source_pdf"),
+                    "source_pdf_sha256": source_point.get("source_pdf_sha256"),
+                    "source_pdf_page": source_point.get("source_pdf_page"),
+                    "source_printed_page": source_point.get("source_printed_page"),
+                    "source_table_id": source_point.get("source_table_id"),
+                    "source_row_id": source_point.get("source_row_id"),
+                    "throw_label": source_point.get("throw_label"),
+                }
+                for source_point in (low, high)
+            )
             point["interpolation_approval_policy"] = "both_bracketing_operating_points_must_be_approved"
             # NC is not linearly interpolated: it is logarithmic/acoustic and
             # vendor ratings are reported as bands. Use the worse (higher)
