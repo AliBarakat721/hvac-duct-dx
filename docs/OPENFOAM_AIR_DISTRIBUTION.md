@@ -40,9 +40,9 @@ so the Qt interface remains responsive.
   downward Z; fixed supply temperature.
 - Return grille: fixed upward outlet velocity computed from entered return CFM
   and effective outlet diameter; pressure is zero-gradient at the outlet.
-- Room envelope: no-slip walls and adiabatic temperature boundary.
+- Room envelope: no-slip walls, flux-consistent kinematic pressure boundary, and adiabatic temperature boundary.
 - Turbulence: steady RANS k-epsilon with OpenFOAM wall functions.
-- Gravity: vertical downward, Boussinesq buoyancy.
+- Gravity: vertical downward, Boussinesq buoyancy; pressure and turbulent thermal diffusivity fields use the solver's kinematic units.
 
 Supply and return flow totals must balance within 5%. Circular outlet footprints
 must remain inside the room ceiling and must not overlap. The mesh is generated
