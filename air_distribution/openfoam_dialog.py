@@ -158,6 +158,8 @@ class OpenFOAMRunDialog(QDialog):
             dy = self._number(self.inlet_table, row, 4, f"{item.tag} direction Y")
             dz = self._number(self.inlet_table, row, 5, f"{item.tag} direction Z")
             norm = math.sqrt(dx*dx + dy*dy + dz*dz)
+            if norm <= 1e-9:
+                raise OpenFOAMError(f"{item.tag} direction vector cannot be zero.")
             inlets.append(DiffuserInlet(
                 item.tag, item.x_m, item.y_m, q, diameter,
                 dx/norm, dy/norm, dz/norm, self.supply_temp.value()))
