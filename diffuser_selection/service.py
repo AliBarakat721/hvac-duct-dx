@@ -927,7 +927,11 @@ class DiffuserSelectionService:
             airflow_per_diffuser_cfm=request.room_airflow_cfm / quantity,
             catalog_airflow_cfm=catalog_capacity,
             neck_size=record.get("neck_size"), throw_max_ft=_number(record.get("throw_max_ft")),
-            pressure_drop_inwg=pressure_assessment.value_inwg,
+            pressure_drop_inwg=(
+                pressure_assessment.value_inwg
+                if pressure_assessment.basis is PressureBasis.PRESSURE_LOSS
+                else None
+            ),
             nc_numeric=_number(record.get("nc_numeric")),
             warnings=(
                 tuple(self._warnings(record))
