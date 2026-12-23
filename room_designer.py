@@ -1593,7 +1593,7 @@ class PlanView(QWidget):
     def _draw_diffusers(self, p):
         for d in self.room.diffusers:
             pt = self.to_screen((d.x_m, d.y_m))
-            r_px = d.throw_t50_m * self.zoom
+            r_px = d.throw_m * self.zoom
 
             p.setPen(QPen(QColor(37, 99, 235, 120), 1.2, Qt.DashLine))
             p.setBrush(QBrush(QColor(37, 99, 235, 30)))
