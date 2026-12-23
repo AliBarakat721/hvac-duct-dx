@@ -361,7 +361,7 @@ def run_openfoam(
     solver = _which("buoyantBoussinesqSimpleFoam")
     output_root = Path(output_directory).expanduser().resolve()
     output_root.mkdir(parents=True, exist_ok=True)
-    case = output_root / f"room_cfd_{time.strftime('%Y%m%d_%H%M%S')}"
+    case = output_root / f"room_cfd_{time.strftime('%Y%m%d_%H%M%S')}_{time.time_ns() % 1000000:06d}"
     case.mkdir(parents=True, exist_ok=False)
     (case / "system").mkdir(exist_ok=True)
     started = time.monotonic()
@@ -450,8 +450,10 @@ def run_openfoam(
     if not sample_csv.is_file() or sample_csv.stat().st_size < 100:
         raise OpenFOAMError("Solver finished but no valid field sample CSV was exported.")
     cell_count = _mesh_cell_count(case)
+    with sample_csv.open(encoding="utf-8") as sample_handle:
+        sample_count = max(0, sum(1 for _ in sample_handle) - 1)
     return CFDResult(str(case), cell_count, "buoyantBoussinesqSimpleFoam",
-                     str(sample_csv), sum(1 for _ in sample_csv.open()) - 1,
+                     str(sample_csv), sample_count,
                      True, time.monotonic() - started, residuals, {
                          "room_vertices": [list(point) for point in geometry.vertices],
                          "room_height_m": geometry.height_m,
