@@ -1888,7 +1888,15 @@ class RoomDesignerDialog(QDialog):
                 return
             current_inlets = {item.tag: item for item in self.room.diffusers}
             current_returns = {item.tag: item for item in self.room.returns}
-            for record in cfd_inputs.get("inlets", []):
+            saved_inlets = cfd_inputs.get("inlets", [])
+            saved_returns = cfd_inputs.get("returns", [])
+            if ({record.get("diffuser_id") for record in saved_inlets} != set(current_inlets)
+                    or {record.get("return_id") for record in saved_returns} != set(current_returns)):
+                self._adpi_restore_warning = (
+                    "Saved OpenFOAM field belongs to a different diffuser / return count; "
+                    "re-run CFD before using its ADPI result.")
+                return
+            for record in saved_inlets:
                 placement = current_inlets.get(record.get("diffuser_id"))
                 if (placement is None
                         or not math.isclose(placement.x_m, float(record["x_m"]), rel_tol=0.0, abs_tol=1e-6)
@@ -1897,7 +1905,7 @@ class RoomDesignerDialog(QDialog):
                         "Saved OpenFOAM field belongs to a different diffuser layout; "
                         "re-run CFD before using its ADPI result.")
                     return
-            for record in cfd_inputs.get("returns", []):
+            for record in saved_returns:
                 placement = current_returns.get(record.get("return_id"))
                 if (placement is None
                         or not math.isclose(placement.x_m, float(record["x_m"]), rel_tol=0.0, abs_tol=1e-6)
