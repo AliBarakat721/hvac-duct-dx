@@ -486,9 +486,12 @@ def export_occupied_zone_samples(case: Path, geometry: RoomGeometry) -> Path:
     t_file = next(latest.glob("*T*"), None)
     if u_file is None or t_file is None:
         raise OpenFOAMError("Sampled U or T field is missing from OpenFOAM output.")
-    velocity_rows = [line.split() for line in u_file.read_text().splitlines()
+    number_pattern = re.compile(r"[-+]?(?:\\d*\\.\\d+|\\d+\\.?\\d*)(?:[eE][-+]?\\d+)?")
+    velocity_rows = [[float(value) for value in number_pattern.findall(line)]
+                     for line in u_file.read_text().splitlines()
                      if line.strip() and not line.lstrip().startswith("#")]
-    temp_rows = [line.split() for line in t_file.read_text().splitlines()
+    temp_rows = [[float(value) for value in number_pattern.findall(line)]
+                 for line in t_file.read_text().splitlines()
                  if line.strip() and not line.lstrip().startswith("#")]
     if len(velocity_rows) != len(points) or len(temp_rows) != len(points):
         raise OpenFOAMError("OpenFOAM sampled field count does not match requested points.")
@@ -499,8 +502,10 @@ def export_occupied_zone_samples(case: Path, geometry: RoomGeometry) -> Path:
                          "local_velocity_m_s","occupied_zone"])
         for index, (point, urow, trow) in enumerate(zip(points, velocity_rows,
                                                         temp_rows, strict=True), 1):
-            vector = [float(v) for v in urow[-3:]]
-            temp_k = float(trow[-1])
+            if len(urow) < 6 or len(trow) < 4:
+                raise OpenFOAMError("Malformed OpenFOAM sampled U/T row.")
+            vector = urow[-3:]
+            temp_k = trow[-1]
             writer.writerow([f"CFD-{index:05d}", *point, temp_k-273.15,
                              math.sqrt(sum(v*v for v in vector)), "true"])
     return out
