@@ -35,6 +35,7 @@ class ADPIResult:
     comfortable_points: int
     total_points: int
     target_percent: float
+    application: str
     status: str
     effective_draft_temperatures_c: tuple[float, ...]
     sample_point_ids: tuple[str, ...]
@@ -80,6 +81,7 @@ def calculate_adpi(
     points: Iterable[OccupiedZonePoint],
     *,
     control_temperature_c: float,
+    application: str,
     target_percent: float = 80.0,
 ) -> ADPIResult:
     """Calculate ADPI from a complete set of occupied-zone samples.
@@ -89,6 +91,10 @@ def calculate_adpi(
     represent the intended occupied-zone sampling grid; this function does
     not generate samples or establish that a CFD model is valid.
     """
+    if application != "mixed_air_cooling":
+        raise ADPIError(
+            "ADPI is implemented here only for mixed-air cooling applications"
+        )
     if isinstance(target_percent, bool):
         raise ADPIError("target_percent must be between 0 and 100")
     try:
@@ -154,6 +160,7 @@ def calculate_adpi(
         comfortable_points=comfortable,
         total_points=len(samples),
         target_percent=target,
+        application=application,
         status="meets_target" if percentage >= target else "below_target",
         effective_draft_temperatures_c=tuple(draft_temperatures),
         sample_point_ids=tuple(point_ids),
