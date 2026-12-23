@@ -2759,6 +2759,9 @@ class RoomDesignerDialog(QDialog):
                 (
                     item.id, item.x_m, item.y_m, item.throw_t50_m,
                     item.pattern, item.blank_side_deg, item.stale,
+                    item.throw_basis, item.diffuser_option_key,
+                    item.diffuser_operating_point_signature,
+                    item.geometry_revision,
                 )
                 for item in self.room.diffusers
             ),
