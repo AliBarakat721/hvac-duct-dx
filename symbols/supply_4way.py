@@ -1,7 +1,7 @@
-"""4-way supply diffuser (SCD) symbol.  Origin = diffuser centre.
+"""Parametric square/rectangular supply diffuser (SCD) symbol. Origin = centre.
 
-build(half_m) : half_m = half of the OUTER square side (metres), i.e. the same
-                value as diffuser_face_half_extent_m(spec).
+build(half_m) : scalar half-size or (half-width, half-height), metres.
+neck_half_m   : optional independent neck half-width/half-height in metres.
 blank_side_deg: world angle (0/90/180/270) of a blanked side -> that arrow is
                 omitted (3-way pattern).  None = true 4-way.
 """
