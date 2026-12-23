@@ -2767,9 +2767,21 @@ class RoomDesignerDialog(QDialog):
         assessment = uncalculated_air_distribution_assessment()
         if self._adpi_result is None:
             return assessment
+        sample_records = [
+            {
+                "point_id": point.point_id,
+                "x_m": point.x_m,
+                "y_m": point.y_m,
+                "z_m": point.z_m,
+                "local_temperature_c": point.local_temperature_c,
+                "local_velocity_m_s": point.local_velocity_m_s,
+            }
+            for point in self._adpi_samples
+        ]
         if self._adpi_input_signature != self._air_distribution_input_signature():
             assessment["adpi_status"] = "stale"
             assessment["adpi_source"] = self._adpi_source
+            assessment["adpi_samples"] = sample_records
             assessment["adpi_verification_status"] = (
                 "user_supplied_samples_not_independently_verified")
             return assessment
@@ -2782,6 +2794,7 @@ class RoomDesignerDialog(QDialog):
             "adpi_control_temperature_c": self._adpi_control_temperature_c,
             "adpi_source": self._adpi_source,
             "adpi_sample_point_ids": list(self._adpi_result.sample_point_ids),
+            "adpi_samples": sample_records,
             "adpi_reference": self._adpi_result.reference,
             "adpi_verification_status": (
                 "user_supplied_samples_not_independently_verified"),
