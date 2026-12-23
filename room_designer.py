@@ -2753,6 +2753,8 @@ class RoomDesignerDialog(QDialog):
             self.active_option_key,
             self.active_operating_point_signature,
             self.active_throw_m,
+            repr(self.active_spec),
+            repr(self.active_throw_calculation),
             tuple(
                 (
                     item.id, item.x_m, item.y_m, item.throw_t50_m,
@@ -2760,6 +2762,14 @@ class RoomDesignerDialog(QDialog):
                 )
                 for item in self.room.diffusers
             ),
+            tuple(
+                (
+                    item.id, item.x_m, item.y_m, item.size_in,
+                    item.airflow_cfm, item.stale,
+                )
+                for item in self.room.returns
+            ),
+            repr(self.room.openings),
             self.layout_stale,
         )
 
@@ -2785,7 +2795,13 @@ class RoomDesignerDialog(QDialog):
             assessment["adpi_verification_status"] = (
                 "user_supplied_samples_not_independently_verified")
             return assessment
+        velocity_compliant = sum(
+            point.local_velocity_m_s < 0.25 for point in self._adpi_samples)
         assessment.update({
+            "occupied_zone_velocity_status": "calculated_from_imported_field",
+            "occupied_zone_velocity_below_0_25_m_s_percent": (
+                velocity_compliant / len(self._adpi_samples) * 100.0),
+            "occupied_zone_velocity_below_0_25_m_s_points": velocity_compliant,
             "adpi_status": self._adpi_result.status,
             "adpi_percent": self._adpi_result.adpi_percent,
             "adpi_sample_count": self._adpi_result.total_points,
@@ -2899,6 +2915,14 @@ class RoomDesignerDialog(QDialog):
                 "or resolve the listed validation warnings.")
         assessment = self._air_distribution_assessment_data()
         adpi_status = assessment["adpi_status"].replace("_", " ").upper()
+        if assessment["occupied_zone_velocity_status"] == "calculated_from_imported_field":
+            velocity_line = (
+                "Occupied-zone velocity: "
+                f"{assessment['occupied_zone_velocity_below_0_25_m_s_percent']:.1f}% "
+                "of imported points below 0.25 m/s"
+            )
+        else:
+            velocity_line = "Occupied-zone velocity: NOT CALCULATED"
         if self._adpi_result is not None and assessment["adpi_status"] != "stale":
             adpi_line = (
                 f"ADPI: {self._adpi_result.adpi_percent:.1f}% "
@@ -2916,7 +2940,7 @@ class RoomDesignerDialog(QDialog):
         self.lbl_air_distribution.setText(
             "Throw: preliminary screening only\n"
             f"Geometric coverage: {assessment['geometric_coverage_status'].replace('_', ' ').upper()}\n"
-            f"Occupied-zone velocity: {assessment['occupied_zone_velocity_status'].replace('_', ' ').upper()}\n"
+            f"{velocity_line}\\n"
             f"{adpi_line}\n"
             f"Jet interaction: {assessment['jet_interaction_status'].replace('_', ' ').upper()}\n"
             "Imported sample provenance is not independently verified. "
