@@ -80,7 +80,7 @@ def calculate_adpi(
 ) -> ADPIResult:
     """Calculate ADPI from a complete set of occupied-zone samples.
 
-    A point is counted as comfortable when -1.5 <= ted <= +1.0 °C and
+    A point is counted as comfortable when -1.5 < ted < +1.0 °C and
     local air velocity is strictly below 0.35 m/s. The supplied points must
     represent the intended occupied-zone sampling grid; this function does
     not generate samples or establish that a CFD model is valid.
@@ -124,7 +124,7 @@ def calculate_adpi(
             local_velocity_m_s=velocity,
         )
         draft_temperatures.append(ted)
-        if -1.5 <= ted <= 1.0 and velocity < 0.35:
+        if -1.5 < ted < 1.0 and velocity < 0.35:
             comfortable += 1
 
     percentage = comfortable / len(samples) * 100.0
