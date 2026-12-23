@@ -217,6 +217,12 @@ class DiffuserPlacement:
         if not math.isfinite(target_velocity) or target_velocity <= 0:
             raise ValueError("diffuser throw target velocity must be finite and positive")
         self.throw_target_velocity_fpm = target_velocity
+        if self.face_width_m is not None and self.neck_width_m is not None:
+            if self.neck_width_m > self.face_width_m + 1e-9:
+                raise ValueError("diffuser neck width cannot exceed face width")
+        if self.face_height_m is not None and self.neck_height_m is not None:
+            if self.neck_height_m > self.face_height_m + 1e-9:
+                raise ValueError("diffuser neck height cannot exceed face height")
         for field_name in ("direction_deg", "rotation_deg"):
             value = float(getattr(self, field_name))
             if not math.isfinite(value):
