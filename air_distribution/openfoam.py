@@ -49,7 +49,7 @@ class ReturnOutlet:
 @dataclass(frozen=True)
 class CFDSettings:
     room_control_temperature_c: float = 24.0
-    mesh_size_m: float = 0.15
+    mesh_size_m: float = 0.04
     end_time: int = 1500
     write_interval: int = 150
     turbulence_intensity: float = 0.05
@@ -132,6 +132,13 @@ def validate_inputs(
         for second in terminal_footprints[index + 1:]:
             if math.hypot(first[1] - second[1], first[2] - second[2]) < first[3] + second[3]:
                 raise OpenFOAMError(f"Terminal patches {first[0]} and {second[0]} overlap.")
+    minimum_outlet_diameter = min(
+        [item.outlet_diameter_m for item in inlets]
+        + [item.outlet_diameter_m for item in returns])
+    if settings.mesh_size_m > minimum_outlet_diameter / 3.0:
+        raise OpenFOAMError(
+            "Target mesh size is too coarse for the smallest terminal patch; "
+            "use at least 3 cells across its effective diameter.")
     supply = sum(item.airflow_cfm for item in inlets)
     extract = sum(item.airflow_cfm for item in returns)
     if not math.isclose(supply, extract, rel_tol=0.005):
