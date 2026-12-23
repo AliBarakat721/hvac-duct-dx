@@ -104,7 +104,7 @@ def test_qt_offscreen():
     assert draw_supply_symbol(painter, QPointF(210, 150), 200, 0.3, 180, True)
     assert draw_supply_symbol(
         painter, QPointF(330, 150), 200, (0.30, 0.15), None, True,
-        pattern="4-way",
+        pattern="4-way", neck_half_m=(0.20, 0.10),
     )
     assert not draw_return_symbol(painter, QPointF(10, 10), 10, 0.3)
     painter.end()
