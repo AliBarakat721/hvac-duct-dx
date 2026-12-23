@@ -271,8 +271,9 @@ def _case_files(case: Path, inlets, returns, settings: CFDSettings) -> None:
         "floor { type zeroGradient; }",
         "ceiling { type zeroGradient; }"])
     p_boundary.extend([
-        "walls { type zeroGradient; }", "floor { type zeroGradient; }",
-        "ceiling { type zeroGradient; }"])
+        "walls { type fixedFluxPressure; value uniform 0; }",
+        "floor { type fixedFluxPressure; value uniform 0; }",
+        "ceiling { type fixedFluxPressure; value uniform 0; }"])
     _write(case / "constant" / "polyMesh" / "boundary.expected",
            "\n".join(boundary))
     _write(case / "0" / "U", _foam_header("volVectorField", "U") +
