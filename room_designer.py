@@ -179,6 +179,7 @@ class DiffuserPlacement:
     face_height_m: float | None = None
     neck_width_m: float | None = None
     neck_height_m: float | None = None
+    dimensions_basis: str = "nominal_size_proxy"
     family_id: str = "square_scd1_scd2_supply"
     throw_target_velocity_fpm: float = 50.0
     canonical_room_id: str | None = None
@@ -435,6 +436,7 @@ class Room:
                  "face_height_m": d.face_height_m,
                  "neck_width_m": d.neck_width_m,
                  "neck_height_m": d.neck_height_m,
+                 "dimensions_basis": d.dimensions_basis,
                  "family_id": d.family_id,
                  "throw_target_velocity_fpm": d.throw_target_velocity_fpm,
                  "canonical_room_id": d.canonical_room_id or self.canonical_room_id,
@@ -536,6 +538,7 @@ class Room:
                 face_height_m=(None if df.get("face_height_m") is None else float(df["face_height_m"])),
                 neck_width_m=(None if df.get("neck_width_m") is None else float(df["neck_width_m"])),
                 neck_height_m=(None if df.get("neck_height_m") is None else float(df["neck_height_m"])),
+                dimensions_basis=str(df.get("dimensions_basis") or "nominal_size_proxy"),
                 family_id=str(df.get("family_id") or "square_scd1_scd2_supply"),
                 throw_target_velocity_fpm=float(df.get("throw_target_velocity_fpm", 50.0)),
                 canonical_room_id=df.get(
@@ -670,6 +673,11 @@ class PlanView(QWidget):
         self.active_family_id = "square_scd1_scd2_supply"
         self.active_discharge_pattern = "4-way"
         self.active_throw_target_velocity_fpm = 50.0
+        self.active_face_width_m = None
+        self.active_face_height_m = None
+        self.active_neck_width_m = None
+        self.active_neck_height_m = None
+        self.active_dimensions_basis = "nominal_size_proxy"
         self.active_throw_base_t50_ft = None
         self.active_throw_direction_factor_ranges = {}
         self.active_throw_basis = "legacy_unverified"
@@ -1007,6 +1015,11 @@ class PlanView(QWidget):
                     diffuser_option_key=self.active_option_key,
                     family_id=self.active_family_id,
                     throw_target_velocity_fpm=self.active_throw_target_velocity_fpm,
+                    face_width_m=self.active_face_width_m,
+                    face_height_m=self.active_face_height_m,
+                    neck_width_m=self.active_neck_width_m,
+                    neck_height_m=self.active_neck_height_m,
+                    dimensions_basis=self.active_dimensions_basis,
                     pattern=self.active_discharge_pattern,
                     discharge_pattern=self.active_discharge_pattern,
                     blank_side_deg=(180 if self.active_discharge_pattern == "3-way" else None),
@@ -2119,6 +2132,11 @@ class RoomDesignerDialog(QDialog):
                 self.plan.active_family_id = "square_scd1_scd2_supply"
                 self.plan.active_discharge_pattern = "4-way"
                 self.plan.active_throw_target_velocity_fpm = 50.0
+                self.plan.active_face_width_m = None
+                self.plan.active_face_height_m = None
+                self.plan.active_neck_width_m = None
+                self.plan.active_neck_height_m = None
+                self.plan.active_dimensions_basis = "nominal_size_proxy"
                 self.plan.active_throw_base_t50_ft = None
                 self.plan.active_throw_direction_factor_ranges = {}
                 self.plan.active_throw_basis = "legacy_unverified"
@@ -3396,6 +3414,7 @@ class RoomDesignerDialog(QDialog):
                     "neck_height_m": d.neck_height_m,
                     "family_id": d.family_id,
                     "throw_target_velocity_fpm": d.throw_target_velocity_fpm,
+                    "dimensions_basis": d.dimensions_basis,
                     "canonical_room_id": d.canonical_room_id or self.room.canonical_room_id,
                     "geometry_revision": (
                         d.geometry_revision if d.geometry_revision is not None
