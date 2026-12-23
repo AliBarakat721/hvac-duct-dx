@@ -68,6 +68,7 @@ def test_gmsh_geometry_contains_named_terminal_patches(geometry, terminals):
     assert 'Physical Surface("walls")' in script
     assert 'Physical Surface("floor")' in script
     assert 'Physical Surface("ceiling")' in script
+    assert "walls[] = {out[2], out[3], out[4], out[5]}" in script
     assert 'Physical Volume("room")' in script
 
 
